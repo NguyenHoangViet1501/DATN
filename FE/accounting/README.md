@@ -1,36 +1,72 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# CostMatch — Frontend
 
-## Getting Started
+Giao diện công cụ đối soát. Theo **Handbook v1.4 — Phần 2 (Frontend)**.
 
-First, run the development server:
+## Tech stack
+
+| Lớp | Công nghệ |
+|---|---|
+| Ngôn ngữ | **TypeScript** (strict mode đầy đủ — §2.4) |
+| Framework | **Next.js 16** (App Router) + **React 19** |
+| Server state | **TanStack Query** (KHÔNG fetch bằng `useEffect`) |
+| Client state | **Zustand** |
+| Form | **React Hook Form + Zod** |
+| Styling | **Tailwind CSS** |
+| Test | **Vitest** + Testing Library, **Playwright** (E2E) |
+| Chất lượng | ESLint (cấm `any`/`!`), Prettier, size-limit (≤ 250KB) |
+
+## Yêu cầu môi trường
+
+- **Node 20+** (đang dùng Node 24) + **npm**.
+
+## Cấu hình
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+cp .env.example .env.local       # KHÔNG commit .env.local (§2.15)
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+`.env.local`:
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```
+NEXT_PUBLIC_API_URL=http://localhost:8080   # URL backend
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Scripts
 
-## Learn More
+```bash
+npm run dev          # dev server (http://localhost:3000)
+npm run build        # production build
+npm run lint         # ESLint
+npm run typecheck    # tsc --noEmit (strict)
+npm test             # Vitest (unit)
+npm run test:e2e     # Playwright (cần: npx playwright install)
+npm run format       # Prettier
+npm run size         # size-limit (sau khi build)
+```
 
-To learn more about Next.js, take a look at the following resources:
+## Cấu trúc — feature-based (§2.5)
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+```
+src/
+├── app/                  # Next.js App Router (routes)
+│   ├── layout.tsx        # wrap <Providers>
+│   └── providers.tsx     # TanStack Query provider
+├── features/<feature>/   # vd product/ — { api, hooks, schemas }
+│   └── product/
+│       ├── api/          # gọi BE qua lib/api client
+│       ├── hooks/        # useQuery / useMutation
+│       └── schemas/      # Zod schema (validate + snake→camel)
+├── lib/api/              # client.ts (fetch wrapper + Zod + timeout), query-client.ts
+├── stores/               # Zustand (global client state)
+└── components/ui/        # UI dùng chung (shadcn/ui)
+```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Quy ước (tóm tắt Handbook Phần 2)
 
-## Deploy on Vercel
+- Function component only; hook prefix `use`; key list dùng id (không index).
+- 3 loại state → 3 tool: local (`useState`) / server (TanStack Query) / global (Zustand).
+- Gọi API qua `lib/api/client.ts` tập trung, validate response bằng Zod; retry 5xx, KHÔNG retry 4xx.
+- `any` và non-null `!` BỊ CẤM (trừ test). Component < 200 dòng.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Chi tiết: `codingrequirements_and_systemdesign/CODING_REQUIREMENTS_HANDBOOK.md` (nội bộ).
