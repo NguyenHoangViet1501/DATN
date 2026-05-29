@@ -1,15 +1,11 @@
 # ============================================================
 #  Monorepo root .gitignore — accounting / costmatch
-#  CHỈ commit 2 thư mục: BE/ và FE/
-#  Mọi thứ khác ở root (codingrequirements_and_systemdesign/, doc/,
-#  excel_data_examples/, file lẻ...) đều bị ignore.
-#  (Build artifact + secrets bên trong BE/FE do .gitignore con xử lý.)
+#  Chỉ push BE/ và FE/. Ignore các thư mục tài liệu/dữ liệu ở root:
 # ============================================================
+/codingrequirements_and_systemdesign/
+/doc/
+/excel_data_examples/
 
-# Ignore tất cả ở root...
-/*
-
-# ...trừ những thứ cần commit:
-!/BE/
-!/FE/
-!/.gitignore
+# OS
+.DS_Store
+Thumbs.db
