@@ -1,0 +1,102 @@
+spring:
+  application:
+    name: accounting
+
+  # Đọc config từ file .env (parse dạng properties). optional: không có .env vẫn chạy
+  # (prod/staging dùng env var thật của container, không cần .env).
+  config:
+    import: "optional:file:.env[.properties]"
+
+  # Redis CHƯA dùng (§1.14 để sau). Dependency redis vẫn trong classpath nên Spring tự
+  # autoconfig + actuator ping health → WARN "Unable to connect to Redis". Tắt autoconfig
+  # để app khỏi cố kết nối. KHI DÙNG REDIS: xoá 2 dòng exclude này + bỏ comment spring.data.redis.
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration
+      - org.springframework.boot.autoconfigure.data.redis.RedisReactiveAutoConfiguration
+
+  # Handbook §1.13.5: virtual threads cho task I/O-bound (không cần hạ tầng gì thêm)
+  threads:
+    virtual:
+      enabled: true
+
+  # Handbook §1.8: JSON key snake_case ở wire, camelCase trong code
+  jackson:
+    property-naming-strategy: SNAKE_CASE
+    default-property-inclusion: non_null
+    serialization:
+      write-dates-as-timestamps: false
+
+  # ===== CẦN cho task import product → MySQL =====
+  datasource:
+    # createDatabaseIfNotExist=true: MySQL tự tạo schema nếu chưa có (tiện local dev).
+    # Prod: nếu DB đã tồn tại thì cờ này là no-op; user app prod thường không có quyền CREATE DATABASE.
+    url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:accounting}?createDatabaseIfNotExist=true&useSSL=false&serverTimezone=UTC&characterEncoding=UTF-8
+    # Credentials lấy từ .env (hoặc env var thật ở prod/staging) — KHÔNG để trong yml (§0.3)
+    username: ${DB_USER}
+    password: ${DB_PASSWORD}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    # Handbook §1.11.4: HikariCP config
+    hikari:
+      maximum-pool-size: 20
+      minimum-idle: 5
+      connection-timeout: 3000
+      idle-timeout: 600000
+      max-lifetime: 1800000
+      leak-detection-threshold: 60000
+
+  jpa:
+    hibernate:
+      # Flyway quản lý schema (§1.11.7) — KHÔNG để Hibernate tự tạo bảng
+      ddl-auto: validate
+    # Tránh giữ connection mở suốt request (§1.11 pool exhaust)
+    open-in-view: false
+    show-sql: false
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+          batch_size: 50
+        order_inserts: true
+        order_updates: true
+
+  # Handbook §1.11.7: Flyway zero-downtime migration (tạo bảng product ở V2__...)
+  flyway:
+    enabled: true
+    baseline-on-migrate: true
+    locations: classpath:db/migration
+
+  # ===== CHƯA DÙNG ở task import — bật lại khi cần =====
+  # Cache Redis distributed (§1.14) — dùng khi cần cache / Redis Streams worker
+  # data:
+  #   redis:
+  #     host: ${REDIS_HOST:localhost}
+  #     port: ${REDIS_PORT:6379}
+  #     timeout: 2000ms
+
+  # Cache in-memory Caffeine (§1.14) — bật khi có @Cacheable
+  # cache:
+  #   type: caffeine
+  #   caffeine:
+  #     spec: maximumSize=10000,expireAfterWrite=10m,recordStats
+
+# ===== CHƯA DÙNG ở task import — bật lại khi cần monitoring =====
+# Metric + actuator + Prometheus (§0.4/§1.22)
+# management:
+#   endpoints:
+#     web:
+#       exposure:
+#         include: health,info,prometheus,metrics
+#   metrics:
+#     tags:
+#       application: ${spring.application.name}
+#   endpoint:
+#     health:
+#       probes:
+#         enabled: true
+
+# Handbook §1.18: log level guide
+logging:
+  level:
+    root: INFO
+    com.leadsgen.accounting: INFO
