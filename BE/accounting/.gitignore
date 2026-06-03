@@ -35,3 +35,6 @@ build/
 ### Env / secrets (Handbook §0.3: KHÔNG commit .env) ###
 .env*
 !.env.example
+
+### App logs (logback file appender) ###
+logs/

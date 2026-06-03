@@ -14,11 +14,11 @@ import org.testcontainers.utility.DockerImageName;
  * <p>Yêu cầu Docker chạy trên máy/CI.
  */
 @TestConfiguration(proxyBeanMethods = false)
-class TestcontainersConfiguration {
+public class TestcontainersConfiguration {
 
   @Bean
   @ServiceConnection
-  MySQLContainer<?> mysqlContainer() {
+  public MySQLContainer<?> mysqlContainer() {
     return new MySQLContainer<>(DockerImageName.parse("mysql:8.0"));
   }
 

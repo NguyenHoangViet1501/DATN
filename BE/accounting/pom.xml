@@ -28,6 +28,7 @@
 		<logstash-encoder.version>8.0</logstash-encoder.version>
 		<shedlock.version>5.16.0</shedlock.version>
 		<archunit.version>1.3.0</archunit.version>
+		<commons-csv.version>1.12.0</commons-csv.version>
 		<!-- Tooling versions (Handbook §1.3) -->
 		<spotless.version>2.43.0</spotless.version>
 		<checkstyle.plugin.version>3.6.0</checkstyle.plugin.version>
@@ -129,6 +130,13 @@
 			<groupId>org.mapstruct</groupId>
 			<artifactId>mapstruct</artifactId>
 			<version>${mapstruct.version}</version>
+		</dependency>
+
+		<!-- Apache Commons CSV: parse file giá bán (header 4 tầng, merged cell, "Na") §import -->
+		<dependency>
+			<groupId>org.apache.commons</groupId>
+			<artifactId>commons-csv</artifactId>
+			<version>${commons-csv.version}</version>
 		</dependency>
 
 		<!-- DB driver -->
@@ -285,6 +293,7 @@
 				<configuration>
 					<effort>Max</effort>
 					<threshold>Low</threshold>
+					<excludeFilterFile>config/spotbugs/spotbugs-exclude.xml</excludeFilterFile>
 					<plugins>
 						<plugin>
 							<groupId>com.h3xstream.findsecbugs</groupId>

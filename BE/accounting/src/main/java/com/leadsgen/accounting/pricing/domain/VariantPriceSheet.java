@@ -1,0 +1,74 @@
+package com.leadsgen.accounting.pricing.domain;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import jakarta.persistence.Version;
+import java.math.BigDecimal;
+import java.time.Instant;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.EqualsAndHashCode;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
+import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.UpdateTimestamp;
+
+/**
+ * Header giá bán 1-1 với 1 variant: point, markup, tax, shipping group + audit nguồn import. Loose
+ * ref tới product_variants.id / locations.id (không FK).
+ */
+@Entity
+@Table(name = "variant_price_sheets")
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
+@EqualsAndHashCode(of = "id")
+public class VariantPriceSheet {
+
+  @Id
+  @GeneratedValue(strategy = GenerationType.IDENTITY)
+  private Long id;
+
+  @Column(name = "variant_id", nullable = false, length = 64)
+  private String variantId;
+
+  @Column(name = "location_id", length = 64)
+  private String locationId;
+
+  @Column(name = "product_shortcode", nullable = false, length = 64)
+  private String productShortcode;
+
+  @Column(precision = 8, scale = 4)
+  private BigDecimal point;
+
+  @Column(name = "markup_rate", precision = 8, scale = 4)
+  private BigDecimal markupRate;
+
+  @Column(length = 64)
+  private String tax;
+
+  @Column(name = "shipping_group", length = 32)
+  private String shippingGroup;
+
+  @Column(name = "source_file", length = 255)
+  private String sourceFile;
+
+  @Builder.Default
+  @Column(nullable = false)
+  private boolean active = true;
+
+  @Version private Long version;
+
+  @CreationTimestamp
+  @Column(updatable = false)
+  private Instant createdAt;
+
+  @UpdateTimestamp private Instant updatedAt;
+}

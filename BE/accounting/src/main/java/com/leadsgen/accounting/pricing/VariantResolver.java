@@ -1,0 +1,237 @@
+package com.leadsgen.accounting.pricing;
+
+import com.leadsgen.accounting.pricing.parse.ParsedPriceRow;
+import com.leadsgen.accounting.product.ProductRepository;
+import com.leadsgen.accounting.product.ProductVariantRepository;
+import com.leadsgen.accounting.product.domain.Product;
+import com.leadsgen.accounting.product.domain.ProductVariant;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Component;
+
+/**
+ * Map 1 dòng giá → các product_variant trong tập location của tag (1 file phủ cả location chính lẫn
+ * location Label). 3 nhánh khi resolve 1 (shortcode, size):
+ *
+ * <ol>
+ *   <li><b>Đã có variant</b> → gán giá (All color = mọi màu; màu cụ thể = đúng màu).
+ *   <li><b>Shortcode đã có nhưng THIẾU size/màu</b> → tạo bù: copy màu + sku từ size đầy đủ nhất
+ *       (nhiều màu nhất) của shortcode đó tại location, đổi phần size trong sku.
+ *   <li><b>Shortcode CHƯA có gì</b> → tạo product mới + 1 variant (màu cụ thể, hoặc màu trống nếu
+ *       "All color") dưới location primary.
+ * </ol>
+ *
+ * Mọi mục tạo mới đều ghi {@code reason} (flag) để sau cảnh báo người nhập.
+ */
+@Component
+@RequiredArgsConstructor
+public class VariantResolver {
+
+  private static final Logger log = LoggerFactory.getLogger(VariantResolver.class);
+  private static final int ID_MAX = 64;
+
+  private final ProductRepository productRepository;
+  private final ProductVariantRepository variantRepository;
+
+  /** Resolve toàn bộ size của 1 dòng. */
+  public List<ProductVariant> resolve(
+      ParsedPriceRow row,
+      Collection<String> locationIds,
+      String primaryLocationId,
+      ImportStats stats) {
+    List<ProductVariant> out = new ArrayList<>();
+    for (String size : row.sizeNames()) {
+      out.addAll(resolveSize(row, size, locationIds, primaryLocationId, stats));
+    }
+    return out;
+  }
+
+  private List<ProductVariant> resolveSize(
+      ParsedPriceRow row,
+      String size,
+      Collection<String> locationIds,
+      String primaryLocationId,
+      ImportStats stats) {
+    String shortcode = row.shortcode();
+    List<ProductVariant> matched =
+        row.isAllColor()
+            ? variantRepository.findByProductShortcodeAndSizeNameAndLocationIdIn(
+                shortcode, size, locationIds)
+            : variantRepository.findByProductShortcodeAndSizeNameAndColorNameAndLocationIdIn(
+                shortcode, size, row.color(), locationIds);
+    if (!matched.isEmpty()) {
+      return matched;
+    }
+
+    // Chưa có variant cho (shortcode, size[, màu]) — xem shortcode đã tồn tại ở tag chưa.
+    List<ProductVariant> existing =
+        variantRepository.findByProductShortcodeAndLocationIdIn(shortcode, locationIds);
+    if (!existing.isEmpty()) {
+      return createForMissingSize(row, size, existing, stats);
+    }
+    return List.of(createNoData(row, size, primaryLocationId, stats));
+  }
+
+  // ----- Nhánh 2: shortcode đã có, thiếu size/màu → copy từ size đầy đủ nhất -----
+
+  private List<ProductVariant> createForMissingSize(
+      ParsedPriceRow row, String size, List<ProductVariant> existing, ImportStats stats) {
+    ensureProduct(row, stats, "shortcode chưa có product — tạo mới");
+    List<ProductVariant> created = new ArrayList<>();
+    Map<String, List<ProductVariant>> byLocation =
+        existing.stream().collect(Collectors.groupingBy(ProductVariant::getLocationId));
+    for (Map.Entry<String, List<ProductVariant>> entry : byLocation.entrySet()) {
+      String locationId = entry.getKey();
+      List<ProductVariant> reference = fullestSizeVariants(entry.getValue());
+      String refSize = reference.get(0).getSizeName();
+      String reason = "thêm size '%s' (copy màu từ size '%s')".formatted(size, refSize);
+      if (row.isAllColor()) {
+        Set<String> done = new LinkedHashSet<>();
+        for (ProductVariant ref : reference) {
+          if (done.add(ref.getColorName())) {
+            created.add(
+                copyToSize(row, size, ref.getColorName(), locationId, ref, refSize, reason, stats));
+          }
+        }
+      } else {
+        ProductVariant ref =
+            reference.stream()
+                .filter(v -> row.color().equals(v.getColorName()))
+                .findFirst()
+                .orElse(reference.get(0));
+        created.add(copyToSize(row, size, row.color(), locationId, ref, refSize, reason, stats));
+      }
+    }
+    return created;
+  }
+
+  /** Nhóm variant theo size, trả về nhóm size có nhiều màu nhất (đầy đủ nhất). */
+  private static List<ProductVariant> fullestSizeVariants(List<ProductVariant> variants) {
+    return variants.stream()
+        .collect(Collectors.groupingBy(ProductVariant::getSizeName))
+        .values()
+        .stream()
+        .max(java.util.Comparator.comparingInt(VariantResolver::distinctColorCount))
+        .orElseThrow();
+  }
+
+  private static int distinctColorCount(List<ProductVariant> variants) {
+    return (int) variants.stream().map(ProductVariant::getColorName).distinct().count();
+  }
+
+  private ProductVariant copyToSize(
+      ParsedPriceRow row,
+      String size,
+      String color,
+      String locationId,
+      ProductVariant reference,
+      String refSize,
+      String reason,
+      ImportStats stats) {
+    String sku = swapSizeInSku(reference.getSku(), refSize, size);
+    return persistVariant(
+        row.shortcode(), size, color, locationId, sku, row.rowNumber(), reason, stats);
+  }
+
+  // ----- Nhánh 3: shortcode chưa có gì → tạo product + 1 variant -----
+
+  private ProductVariant createNoData(
+      ParsedPriceRow row, String size, String locationId, ImportStats stats) {
+    ensureProduct(row, stats, "shortcode chưa có dữ liệu — tạo product mới");
+    String color = row.isAllColor() ? null : row.color();
+    String reason =
+        row.isAllColor()
+            ? "shortcode chưa có dữ liệu — tạo variant màu trống (All color), cần review"
+            : "shortcode chưa có dữ liệu — tạo variant mới, cần review";
+    return persistVariant(
+        row.shortcode(),
+        size,
+        color,
+        locationId,
+        buildSku(row.shortcode(), color, size),
+        row.rowNumber(),
+        reason,
+        stats);
+  }
+
+  // ----- Chung -----
+
+  private ProductVariant persistVariant(
+      String shortcode,
+      String size,
+      String color,
+      String locationId,
+      String sku,
+      int rowNumber,
+      String reason,
+      ImportStats stats) {
+    ProductVariant variant =
+        ProductVariant.builder()
+            .id(newVariantId())
+            .productShortcode(shortcode)
+            .locationId(locationId)
+            .sku(sku)
+            .sizeName(size)
+            .colorName(color)
+            .active(true)
+            .build();
+    variantRepository.save(variant);
+    stats.addCreatedVariant(
+        shortcode, size, color, locationId, sku, variant.getId(), rowNumber, reason);
+    log.info(
+        "Tạo variant {} (shortcode={} size={} color={} location={}): {}",
+        variant.getId(),
+        shortcode,
+        size,
+        color,
+        locationId,
+        reason);
+    return variant;
+  }
+
+  private void ensureProduct(ParsedPriceRow row, ImportStats stats, String reason) {
+    if (!productRepository.findByShortcode(row.shortcode()).isEmpty()) {
+      return;
+    }
+    Product product =
+        Product.builder()
+            .shortcode(row.shortcode())
+            .name(
+                row.product() != null && !row.product().isEmpty() ? row.product() : row.shortcode())
+            .category(row.category())
+            .active(true)
+            .build();
+    productRepository.save(product);
+    stats.addCreatedProduct(row.shortcode(), product.getName(), reason);
+    log.info("Tạo product shortcode={} name={}", row.shortcode(), product.getName());
+  }
+
+  private static String newVariantId() {
+    String id = "GEN-" + UUID.randomUUID().toString().replace("-", "");
+    return id.length() > ID_MAX ? id.substring(0, ID_MAX) : id;
+  }
+
+  /** Đổi phần size cuối sku: "USTNL3600-Black-L" + (L→XS) → "USTNL3600-Black-XS". */
+  static String swapSizeInSku(String refSku, String refSize, String newSize) {
+    String suffix = "-" + refSize;
+    String base =
+        refSku.endsWith(suffix) ? refSku.substring(0, refSku.length() - suffix.length()) : refSku;
+    String sku = base + "-" + newSize.replace(" ", "");
+    return sku.length() > ID_MAX ? sku.substring(0, ID_MAX) : sku;
+  }
+
+  static String buildSku(String shortcode, String color, String size) {
+    String colorPart = (color == null || color.isBlank()) ? "ALL" : color.replace(" ", "");
+    String raw = shortcode + "-" + colorPart + "-" + size.replace(" ", "");
+    return raw.length() > ID_MAX ? raw.substring(0, ID_MAX) : raw;
+  }
+}

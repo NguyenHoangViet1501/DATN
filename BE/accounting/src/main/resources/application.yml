@@ -7,6 +7,12 @@ spring:
   config:
     import: "optional:file:.env[.properties]"
 
+  # Upload file giá bán (CSV/xlsx export). Nới giới hạn cho file vài MB.
+  servlet:
+    multipart:
+      max-file-size: 25MB
+      max-request-size: 25MB
+
   # Redis CHƯA dùng (§1.14 để sau). Dependency redis vẫn trong classpath nên Spring tự
   # autoconfig + actuator ping health → WARN "Unable to connect to Redis". Tắt autoconfig
   # để app khỏi cố kết nối. KHI DÙNG REDIS: xoá 2 dòng exclude này + bỏ comment spring.data.redis.
@@ -31,7 +37,7 @@ spring:
   datasource:
     # createDatabaseIfNotExist=true: MySQL tự tạo schema nếu chưa có (tiện local dev).
     # Prod: nếu DB đã tồn tại thì cờ này là no-op; user app prod thường không có quyền CREATE DATABASE.
-    url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:accounting}?createDatabaseIfNotExist=true&useSSL=false&serverTimezone=UTC&characterEncoding=UTF-8
+    url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:accounting}?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC&characterEncoding=UTF-8
     # Credentials lấy từ .env (hoặc env var thật ở prod/staging) — KHÔNG để trong yml (§0.3)
     username: ${DB_USER}
     password: ${DB_PASSWORD}
