@@ -1,0 +1,40 @@
+package com.leadsgen.accounting.shared.error;
+
+import org.springframework.http.HttpStatus;
+
+/**
+ * Mã lỗi nghiệp vụ — mỗi lỗi có code ổn định (client switch theo code, không phụ thuộc message) +
+ * HTTP status + message mặc định (§1.16/§1.17). KHÔNG ném message trần; luôn gắn ErrorCode.
+ */
+public enum ErrorCode {
+  // Chung
+  SUCCESS(HttpStatus.OK, "Thành công"),
+  VALIDATION_ERROR(HttpStatus.BAD_REQUEST, "Dữ liệu không hợp lệ"),
+  RESOURCE_NOT_FOUND(HttpStatus.NOT_FOUND, "Không tìm thấy tài nguyên"),
+  INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "Lỗi hệ thống"),
+
+  // Pricing / import giá bán
+  PRICE_IMPORT_FAILED(HttpStatus.UNPROCESSABLE_ENTITY, "Import giá bán thất bại"),
+  PRICE_IMPORT_JOB_NOT_FOUND(HttpStatus.NOT_FOUND, "Không tìm thấy job import"),
+
+  // Auth
+  EMAIL_ALREADY_EXISTS(HttpStatus.CONFLICT, "Email đã được đăng ký"),
+  INVALID_CREDENTIALS(HttpStatus.UNAUTHORIZED, "Email hoặc mật khẩu không đúng"),
+  USER_NOT_FOUND(HttpStatus.NOT_FOUND, "Không tìm thấy người dùng");
+
+  private final HttpStatus httpStatus;
+  private final String defaultMessage;
+
+  ErrorCode(HttpStatus httpStatus, String defaultMessage) {
+    this.httpStatus = httpStatus;
+    this.defaultMessage = defaultMessage;
+  }
+
+  public HttpStatus httpStatus() {
+    return httpStatus;
+  }
+
+  public String defaultMessage() {
+    return defaultMessage;
+  }
+}

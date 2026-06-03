@@ -60,6 +60,12 @@
 			<artifactId>spring-boot-starter-validation</artifactId>
 		</dependency>
 
+		<!-- BCrypt hash mật khẩu (chỉ crypto, KHÔNG kèm servlet security filter — chưa cần auth/JWT) -->
+		<dependency>
+			<groupId>org.springframework.security</groupId>
+			<artifactId>spring-security-crypto</artifactId>
+		</dependency>
+
 		<!-- Cache: Redis (distributed, Redis Streams) + Caffeine (in-memory) §1.14 -->
 		<dependency>
 			<groupId>org.springframework.boot</groupId>

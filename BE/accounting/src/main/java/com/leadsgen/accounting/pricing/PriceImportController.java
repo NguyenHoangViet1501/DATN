@@ -2,6 +2,7 @@ package com.leadsgen.accounting.pricing;
 
 import com.leadsgen.accounting.pricing.domain.PriceImportJob;
 import com.leadsgen.accounting.pricing.dto.PriceImportJobResponse;
+import com.leadsgen.accounting.shared.web.ApiResponse;
 import java.io.IOException;
 import java.net.URI;
 import java.util.UUID;
@@ -29,19 +30,22 @@ public class PriceImportController {
   private final PriceImportJobService jobService;
 
   @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-  public ResponseEntity<PriceImportJobResponse> submit(@RequestParam("file") MultipartFile file)
-      throws IOException {
+  public ResponseEntity<ApiResponse<PriceImportJobResponse>> submit(
+      @RequestParam("file") MultipartFile file) throws IOException {
     PriceImportJob job = jobService.submit(file.getBytes(), file.getOriginalFilename());
     URI statusUri =
         ServletUriComponentsBuilder.fromCurrentRequest()
             .path("/{id}")
             .buildAndExpand(job.getId())
             .toUri();
-    return ResponseEntity.accepted().location(statusUri).body(PriceImportJobResponse.from(job));
+    return ResponseEntity.accepted()
+        .location(statusUri)
+        .body(ApiResponse.ok(PriceImportJobResponse.from(job)));
   }
 
   @GetMapping("/{jobId}")
-  public PriceImportJobResponse status(@PathVariable UUID jobId) {
-    return PriceImportJobResponse.from(jobService.get(jobId), jobService.details(jobId));
+  public ApiResponse<PriceImportJobResponse> status(@PathVariable UUID jobId) {
+    return ApiResponse.ok(
+        PriceImportJobResponse.from(jobService.get(jobId), jobService.details(jobId)));
   }
 }

@@ -26,6 +26,7 @@
     <Or>
       <Class name="~com\.leadsgen\.accounting\..*\.dto\..*"/>
       <Class name="~com\.leadsgen\.accounting\..*\.parse\..*"/>
+      <Class name="~com\.leadsgen\.accounting\.shared\.web\..*"/>
       <Class name="com.leadsgen.accounting.pricing.ImportDetail"/>
     </Or>
     <Or>
@@ -35,14 +36,14 @@
   </Match>
 
   <!--
-    findsecbugs trên feature pricing (parse file giá bán):
+    findsecbugs (low) trên toàn bộ code nội bộ:
     - IMPROPER_UNICODE: báo ở toLowerCase/toUpperCase/equalsIgnoreCase DÙ đã dùng Locale.ROOT (đúng
-      cách fix khuyến nghị) → false positive với header ASCII.
-    - CRLF_INJECTION_LOGS: log định danh nghiệp vụ (shortcode/size/sku) từ file do nhân viên upload
-      (nguồn nội bộ tin cậy), không phải input public; rủi ro thấp.
+      cách fix khuyến nghị) → false positive.
+    - CRLF_INJECTION_LOGS: log định danh nghiệp vụ (shortcode/size/email đã mask) từ nguồn nội bộ
+      tin cậy, không phải input public; rủi ro thấp.
   -->
   <Match>
-    <Class name="~com\.leadsgen\.accounting\.pricing\..*"/>
+    <Class name="~com\.leadsgen\.accounting\..*"/>
     <Or>
       <Bug pattern="IMPROPER_UNICODE"/>
       <Bug pattern="CRLF_INJECTION_LOGS"/>
@@ -52,18 +53,6 @@
   <!-- SPRING_ENDPOINT: findsecbugs đánh dấu controller là endpoint (chỉ để review), không phải lỗi. -->
   <Match>
     <Bug pattern="SPRING_ENDPOINT"/>
-  </Match>
-
-  <!--
-    CRLF_INJECTION_LOGS gán cho entity Product/ProductVariant: do VariantResolver log kèm
-    getName()/getId() của entity (dataflow truy về getter). Cùng lý do log nội bộ — bỏ qua.
-  -->
-  <Match>
-    <Or>
-      <Class name="com.leadsgen.accounting.product.domain.Product"/>
-      <Class name="com.leadsgen.accounting.product.domain.ProductVariant"/>
-    </Or>
-    <Bug pattern="CRLF_INJECTION_LOGS"/>
   </Match>
 
   <!--

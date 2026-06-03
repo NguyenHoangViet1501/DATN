@@ -1,9 +1,12 @@
 package com.leadsgen.accounting.pricing.exception;
 
-/** Không tìm thấy job import theo id → 404. */
-public class PriceImportJobNotFoundException extends RuntimeException {
+import com.leadsgen.accounting.shared.error.ErrorCode;
+import com.leadsgen.accounting.shared.exception.BusinessException;
+
+/** Không tìm thấy job import theo id — code PRICE_IMPORT_JOB_NOT_FOUND (404). */
+public class PriceImportJobNotFoundException extends BusinessException {
 
   public PriceImportJobNotFoundException(String message) {
-    super(message);
+    super(ErrorCode.PRICE_IMPORT_JOB_NOT_FOUND, message);
   }
 }
