@@ -10,6 +10,11 @@
   --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+
+  /* Brand BurgerPrints (cam + navy) */
+  --color-brand: #f1592a;
+  --color-brand-dark: #d8431a;
+  --color-brand-navy: #1b2a4a;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -23,4 +28,10 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
+}
+
+/* Ẩn nút xem/xoá mật khẩu mặc định của Edge/IE — dùng nút tự thiết kế (PasswordField). */
+input[type="password"]::-ms-reveal,
+input[type="password"]::-ms-clear {
+  display: none;
 }

@@ -1,0 +1,26 @@
+/** Mục điều hướng sidebar. Có thể là link đơn (href) hoặc nhóm có dropdown (children). */
+export interface NavLeaf {
+  readonly label: string;
+  readonly href: string;
+}
+
+export interface NavItem {
+  readonly label: string;
+  readonly href?: string;
+  readonly children?: readonly NavLeaf[];
+}
+
+export const NAV_ITEMS: readonly NavItem[] = [
+  {
+    label: "Quản lý tài khoản",
+    children: [
+      { label: "Tài khoản", href: "/dashboard/accounts" },
+      { label: "Đổi mật khẩu", href: "/dashboard/accounts/change-password" },
+    ],
+  },
+  { label: "Quản lý xưởng", href: "/dashboard/workshops" },
+  { label: "Quản lý sản phẩm", href: "/dashboard/products" },
+  { label: "Đối soát doanh thu", href: "/dashboard/revenue" },
+  { label: "Đối soát giá vốn", href: "/dashboard/cost" },
+  { label: "Đối soát giá ship (Gori)", href: "/dashboard/shipping" },
+];
