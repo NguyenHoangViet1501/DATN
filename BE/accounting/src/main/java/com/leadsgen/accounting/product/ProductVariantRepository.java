@@ -5,6 +5,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
 
 public interface ProductVariantRepository extends JpaRepository<ProductVariant, String> {
 
@@ -37,4 +38,23 @@ public interface ProductVariantRepository extends JpaRepository<ProductVariant, 
    */
   List<ProductVariant> findByProductShortcodeAndLocationIdIn(
       String shortcode, Collection<String> locationIds);
+
+  /** Mọi variant của 1 tập shortcode (cho trang catalog: lấy 20 product/trang rồi nạp variant). */
+  List<ProductVariant> findByProductShortcodeIn(Collection<String> shortcodes);
+
+  /** Variant của tập shortcode GIỚI HẠN trong tập location (khi lọc theo tag). */
+  List<ProductVariant> findByProductShortcodeInAndLocationIdIn(
+      Collection<String> shortcodes, Collection<String> locationIds);
+
+  /** Mọi variant của 1 shortcode (mọi location/size/màu) — dùng cho expand chi tiết SKU. */
+  List<ProductVariant> findByProductShortcode(String shortcode);
+
+  /** Variant của đúng 1 dòng (shortcode + size + location) — expand ra các màu/SKU của dòng đó. */
+  List<ProductVariant> findByProductShortcodeAndSizeNameAndLocationId(
+      String shortcode, String sizeName, String locationId);
+
+  /** Shortcode có variant ở tập location (lọc theo tag → location của tag đó). */
+  @Query("select distinct v.productShortcode from ProductVariant v where v.locationId in :locationIds")
+  List<String> findDistinctShortcodesByLocationIdIn(
+      @org.springframework.data.repository.query.Param("locationIds") Collection<String> locationIds);
 }

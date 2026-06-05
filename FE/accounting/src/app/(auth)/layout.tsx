@@ -20,7 +20,14 @@ export default function AuthLayout({ children }: { children: ReactNode }) {
     <div className="flex min-h-screen">
       {/* Banner trái (ẩn trên mobile) */}
       <div className="relative hidden w-1/2 lg:block">
-        <Image src="/banner.png" alt="" fill priority className="object-cover" />
+        <Image
+          src="/banner.png"
+          alt=""
+          fill
+          priority
+          sizes="(min-width: 1024px) 50vw, 0px"
+          className="object-cover"
+        />
       </div>
 
       {/* Panel phải: nền xám nhạt #F2F4F7, card trắng nổi bật chứa logo (giữa) + form */}

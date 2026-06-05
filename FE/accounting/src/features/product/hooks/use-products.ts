@@ -1,21 +1,28 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { fetchProducts, importProducts } from "../api/product-api";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { fetchProductCatalog, fetchProductVariants } from "../api/product-api";
 
-/** Handbook §2.8: server state qua TanStack Query (KHÔNG useEffect + useState). */
-export function useProducts(page = 0, size = 20) {
+/** §2.8: catalog product phân trang (20/trang) + tìm kiếm (q) + lọc tag. Giữ data cũ khi đổi trang. */
+export function useProductCatalog(page: number, size = 20, q = "", tag = "") {
   return useQuery({
-    queryKey: ["products", page, size],
-    queryFn: () => fetchProducts({ page, size }),
+    queryKey: ["product-catalog", page, size, q, tag],
+    queryFn: () => fetchProductCatalog(page, size, q, tag),
+    placeholderData: keepPreviousData,
   });
 }
 
-/** Mutation import file CSV/XLSX → invalidate cache product để refetch. */
-export function useImportProducts() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (file: File) => importProducts(file),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["products"] });
-    },
+/** Khoá 1 dòng để expand SKU: (shortcode, size, location). */
+export interface VariantRowKey {
+  shortcode: string;
+  size: string;
+  locationId: string;
+}
+
+/** Chi tiết SKU của đúng 1 dòng — chỉ fetch khi có dòng đang mở (key != null). */
+export function useProductVariants(key: VariantRowKey | null) {
+  return useQuery({
+    queryKey: ["product-variants", key?.shortcode, key?.size, key?.locationId],
+    queryFn: () =>
+      key ? fetchProductVariants(key.shortcode, key.size, key.locationId) : Promise.resolve([]),
+    enabled: key !== null,
   });
 }

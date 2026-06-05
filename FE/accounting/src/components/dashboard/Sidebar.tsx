@@ -26,9 +26,8 @@ export function Sidebar() {
 
       <aside
         className={
-          "fixed z-30 flex h-full w-60 flex-col border-r border-zinc-200 bg-white " +
-          "transition-transform md:static md:translate-x-0 " +
-          (sidebarOpen ? "translate-x-0" : "-translate-x-full")
+          "fixed z-30 flex h-full w-60 flex-col border-r border-zinc-200 bg-white transition-transform " +
+          (sidebarOpen ? "translate-x-0 md:static md:translate-x-0" : "-translate-x-full md:hidden")
         }
       >
         <div className="flex h-16 items-center border-b border-zinc-200 px-5">

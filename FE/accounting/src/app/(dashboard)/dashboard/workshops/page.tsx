@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useLocations } from "@/features/location/hooks/use-locations";
 import type { Location } from "@/features/location/schemas/location-schema";
 
@@ -25,7 +25,18 @@ function groupByTag(locations: Location[]): TagGroup[] {
 
 export default function WorkshopsPage() {
   const { data, isLoading, isError, refetch, isFetching } = useLocations();
-  const groups = useMemo(() => groupByTag(data ?? []), [data]);
+  const [query, setQuery] = useState("");
+
+  // Lọc theo tag HOẶC tên xưởng (không phân biệt hoa thường) rồi gom nhóm.
+  const groups = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const filtered = q
+      ? (data ?? []).filter(
+          (l) => l.tag.toLowerCase().includes(q) || l.name.toLowerCase().includes(q),
+        )
+      : (data ?? []);
+    return groupByTag(filtered);
+  }, [data, query]);
 
   return (
     <div className="flex flex-col gap-4">
@@ -39,6 +50,17 @@ export default function WorkshopsPage() {
         <RefreshButton onClick={() => void refetch()} disabled={isFetching} />
       </div>
 
+      {!isLoading && !isError && (data?.length ?? 0) > 0 ? (
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Tìm theo tag hoặc tên xưởng..."
+          aria-label="Tìm theo tag hoặc tên xưởng"
+          className="w-full max-w-sm rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
+        />
+      ) : null}
+
       {isLoading ? (
         <p className="text-sm text-zinc-500">Đang tải danh sách xưởng...</p>
       ) : isError ? (
@@ -47,7 +69,9 @@ export default function WorkshopsPage() {
           <RefreshButton label="Thử lại" onClick={() => void refetch()} disabled={isFetching} />
         </div>
       ) : groups.length === 0 ? (
-        <p className="text-sm text-zinc-500">Chưa có xưởng nào.</p>
+        <p className="text-sm text-zinc-500">
+          {query.trim() ? `Không tìm thấy xưởng khớp "${query.trim()}".` : "Chưa có xưởng nào."}
+        </p>
       ) : (
         <div className="overflow-x-auto rounded-md border border-zinc-200">
           <table className="w-full border-collapse text-sm">

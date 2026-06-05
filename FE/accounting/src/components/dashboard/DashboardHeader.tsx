@@ -23,8 +23,9 @@ export function DashboardHeader() {
       <div className="flex items-center gap-3">
         <button
           type="button"
-          aria-label="Mở menu"
-          className="rounded-md p-2 text-zinc-600 hover:bg-zinc-100 md:hidden"
+          aria-label="Bật/tắt menu"
+          title="Bật/tắt menu"
+          className="rounded-md p-2 text-zinc-600 hover:bg-zinc-100"
           onClick={toggleSidebar}
         >
           <span aria-hidden className="block h-0.5 w-5 bg-current shadow-[0_6px_0_currentColor,0_-6px_0_currentColor]" />
