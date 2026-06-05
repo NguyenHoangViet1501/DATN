@@ -11,6 +11,9 @@ public interface ProductVariantRepository extends JpaRepository<ProductVariant, 
 
   Optional<ProductVariant> findBySku(String sku);
 
+  /** Khớp UNIQUE(sku, location) — dùng để tạo variant idempotent (re-import không trùng key). */
+  Optional<ProductVariant> findBySkuAndLocationId(String sku, String locationId);
+
   /**
    * Khớp màu cụ thể (shortcode + size + color). shortcode loose/không unique → có thể nhiều row.
    */
@@ -57,4 +60,11 @@ public interface ProductVariantRepository extends JpaRepository<ProductVariant, 
   @Query("select distinct v.productShortcode from ProductVariant v where v.locationId in :locationIds")
   List<String> findDistinctShortcodesByLocationIdIn(
       @org.springframework.data.repository.query.Param("locationIds") Collection<String> locationIds);
+
+  /** Shortcode có variant với sku chứa q (tìm kiếm theo SKU). */
+  @Query(
+      "select distinct v.productShortcode from ProductVariant v"
+          + " where lower(v.sku) like lower(concat('%', :q, '%'))")
+  List<String> findDistinctShortcodesBySkuLike(
+      @org.springframework.data.repository.query.Param("q") String q);
 }

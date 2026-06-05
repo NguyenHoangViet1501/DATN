@@ -1,6 +1,7 @@
 "use client";
 
 import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { ImportPriceSheetDialog } from "@/components/product/ImportPriceSheetDialog";
 import { ProductCatalogTable } from "@/components/product/ProductCatalogTable";
 import {
   useProductCatalog,
@@ -17,6 +18,7 @@ export default function ProductsPage() {
   const [search, setSearch] = useState("");
   const [appliedQ, setAppliedQ] = useState("");
   const [tag, setTag] = useState("");
+  const [importOpen, setImportOpen] = useState(false);
 
   // Debounce ô tìm kiếm 300ms → đổi appliedQ + về trang đầu.
   useEffect(() => {
@@ -66,20 +68,31 @@ export default function ProductsPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      <div>
-        <h1 className="text-xl font-bold text-brand-navy">Danh sách sản phẩm</h1>
-        <p className="mt-1 text-sm text-zinc-500">
-          Giá &amp; shipping theo bảng giá đã import. Bấm 1 sản phẩm để xem SKU chi tiết.
-        </p>
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold text-brand-navy">Danh sách sản phẩm</h1>
+          <p className="mt-1 text-sm text-zinc-500">
+            Giá &amp; shipping theo bảng giá đã import. Bấm 1 sản phẩm để xem SKU chi tiết.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setImportOpen(true)}
+          className="shrink-0 rounded-md bg-brand px-3 py-2 text-sm font-medium text-white hover:bg-brand/90"
+        >
+          + Import bảng giá
+        </button>
       </div>
+
+      <ImportPriceSheetDialog open={importOpen} onClose={() => setImportOpen(false)} />
 
       <div className="flex flex-wrap items-center gap-3">
         <input
           type="search"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="Tìm theo tên sản phẩm hoặc shortcode..."
-          aria-label="Tìm theo tên sản phẩm hoặc shortcode"
+          placeholder="Tìm theo tên, shortcode hoặc SKU..."
+          aria-label="Tìm theo tên sản phẩm, shortcode hoặc SKU"
           className="w-full max-w-sm rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
         />
         <select

@@ -6,6 +6,7 @@ import com.leadsgen.accounting.product.ProductVariantRepository;
 import com.leadsgen.accounting.product.domain.Product;
 import com.leadsgen.accounting.product.domain.ProductVariant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -42,17 +43,35 @@ public class VariantResolver {
   private final ProductRepository productRepository;
   private final ProductVariantRepository variantRepository;
 
-  /** Resolve toàn bộ size của 1 dòng. */
+  /** Resolve toàn bộ size của 1 dòng. Dòng liệt kê nhiều màu ("A,B,C") → tách thành nhiều dòng 1 màu. */
   public List<ProductVariant> resolve(
       ParsedPriceRow row,
       Collection<String> locationIds,
       String primaryLocationId,
       ImportStats stats) {
     List<ProductVariant> out = new ArrayList<>();
-    for (String size : row.sizeNames()) {
-      out.addAll(resolveSize(row, size, locationIds, primaryLocationId, stats));
+    for (ParsedPriceRow r : explodeColors(row)) {
+      for (String size : r.sizeNames()) {
+        out.addAll(resolveSize(r, size, locationIds, primaryLocationId, stats));
+      }
     }
     return out;
+  }
+
+  /**
+   * "All color" hoặc 1 màu → giữ nguyên 1 dòng. Cột Color liệt kê nhiều màu "Ash,Black,..." (vd
+   * Denali) → tách mỗi màu thành 1 dòng để áp giá cho từng màu (tránh lưu cả chuỗi làm color_name).
+   */
+  private static List<ParsedPriceRow> explodeColors(ParsedPriceRow row) {
+    String color = row.color();
+    if (row.isAllColor() || color == null || !color.contains(",")) {
+      return List.of(row);
+    }
+    return Arrays.stream(color.split(","))
+        .map(String::trim)
+        .filter(s -> !s.isEmpty())
+        .map(row::withColor)
+        .toList();
   }
 
   private List<ProductVariant> resolveSize(
@@ -174,6 +193,13 @@ public class VariantResolver {
       int rowNumber,
       String reason,
       ImportStats stats) {
+    // Idempotent: (sku, location) là UNIQUE → đã tồn tại (re-import / màu lặp ở nhiều dòng) thì dùng lại.
+    ProductVariant existing =
+        variantRepository.findBySkuAndLocationId(sku, locationId).orElse(null);
+    if (existing != null) {
+      return existing;
+    }
+    String safeColor = color == null || color.length() <= ID_MAX ? color : color.substring(0, ID_MAX);
     ProductVariant variant =
         ProductVariant.builder()
             .id(newVariantId())
@@ -181,7 +207,7 @@ public class VariantResolver {
             .locationId(locationId)
             .sku(sku)
             .sizeName(size)
-            .colorName(color)
+            .colorName(safeColor)
             .active(true)
             .build();
     variantRepository.save(variant);

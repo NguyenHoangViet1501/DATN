@@ -59,15 +59,6 @@ export function buildPriceColumns(columns: CatalogColumns): PriceColumn[] {
     }),
   );
 
-  columns.sideFees.forEach((k) =>
-    cols.push({
-      key: `side:${k}`,
-      group: "Phí mặt thêm",
-      label: humanize(k),
-      get: (r) => fmt(r.prices.sideFees[k]),
-    }),
-  );
-
   columns.addons.forEach((k) => {
     cols.push({
       key: `addon:${k}:1`,
@@ -82,6 +73,15 @@ export function buildPriceColumns(columns: CatalogColumns): PriceColumn[] {
       get: (r) => pairValue(r.prices.addons[k], "adding"),
     });
   });
+
+  columns.sideFees.forEach((k) =>
+    cols.push({
+      key: `side:${k}`,
+      group: "Phí in thêm mặt",
+      label: humanize(k),
+      get: (r) => fmt(r.prices.sideFees[k]),
+    }),
+  );
 
   columns.shipping.forEach((k) => {
     const [m, z] = splitMethodZone(k);

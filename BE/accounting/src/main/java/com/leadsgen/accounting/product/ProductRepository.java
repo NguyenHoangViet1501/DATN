@@ -14,19 +14,30 @@ public interface ProductRepository extends JpaRepository<Product, String> {
   /** shortcode UNIQUE theo base → trả 0 hoặc 1 dòng. */
   List<Product> findByShortcode(String shortcode);
 
-  /** Tìm theo tên/shortcode (q null = không lọc). Phân trang catalog. */
+  /**
+   * Tìm theo tên / shortcode / SKU (q null = không lọc). skuShortcodes = shortcode có variant khớp
+   * SKU (tính ở service); truyền sentinel khi rỗng để tránh IN (). Phân trang catalog.
+   */
   @Query(
       "select p from Product p where :q is null"
           + " or lower(p.name) like lower(concat('%', :q, '%'))"
-          + " or lower(p.shortcode) like lower(concat('%', :q, '%'))")
-  Page<Product> search(@Param("q") String q, Pageable pageable);
+          + " or lower(p.shortcode) like lower(concat('%', :q, '%'))"
+          + " or p.shortcode in :skuShortcodes")
+  Page<Product> search(
+      @Param("q") String q,
+      @Param("skuShortcodes") Collection<String> skuShortcodes,
+      Pageable pageable);
 
   /** Như search nhưng chỉ trong tập shortcode (lọc theo tag → shortcode có variant ở tag đó). */
   @Query(
       "select p from Product p where p.shortcode in :shortcodes"
           + " and (:q is null"
           + " or lower(p.name) like lower(concat('%', :q, '%'))"
-          + " or lower(p.shortcode) like lower(concat('%', :q, '%')))")
+          + " or lower(p.shortcode) like lower(concat('%', :q, '%'))"
+          + " or p.shortcode in :skuShortcodes)")
   Page<Product> searchInShortcodes(
-      @Param("q") String q, @Param("shortcodes") Collection<String> shortcodes, Pageable pageable);
+      @Param("q") String q,
+      @Param("shortcodes") Collection<String> shortcodes,
+      @Param("skuShortcodes") Collection<String> skuShortcodes,
+      Pageable pageable);
 }

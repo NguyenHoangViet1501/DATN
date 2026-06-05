@@ -55,7 +55,7 @@ class ProductCatalogServiceImplTest {
   void summaryGomTheoSizeLocation_AllColor_kemGia() {
     Product p =
         Product.builder().shortcode("USG5000").name("Gildan 5000").category("Printed Apparel").build();
-    when(productRepository.search(isNull(), any(Pageable.class)))
+    when(productRepository.search(isNull(), anyCollection(), any(Pageable.class)))
         .thenReturn(new PageImpl<>(List.of(p), PageRequest.of(0, 20), 1));
     // 2 màu cùng (shortcode, size S, location loc1) → 1 dòng summary "All color"
     ProductVariant black = variant("v-black", "USG5000", "loc1", "S", "Black");
@@ -90,7 +90,7 @@ class ProductCatalogServiceImplTest {
   @Test
   void productKhongCoVariant_rowsRong() {
     Product p = Product.builder().shortcode("EMPTY").name("Chưa import giá").build();
-    when(productRepository.search(isNull(), any(Pageable.class)))
+    when(productRepository.search(isNull(), anyCollection(), any(Pageable.class)))
         .thenReturn(new PageImpl<>(List.of(p), PageRequest.of(0, 20), 1));
     when(variantRepository.findByProductShortcodeIn(anyCollection())).thenReturn(List.of());
 

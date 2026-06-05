@@ -56,6 +56,49 @@ class PriceSheetParserTest {
   }
 
   @Test
+  void updateRỗngGiữNguyênZoneCũ() {
+    // Khối "Standard Update" có cột US State RỖNG (không liệt kê mã) → KHÔNG đè zone cũ (AA,AE).
+    // Nhưng giá ship vẫn lấy bản Update (6.99 thay 5.99). Tránh "update mà mất zone → chết".
+    String csv =
+        String.join(
+            "\n",
+            ",,,,,,Shipping service,,,",
+            ",,,,,,Standard,,Standard Update,",
+            "Category,Product,Size name,Color,Shortcode,Location,\"US State (AA, AE)\",,US State,",
+            ",,,,,,1st,Adding,1st,Adding",
+            "Cat,Prod,S,All color,USTEST,Matterhorn,5.99,1.5,6.99,1.5");
+    ParsedPriceSheet sheet = parser.parseSheet(new StringReader(csv));
+
+    // Zone giữ nguyên 2 mã cũ (không bị Update rỗng xoá trắng).
+    var usState =
+        sheet.zones().stream()
+            .filter(z -> z.zoneKey().equals(ShippingZones.US_STATE))
+            .findFirst()
+            .orElseThrow();
+    assertThat(usState.members()).containsExactlyInAnyOrder("AA", "AE");
+
+    // Giá ship vẫn lấy bản Update (phải-nhất thắng).
+    ParsedPriceRow row = sheet.rows().get(0);
+    var ship =
+        row.shippingPrices().stream()
+            .filter(s -> s.method() == ShippingMethod.STANDARD && s.zone().equals(ShippingZones.US_STATE))
+            .findFirst()
+            .orElseThrow();
+    assertThat(ship.firstAmount()).isEqualByComparingTo("6.99");
+  }
+
+  @Test
+  void methodOf_bỏHậuTốUpdate() {
+    // Khối "… Update" (Denali) phải gộp về method gốc để giá ship mới override giá cũ.
+    assertThat(PriceSheetParser.methodOf("Standard")).isEqualTo(ShippingMethod.STANDARD);
+    assertThat(PriceSheetParser.methodOf("Standard Update")).isEqualTo(ShippingMethod.STANDARD);
+    assertThat(PriceSheetParser.methodOf("Priority Express Update"))
+        .isEqualTo(ShippingMethod.PRIORITY_EXPRESS);
+    assertThat(PriceSheetParser.methodOf("Economy")).isEqualTo(ShippingMethod.ECONOMY);
+    assertThat(PriceSheetParser.methodOf("Shipping Group")).isNull();
+  }
+
+  @Test
   void parsesDynamicSideFeeColumns() {
     List<ParsedPriceRow> rows = parse(PricingFixtures.sierraCsv());
     assertThat(rows).hasSize(1);

@@ -239,6 +239,7 @@ public class PriceImportServiceImpl implements PriceImportService {
     sheet.setProductShortcode(variant.getProductShortcode());
     sheet.setPoint(scale4(row.point()));
     sheet.setMarkupRate(scale4(row.markupRate()));
+    // Tax / Shipping Group: parser bỏ qua (không quan tâm) → luôn null; clear trên cả re-import.
     sheet.setTax(row.tax());
     sheet.setShippingGroup(row.shippingGroup());
     sheet.setSourceFile(sourceFile);

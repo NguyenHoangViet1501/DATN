@@ -31,4 +31,24 @@ public record ParsedPriceRow(
   public boolean isAllColor() {
     return color != null && color.trim().equalsIgnoreCase("All color");
   }
+
+  /** Bản sao đổi color — dùng khi 1 dòng liệt kê nhiều màu "A,B,C" → tách thành nhiều dòng 1 màu. */
+  public ParsedPriceRow withColor(String newColor) {
+    return new ParsedPriceRow(
+        rowNumber,
+        category,
+        product,
+        sizeNames,
+        newColor,
+        shortcode,
+        locationLabel,
+        point,
+        markupRate,
+        tax,
+        shippingGroup,
+        tierPrices,
+        sideFees,
+        addons,
+        shippingPrices);
+  }
 }

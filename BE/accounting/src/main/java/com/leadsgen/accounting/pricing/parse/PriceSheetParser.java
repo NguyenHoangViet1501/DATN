@@ -126,17 +126,14 @@ public class PriceSheetParser {
           case "location" -> Kind.LOCATION;
           case "point" -> Kind.POINT;
           case "markup rate" -> Kind.MARKUP;
-          case "tax" -> Kind.TAX;
           default -> null;
         };
     if (k != null) {
       return ColumnDef.of(i, k);
     }
-    if (cl.startsWith("note")) {
+    // Tax / Note / Shipping Group nằm sau các cột shipping → KHÔNG quan tâm, bỏ qua hết.
+    if (cl.startsWith("note") || cl.equals("tax") || "Shipping Group".equalsIgnoreCase(s)) {
       return ColumnDef.of(i, Kind.IGNORE);
-    }
-    if ("Shipping Group".equalsIgnoreCase(s) && cl.isEmpty()) {
-      return ColumnDef.of(i, Kind.SHIPPING_GROUP);
     }
     return null;
   }
@@ -167,7 +164,9 @@ public class PriceSheetParser {
       ZoneParse z = parseZone(cFill);
       if (m != null && z != null) {
         if (z.def() != null && !z.def().members().isEmpty()) {
-          zoneDefs.putIfAbsent(z.zoneKey(), z.def());
+          // put (đè) chứ không putIfAbsent: khối "… Update" ở bên phải → membership mới nhất thắng,
+          // nhất quán với giá ship (Denali Update = 8 mã thay cho 11 mã gốc).
+          zoneDefs.put(z.zoneKey(), z.def());
         }
         return ColumnDef.shipping(i, m, z.zoneKey(), "adding".equalsIgnoreCase(clean(s2)));
       }
@@ -285,8 +284,14 @@ public class PriceSheetParser {
     };
   }
 
-  private static ShippingMethod methodOf(String sub) {
-    return switch (clean(sub).toLowerCase(Locale.ROOT)) {
+  /**
+   * Map tên sub → ShippingMethod. Bỏ hậu tố " Update" (vd "Standard Update") để khối giá ship mới
+   * gộp chung method với khối gốc; vì khối Update nằm bên phải, setPair giữ giá trị phải-nhất →
+   * giá ship mới nhất override giá cũ (tương tự cách Matterhorn để version trong tên cột zone).
+   */
+  static ShippingMethod methodOf(String sub) {
+    String s = clean(sub).toLowerCase(Locale.ROOT).replaceAll("\\s*update\\s*$", "").trim();
+    return switch (s) {
       case "economy" -> ShippingMethod.ECONOMY;
       case "standard" -> ShippingMethod.STANDARD;
       case "express" -> ShippingMethod.EXPRESS;
