@@ -72,7 +72,7 @@ CREATE TABLE variant_shipping_prices (
     id            BIGINT        NOT NULL AUTO_INCREMENT,
     variant_id    VARCHAR(64)   CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     method        VARCHAR(24)   NOT NULL COMMENT 'ECONOMY|STANDARD|EXPRESS|PRIORITY_EXPRESS',
-    zone          VARCHAR(16)   NOT NULL COMMENT 'US|US_STATE|WW',
+    zone          VARCHAR(64)   NOT NULL COMMENT 'zone key động theo file: US|US_STATE|WW|C_<codes> (nhóm country)',
     first_amount  DECIMAL(12,2) NULL,
     adding_amount DECIMAL(12,2) NULL,
     version       BIGINT        NOT NULL DEFAULT 0,

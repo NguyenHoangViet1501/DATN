@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.leadsgen.accounting.pricing.PricingFixtures;
 import com.leadsgen.accounting.pricing.domain.AddonType;
 import com.leadsgen.accounting.pricing.domain.ShippingMethod;
-import com.leadsgen.accounting.pricing.domain.ShippingZone;
+import com.leadsgen.accounting.pricing.domain.ShippingZones;
 import com.leadsgen.accounting.pricing.domain.TierCode;
 import java.io.StringReader;
 import java.util.List;
@@ -46,12 +46,13 @@ class PriceSheetParserTest {
     assertThat(addon(r, AddonType.PROACTIVE_TRACKING).firstAmount()).isEqualByComparingTo("0.5");
 
     // shipping: Economy US 5.99/1.5 (cột Adding trống tên cột vẫn parse đúng), US_STATE 8.99, WW Na
-    ShippingValue economyUs = shipping(r, ShippingMethod.ECONOMY, ShippingZone.US);
+    ShippingValue economyUs = shipping(r, ShippingMethod.ECONOMY, ShippingZones.US);
     assertThat(economyUs.firstAmount()).isEqualByComparingTo("5.99");
     assertThat(economyUs.addingAmount()).isEqualByComparingTo("1.5");
-    assertThat(shipping(r, ShippingMethod.ECONOMY, ShippingZone.US_STATE).firstAmount())
+    assertThat(shipping(r, ShippingMethod.ECONOMY, ShippingZones.US_STATE).firstAmount())
         .isEqualByComparingTo("8.99");
-    assertThat(r.shippingPrices().stream().noneMatch(s -> s.zone() == ShippingZone.WW)).isTrue();
+    assertThat(r.shippingPrices().stream().noneMatch(s -> s.zone().equals(ShippingZones.WW)))
+        .isTrue();
   }
 
   @Test
@@ -68,9 +69,9 @@ class PriceSheetParserTest {
     return r.addons().stream().filter(a -> a.type() == type).findFirst().orElseThrow();
   }
 
-  private static ShippingValue shipping(ParsedPriceRow r, ShippingMethod m, ShippingZone z) {
+  private static ShippingValue shipping(ParsedPriceRow r, ShippingMethod m, String zoneKey) {
     return r.shippingPrices().stream()
-        .filter(s -> s.method() == m && s.zone() == z)
+        .filter(s -> s.method() == m && s.zone().equals(zoneKey))
         .findFirst()
         .orElseThrow();
   }

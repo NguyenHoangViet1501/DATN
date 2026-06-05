@@ -1,0 +1,12 @@
+package com.leadsgen.accounting.location.dto;
+
+import com.leadsgen.accounting.location.domain.Location;
+
+/** Thông tin location/xưởng trả ra cho FE (id, name, info, tag). Wire JSON snake_case. */
+public record LocationResponse(String id, String name, String info, String tag) {
+
+  public static LocationResponse from(Location location) {
+    return new LocationResponse(
+        location.getId(), location.getName(), location.getInfo(), location.getTag());
+  }
+}

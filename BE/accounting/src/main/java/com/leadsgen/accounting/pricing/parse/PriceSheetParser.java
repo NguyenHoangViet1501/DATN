@@ -2,8 +2,9 @@ package com.leadsgen.accounting.pricing.parse;
 
 import com.leadsgen.accounting.pricing.domain.AddonType;
 import com.leadsgen.accounting.pricing.domain.ShippingMethod;
-import com.leadsgen.accounting.pricing.domain.ShippingZone;
+import com.leadsgen.accounting.pricing.domain.ShippingZones;
 import com.leadsgen.accounting.pricing.domain.TierCode;
+import com.leadsgen.accounting.pricing.domain.ZoneKind;
 import com.leadsgen.accounting.pricing.exception.PriceImportException;
 import java.io.IOException;
 import java.io.Reader;
@@ -14,6 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Pattern;
 import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVParser;
 import org.apache.commons.csv.CSVRecord;
@@ -34,8 +36,13 @@ public class PriceSheetParser {
   private static final int HEADER_ROWS = 4;
   private static final String NA = "na";
 
-  /** Đọc toàn bộ dòng giá từ reader. Không đóng reader (do caller mở/đóng). */
+  /** Đọc dòng giá (back-compat); zone defs bỏ qua. */
   public List<ParsedPriceRow> parse(Reader reader) {
+    return parseSheet(reader).rows();
+  }
+
+  /** Đọc toàn bộ dòng giá + định nghĩa zone (từ header). Không đóng reader (do caller mở/đóng). */
+  public ParsedPriceSheet parseSheet(Reader reader) {
     List<String[]> rows = readAll(reader);
     if (rows.size() <= HEADER_ROWS) {
       throw new PriceImportException("File giá bán thiếu dữ liệu (cần > 4 dòng header).");
@@ -46,7 +53,8 @@ public class PriceSheetParser {
     String[] colFill = ffill(colName); // zone ship chỉ ghi ở cột "1st", cột "Adding" trống → fill
     String[] sub2 = rows.get(3);
     int width = maxWidth(group, sub, colName, colFill, sub2);
-    List<ColumnDef> columns = buildColumns(group, sub, colName, colFill, sub2, width);
+    Map<String, ZoneDef> zoneDefs = new LinkedHashMap<>();
+    List<ColumnDef> columns = buildColumns(group, sub, colName, colFill, sub2, width, zoneDefs);
 
     List<ParsedPriceRow> result = new ArrayList<>();
     for (int i = HEADER_ROWS; i < rows.size(); i++) {
@@ -55,7 +63,7 @@ public class PriceSheetParser {
         result.add(row);
       }
     }
-    return result;
+    return new ParsedPriceSheet(result, new ArrayList<>(zoneDefs.values()));
   }
 
   private List<String[]> readAll(Reader reader) {
@@ -74,10 +82,24 @@ public class PriceSheetParser {
   // ----- Header → column definitions -----
 
   private List<ColumnDef> buildColumns(
-      String[] group, String[] sub, String[] colName, String[] colFill, String[] sub2, int width) {
+      String[] group,
+      String[] sub,
+      String[] colName,
+      String[] colFill,
+      String[] sub2,
+      int width,
+      Map<String, ZoneDef> zoneDefs) {
     List<ColumnDef> defs = new ArrayList<>(width);
     for (int i = 0; i < width; i++) {
-      defs.add(classify(i, at(group, i), at(sub, i), at(colName, i), at(colFill, i), at(sub2, i)));
+      defs.add(
+          classify(
+              i,
+              at(group, i),
+              at(sub, i),
+              at(colName, i),
+              at(colFill, i),
+              at(sub2, i),
+              zoneDefs));
     }
     return defs;
   }
@@ -86,9 +108,10 @@ public class PriceSheetParser {
    * @param c tên cột thô (cho meta/tier/side/addon).
    * @param cFill tên cột đã forward-fill (chỉ cho zone shipping vì cột "Adding" để trống).
    */
-  private ColumnDef classify(int i, String g, String s, String c, String cFill, String s2) {
+  private ColumnDef classify(
+      int i, String g, String s, String c, String cFill, String s2, Map<String, ZoneDef> zoneDefs) {
     ColumnDef meta = classifyMeta(i, s, c);
-    return meta != null ? meta : classifyPricing(i, g, s, c, cFill, s2);
+    return meta != null ? meta : classifyPricing(i, g, s, c, cFill, s2, zoneDefs);
   }
 
   private ColumnDef classifyMeta(int i, String s, String c) {
@@ -118,7 +141,8 @@ public class PriceSheetParser {
     return null;
   }
 
-  private ColumnDef classifyPricing(int i, String g, String s, String c, String cFill, String s2) {
+  private ColumnDef classifyPricing(
+      int i, String g, String s, String c, String cFill, String s2, Map<String, ZoneDef> zoneDefs) {
     boolean shipping = "Shipping service".equalsIgnoreCase(clean(g));
     String sc = clean(s);
     if (!shipping) {
@@ -140,9 +164,12 @@ public class PriceSheetParser {
       }
     } else {
       ShippingMethod m = methodOf(sc);
-      ShippingZone z = zoneOf(cFill);
+      ZoneParse z = parseZone(cFill);
       if (m != null && z != null) {
-        return ColumnDef.shipping(i, m, z, "adding".equalsIgnoreCase(clean(s2)));
+        if (z.def() != null && !z.def().members().isEmpty()) {
+          zoneDefs.putIfAbsent(z.zoneKey(), z.def());
+        }
+        return ColumnDef.shipping(i, m, z.zoneKey(), "adding".equalsIgnoreCase(clean(s2)));
       }
     }
     return ColumnDef.of(i, Kind.IGNORE);
@@ -268,19 +295,93 @@ public class PriceSheetParser {
     };
   }
 
-  private static ShippingZone zoneOf(String colName) {
-    String s = clean(colName).toLowerCase(Locale.ROOT);
-    if (s.startsWith("us state")) {
-      return ShippingZone.US_STATE;
+  private static final Pattern COUNTRY_CODE = Pattern.compile("[A-Za-z]{2}");
+
+  /** Header cột zone → key + (định nghĩa membership nếu là US_STATE/COUNTRY). null = không phải zone. */
+  private static ZoneParse parseZone(String colName) {
+    String txt = clean(colName);
+    if (txt.isEmpty()) {
+      return null;
     }
-    if (s.startsWith("us")) {
-      return ShippingZone.US;
+    String base = stripVersion(txt);
+    String low = base.toLowerCase(Locale.ROOT);
+    if (low.startsWith("us state")) {
+      List<String> members = extractParenCodes(base);
+      return new ZoneParse(
+          ShippingZones.US_STATE,
+          new ZoneDef(ShippingZones.US_STATE, ZoneKind.US_STATE, members));
     }
-    if (s.startsWith("ww")) {
-      return ShippingZone.WW;
+    if (low.startsWith("ww")) {
+      return new ZoneParse(ShippingZones.WW, null);
+    }
+    List<String> tokens = splitCsv(base);
+    if (!tokens.isEmpty()) {
+      if (tokens.stream().allMatch(t -> t.toLowerCase(Locale.ROOT).startsWith("us-"))) {
+        List<String> members =
+            tokens.stream().map(t -> t.substring(3).toUpperCase(Locale.ROOT)).toList();
+        return new ZoneParse(
+            ShippingZones.US_STATE,
+            new ZoneDef(ShippingZones.US_STATE, ZoneKind.US_STATE, members));
+      }
+      if (tokens.size() == 1 && tokens.get(0).equalsIgnoreCase(ShippingZones.US)) {
+        return new ZoneParse(ShippingZones.US, null);
+      }
+      if (tokens.stream().allMatch(t -> COUNTRY_CODE.matcher(t).matches())) {
+        List<String> members =
+            tokens.stream().map(t -> t.toUpperCase(Locale.ROOT)).sorted().toList();
+        String key = "C_" + String.join("_", members);
+        return new ZoneParse(key, new ZoneDef(key, ZoneKind.COUNTRY, members));
+      }
+    }
+    if (low.equals("us")) {
+      return new ZoneParse(ShippingZones.US, null);
     }
     return null;
   }
+
+  /** Bỏ hậu tố version: " - Update", " (20.1.26)", " - 20.1.26". Giữ nguyên "(...)" chứa chữ. */
+  private static String stripVersion(String s) {
+    String r = s;
+    r = r.replaceAll("(?i)\\s*-\\s*update\\s*$", "");
+    r = r.replaceAll("\\s*\\([\\d.\\s]+\\)\\s*$", "");
+    r = r.replaceAll("\\s*-\\s*[\\d.]+\\s*$", "");
+    return r.trim();
+  }
+
+  /** Mã trong "(...)" — vd "US State (AA, AE, US-AK)" → [AA, AE, AK]. Bỏ prefix "US-". */
+  private static List<String> extractParenCodes(String base) {
+    List<String> out = new ArrayList<>();
+    int o = base.indexOf('(');
+    int c = o >= 0 ? base.indexOf(')', o + 1) : -1;
+    if (o < 0 || c <= o) {
+      return out;
+    }
+    for (String tok : base.substring(o + 1, c).split(",")) {
+      String t = clean(tok);
+      if (t.toLowerCase(Locale.ROOT).startsWith("us-")) {
+        t = t.substring(3);
+      }
+      t = t.toUpperCase(Locale.ROOT).replaceAll("[^A-Z0-9]", "");
+      if (!t.isEmpty()) {
+        out.add(t);
+      }
+    }
+    return out;
+  }
+
+  private static List<String> splitCsv(String s) {
+    List<String> out = new ArrayList<>();
+    for (String tok : s.split(",")) {
+      String t = clean(tok);
+      if (!t.isEmpty()) {
+        out.add(t);
+      }
+    }
+    return out;
+  }
+
+  /** Kết quả parse 1 header zone: zoneKey (luôn có) + def membership (null nếu US/WW). */
+  private record ZoneParse(String zoneKey, ZoneDef def) {}
 
   // ----- Internal types -----
 
@@ -310,7 +411,7 @@ public class PriceSheetParser {
       AddonType addon,
       boolean adding,
       ShippingMethod method,
-      ShippingZone zone) {
+      String zone) {
 
     static ColumnDef of(int i, Kind k) {
       return new ColumnDef(i, k, null, null, null, false, null, null);
@@ -328,8 +429,8 @@ public class PriceSheetParser {
       return new ColumnDef(i, Kind.ADDON, null, null, a, adding, null, null);
     }
 
-    static ColumnDef shipping(int i, ShippingMethod m, ShippingZone z, boolean adding) {
-      return new ColumnDef(i, Kind.SHIPPING, null, null, null, adding, m, z);
+    static ColumnDef shipping(int i, ShippingMethod m, String zoneKey, boolean adding) {
+      return new ColumnDef(i, Kind.SHIPPING, null, null, null, adding, m, zoneKey);
     }
   }
 
@@ -361,8 +462,8 @@ public class PriceSheetParser {
       setPair(pair, adding, value);
     }
 
-    void putShipping(ShippingMethod m, ShippingZone z, boolean adding, BigDecimal value) {
-      BigDecimal[] pair = shipping.computeIfAbsent(m + "|" + z, k -> new BigDecimal[2]);
+    void putShipping(ShippingMethod m, String zoneKey, boolean adding, BigDecimal value) {
+      BigDecimal[] pair = shipping.computeIfAbsent(m + "|" + zoneKey, k -> new BigDecimal[2]);
       setPair(pair, adding, value);
     }
 
@@ -399,10 +500,8 @@ public class PriceSheetParser {
       shipping.forEach(
           (key, p) -> {
             if (p[0] != null || p[1] != null) {
-              String[] mz = key.split("\\|");
-              shipList.add(
-                  new ShippingValue(
-                      ShippingMethod.valueOf(mz[0]), ShippingZone.valueOf(mz[1]), p[0], p[1]));
+              String[] mz = key.split("\\|", 2);
+              shipList.add(new ShippingValue(ShippingMethod.valueOf(mz[0]), mz[1], p[0], p[1]));
             }
           });
       return new ParsedPriceRow(

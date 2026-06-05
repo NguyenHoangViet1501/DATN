@@ -18,7 +18,10 @@ export const NAV_ITEMS: readonly NavItem[] = [
       { label: "Đổi mật khẩu", href: "/dashboard/accounts/change-password" },
     ],
   },
-  { label: "Quản lý xưởng", href: "/dashboard/workshops" },
+  {
+    label: "Quản lý xưởng",
+    children: [{ label: "Danh sách xưởng", href: "/dashboard/workshops" }],
+  },
   { label: "Quản lý sản phẩm", href: "/dashboard/products" },
   { label: "Đối soát doanh thu", href: "/dashboard/revenue" },
   { label: "Đối soát giá vốn", href: "/dashboard/cost" },

@@ -204,6 +204,7 @@ public class VariantResolver {
     }
     Product product =
         Product.builder()
+            .id(newGeneratedId())
             .shortcode(row.shortcode())
             .name(
                 row.product() != null && !row.product().isEmpty() ? row.product() : row.shortcode())
@@ -216,6 +217,11 @@ public class VariantResolver {
   }
 
   private static String newVariantId() {
+    return newGeneratedId();
+  }
+
+  /** id surrogate cho record tạo lúc import (product/variant chưa có S_ID gốc): prefix 'GEN-'. */
+  private static String newGeneratedId() {
     String id = "GEN-" + UUID.randomUUID().toString().replace("-", "");
     return id.length() > ID_MAX ? id.substring(0, ID_MAX) : id;
   }

@@ -42,9 +42,9 @@ public class VariantShippingPrice {
   @Column(nullable = false, length = 24)
   private ShippingMethod method;
 
-  @Enumerated(EnumType.STRING)
-  @Column(nullable = false, length = 16)
-  private ShippingZone zone;
+  /** Zone key động theo file: US / US_STATE / WW / C_&lt;codes&gt; (nhóm country). */
+  @Column(nullable = false, length = 64)
+  private String zone;
 
   @Column(name = "first_amount", precision = 12, scale = 2)
   private BigDecimal firstAmount;
