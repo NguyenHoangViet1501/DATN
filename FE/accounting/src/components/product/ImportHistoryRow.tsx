@@ -1,6 +1,7 @@
 "use client";
 
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
+import { useLocations } from "@/features/location/hooks/use-locations";
 import { usePriceImportJob } from "@/features/product/hooks/use-price-import";
 import type {
   ImportJob,
@@ -35,6 +36,13 @@ export function ImportHistoryRow({ job }: { job: ImportJob }) {
   // Lazy: chỉ fetch chi tiết khi mở dropdown.
   const detailQuery = usePriceImportJob(open ? job.jobId : null);
   const badge = STATUS_BADGE[job.status];
+
+  // Map location_id → tên xưởng (master data, cache 5p) để hiện tên thay vì id.
+  const locations = useLocations();
+  const locName = useMemo(() => {
+    const byId = new Map((locations.data ?? []).map((l) => [l.id, l.name]));
+    return (id: string | null | undefined): string => (id ? (byId.get(id) ?? id) : "—");
+  }, [locations.data]);
 
   return (
     <div className="rounded-md border border-zinc-200 bg-white">
@@ -81,7 +89,11 @@ export function ImportHistoryRow({ job }: { job: ImportJob }) {
               </button>
             </div>
           ) : (
-            <DetailGroups details={detailQuery.data?.details ?? []} job={job} />
+            <DetailGroups
+              details={detailQuery.data?.details ?? []}
+              job={job}
+              locName={locName}
+            />
           )}
         </div>
       ) : null}
@@ -89,7 +101,15 @@ export function ImportHistoryRow({ job }: { job: ImportJob }) {
   );
 }
 
-function DetailGroups({ details, job }: { details: readonly ImportJobDetail[]; job: ImportJob }) {
+function DetailGroups({
+  details,
+  job,
+  locName,
+}: {
+  details: readonly ImportJobDetail[];
+  job: ImportJob;
+  locName: (id: string | null | undefined) => string;
+}) {
   const products = details.filter((d) => d.type === "CREATED_PRODUCT");
   const variants = details.filter((d) => d.type === "CREATED_VARIANT");
   const skipped = details.filter((d) => d.type === "SKIPPED");
@@ -108,7 +128,8 @@ function DetailGroups({ details, job }: { details: readonly ImportJobDetail[]; j
       <Group title={`Product tạo mới (${products.length})`} show={products.length > 0}>
         {products.map((d) => (
           <li key={d.shortcode} className="py-1 text-zinc-600">
-            <code className="text-xs text-brand">{d.shortcode}</code> — {d.productName ?? ""}
+            <code className="text-xs text-brand">{d.shortcode}</code> — {d.productName ?? ""}{" "}
+            <span className="text-zinc-400">· xưởng: {locName(job.locationId)}</span>
           </li>
         ))}
       </Group>
@@ -116,8 +137,8 @@ function DetailGroups({ details, job }: { details: readonly ImportJobDetail[]; j
         {variants.map((d) => (
           <li key={d.variantId ?? d.sku} className="py-1 text-zinc-600">
             <code className="text-xs text-brand">{d.shortcode}</code> · {d.sizeName ?? "?"} ·{" "}
-            {d.colorName ?? "All color"} · {d.locationId ?? "?"} ·{" "}
-            <span className="font-mono text-xs">{d.sku ?? ""}</span>
+            {d.colorName ?? "All color"} · <span className="text-zinc-500">{locName(d.locationId)}</span>{" "}
+            · <span className="font-mono text-xs">{d.sku ?? ""}</span>
           </li>
         ))}
       </Group>
