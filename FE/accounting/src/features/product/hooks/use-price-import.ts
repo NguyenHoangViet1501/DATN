@@ -1,9 +1,22 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { getPriceImportJob, submitPriceImport } from "../api/price-import-api";
+import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
+import {
+  fetchImportHistory,
+  getPriceImportJob,
+  submitPriceImport,
+} from "../api/price-import-api";
 
 /** Upload file giá bán → trả job PENDING (component lưu jobId rồi poll). */
 export function useSubmitPriceImport() {
   return useMutation({ mutationFn: (file: File) => submitPriceImport(file) });
+}
+
+/** Lịch sử import phân trang (10/trang) + lọc khoảng ngày. Giữ data cũ khi đổi trang. */
+export function useImportHistory(page: number, size: number, from: string, to: string) {
+  return useQuery({
+    queryKey: ["price-import-history", page, size, from, to],
+    queryFn: () => fetchImportHistory(page, size, from, to),
+    placeholderData: keepPreviousData,
+  });
 }
 
 /** Poll trạng thái job: 1.5s/lần khi PENDING/RUNNING, dừng khi SUCCEEDED/FAILED. */

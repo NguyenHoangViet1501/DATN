@@ -65,3 +65,21 @@ export const importJobSchema = z
     details: j.details,
   }));
 export type ImportJob = z.infer<typeof importJobSchema>;
+
+/** Trang lịch sử import (§1.16 list shape): mỗi item là 1 job, KHÔNG kèm details. */
+export const importHistoryPageSchema = z
+  .object({
+    items: z.array(importJobSchema),
+    page: z.number(),
+    size: z.number(),
+    total_elements: z.number(),
+    total_pages: z.number(),
+  })
+  .transform((p) => ({
+    items: p.items,
+    page: p.page,
+    size: p.size,
+    totalElements: p.total_elements,
+    totalPages: p.total_pages,
+  }));
+export type ImportHistoryPage = z.infer<typeof importHistoryPageSchema>;

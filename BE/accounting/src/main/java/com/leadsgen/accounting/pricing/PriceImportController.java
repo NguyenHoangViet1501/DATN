@@ -1,12 +1,15 @@
 package com.leadsgen.accounting.pricing;
 
 import com.leadsgen.accounting.pricing.domain.PriceImportJob;
+import com.leadsgen.accounting.pricing.dto.PriceImportJobPageResponse;
 import com.leadsgen.accounting.pricing.dto.PriceImportJobResponse;
 import com.leadsgen.accounting.shared.web.ApiResponse;
 import java.io.IOException;
 import java.net.URI;
+import java.time.LocalDate;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -27,7 +30,23 @@ import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 @RequiredArgsConstructor
 public class PriceImportController {
 
+  private static final int MAX_SIZE = 100;
+
   private final PriceImportJobService jobService;
+
+  /**
+   * GET /api/v1/price-imports?page=0&size=10&from=2026-06-01&to=2026-06-06 — lịch sử import phân
+   * trang (mới nhất trước), lọc theo ngày (created_at, múi giờ VN). Item KHÔNG kèm details.
+   */
+  @GetMapping
+  public ApiResponse<PriceImportJobPageResponse> list(
+      @RequestParam(defaultValue = "0") int page,
+      @RequestParam(defaultValue = "10") int size,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+    int safeSize = Math.min(Math.max(size, 1), MAX_SIZE);
+    return ApiResponse.ok(jobService.listJobs(Math.max(page, 0), safeSize, from, to));
+  }
 
   @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
   public ResponseEntity<ApiResponse<PriceImportJobResponse>> submit(

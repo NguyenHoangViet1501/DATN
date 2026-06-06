@@ -24,7 +24,10 @@ export const NAV_ITEMS: readonly NavItem[] = [
   },
   {
     label: "Quản lý sản phẩm",
-    children: [{ label: "Danh sách sản phẩm", href: "/dashboard/products" }],
+    children: [
+      { label: "Danh sách sản phẩm", href: "/dashboard/products" },
+      { label: "Lịch sử import", href: "/dashboard/products/import-history" },
+    ],
   },
   { label: "Đối soát doanh thu", href: "/dashboard/revenue" },
   { label: "Đối soát giá vốn", href: "/dashboard/cost" },

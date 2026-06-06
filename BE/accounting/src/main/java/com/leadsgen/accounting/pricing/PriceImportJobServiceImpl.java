@@ -5,13 +5,21 @@ import com.leadsgen.accounting.pricing.domain.PriceImportJob;
 import com.leadsgen.accounting.pricing.domain.PriceImportJobDetail;
 import com.leadsgen.accounting.pricing.domain.PriceImportStatus;
 import com.leadsgen.accounting.pricing.dto.ImportSummaryResponse;
+import com.leadsgen.accounting.pricing.dto.PriceImportJobPageResponse;
+import com.leadsgen.accounting.pricing.dto.PriceImportJobResponse;
 import com.leadsgen.accounting.pricing.exception.PriceImportJobNotFoundException;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,6 +35,9 @@ public class PriceImportJobServiceImpl implements PriceImportJobService {
 
   private static final int MAX_ERROR = 1000;
   private static final int MAX_TEXT = 4000;
+  private static final ZoneId VN_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
+  private static final LocalDate MIN_DATE = LocalDate.of(1970, 1, 1);
+  private static final LocalDate MAX_DATE = LocalDate.of(9999, 12, 31);
 
   private final PriceImportJobRepository jobRepository;
   private final PriceImportJobDetailRepository detailRepository;
@@ -56,6 +67,23 @@ public class PriceImportJobServiceImpl implements PriceImportJobService {
   @Transactional(readOnly = true)
   public List<PriceImportJobDetail> details(UUID id) {
     return detailRepository.findByJobIdOrderById(id);
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public PriceImportJobPageResponse listJobs(int page, int size, LocalDate from, LocalDate to) {
+    Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"));
+    Instant fromInstant = (from == null ? MIN_DATE : from).atStartOfDay(VN_ZONE).toInstant();
+    Instant toExclusive =
+        (to == null ? MAX_DATE : to).plusDays(1).atStartOfDay(VN_ZONE).toInstant();
+    Page<PriceImportJob> result =
+        jobRepository.findByCreatedAtGreaterThanEqualAndCreatedAtLessThan(
+            fromInstant, toExclusive, pageable);
+    List<PriceImportJobResponse> items =
+        result.getContent().stream().map(PriceImportJobResponse::from).toList();
+    return new PriceImportJobPageResponse(
+        items, result.getNumber(), result.getSize(), result.getTotalElements(),
+        result.getTotalPages());
   }
 
   @Override

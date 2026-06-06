@@ -1,6 +1,7 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import {
@@ -120,7 +121,12 @@ function ResultSummary({
   onAgain: () => void;
   onClose: () => void;
 }) {
+  const router = useRouter();
   const skipped = job.details.filter((d) => d.type === "SKIPPED");
+  const viewHistory = () => {
+    onClose();
+    router.push("/dashboard/products/import-history");
+  };
   return (
     <div className="flex flex-col gap-3">
       <div className="rounded-md bg-green-50 p-3 text-sm text-green-700">
@@ -148,6 +154,7 @@ function ResultSummary({
         </details>
       ) : null}
       <div className="flex justify-end gap-2">
+        <SecondaryButton onClick={viewHistory}>Xem lịch sử</SecondaryButton>
         <SecondaryButton onClick={onAgain}>Import file khác</SecondaryButton>
         <Button onClick={onClose}>Xong</Button>
       </div>
