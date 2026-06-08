@@ -32,6 +32,15 @@ public record ParsedPriceRow(
     return color != null && color.trim().equalsIgnoreCase("All color");
   }
 
+  /**
+   * Color "The rest color" → fan-out các màu của (shortcode, size) CHƯA được dòng màu-cụ-thể nào
+   * liệt kê (phần còn lại). Khác "All color" ở chỗ loại trừ các màu đã có giá riêng.
+   */
+  public boolean isRestColor() {
+    String c = color == null ? "" : color.trim();
+    return c.equalsIgnoreCase("The rest color") || c.equalsIgnoreCase("Rest color");
+  }
+
   /** Bản sao đổi color — dùng khi 1 dòng liệt kê nhiều màu "A,B,C" → tách thành nhiều dòng 1 màu. */
   public ParsedPriceRow withColor(String newColor) {
     return new ParsedPriceRow(

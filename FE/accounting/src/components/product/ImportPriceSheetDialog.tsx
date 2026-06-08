@@ -25,10 +25,11 @@ export function ImportPriceSheetDialog({ open, onClose }: Props) {
   const job = jobQuery.data;
   const running = job?.status === "PENDING" || job?.status === "RUNNING" || submit.isPending;
 
-  // Import xong → refresh bảng catalog (giá mới).
+  // Import xong → refresh bảng catalog VÀ chi tiết SKU đang mở (cả 2 key) để hiện giá mới.
   useEffect(() => {
     if (job?.status === "SUCCEEDED") {
       void queryClient.invalidateQueries({ queryKey: ["product-catalog"] });
+      void queryClient.invalidateQueries({ queryKey: ["product-variants"] });
     }
   }, [job?.status, queryClient]);
 

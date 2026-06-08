@@ -8,11 +8,15 @@ import com.leadsgen.accounting.product.domain.ProductVariant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
@@ -24,14 +28,20 @@ import org.springframework.stereotype.Component;
  * location Label). 3 nhánh khi resolve 1 (shortcode, size):
  *
  * <ol>
- *   <li><b>Đã có variant</b> → gán giá (All color = mọi màu; màu cụ thể = đúng màu).
+ *   <li><b>Đã có variant</b> → gán giá (All color = mọi màu; "The rest color" = các màu chưa được
+ *       liệt kê; màu cụ thể = đúng màu).
  *   <li><b>Shortcode đã có nhưng THIẾU size/màu</b> → tạo bù: copy màu + sku từ size đầy đủ nhất
  *       (nhiều màu nhất) của shortcode đó tại location, đổi phần size trong sku.
  *   <li><b>Shortcode CHƯA có gì</b> → tạo product mới + 1 variant (màu cụ thể, hoặc màu trống nếu
  *       "All color") dưới location primary.
  * </ol>
  *
- * Mọi mục tạo mới đều ghi {@code reason} (flag) để sau cảnh báo người nhập.
+ * <p>Khớp màu cụ thể: ưu tiên <b>token màu trong SKU</b> ({@code &lt;prefix&gt;-&lt;Color&gt;-&lt;size&gt;}),
+ * fallback {@code colorName}. Vì {@code colorName} ở DB không nhất quán (vd SKU "...-ForestGreen-S"
+ * nhưng colorName lưu "Forest"), so theo SKU mới khớp đúng. So sánh sau khi chuẩn hoá (bỏ dấu cách /
+ * ký tự đặc biệt, lowercase) và bằng <b>tuyệt đối</b> để "Forest" không nhầm sang "Forest Green".
+ *
+ * <p>Mọi mục tạo mới đều ghi {@code reason} (flag) để sau cảnh báo người nhập.
  */
 @Component
 @RequiredArgsConstructor
@@ -39,23 +49,54 @@ public class VariantResolver {
 
   private static final Logger log = LoggerFactory.getLogger(VariantResolver.class);
   private static final int ID_MAX = 64;
+  private static final Pattern NON_ALNUM = Pattern.compile("[^a-z0-9]");
 
   private final ProductRepository productRepository;
   private final ProductVariantRepository variantRepository;
 
-  /** Resolve toàn bộ size của 1 dòng. Dòng liệt kê nhiều màu ("A,B,C") → tách thành nhiều dòng 1 màu. */
+  /**
+   * Resolve toàn bộ size của 1 dòng. Dòng liệt kê nhiều màu ("A,B,C") → tách thành nhiều dòng 1 màu.
+   *
+   * @param explicitColors index {@code shortcode|size → tập màu (đã chuẩn hoá) được liệt kê tường
+   *     minh} (xem {@link #buildExplicitColorIndex}); dùng để dòng "The rest color" loại trừ các màu
+   *     đã có giá riêng.
+   */
   public List<ProductVariant> resolve(
       ParsedPriceRow row,
       Collection<String> locationIds,
       String primaryLocationId,
+      Map<String, Set<String>> explicitColors,
       ImportStats stats) {
     List<ProductVariant> out = new ArrayList<>();
     for (ParsedPriceRow r : explodeColors(row)) {
       for (String size : r.sizeNames()) {
-        out.addAll(resolveSize(r, size, locationIds, primaryLocationId, stats));
+        out.addAll(resolveSize(r, size, locationIds, primaryLocationId, explicitColors, stats));
       }
     }
     return out;
+  }
+
+  /**
+   * Gom các màu được liệt kê tường minh theo (shortcode, size) — bỏ qua dòng "All color"/"The rest
+   * color". Màu đã chuẩn hoá để so khớp ổn định. Dùng cho fan-out "The rest color".
+   */
+  public static Map<String, Set<String>> buildExplicitColorIndex(List<ParsedPriceRow> rows) {
+    Map<String, Set<String>> index = new HashMap<>();
+    for (ParsedPriceRow row : rows) {
+      if (row.isAllColor() || row.isRestColor()) {
+        continue;
+      }
+      for (ParsedPriceRow r : explodeColors(row)) {
+        String color = normalizeColor(r.color());
+        if (color.isEmpty()) {
+          continue;
+        }
+        for (String size : r.sizeNames()) {
+          index.computeIfAbsent(sizeKey(r.shortcode(), size), k -> new HashSet<>()).add(color);
+        }
+      }
+    }
+    return index;
   }
 
   /**
@@ -79,14 +120,20 @@ public class VariantResolver {
       String size,
       Collection<String> locationIds,
       String primaryLocationId,
+      Map<String, Set<String>> explicitColors,
       ImportStats stats) {
     String shortcode = row.shortcode();
+    // "The rest color": chỉ gán giá các variant ĐÃ CÓ chưa được màu-cụ-thể nào phủ; không tạo mới.
+    if (row.isRestColor()) {
+      return restColorVariants(shortcode, size, locationIds, explicitColors);
+    }
+    List<ProductVariant> candidates =
+        variantRepository.findByProductShortcodeAndSizeNameAndLocationIdIn(
+            shortcode, size, locationIds);
     List<ProductVariant> matched =
         row.isAllColor()
-            ? variantRepository.findByProductShortcodeAndSizeNameAndLocationIdIn(
-                shortcode, size, locationIds)
-            : variantRepository.findByProductShortcodeAndSizeNameAndColorNameAndLocationIdIn(
-                shortcode, size, row.color(), locationIds);
+            ? candidates
+            : candidates.stream().filter(v -> colorMatches(row.color(), v)).toList();
     if (!matched.isEmpty()) {
       return matched;
     }
@@ -98,6 +145,20 @@ public class VariantResolver {
       return createForMissingSize(row, size, existing, stats);
     }
     return List.of(createNoData(row, size, primaryLocationId, stats));
+  }
+
+  /** Variant của (shortcode, size) tại location, loại các màu đã được liệt kê tường minh. */
+  private List<ProductVariant> restColorVariants(
+      String shortcode,
+      String size,
+      Collection<String> locationIds,
+      Map<String, Set<String>> explicitColors) {
+    Set<String> excluded = explicitColors.getOrDefault(sizeKey(shortcode, size), Set.of());
+    return variantRepository
+        .findByProductShortcodeAndSizeNameAndLocationIdIn(shortcode, size, locationIds)
+        .stream()
+        .filter(v -> !isExplicit(v, excluded))
+        .toList();
   }
 
   // ----- Nhánh 2: shortcode đã có, thiếu size/màu → copy từ size đầy đủ nhất -----
@@ -265,5 +326,44 @@ public class VariantResolver {
     String colorPart = (color == null || color.isBlank()) ? "ALL" : color.replace(" ", "");
     String raw = shortcode + "-" + colorPart + "-" + size.replace(" ", "");
     return raw.length() > ID_MAX ? raw.substring(0, ID_MAX) : raw;
+  }
+
+  // ----- Khớp màu (SKU là chính, colorName là phụ) -----
+
+  /** Variant khớp màu file nếu trùng token màu trong SKU HOẶC trùng colorName (sau chuẩn hoá). */
+  private static boolean colorMatches(String fileColor, ProductVariant variant) {
+    String want = normalizeColor(fileColor);
+    if (want.isEmpty()) {
+      return false;
+    }
+    return want.equals(skuColorSegment(variant.getSku()))
+        || want.equals(normalizeColor(variant.getColorName()));
+  }
+
+  private static boolean isExplicit(ProductVariant variant, Set<String> excludedColors) {
+    return excludedColors.contains(skuColorSegment(variant.getSku()))
+        || excludedColors.contains(normalizeColor(variant.getColorName()));
+  }
+
+  /** Token màu = đoạn giữa dấu '-' đầu và cuối của SKU ({@code prefix-Color-size}); đã chuẩn hoá. */
+  static String skuColorSegment(String sku) {
+    if (sku == null) {
+      return "";
+    }
+    int first = sku.indexOf('-');
+    int last = sku.lastIndexOf('-');
+    if (first < 0 || last <= first) {
+      return "";
+    }
+    return normalizeColor(sku.substring(first + 1, last));
+  }
+
+  /** Chuẩn hoá tên màu để so khớp: lowercase + bỏ mọi ký tự không phải [a-z0-9]. */
+  static String normalizeColor(String s) {
+    return s == null ? "" : NON_ALNUM.matcher(s.toLowerCase(Locale.ROOT)).replaceAll("");
+  }
+
+  private static String sizeKey(String shortcode, String size) {
+    return shortcode + "|" + size;
   }
 }

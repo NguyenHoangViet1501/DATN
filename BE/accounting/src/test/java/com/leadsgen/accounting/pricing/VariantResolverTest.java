@@ -14,6 +14,7 @@ import com.leadsgen.accounting.product.domain.Product;
 import com.leadsgen.accounting.product.domain.ProductVariant;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -65,7 +66,7 @@ class VariantResolverTest {
                 variant("v1", "USG5000", "S", "Black"), variant("v2", "USG5000", "S", "White")));
 
     List<ProductVariant> result =
-        resolver.resolve(row("USG5000", "S", "All color"), LOCS, LOC, stats);
+        resolver.resolve(row("USG5000", "S", "All color"), LOCS, LOC, Map.of(), stats);
 
     assertThat(result).hasSize(2);
     verify(variantRepository, never()).save(any());
@@ -87,7 +88,7 @@ class VariantResolverTest {
         .thenReturn(List.of(Product.builder().shortcode("USNL3600").name("x").build()));
 
     List<ProductVariant> result =
-        resolver.resolve(row("USNL3600", "XS", "All color"), LOCS, LOC, stats);
+        resolver.resolve(row("USNL3600", "XS", "All color"), LOCS, LOC, Map.of(), stats);
 
     assertThat(result).hasSize(2);
     assertThat(result).allMatch(v -> "XS".equals(v.getSizeName()));
@@ -111,7 +112,7 @@ class VariantResolverTest {
     when(productRepository.findByShortcode("USCFP")).thenReturn(List.of());
 
     List<ProductVariant> result =
-        resolver.resolve(row("USCFP", "One Size", "All color"), LOCS, LOC, stats);
+        resolver.resolve(row("USCFP", "One Size", "All color"), LOCS, LOC, Map.of(), stats);
 
     assertThat(result).hasSize(1);
     assertThat(result.get(0).getColorName()).isNull();
@@ -124,27 +125,42 @@ class VariantResolverTest {
 
   @Test
   void specificColor_existing_returnsIt() {
-    when(variantRepository.findByProductShortcodeAndSizeNameAndColorNameAndLocationIdIn(
-            "USG5000", "M", "Black", LOCS))
+    when(variantRepository.findByProductShortcodeAndSizeNameAndLocationIdIn("USG5000", "M", LOCS))
         .thenReturn(List.of(variant("v9", "USG5000", "M", "Black")));
 
-    List<ProductVariant> result = resolver.resolve(row("USG5000", "M", "Black"), LOCS, LOC, stats);
+    List<ProductVariant> result =
+        resolver.resolve(row("USG5000", "M", "Black"), LOCS, LOC, Map.of(), stats);
 
     assertThat(result).hasSize(1);
     verify(variantRepository, never()).save(any());
   }
 
   @Test
+  void specificColor_matchesBySkuSegment_whenColorNameDiffers() {
+    // File ghi "Forest Green"; DB colorName lệch ("Forest") nhưng SKU mã hoá "ForestGreen".
+    when(variantRepository.findByProductShortcodeAndSizeNameAndLocationIdIn("USG5000B", "S", LOCS))
+        .thenReturn(
+            List.of(variantSku("v1", "USG5000B", "S", "Forest", "USAPG5000B-ForestGreen-S")));
+
+    List<ProductVariant> result =
+        resolver.resolve(row("USG5000B", "S", "Forest Green"), LOCS, LOC, Map.of(), stats);
+
+    assertThat(result).extracting(ProductVariant::getId).containsExactly("v1");
+    verify(variantRepository, never()).save(any());
+    assertThat(stats.variantsCreated()).isZero();
+  }
+
+  @Test
   void specificColor_noData_createsProductAndVariant() {
-    when(variantRepository.findByProductShortcodeAndSizeNameAndColorNameAndLocationIdIn(
-            eq("USCB"), eq("One Size"), eq("Black"), eq(LOCS)))
+    when(variantRepository.findByProductShortcodeAndSizeNameAndLocationIdIn(
+            eq("USCB"), eq("One Size"), eq(LOCS)))
         .thenReturn(List.of());
     when(variantRepository.findByProductShortcodeAndLocationIdIn("USCB", LOCS))
         .thenReturn(List.of());
     when(productRepository.findByShortcode("USCB")).thenReturn(List.of());
 
     List<ProductVariant> result =
-        resolver.resolve(row("USCB", "One Size", "Black"), LOCS, LOC, stats);
+        resolver.resolve(row("USCB", "One Size", "Black"), LOCS, LOC, Map.of(), stats);
 
     assertThat(result).hasSize(1);
     assertThat(result.get(0).getProductShortcode()).isEqualTo("USCB");
@@ -153,6 +169,41 @@ class VariantResolverTest {
     verify(variantRepository).save(any(ProductVariant.class));
     assertThat(stats.productsCreated()).isEqualTo(1);
     assertThat(stats.variantsCreated()).isEqualTo(1);
+  }
+
+  @Test
+  void restColor_fansOutToUnlistedColorsOnly_noCreation() {
+    // Black/White đã liệt kê → "The rest color" chỉ phủ Gold + Forest (SKU "ForestGreen").
+    Map<String, Set<String>> explicit = Map.of("USG5000B|S", Set.of("black", "white"));
+    when(variantRepository.findByProductShortcodeAndSizeNameAndLocationIdIn("USG5000B", "S", LOCS))
+        .thenReturn(
+            List.of(
+                variantSku("v1", "USG5000B", "S", "Black", "USAPG5000B-Black-S"),
+                variantSku("v2", "USG5000B", "S", "White", "USAPG5000B-White-S"),
+                variantSku("v3", "USG5000B", "S", "Gold", "USAPG5000B-Gold-S"),
+                variantSku("v4", "USG5000B", "S", "Forest", "USAPG5000B-ForestGreen-S")));
+
+    List<ProductVariant> result =
+        resolver.resolve(row("USG5000B", "S", "The rest color"), LOCS, LOC, explicit, stats);
+
+    assertThat(result).extracting(ProductVariant::getId).containsExactlyInAnyOrder("v3", "v4");
+    verify(variantRepository, never()).save(any());
+    assertThat(stats.variantsCreated()).isZero();
+  }
+
+  @Test
+  void buildExplicitColorIndex_collectsListedColors_skipsAllAndRest() {
+    List<ParsedPriceRow> rows =
+        List.of(
+            row("USG5000B", "S", "Black,White"),
+            row("USG5000B", "S", "All color"),
+            row("USG5000B", "S", "The rest color"),
+            row("USG5000B", "M", "Forest Green"));
+
+    Map<String, Set<String>> index = VariantResolver.buildExplicitColorIndex(rows);
+
+    assertThat(index.get("USG5000B|S")).containsExactlyInAnyOrder("black", "white");
+    assertThat(index.get("USG5000B|M")).containsExactlyInAnyOrder("forestgreen");
   }
 
   private static ProductVariant variant(String id, String shortcode, String size, String color) {

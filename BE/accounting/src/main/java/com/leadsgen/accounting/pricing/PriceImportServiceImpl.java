@@ -29,6 +29,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
@@ -78,6 +79,8 @@ public class PriceImportServiceImpl implements PriceImportService {
     List<Location> tagLocations = findTagLocations(tag);
     List<String> locationIds = tagLocations.stream().map(Location::getId).toList();
     String primaryLocation = pickPrimaryLocation(tagLocations, sourceFile);
+    // Index màu liệt kê tường minh (1 lần/ file) → dòng "The rest color" phủ các màu còn lại.
+    Map<String, Set<String>> explicitColors = VariantResolver.buildExplicitColorIndex(rows);
 
     // Zone membership theo file (parse từ header) → ghi đè 1 bộ theo tag trước khi gán giá.
     TransactionTemplate zoneTx = new TransactionTemplate(transactionManager);
@@ -95,7 +98,9 @@ public class PriceImportServiceImpl implements PriceImportService {
     for (int from = 0; from < rows.size(); from += CHUNK_SIZE) {
       List<ParsedPriceRow> chunk = rows.subList(from, Math.min(from + CHUNK_SIZE, rows.size()));
       tx.executeWithoutResult(
-          status -> processChunk(chunk, locationIds, primaryLocation, sourceFile, stats));
+          status ->
+              processChunk(
+                  chunk, locationIds, primaryLocation, explicitColors, sourceFile, stats));
       log.info(
           "...đã xử lý {}/{} dòng, gán giá {} variant, tạo mới {} variant ({} ms)",
           stats.rowsTotal(),
@@ -124,11 +129,12 @@ public class PriceImportServiceImpl implements PriceImportService {
       List<ParsedPriceRow> chunk,
       List<String> locationIds,
       String primaryLocation,
+      Map<String, Set<String>> explicitColors,
       String sourceFile,
       ImportStats stats) {
     for (ParsedPriceRow row : chunk) {
       stats.incRows();
-      processRow(row, locationIds, primaryLocation, sourceFile, stats);
+      processRow(row, locationIds, primaryLocation, explicitColors, sourceFile, stats);
       entityManager.flush();
       entityManager.clear();
     }
@@ -138,10 +144,11 @@ public class PriceImportServiceImpl implements PriceImportService {
       ParsedPriceRow row,
       List<String> locationIds,
       String primaryLocation,
+      Map<String, Set<String>> explicitColors,
       String sourceFile,
       ImportStats stats) {
     List<ProductVariant> variants =
-        variantResolver.resolve(row, locationIds, primaryLocation, stats);
+        variantResolver.resolve(row, locationIds, primaryLocation, explicitColors, stats);
     for (ProductVariant variant : variants) {
       // fresh = chưa có price sheet cho variant → bỏ luôn các findBy con (lần import đầu insert
       // thẳng).
