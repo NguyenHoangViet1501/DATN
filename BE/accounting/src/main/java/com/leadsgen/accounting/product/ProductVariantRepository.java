@@ -11,6 +11,9 @@ public interface ProductVariantRepository extends JpaRepository<ProductVariant, 
 
   Optional<ProductVariant> findBySku(String sku);
 
+  /** Tra nhiều SKU 1 lần (batch, tránh N+1) — dùng cho đối soát theo lô order. */
+  List<ProductVariant> findBySkuIn(Collection<String> skus);
+
   /** Khớp UNIQUE(sku, location) — dùng để tạo variant idempotent (re-import không trùng key). */
   Optional<ProductVariant> findBySkuAndLocationId(String sku, String locationId);
 

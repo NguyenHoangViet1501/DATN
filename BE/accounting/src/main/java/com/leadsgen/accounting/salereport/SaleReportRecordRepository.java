@@ -1,0 +1,47 @@
+package com.leadsgen.accounting.salereport;
+
+import com.leadsgen.accounting.salereport.domain.SaleReportRecord;
+import java.util.Collection;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+/** Lưu/đọc line-item Sale report. Upsert theo khóa nghiệp vụ 4 cột. */
+public interface SaleReportRecordRepository extends JpaRepository<SaleReportRecord, Long> {
+
+  /** Khóa nghiệp vụ (order_id, package_id, shipping_seq, sku) — để upsert idempotent. */
+  Optional<SaleReportRecord> findByOrderIdAndPackageIdAndShippingSeqAndSku(
+      String orderId, String packageId, String shippingSeq, String sku);
+
+  /** Danh sách order_id (distinct) của 1 job — phân trang theo ORDER để gom hiển thị. */
+  @Query("select distinct r.orderId from SaleReportRecord r where r.importJobId = :jobId")
+  Page<String> findDistinctOrderIdsByImportJobId(@Param("jobId") UUID jobId, Pageable pageable);
+
+  /** Line-item của các order trong 1 job (đã sắp để gom ổn định). */
+  List<SaleReportRecord>
+      findByImportJobIdAndOrderIdInOrderByOrderIdAscPackageIdAscShippingSeqAsc(
+          UUID importJobId, Collection<String> orderIds);
+
+  /** Doanh thu theo NGÀY payment_date của 1 job (gom seller_paid). */
+  @Query(
+      "select cast(r.paymentDate as date) as day,"
+          + " count(distinct r.orderId) as orderCount,"
+          + " coalesce(sum(r.sellerPaid), 0) as sellerPaidTotal"
+          + " from SaleReportRecord r where r.importJobId = :jobId"
+          + " group by cast(r.paymentDate as date) order by cast(r.paymentDate as date)")
+  List<RevenueByDayView> revenueByDay(@Param("jobId") UUID jobId);
+
+  /** Projection cho doanh thu theo ngày. */
+  interface RevenueByDayView {
+    java.time.LocalDate getDay();
+
+    long getOrderCount();
+
+    java.math.BigDecimal getSellerPaidTotal();
+  }
+}

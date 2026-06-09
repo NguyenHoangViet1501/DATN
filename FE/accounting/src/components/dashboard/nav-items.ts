@@ -29,7 +29,13 @@ export const NAV_ITEMS: readonly NavItem[] = [
       { label: "Lịch sử import", href: "/dashboard/products/import-history" },
     ],
   },
-  { label: "Đối soát doanh thu", href: "/dashboard/revenue" },
+  {
+    label: "Đối soát doanh thu",
+    children: [
+      { label: "Import report", href: "/dashboard/revenue/import-report" },
+      { label: "Đối soát nhanh", href: "/dashboard/revenue/reconcile" },
+    ],
+  },
   { label: "Đối soát giá vốn", href: "/dashboard/cost" },
   { label: "Đối soát giá ship (Gori)", href: "/dashboard/shipping" },
 ];

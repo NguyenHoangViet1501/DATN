@@ -1,0 +1,464 @@
+package com.leadsgen.accounting.reconciliation;
+
+import com.leadsgen.accounting.pricing.ShippingZoneResolver;
+import com.leadsgen.accounting.pricing.VariantAddonFeeRepository;
+import com.leadsgen.accounting.pricing.VariantShippingPriceRepository;
+import com.leadsgen.accounting.pricing.VariantSideFeeRepository;
+import com.leadsgen.accounting.pricing.VariantTierPriceRepository;
+import com.leadsgen.accounting.pricing.domain.AddonType;
+import com.leadsgen.accounting.pricing.domain.ShippingMethod;
+import com.leadsgen.accounting.pricing.domain.TierCode;
+import com.leadsgen.accounting.product.ProductVariantRepository;
+import com.leadsgen.accounting.product.domain.ProductVariant;
+import com.leadsgen.accounting.reconciliation.dto.LineReconResponse;
+import com.leadsgen.accounting.reconciliation.dto.OrderReconPageResponse;
+import com.leadsgen.accounting.reconciliation.dto.OrderReconResponse;
+import com.leadsgen.accounting.reconciliation.dto.ReconciliationResponse;
+import com.leadsgen.accounting.reconciliation.dto.RevenueSummaryResponse;
+import com.leadsgen.accounting.salereport.SaleReportRecordRepository;
+import com.leadsgen.accounting.salereport.domain.SaleReportRecord;
+import com.leadsgen.accounting.seller.SellerTierHistoryRepository;
+import com.leadsgen.accounting.seller.domain.SellerTierHistory;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Đối soát doanh thu B1 (base + ship + scan; tax = 0) cho 1 lần import. Tính on-the-fly, không lưu.
+ * Batch load giá theo lô order (tránh N+1). Thiếu variant/tier price → order MISSING_PRICE (vẫn trả).
+ */
+@Service
+@RequiredArgsConstructor
+public class RevenueReconciliationServiceImpl implements RevenueReconciliationService {
+
+  private static final BigDecimal TOLERANCE = new BigDecimal("0.01");
+  private static final String SIDE_FEE_TYPE = "FRONT_BACK";
+  private static final Pattern INT_FIELD = Pattern.compile("\"(front|back|other)\"\\s*:\\s*(\\d+)");
+
+  private final SaleReportRecordRepository recordRepository;
+  private final ProductVariantRepository variantRepository;
+  private final VariantTierPriceRepository tierRepository;
+  private final VariantSideFeeRepository sideFeeRepository;
+  private final VariantAddonFeeRepository addonRepository;
+  private final VariantShippingPriceRepository shippingRepository;
+  private final SellerTierHistoryRepository tierHistoryRepository;
+  private final ShippingZoneResolver zoneResolver;
+
+  @Override
+  @Transactional(readOnly = true)
+  public ReconciliationResponse reconcile(UUID jobId, int page, int size) {
+    return new ReconciliationResponse(buildRevenue(jobId), buildOrders(jobId, page, size));
+  }
+
+  // ----- Doanh thu (toàn import) -----
+
+  private RevenueSummaryResponse buildRevenue(UUID jobId) {
+    List<RevenueSummaryResponse.ByDay> byDay =
+        recordRepository.revenueByDay(jobId).stream()
+            .map(
+                v ->
+                    new RevenueSummaryResponse.ByDay(
+                        v.getDay(), v.getOrderCount(), scale2(v.getSellerPaidTotal())))
+            .toList();
+    BigDecimal grand =
+        byDay.stream().map(RevenueSummaryResponse.ByDay::sellerPaidTotal).reduce(BigDecimal.ZERO, BigDecimal::add);
+    return new RevenueSummaryResponse(byDay, scale2(grand));
+  }
+
+  // ----- Đối soát order (phân trang) -----
+
+  private OrderReconPageResponse buildOrders(UUID jobId, int page, int size) {
+    Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.ASC, "orderId"));
+    Page<String> orderIdsPage = recordRepository.findDistinctOrderIdsByImportJobId(jobId, pageable);
+    List<String> orderIds = orderIdsPage.getContent();
+    List<OrderReconResponse> items =
+        orderIds.isEmpty() ? List.of() : computeOrders(jobId, orderIds);
+    return new OrderReconPageResponse(
+        items,
+        orderIdsPage.getNumber(),
+        orderIdsPage.getSize(),
+        orderIdsPage.getTotalElements(),
+        orderIdsPage.getTotalPages());
+  }
+
+  private List<OrderReconResponse> computeOrders(UUID jobId, List<String> orderIds) {
+    List<SaleReportRecord> records =
+        recordRepository.findByImportJobIdAndOrderIdInOrderByOrderIdAscPackageIdAscShippingSeqAsc(
+            jobId, orderIds);
+    PriceCtx ctx = loadPrices(records);
+    Map<String, List<SaleReportRecord>> byOrder = new LinkedHashMap<>();
+    orderIds.forEach(id -> byOrder.put(id, new ArrayList<>()));
+    records.forEach(r -> byOrder.get(r.getOrderId()).add(r));
+    List<OrderReconResponse> out = new ArrayList<>(byOrder.size());
+    byOrder.forEach((orderId, lines) -> out.add(reconcileOrder(orderId, lines, ctx)));
+    return out;
+  }
+
+  private OrderReconResponse reconcileOrder(
+      String orderId, List<SaleReportRecord> lines, PriceCtx ctx) {
+    SaleReportRecord head = lines.get(0);
+    int tier = resolveTier(head.getSellerId(), head.getPaymentDate(), ctx);
+    TierCode tierCode = tierCodeOf(tier);
+
+    BigDecimal base = BigDecimal.ZERO;
+    BigDecimal scan = BigDecimal.ZERO;
+    BigDecimal sellerPaid = BigDecimal.ZERO;
+    boolean missing = false;
+    List<LineReconResponse> lineResults = new ArrayList<>(lines.size());
+
+    for (SaleReportRecord r : lines) {
+      sellerPaid = sellerPaid.add(nz(r.getSellerPaid()));
+      ProductVariant variant = ctx.variantOf(r.getFfSku(), r.getSku());
+      LineCalc c = computeLine(r, variant, tierCode, ctx);
+      if (!c.priced) {
+        missing = true;
+      } else {
+        base = base.add(c.baseLine);
+        scan = scan.add(c.scanFee);
+      }
+      lineResults.add(c.toResponse(r));
+    }
+
+    BigDecimal ship = missing ? BigDecimal.ZERO : shippingForOrder(lines, ctx);
+
+    String status;
+    BigDecimal selfTotal;
+    BigDecimal diff;
+    if (missing) {
+      status = "MISSING_PRICE";
+      selfTotal = null;
+      diff = null;
+    } else {
+      selfTotal = scale2(base.add(ship).add(scan));
+      diff = scale2(selfTotal.subtract(scale2(sellerPaid)));
+      status = diff.abs().compareTo(TOLERANCE) <= 0 ? "MATCHED" : "MISMATCH";
+    }
+    return new OrderReconResponse(
+        orderId,
+        head.getSellerId(),
+        tier,
+        head.getPartnerName(),
+        head.getPaymentDate(),
+        scale2(sellerPaid),
+        selfTotal,
+        missing ? null : scale2(base),
+        missing ? null : scale2(ship),
+        missing ? null : scale2(scan),
+        diff,
+        status,
+        lineResults);
+  }
+
+  // ----- Tính 1 line (base + print + priority + scan) -----
+
+  private LineCalc computeLine(
+      SaleReportRecord r, ProductVariant variant, TierCode tierCode, PriceCtx ctx) {
+    int qty = r.getQty() == null ? 1 : r.getQty();
+    if (variant == null) {
+      return LineCalc.missing("không tìm thấy variant theo SKU");
+    }
+    BigDecimal tierPrice = ctx.tierPrice(variant.getId(), tierCode);
+    if (tierPrice == null) {
+      return LineCalc.missing("chưa có giá tier cho variant");
+    }
+    int sideTotal = sideTotal(r.getSide());
+    BigDecimal sideFee = nz(ctx.sideFee(variant.getId()));
+    BigDecimal printFee = sideFee.multiply(BigDecimal.valueOf(Math.max(sideTotal - 1, 0)));
+    BigDecimal priority =
+        hasAddon(r.getAddons(), "PRIORITY") ? addonTotal(ctx, variant.getId(), AddonType.PRIORITY, qty) : BigDecimal.ZERO;
+    BigDecimal scan =
+        hasAddon(r.getAddons(), "SCAN_LABEL")
+            ? addonTotal(ctx, variant.getId(), AddonType.PROACTIVE_TRACKING, qty)
+            : BigDecimal.ZERO;
+    BigDecimal baseLine =
+        tierPrice.add(printFee).multiply(BigDecimal.valueOf(qty)).add(priority);
+    return new LineCalc(true, tierPrice, printFee, priority, scan, baseLine, null);
+  }
+
+  /** addon = first + adding*(qty-1) (ProActive: adding null → 0). */
+  private static BigDecimal addonTotal(PriceCtx ctx, String variantId, AddonType type, int qty) {
+    BigDecimal[] pair = ctx.addon(variantId, type);
+    if (pair == null) {
+      return BigDecimal.ZERO;
+    }
+    BigDecimal first = nz(pair[0]);
+    BigDecimal adding = nz(pair[1]);
+    return first.add(adding.multiply(BigDecimal.valueOf(Math.max(qty - 1, 0))));
+  }
+
+  // ----- Ship theo shipping_group: Σ adding(units) + max(first - adding) -----
+
+  private BigDecimal shippingForOrder(List<SaleReportRecord> lines, PriceCtx ctx) {
+    Map<String, List<SaleReportRecord>> groups =
+        lines.stream().collect(Collectors.groupingBy(r -> nzs(r.getShippingGroup())));
+    BigDecimal total = BigDecimal.ZERO;
+    for (List<SaleReportRecord> group : groups.values()) {
+      total = total.add(shippingForGroup(group, ctx));
+    }
+    return total;
+  }
+
+  private BigDecimal shippingForGroup(List<SaleReportRecord> group, PriceCtx ctx) {
+    List<BigDecimal[]> units = new ArrayList<>(); // mỗi unit: [first, adding]
+    for (SaleReportRecord r : group) {
+      ProductVariant variant = ctx.variantOf(r.getFfSku(), r.getSku());
+      if (variant == null) {
+        continue;
+      }
+      ShippingMethod method = methodOf(r.getShippingMethod());
+      if (method == null) {
+        continue;
+      }
+      String zone = ctx.zone(zoneResolver, r.getLocationId(), r.getCountry(), r.getAddState());
+      BigDecimal[] pair = ctx.shipping(variant.getId(), method, zone);
+      if (pair == null) {
+        continue;
+      }
+      int qty = r.getQty() == null ? 1 : r.getQty();
+      for (int i = 0; i < qty; i++) {
+        units.add(new BigDecimal[] {nz(pair[0]), nz(pair[1])});
+      }
+    }
+    if (units.isEmpty()) {
+      return BigDecimal.ZERO;
+    }
+    BigDecimal addingSum = units.stream().map(u -> u[1]).reduce(BigDecimal.ZERO, BigDecimal::add);
+    BigDecimal bestDelta =
+        units.stream().map(u -> u[0].subtract(u[1])).max(Comparator.naturalOrder()).orElse(BigDecimal.ZERO);
+    return addingSum.add(bestDelta);
+  }
+
+  // ----- Tier theo seller + payment_date -----
+
+  private int resolveTier(String sellerId, LocalDateTime paymentDate, PriceCtx ctx) {
+    List<SellerTierHistory> rows = ctx.tierHistory.getOrDefault(sellerId, List.of());
+    return rows.stream()
+        .filter(h -> within(h, paymentDate))
+        .max(Comparator.comparing(SellerTierHistory::getEffectiveFrom, Comparator.nullsFirst(Comparator.naturalOrder())))
+        .map(SellerTierHistory::getTier)
+        .orElse(0);
+  }
+
+  private static boolean within(SellerTierHistory h, LocalDateTime pay) {
+    if (pay == null) {
+      return true;
+    }
+    boolean afterFrom = h.getEffectiveFrom() == null || !pay.isBefore(h.getEffectiveFrom());
+    boolean beforeTo = h.getEffectiveTo() == null || !pay.isAfter(h.getEffectiveTo());
+    return afterFrom && beforeTo;
+  }
+
+  private static TierCode tierCodeOf(int tier) {
+    TierCode[] all = TierCode.values(); // STARTER..DIAMOND (0..5)
+    int idx = Math.max(0, Math.min(tier, all.length - 1));
+    return all[idx];
+  }
+
+  // ----- Batch load giá -----
+
+  private PriceCtx loadPrices(List<SaleReportRecord> records) {
+    List<String> skus =
+        records.stream()
+            .flatMap(r -> java.util.stream.Stream.of(r.getFfSku(), r.getSku()))
+            .filter(s -> s != null && !s.isBlank())
+            .distinct()
+            .toList();
+    Map<String, ProductVariant> variantBySku = new HashMap<>();
+    if (!skus.isEmpty()) {
+      variantRepository.findBySkuIn(skus).forEach(v -> variantBySku.put(v.getSku(), v));
+    }
+    List<String> variantIds =
+        variantBySku.values().stream().map(ProductVariant::getId).distinct().toList();
+
+    Map<String, Map<TierCode, BigDecimal>> tier = new HashMap<>();
+    Map<String, BigDecimal> side = new HashMap<>();
+    Map<String, Map<AddonType, BigDecimal[]>> addon = new HashMap<>();
+    Map<String, Map<String, BigDecimal[]>> ship = new HashMap<>();
+    if (!variantIds.isEmpty()) {
+      tierRepository
+          .findByVariantIdIn(variantIds)
+          .forEach(
+              t ->
+                  tier.computeIfAbsent(t.getVariantId(), k -> new HashMap<>())
+                      .put(t.getTierCode(), t.getPrice()));
+      sideFeeRepository
+          .findByVariantIdIn(variantIds)
+          .forEach(
+              s -> {
+                if (SIDE_FEE_TYPE.equalsIgnoreCase(s.getFeeType())) {
+                  side.put(s.getVariantId(), s.getAmount());
+                }
+              });
+      addonRepository
+          .findByVariantIdIn(variantIds)
+          .forEach(
+              a ->
+                  addon.computeIfAbsent(a.getVariantId(), k -> new HashMap<>())
+                      .put(a.getAddonType(), new BigDecimal[] {a.getFirstAmount(), a.getAddingAmount()}));
+      shippingRepository
+          .findByVariantIdIn(variantIds)
+          .forEach(
+              sp ->
+                  ship.computeIfAbsent(sp.getVariantId(), k -> new HashMap<>())
+                      .put(sp.getMethod().name() + "|" + sp.getZone(),
+                          new BigDecimal[] {sp.getFirstAmount(), sp.getAddingAmount()}));
+    }
+
+    List<String> sellerIds =
+        records.stream().map(SaleReportRecord::getSellerId).filter(s -> s != null).distinct().toList();
+    Map<String, List<SellerTierHistory>> tierHistory =
+        sellerIds.isEmpty()
+            ? Map.of()
+            : tierHistoryRepository.findBySellerIdIn(sellerIds).stream()
+                .collect(Collectors.groupingBy(SellerTierHistory::getSellerId));
+
+    return new PriceCtx(variantBySku, tier, side, addon, ship, tierHistory);
+  }
+
+  // ----- Helpers -----
+
+  private static int sideTotal(String sideJson) {
+    if (sideJson == null) {
+      return 1;
+    }
+    int total = 0;
+    Matcher m = INT_FIELD.matcher(sideJson);
+    while (m.find()) {
+      total += Integer.parseInt(m.group(2));
+    }
+    return total;
+  }
+
+  private static boolean hasAddon(String addonsJson, String key) {
+    return addonsJson != null && addonsJson.replaceAll("\\s", "").contains("\"" + key + "\":true");
+  }
+
+  private static ShippingMethod methodOf(String raw) {
+    if (raw == null || raw.isBlank()) {
+      return null;
+    }
+    try {
+      return ShippingMethod.valueOf(raw.trim().toUpperCase(java.util.Locale.ROOT));
+    } catch (IllegalArgumentException e) {
+      return null;
+    }
+  }
+
+  private static BigDecimal nz(BigDecimal v) {
+    return v == null ? BigDecimal.ZERO : v;
+  }
+
+  private static String nzs(String s) {
+    return s == null ? "" : s;
+  }
+
+  private static BigDecimal scale2(BigDecimal v) {
+    return (v == null ? BigDecimal.ZERO : v).setScale(2, RoundingMode.HALF_UP);
+  }
+
+  /** Bối cảnh giá đã batch-load cho 1 page order + cache zone resolve theo từng call (instance). */
+  private static final class PriceCtx {
+    private final Map<String, ProductVariant> variantBySku;
+    private final Map<String, Map<TierCode, BigDecimal>> tier;
+    private final Map<String, BigDecimal> side;
+    private final Map<String, Map<AddonType, BigDecimal[]>> addon;
+    private final Map<String, Map<String, BigDecimal[]>> shipping;
+    private final Map<String, List<SellerTierHistory>> tierHistory;
+    private final Map<String, String> zoneCache = new HashMap<>();
+
+    PriceCtx(
+        Map<String, ProductVariant> variantBySku,
+        Map<String, Map<TierCode, BigDecimal>> tier,
+        Map<String, BigDecimal> side,
+        Map<String, Map<AddonType, BigDecimal[]>> addon,
+        Map<String, Map<String, BigDecimal[]>> shipping,
+        Map<String, List<SellerTierHistory>> tierHistory) {
+      this.variantBySku = variantBySku;
+      this.tier = tier;
+      this.side = side;
+      this.addon = addon;
+      this.shipping = shipping;
+      this.tierHistory = tierHistory;
+    }
+
+    ProductVariant variantOf(String ffSku, String sku) {
+      ProductVariant v = ffSku == null ? null : variantBySku.get(ffSku);
+      return v != null ? v : (sku == null ? null : variantBySku.get(sku));
+    }
+
+    BigDecimal tierPrice(String variantId, TierCode tierCode) {
+      Map<TierCode, BigDecimal> m = tier.get(variantId);
+      if (m == null) {
+        return null;
+      }
+      BigDecimal p = m.get(tierCode);
+      return p != null ? p : m.get(TierCode.STARTER);
+    }
+
+    BigDecimal sideFee(String variantId) {
+      return side.get(variantId);
+    }
+
+    BigDecimal[] addon(String variantId, AddonType type) {
+      Map<AddonType, BigDecimal[]> m = addon.get(variantId);
+      return m == null ? null : m.get(type);
+    }
+
+    BigDecimal[] shipping(String variantId, ShippingMethod method, String zone) {
+      Map<String, BigDecimal[]> m = shipping.get(variantId);
+      return m == null ? null : m.get(method.name() + "|" + zone);
+    }
+
+    String zone(ShippingZoneResolver resolver, String locationId, String country, String state) {
+      String key = locationId + "|" + country + "|" + state;
+      return zoneCache.computeIfAbsent(key, k -> resolver.resolve(locationId, country, state));
+    }
+  }
+
+  /** Kết quả tính 1 line. */
+  private record LineCalc(
+      boolean priced,
+      BigDecimal tierPrice,
+      BigDecimal printFee,
+      BigDecimal priorityFee,
+      BigDecimal scanFee,
+      BigDecimal baseLine,
+      String note) {
+
+    static LineCalc missing(String note) {
+      return new LineCalc(false, null, null, null, null, null, note);
+    }
+
+    LineReconResponse toResponse(SaleReportRecord r) {
+      return new LineReconResponse(
+          r.getSku(),
+          r.getFfSku(),
+          r.getQty(),
+          tierPrice,
+          printFee,
+          priorityFee,
+          scanFee,
+          baseLine,
+          priced,
+          note);
+    }
+  }
+}

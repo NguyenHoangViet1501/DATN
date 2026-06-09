@@ -1,0 +1,75 @@
+package com.leadsgen.accounting.salereport.parse;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
+import org.junit.jupiter.api.Test;
+
+class SaleReportParserTest {
+
+  private final SaleReportParser parser = new SaleReportParser();
+
+  private static final String HEADER =
+      "S_ORDER_ID,PACKAGE_ID,SHIPPING_SEQ,BURGER_SKU,BGP_FF_SKU,PRODUCT,QUANTITY,"
+          + "FRONT,BACK,OTHER_SIDES,S_PRODUCTION_METHOD,SCANLABEL,S_ADDITIONAL_SERVICE,"
+          + "SELLER_ID,PARTNER_NAME,PAYMENT_DATE,D_ORDER,SELLER_PAID,BUYER_COST,"
+          + "BUYER_SHIPPING_FEE,TAX";
+
+  private ParsedSaleSheet parse(String body) {
+    return parser.parse((HEADER + "\n" + body).getBytes(StandardCharsets.UTF_8));
+  }
+
+  @Test
+  void parsesRow_buildsSideAndAddonsJson_andTypedValues() {
+    String row =
+        "A36035-CT-5705001,VID2656115,1,USTG5000UL-Purple-2XL,USTG5000UL-Purple-2XL,Tee,2,"
+            + "1,1,0,priority,\"ProActive Tracking\",\"[]\","
+            + "A36035,TSC TTS,05-06-2026 00:00:15,04-JUN-26,9.25,8.75,0.50,0.00";
+
+    ParsedSaleSheet sheet = parse(row);
+
+    assertThat(sheet.rows()).hasSize(1);
+    assertThat(sheet.skipped()).isZero();
+    ParsedSaleRow r = sheet.rows().get(0);
+    assertThat(r.orderId()).isEqualTo("A36035-CT-5705001");
+    assertThat(r.packageId()).isEqualTo("VID2656115");
+    assertThat(r.shippingSeq()).isEqualTo("1");
+    assertThat(r.sku()).isEqualTo("USTG5000UL-Purple-2XL");
+    assertThat(r.qty()).isEqualTo(2);
+    assertThat(r.side()).isEqualTo("{\"front\":1,\"back\":1,\"other\":0}");
+    assertThat(r.addons()).isEqualTo("{\"PRIORITY\":true,\"SCAN_LABEL\":true}");
+    assertThat(r.sellerPaid()).isEqualByComparingTo(new BigDecimal("9.25"));
+    assertThat(r.systemBaseCost()).isEqualByComparingTo(new BigDecimal("8.75"));
+    assertThat(r.systemShippingFee()).isEqualByComparingTo(new BigDecimal("0.50"));
+    assertThat(r.systemTax()).isEqualByComparingTo(new BigDecimal("0.00"));
+    assertThat(r.paymentDate()).isEqualTo(LocalDateTime.of(2026, 6, 5, 0, 0, 15));
+    assertThat(r.orderDate()).isEqualTo(LocalDateTime.of(2026, 6, 4, 0, 0, 0));
+  }
+
+  @Test
+  void addonsFalse_whenStandardAndNoScan() {
+    String row =
+        "A1-CT-1,P1,1,SKU-A,SKU-A,Tee,1,1,0,0,standard,,\"[]\","
+            + "A1,MadEngine TTS,05-06-2026 00:00:15,04-JUN-26,6.85,6.35,0.50,0.00";
+
+    ParsedSaleRow r = parse(row).rows().get(0);
+
+    assertThat(r.addons()).isEqualTo("{\"PRIORITY\":false,\"SCAN_LABEL\":false}");
+    assertThat(r.side()).isEqualTo("{\"front\":1,\"back\":0,\"other\":0}");
+  }
+
+  @Test
+  void skipsRow_missingSku() {
+    String body =
+        "A1-CT-1,P1,1,SKU-A,SKU-A,Tee,1,1,0,0,standard,,,A1,TSC,05-06-2026 00:00:15,04-JUN-26,6,6,0,0\n"
+            + "A2-CT-2,P2,1,,,Tee,1,1,0,0,standard,,,A2,TSC,05-06-2026 00:00:15,04-JUN-26,6,6,0,0";
+
+    ParsedSaleSheet sheet = parse(body);
+
+    assertThat(sheet.rows()).hasSize(1);
+    assertThat(sheet.skipped()).isEqualTo(1);
+    assertThat(sheet.skipReasons()).hasSize(1);
+  }
+}

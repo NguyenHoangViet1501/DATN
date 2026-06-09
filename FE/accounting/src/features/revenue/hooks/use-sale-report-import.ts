@@ -1,0 +1,43 @@
+import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
+import {
+  fetchSaleReportImports,
+  fetchSaleReportOrders,
+  getSaleReportImportJob,
+  submitSaleReportImport,
+} from "../api/sale-report-import-api";
+
+/** Upload file Sale report → trả job PENDING (component lưu jobId rồi poll). */
+export function useSubmitSaleReportImport() {
+  return useMutation({ mutationFn: (file: File) => submitSaleReportImport(file) });
+}
+
+/** Poll trạng thái job: 1.5s/lần khi PENDING/RUNNING, dừng khi SUCCEEDED/FAILED. */
+export function useSaleReportImportJob(jobId: string | null) {
+  return useQuery({
+    queryKey: ["sale-report-import-job", jobId],
+    queryFn: () => getSaleReportImportJob(jobId ?? ""),
+    enabled: jobId !== null,
+    refetchInterval: (query) => {
+      const status = query.state.data?.status;
+      return status === "PENDING" || status === "RUNNING" ? 1500 : false;
+    },
+  });
+}
+
+/** Lịch sử import Sale report phân trang + lọc khoảng ngày. */
+export function useSaleReportImportHistory(page: number, size: number, from: string, to: string) {
+  return useQuery({
+    queryKey: ["sale-report-import-history", page, size, from, to],
+    queryFn: () => fetchSaleReportImports(page, size, from, to),
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** Dữ liệu 1 lần import gom theo order (cho trang xem chi tiết). */
+export function useSaleReportOrders(jobId: string, page: number, size: number) {
+  return useQuery({
+    queryKey: ["sale-report-orders", jobId, page, size],
+    queryFn: () => fetchSaleReportOrders(jobId, page, size),
+    placeholderData: keepPreviousData,
+  });
+}

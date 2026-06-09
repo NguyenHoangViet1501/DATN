@@ -1,0 +1,123 @@
+import { z } from "zod";
+
+/** Chi tiết đối soát 1 line-item (giá mình tự tính). */
+const lineReconSchema = z
+  .object({
+    sku: z.string().nullish(),
+    ff_sku: z.string().nullish(),
+    qty: z.number().nullish(),
+    tier_price: z.number().nullish(),
+    print_fee: z.number().nullish(),
+    priority_fee: z.number().nullish(),
+    scan_fee: z.number().nullish(),
+    base_line: z.number().nullish(),
+    priced: z.boolean(),
+    note: z.string().nullish(),
+  })
+  .transform((l) => ({
+    sku: l.sku ?? null,
+    ffSku: l.ff_sku ?? null,
+    qty: l.qty ?? null,
+    tierPrice: l.tier_price ?? null,
+    printFee: l.print_fee ?? null,
+    priorityFee: l.priority_fee ?? null,
+    scanFee: l.scan_fee ?? null,
+    baseLine: l.base_line ?? null,
+    priced: l.priced,
+    note: l.note ?? null,
+  }));
+export type LineRecon = z.infer<typeof lineReconSchema>;
+
+export type ReconStatus = "MATCHED" | "MISMATCH" | "MISSING_PRICE";
+
+/** Đối soát 1 order: self (mình tính) vs seller_paid (report). */
+const orderReconSchema = z
+  .object({
+    order_id: z.string(),
+    seller_id: z.string().nullish(),
+    seller_tier: z.number().nullish(),
+    partner_name: z.string().nullish(),
+    payment_date: z.string().nullish(),
+    seller_paid_system: z.number().nullish(),
+    self_total: z.number().nullish(),
+    base_self: z.number().nullish(),
+    ship_self: z.number().nullish(),
+    scan_self: z.number().nullish(),
+    diff: z.number().nullish(),
+    status: z.string(),
+    lines: z.array(lineReconSchema).default([]),
+  })
+  .transform((o) => ({
+    orderId: o.order_id,
+    sellerId: o.seller_id ?? null,
+    sellerTier: o.seller_tier ?? null,
+    partnerName: o.partner_name ?? null,
+    paymentDate: o.payment_date ?? null,
+    sellerPaidSystem: o.seller_paid_system ?? null,
+    selfTotal: o.self_total ?? null,
+    baseSelf: o.base_self ?? null,
+    shipSelf: o.ship_self ?? null,
+    scanSelf: o.scan_self ?? null,
+    diff: o.diff ?? null,
+    status: o.status as ReconStatus,
+    lines: o.lines,
+  }));
+export type OrderRecon = z.infer<typeof orderReconSchema>;
+
+const revenueByDaySchema = z
+  .object({
+    payment_day: z.string().nullish(),
+    order_count: z.number(),
+    seller_paid_total: z.number().nullish(),
+  })
+  .transform((b) => ({
+    paymentDay: b.payment_day ?? null,
+    orderCount: b.order_count,
+    sellerPaidTotal: b.seller_paid_total ?? null,
+  }));
+
+const reconciliationSchema = z
+  .object({
+    revenue: z
+      .object({
+        by_day: z.array(revenueByDaySchema).default([]),
+        grand_total: z.number().nullish(),
+      })
+      .transform((r) => ({ byDay: r.by_day, grandTotal: r.grand_total ?? null })),
+    orders: z
+      .object({
+        items: z.array(orderReconSchema).default([]),
+        page: z.number(),
+        size: z.number(),
+        total_elements: z.number(),
+        total_pages: z.number(),
+      })
+      .transform((o) => ({
+        items: o.items,
+        page: o.page,
+        size: o.size,
+        totalElements: o.total_elements,
+        totalPages: o.total_pages,
+      })),
+  })
+  .transform((r) => ({ revenue: r.revenue, orders: r.orders }));
+
+/** Kết quả API 1 bước: thông tin import + đối soát. */
+export const importReconcileSchema = z
+  .object({
+    job_id: z.string().nullish(),
+    source_file: z.string().nullish(),
+    rows_total: z.number(),
+    rows_imported: z.number(),
+    rows_skipped: z.number(),
+    reconciliation: reconciliationSchema,
+  })
+  .transform((d) => ({
+    jobId: d.job_id ?? null,
+    sourceFile: d.source_file ?? null,
+    rowsTotal: d.rows_total,
+    rowsImported: d.rows_imported,
+    rowsSkipped: d.rows_skipped,
+    reconciliation: d.reconciliation,
+  }));
+export type ImportReconcile = z.infer<typeof importReconcileSchema>;

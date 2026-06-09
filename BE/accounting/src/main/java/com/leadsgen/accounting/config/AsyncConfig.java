@@ -17,11 +17,21 @@ public class AsyncConfig {
 
   @Bean(name = "priceImportExecutor")
   public Executor priceImportExecutor() {
+    return importExecutor("price-import-");
+  }
+
+  @Bean(name = "saleReportImportExecutor")
+  public Executor saleReportImportExecutor() {
+    return importExecutor("sale-report-import-");
+  }
+
+  /** Pool nhỏ cho tác vụ import I/O-bound (DB); cấu hình rõ core/max/queue/rejection (§1.13). */
+  private Executor importExecutor(String threadPrefix) {
     ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
     executor.setCorePoolSize(2);
     executor.setMaxPoolSize(4);
     executor.setQueueCapacity(50);
-    executor.setThreadNamePrefix("price-import-");
+    executor.setThreadNamePrefix(threadPrefix);
     // Hàng đợi đầy → chạy ngay trên thread gọi (không nuốt job âm thầm).
     executor.setRejectedExecutionHandler(new ThreadPoolExecutor.CallerRunsPolicy());
     executor.setWaitForTasksToCompleteOnShutdown(true);

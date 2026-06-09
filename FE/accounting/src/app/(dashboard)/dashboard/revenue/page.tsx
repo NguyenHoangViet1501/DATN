@@ -1,5 +1,6 @@
-import { ComingSoon } from "@/components/dashboard/ComingSoon";
+import { redirect } from "next/navigation";
 
+/** "Đối soát doanh thu" giờ là nhóm — vào thẳng thẻ con "Import report". */
 export default function RevenuePage() {
-  return <ComingSoon title="Đối soát doanh thu" />;
+  redirect("/dashboard/revenue/import-report");
 }

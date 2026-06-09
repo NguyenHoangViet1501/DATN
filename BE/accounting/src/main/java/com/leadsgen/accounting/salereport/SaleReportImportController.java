@@ -1,0 +1,107 @@
+package com.leadsgen.accounting.salereport;
+
+import com.leadsgen.accounting.salereport.domain.SaleReportImportJob;
+import com.leadsgen.accounting.salereport.dto.SaleReportImportJobPageResponse;
+import com.leadsgen.accounting.salereport.dto.SaleReportImportJobResponse;
+import com.leadsgen.accounting.reconciliation.RevenueReconciliationService;
+import com.leadsgen.accounting.reconciliation.dto.ImportReconcileResponse;
+import com.leadsgen.accounting.reconciliation.dto.ReconciliationResponse;
+import com.leadsgen.accounting.salereport.dto.SaleReportOrderPageResponse;
+import com.leadsgen.accounting.shared.web.ApiResponse;
+import java.io.IOException;
+import java.net.URI;
+import java.time.LocalDate;
+import java.util.UUID;
+import lombok.RequiredArgsConstructor;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
+
+/**
+ * Import file Sale report theo cơ chế ASYNC (§1.21): POST nhận file → trả 202 + job_id, import chạy
+ * nền. Client poll GET /{jobId} để xem tiến độ/kết quả.
+ */
+@RestController
+@RequestMapping("/api/v1/sale-report-imports")
+@RequiredArgsConstructor
+public class SaleReportImportController {
+
+  private static final int MAX_SIZE = 100;
+
+  private final SaleReportImportJobService jobService;
+  private final SaleReportRecordService recordService;
+  private final RevenueReconciliationService reconciliationService;
+
+  @GetMapping
+  public ApiResponse<SaleReportImportJobPageResponse> list(
+      @RequestParam(defaultValue = "0") int page,
+      @RequestParam(defaultValue = "10") int size,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+    int safeSize = Math.min(Math.max(size, 1), MAX_SIZE);
+    return ApiResponse.ok(jobService.listJobs(Math.max(page, 0), safeSize, from, to));
+  }
+
+  @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+  public ResponseEntity<ApiResponse<SaleReportImportJobResponse>> submit(
+      @RequestParam("file") MultipartFile file) throws IOException {
+    SaleReportImportJob job = jobService.submit(file.getBytes(), file.getOriginalFilename());
+    URI statusUri =
+        ServletUriComponentsBuilder.fromCurrentRequest()
+            .path("/{id}")
+            .buildAndExpand(job.getId())
+            .toUri();
+    return ResponseEntity.accepted()
+        .location(statusUri)
+        .body(ApiResponse.ok(SaleReportImportJobResponse.from(job)));
+  }
+
+  @GetMapping("/{jobId}")
+  public ApiResponse<SaleReportImportJobResponse> status(@PathVariable UUID jobId) {
+    return ApiResponse.ok(SaleReportImportJobResponse.from(jobService.get(jobId)));
+  }
+
+  /**
+   * Upload file → import ĐỒNG BỘ rồi đối soát LUÔN, trả kết quả trong 1 lần gọi (test/đối soát nhanh).
+   * Khác POST thường (async + poll). Phù hợp file nhỏ/vừa.
+   */
+  @PostMapping(path = "/reconcile", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+  public ApiResponse<ImportReconcileResponse> importAndReconcile(
+      @RequestParam("file") MultipartFile file,
+      @RequestParam(defaultValue = "0") int page,
+      @RequestParam(defaultValue = "20") int size)
+      throws IOException {
+    int safeSize = Math.min(Math.max(size, 1), MAX_SIZE);
+    return ApiResponse.ok(
+        jobService.importAndReconcile(
+            file.getBytes(), file.getOriginalFilename(), Math.max(page, 0), safeSize));
+  }
+
+  /** Dữ liệu đã lưu của 1 lần import, gom theo order (phân trang theo order). */
+  @GetMapping("/{jobId}/records")
+  public ApiResponse<SaleReportOrderPageResponse> records(
+      @PathVariable UUID jobId,
+      @RequestParam(defaultValue = "0") int page,
+      @RequestParam(defaultValue = "20") int size) {
+    int safeSize = Math.min(Math.max(size, 1), MAX_SIZE);
+    return ApiResponse.ok(recordService.ordersForJob(jobId, Math.max(page, 0), safeSize));
+  }
+
+  /** Đối soát doanh thu (B1) của 1 lần import: doanh thu theo ngày + đối soát từng order. */
+  @GetMapping("/{jobId}/reconciliation")
+  public ApiResponse<ReconciliationResponse> reconciliation(
+      @PathVariable UUID jobId,
+      @RequestParam(defaultValue = "0") int page,
+      @RequestParam(defaultValue = "20") int size) {
+    int safeSize = Math.min(Math.max(size, 1), MAX_SIZE);
+    return ApiResponse.ok(reconciliationService.reconcile(jobId, Math.max(page, 0), safeSize));
+  }
+}

@@ -28,7 +28,8 @@ function buildTrail(pathname: string): string[] {
   }
   for (const item of NAV_ITEMS) {
     for (const child of item.children ?? []) {
-      if (child.href === pathname) {
+      // Khớp chính xác hoặc route con sâu hơn (vd .../import-report/{jobId}).
+      if (child.href === pathname || pathname.startsWith(child.href + "/")) {
         return [item.label, child.label];
       }
     }
