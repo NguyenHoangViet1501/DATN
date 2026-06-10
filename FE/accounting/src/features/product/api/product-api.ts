@@ -10,14 +10,18 @@ import {
 const pageEnvelope = apiEnvelope(productCatalogPageSchema);
 const rowsEnvelope = apiEnvelope(productRowListSchema);
 
-/** GET /api/v1/products — 20 product/trang, kèm giá summary. q = tìm tên/shortcode, tag = lọc theo tag. */
+/** Nguồn giá: giá xưởng (mặc định) hoặc giá khuyến mãi (tab "SP khuyến mãi"). */
+export type PriceSource = "FACTORY" | "PROMOTION";
+
+/** GET /api/v1/products — 20 product/trang, kèm giá summary. q = tìm tên/shortcode, tag = lọc theo tag, source = nguồn giá. */
 export async function fetchProductCatalog(
   page = 0,
   size = 20,
   q = "",
   tag = "",
+  source: PriceSource = "FACTORY",
 ): Promise<ProductCatalogPage> {
-  const search = new URLSearchParams({ page: String(page), size: String(size) });
+  const search = new URLSearchParams({ page: String(page), size: String(size), source });
   if (q.trim()) {
     search.set("q", q.trim());
   }
@@ -37,13 +41,14 @@ export async function fetchProductCatalog(
   );
 }
 
-/** GET /api/v1/products/{shortcode}/variants?size=&locationId= — SKU của đúng 1 dòng khi expand. */
+/** GET /api/v1/products/{shortcode}/variants?size=&locationId=&source= — SKU của đúng 1 dòng khi expand. */
 export async function fetchProductVariants(
   shortcode: string,
   size: string,
   locationId: string,
+  source: PriceSource = "FACTORY",
 ): Promise<ProductRow[]> {
-  const search = new URLSearchParams({ size, locationId });
+  const search = new URLSearchParams({ size, locationId, source });
   const res = await apiFetch(
     `/api/v1/products/${encodeURIComponent(shortcode)}/variants?${search.toString()}`,
     { schema: rowsEnvelope },

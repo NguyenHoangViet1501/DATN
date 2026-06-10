@@ -1,6 +1,7 @@
 "use client";
 
 import type { CSSProperties, ReactNode } from "react";
+import type { OrderRecon, ReconStatus } from "@/features/revenue/schemas/reconciliation-schema";
 import type {
   SaleReportLine,
   SaleReportOrder,
@@ -33,7 +34,10 @@ const PINNED_LEFT: number[] = PINNED.map((_, i) =>
   PINNED.slice(0, i).reduce((sum, c) => sum + c.width, 0),
 );
 
-/** Cột còn lại — cuộn ngang, tự co theo nội dung (whitespace-nowrap). */
+/**
+ * Cột KHÔNG cần đối chiếu — dồn về 1 bên (cuộn ngang). Đã tách 4 trường đối chiếu (seller paid /
+ * base / ship / tax) sang khối "Đối soát" bên phải để so le với số mình tự tính.
+ */
 const SCROLL: Col[] = [
   { key: "shipping_seq", label: "Ship seq", get: (_o, l) => l.shippingSeq },
   { key: "ff_sku", label: "FF SKU", mono: true, get: (_o, l) => l.ffSku },
@@ -47,10 +51,6 @@ const SCROLL: Col[] = [
   { key: "country", label: "Country", get: (o) => o.country },
   { key: "add_state", label: "State", get: (_o, l) => l.addState },
   { key: "zip_code", label: "Zip", get: (_o, l) => l.zipCode },
-  { key: "seller_paid", label: "Seller paid", get: (_o, l) => fmtNum(l.sellerPaid) },
-  { key: "system_base_cost", label: "Base cost", get: (_o, l) => fmtNum(l.systemBaseCost) },
-  { key: "system_shipping_fee", label: "Ship fee", get: (_o, l) => fmtNum(l.systemShippingFee) },
-  { key: "system_tax", label: "Tax", get: (_o, l) => fmtNum(l.systemTax) },
   { key: "buyer_paid", label: "Buyer paid", get: (_o, l) => fmtNum(l.buyerPaid) },
   { key: "refund_amount", label: "Refund", get: (_o, l) => fmtNum(l.refundAmount) },
   { key: "payment_date", label: "Payment date", get: (_o, l) => fmtDateTime(l.paymentDate) },
@@ -60,15 +60,98 @@ const SCROLL: Col[] = [
 
 const HEADER_TH =
   "border-r border-b border-zinc-300 bg-zinc-100 px-2 py-2 text-left font-semibold whitespace-nowrap";
+/** Header cột "report" của khối đối chiếu (nền vàng nhạt) so le với cột "tính" (nền xanh). */
+const HEADER_TH_REPORT =
+  "border-r border-b border-amber-300 bg-amber-100 px-2 py-2 text-left font-semibold whitespace-nowrap";
+const HEADER_TH_CALC =
+  "border-r border-b border-emerald-300 bg-emerald-100 px-2 py-2 text-left font-semibold whitespace-nowrap";
+
+/** 1 thành phần cần đối chiếu: giá trị từ report (CSV) ⟷ số mình tự tính (order-level). */
+interface ReconPair {
+  key: string;
+  label: string;
+  report: (o: SaleReportOrder) => ReactNode;
+  self: (r: OrderRecon | undefined) => ReactNode;
+}
+
+const RECON_PAIRS: ReconPair[] = [
+  {
+    key: "base",
+    label: "Base",
+    report: (o) => fmtNum(o.systemBaseCostTotal),
+    self: (r) => fmtNum(r?.baseSelf),
+  },
+  {
+    key: "ship",
+    label: "Ship",
+    report: (o) => fmtNum(o.systemShippingFeeTotal),
+    self: (r) => fmtNum(r?.shipSelf),
+  },
+  {
+    key: "tax",
+    label: "Tax",
+    report: (o) => fmtNum(o.systemTaxTotal),
+    self: (r) => (r ? "0" : "—"), // B1: tax tự tính = 0
+  },
+  {
+    key: "total",
+    label: "Tổng",
+    report: (o) => fmtNum(o.sellerPaidTotal),
+    self: (r) => fmtNum(r?.selfTotal),
+  },
+];
+
+/** Cột đối chiếu phẳng: mỗi pair → [report][tính] (so le), rồi Chênh lệch + trạng thái. */
+interface ReconColumn {
+  key: string;
+  label: string;
+  report: boolean;
+  get: (o: SaleReportOrder, r: OrderRecon | undefined) => ReactNode;
+}
+
+const RECON_COLUMNS: ReconColumn[] = [
+  ...RECON_PAIRS.flatMap((p): ReconColumn[] => [
+    { key: `${p.key}_rp`, label: `${p.label} (report)`, report: true, get: (o) => p.report(o) },
+    { key: `${p.key}_sf`, label: `${p.label} (tính)`, report: false, get: (_o, r) => p.self(r) },
+  ]),
+  { key: "recon_diff", label: "Chênh lệch", report: false, get: (_o, r) => fmtNum(r?.diff) },
+  {
+    key: "recon_status",
+    label: "Đối soát",
+    report: false,
+    get: (_o, r) => (r ? <StatusBadge status={r.status} /> : "—"),
+  },
+];
+
+function StatusBadge({ status }: { status: ReconStatus }) {
+  const map: Record<ReconStatus, { cls: string; label: string }> = {
+    MATCHED: { cls: "bg-green-100 text-green-700", label: "Khớp" },
+    MISMATCH: { cls: "bg-red-100 text-red-700", label: "Lệch" },
+    MISSING_PRICE: { cls: "bg-zinc-200 text-zinc-600", label: "Thiếu giá" },
+  };
+  const s = map[status];
+  return (
+    <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${s.cls}`}>{s.label}</span>
+  );
+}
 
 /**
- * Bảng phẳng giống xem DB: 1 dòng = 1 line-item (kèm field cấp order). Ghim cứng cột định danh bên
- * trái, cuộn cả dọc lẫn ngang; dòng cùng order tô nền xen kẽ để dễ nhận nhóm.
+ * Bảng phẳng giống xem DB: 1 dòng = 1 line-item. Trái: cột định danh ghim cứng. Giữa: các trường
+ * KHÔNG cần đối chiếu. Phải: khối "Đối soát" — mỗi thành phần để SO LE [giá trị report] → [số mình
+ * tự tính] (order-level, hiện ở dòng đầu mỗi order). Dòng cùng order tô nền xen kẽ.
  */
-export function SaleReportRecordsTable({ orders }: { orders: readonly SaleReportOrder[] }) {
+export function SaleReportRecordsTable({
+  orders,
+  reconByOrder,
+}: {
+  orders: readonly SaleReportOrder[];
+  /** order_id → kết quả đối soát đã lưu; thiếu = chưa có snapshot (hiện "—"). */
+  reconByOrder?: ReadonlyMap<string, OrderRecon>;
+}) {
   const rows = orders.flatMap((order, orderIndex) =>
     order.lineItems.map((line, lineIndex) => ({ order, line, orderIndex, lineIndex })),
   );
+  const showRecon = reconByOrder !== undefined;
 
   return (
     <div className="max-h-[70vh] overflow-auto rounded-md border border-zinc-200">
@@ -81,20 +164,44 @@ export function SaleReportRecordsTable({ orders }: { orders: readonly SaleReport
               </th>
             ))}
             {SCROLL.map((c) => (
-              <th key={c.key} style={{ position: "sticky", top: 0, zIndex: 20 }} className={HEADER_TH}>
+              <th
+                key={c.key}
+                style={{ position: "sticky", top: 0, zIndex: 20 }}
+                className={HEADER_TH}
+              >
                 {c.label}
               </th>
             ))}
+            {showRecon
+              ? RECON_COLUMNS.map((c) => (
+                  <th
+                    key={c.key}
+                    style={{ position: "sticky", top: 0, zIndex: 20 }}
+                    className={c.report ? HEADER_TH_REPORT : HEADER_TH_CALC}
+                  >
+                    {c.label}
+                  </th>
+                ))
+              : null}
           </tr>
         </thead>
         <tbody>
           {rows.map((r) => {
             // Nền đặc xen kẽ theo order (cột ghim cần nền đặc để che nội dung cuộn dưới).
             const bg = r.orderIndex % 2 === 0 ? "bg-white" : "bg-amber-50";
+            const recon = reconByOrder?.get(r.order.orderId);
+            // Giá trị order-level chỉ hiện ở dòng ĐẦU của mỗi order (line 0) cho gọn.
+            const firstLine = r.lineIndex === 0;
             return (
-              <tr key={`${r.order.orderId}-${r.line.packageId}-${r.line.shippingSeq}-${r.lineIndex}`}>
+              <tr
+                key={`${r.order.orderId}-${r.line.packageId}-${r.line.shippingSeq}-${r.lineIndex}`}
+              >
                 {PINNED.map((c, i) => (
-                  <td key={c.key} style={pinnedCellStyle(i)} className={cellCls(bg, c.mono, c.wrap)}>
+                  <td
+                    key={c.key}
+                    style={pinnedCellStyle(i)}
+                    className={cellCls(bg, c.mono, c.wrap)}
+                  >
                     {c.get(r.order, r.line) ?? "—"}
                   </td>
                 ))}
@@ -103,6 +210,18 @@ export function SaleReportRecordsTable({ orders }: { orders: readonly SaleReport
                     {c.get(r.order, r.line) ?? "—"}
                   </td>
                 ))}
+                {showRecon
+                  ? RECON_COLUMNS.map((c) => (
+                      <td
+                        key={c.key}
+                        className={
+                          cellCls(bg) + (c.report ? " bg-amber-50/50" : " bg-emerald-50/50")
+                        }
+                      >
+                        {firstLine ? c.get(r.order, recon) : ""}
+                      </td>
+                    ))
+                  : null}
               </tr>
             );
           })}
@@ -147,7 +266,10 @@ function fmtDateTime(s: string | null): string {
   if (!s) {
     return "—";
   }
-  return s.replace("T", " ").replace(/\.\d+$/, "").slice(0, 19);
+  return s
+    .replace("T", " ")
+    .replace(/\.\d+$/, "")
+    .slice(0, 19);
 }
 
 function fmtNum(n: number | null | undefined): string {

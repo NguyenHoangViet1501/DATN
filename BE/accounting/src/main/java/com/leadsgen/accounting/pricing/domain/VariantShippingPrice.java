@@ -46,6 +46,11 @@ public class VariantShippingPrice {
   @Column(nullable = false, length = 64)
   private String zone;
 
+  @Builder.Default
+  @Enumerated(EnumType.STRING)
+  @Column(name = "price_source", nullable = false, length = 16)
+  private PriceSource priceSource = PriceSource.FACTORY;
+
   @Column(name = "first_amount", precision = 12, scale = 2)
   private BigDecimal firstAmount;
 

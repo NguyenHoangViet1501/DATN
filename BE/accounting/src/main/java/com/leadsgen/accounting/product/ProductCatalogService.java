@@ -1,5 +1,6 @@
 package com.leadsgen.accounting.product;
 
+import com.leadsgen.accounting.pricing.domain.PriceSource;
 import com.leadsgen.accounting.product.dto.ProductCatalogPageResponse;
 import com.leadsgen.accounting.product.dto.ProductRowResponse;
 import java.util.List;
@@ -12,9 +13,13 @@ public interface ProductCatalogService {
    *
    * @param q tìm theo tên/shortcode (null/blank = không lọc)
    * @param tag lọc product có variant ở location thuộc tag này (null/blank = mọi tag)
+   * @param source FACTORY (giá xưởng — tab mặc định) hoặc PROMOTION (tab "SP khuyến mãi": chỉ
+   *     product có giá KM)
    */
-  ProductCatalogPageResponse listCatalog(int page, int size, String q, String tag);
+  ProductCatalogPageResponse listCatalog(
+      int page, int size, String q, String tag, PriceSource source);
 
-  /** Chi tiết SKU của đúng 1 dòng (shortcode + size + location): các màu/SKU kèm giá. */
-  List<ProductRowResponse> variantsForRow(String shortcode, String size, String locationId);
+  /** Chi tiết SKU của đúng 1 dòng (shortcode + size + location): các màu/SKU kèm giá theo nguồn. */
+  List<ProductRowResponse> variantsForRow(
+      String shortcode, String size, String locationId, PriceSource source);
 }

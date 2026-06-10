@@ -10,6 +10,7 @@ import com.leadsgen.accounting.pricing.VariantAddonFeeRepository;
 import com.leadsgen.accounting.pricing.VariantShippingPriceRepository;
 import com.leadsgen.accounting.pricing.VariantSideFeeRepository;
 import com.leadsgen.accounting.pricing.VariantTierPriceRepository;
+import com.leadsgen.accounting.pricing.domain.PriceSource;
 import com.leadsgen.accounting.pricing.domain.ShippingMethod;
 import com.leadsgen.accounting.pricing.domain.TierCode;
 import com.leadsgen.accounting.pricing.domain.VariantShippingPrice;
@@ -50,6 +51,7 @@ class RevenueReconciliationServiceImplTest {
   @Mock private VariantShippingPriceRepository shippingRepository;
   @Mock private SellerTierHistoryRepository tierHistoryRepository;
   @Mock private ShippingZoneResolver zoneResolver;
+  @Mock private OrderReconciliationResultRepository resultRepository;
   @InjectMocks private RevenueReconciliationServiceImpl service;
 
   private SaleReportRecord line(String orderId, String sku, String sellerPaid) {
@@ -106,7 +108,7 @@ class RevenueReconciliationServiceImplTest {
                     .firstAmount(new BigDecimal("4.99"))
                     .addingAmount(new BigDecimal("1.50"))
                     .build()));
-    when(zoneResolver.resolve(any(), anyString(), any())).thenReturn("US");
+    when(zoneResolver.resolve(any(), anyString(), any(), any())).thenReturn("US");
 
     ReconciliationResponse res = service.reconcile(JOB, 0, 20);
 
@@ -133,7 +135,7 @@ class RevenueReconciliationServiceImplTest {
                     .price(new BigDecimal("5.00"))
                     .build()));
     when(shippingRepository.findByVariantIdIn(any())).thenReturn(List.of());
-    when(zoneResolver.resolve(any(), anyString(), any())).thenReturn("US");
+    when(zoneResolver.resolve(any(), anyString(), any(), any())).thenReturn("US");
 
     OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
 
@@ -155,5 +157,35 @@ class RevenueReconciliationServiceImplTest {
     assertThat(o.selfTotal()).isNull();
     assertThat(o.sellerPaidSystem()).isEqualByComparingTo("10.00");
     assertThat(o.lines().get(0).priced()).isFalse();
+  }
+
+  @Test
+  void promotionOverridesFactory_whenVariantHasPromoPrice() {
+    // v1 có CẢ giá xưởng (STARTER 5.00) lẫn khuyến mãi (STARTER 7.50) → KM phải đè (base = 7.50).
+    stubPage(List.of("O1"), List.of(line("O1", "S1", "7.50")));
+    ProductVariant v = ProductVariant.builder().id("v1").sku("S1").productShortcode("X").build();
+    when(variantRepository.findBySkuIn(any())).thenReturn(List.of(v));
+    when(tierRepository.findByVariantIdIn(any()))
+        .thenReturn(
+            List.of(
+                VariantTierPrice.builder()
+                    .variantId("v1")
+                    .tierCode(TierCode.STARTER)
+                    .priceSource(PriceSource.FACTORY)
+                    .price(new BigDecimal("5.00"))
+                    .build(),
+                VariantTierPrice.builder()
+                    .variantId("v1")
+                    .tierCode(TierCode.STARTER)
+                    .priceSource(PriceSource.PROMOTION)
+                    .price(new BigDecimal("7.50"))
+                    .build()));
+    when(shippingRepository.findByVariantIdIn(any())).thenReturn(List.of());
+    when(zoneResolver.resolve(any(), anyString(), any(), any())).thenReturn("US");
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.baseSelf()).isEqualByComparingTo("7.50");
+    assertThat(o.status()).isEqualTo("MATCHED");
   }
 }

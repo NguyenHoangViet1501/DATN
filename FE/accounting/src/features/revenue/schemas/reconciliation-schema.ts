@@ -31,7 +31,7 @@ export type LineRecon = z.infer<typeof lineReconSchema>;
 export type ReconStatus = "MATCHED" | "MISMATCH" | "MISSING_PRICE";
 
 /** Đối soát 1 order: self (mình tính) vs seller_paid (report). */
-const orderReconSchema = z
+export const orderReconSchema = z
   .object({
     order_id: z.string(),
     seller_id: z.string().nullish(),
@@ -121,3 +121,21 @@ export const importReconcileSchema = z
     reconciliation: d.reconciliation,
   }));
 export type ImportReconcile = z.infer<typeof importReconcileSchema>;
+
+/** Trang kết quả đối soát ĐÃ LƯU (snapshot order-level, lines rỗng) — cho trang chi tiết import. */
+export const orderReconResultsPageSchema = z
+  .object({
+    items: z.array(orderReconSchema).default([]),
+    page: z.number(),
+    size: z.number(),
+    total_elements: z.number(),
+    total_pages: z.number(),
+  })
+  .transform((p) => ({
+    items: p.items,
+    page: p.page,
+    size: p.size,
+    totalElements: p.total_elements,
+    totalPages: p.total_pages,
+  }));
+export type OrderReconResultsPage = z.infer<typeof orderReconResultsPageSchema>;

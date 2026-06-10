@@ -71,6 +71,8 @@ public class SaleReportImportJobServiceImpl implements SaleReportImportJobServic
       SaleReportImportSummary summary =
           importService.importSaleReport(content, sourceFile, job.getId());
       markSucceeded(job.getId(), summary);
+      // Ghi snapshot (đóng băng) + trả kết quả LIVE (kèm line) trong cùng request.
+      reconciliationService.reconcileAndPersist(job.getId());
       ReconciliationResponse recon = reconciliationService.reconcile(job.getId(), page, size);
       return new ImportReconcileResponse(
           job.getId().toString(),

@@ -29,7 +29,7 @@ public class PriceImportWorker {
     try {
       ImportSummaryResponse summary =
           priceImportService.importPriceSheet(
-              new ByteArrayInputStream(event.content()), event.sourceFile());
+              new ByteArrayInputStream(event.content()), event.sourceFile(), event.source());
       jobService.markSucceeded(event.jobId(), summary);
     } catch (RuntimeException e) {
       log.error("Import giá bán thất bại cho job {}", event.jobId(), e);

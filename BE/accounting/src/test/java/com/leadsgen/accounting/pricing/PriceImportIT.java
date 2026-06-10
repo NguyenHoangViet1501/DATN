@@ -3,6 +3,7 @@ package com.leadsgen.accounting.pricing;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.leadsgen.accounting.TestcontainersConfiguration;
+import com.leadsgen.accounting.pricing.domain.PriceSource;
 import com.leadsgen.accounting.pricing.dto.ImportSummaryResponse;
 import com.leadsgen.accounting.product.ProductRepository;
 import java.io.ByteArrayInputStream;
@@ -47,7 +48,7 @@ class PriceImportIT {
                 PricingFixtures.standardRow("USMG5000UL", "L", "All color"), // → TSC TTS
                 PricingFixtures.standardRow(NEW_SHORTCODE, "One Size", "Black"))); // → orphan
     try (InputStream in = new ByteArrayInputStream(csv.getBytes(StandardCharsets.UTF_8))) {
-      return priceImportService.importPriceSheet(in, FILENAME);
+      return priceImportService.importPriceSheet(in, FILENAME, PriceSource.FACTORY);
     } catch (java.io.IOException e) {
       throw new IllegalStateException(e);
     }

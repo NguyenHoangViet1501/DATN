@@ -1,6 +1,7 @@
 package com.leadsgen.accounting.pricing;
 
 import com.leadsgen.accounting.pricing.domain.PriceImportJob;
+import com.leadsgen.accounting.pricing.domain.PriceSource;
 import com.leadsgen.accounting.pricing.dto.PriceImportJobPageResponse;
 import com.leadsgen.accounting.pricing.dto.PriceImportJobResponse;
 import com.leadsgen.accounting.shared.web.ApiResponse;
@@ -50,8 +51,10 @@ public class PriceImportController {
 
   @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
   public ResponseEntity<ApiResponse<PriceImportJobResponse>> submit(
-      @RequestParam("file") MultipartFile file) throws IOException {
-    PriceImportJob job = jobService.submit(file.getBytes(), file.getOriginalFilename());
+      @RequestParam("file") MultipartFile file,
+      @RequestParam(value = "source", defaultValue = "FACTORY") PriceSource source)
+      throws IOException {
+    PriceImportJob job = jobService.submit(file.getBytes(), file.getOriginalFilename(), source);
     URI statusUri =
         ServletUriComponentsBuilder.fromCurrentRequest()
             .path("/{id}")

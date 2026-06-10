@@ -1,5 +1,6 @@
 package com.leadsgen.accounting.product;
 
+import com.leadsgen.accounting.pricing.domain.PriceSource;
 import com.leadsgen.accounting.product.dto.ProductCatalogPageResponse;
 import com.leadsgen.accounting.product.dto.ProductRowResponse;
 import com.leadsgen.accounting.shared.web.ApiResponse;
@@ -27,17 +28,21 @@ public class ProductController {
       @RequestParam(defaultValue = "0") int page,
       @RequestParam(defaultValue = "20") int size,
       @RequestParam(required = false) String q,
-      @RequestParam(required = false) String tag) {
+      @RequestParam(required = false) String tag,
+      @RequestParam(defaultValue = "FACTORY") PriceSource source) {
     int safeSize = Math.min(Math.max(size, 1), MAX_SIZE);
-    return ApiResponse.ok(productCatalogService.listCatalog(Math.max(page, 0), safeSize, q, tag));
+    return ApiResponse.ok(
+        productCatalogService.listCatalog(Math.max(page, 0), safeSize, q, tag, source));
   }
 
-  /** GET /api/v1/products/{shortcode}/variants?size=&locationId= — SKU của đúng 1 dòng. */
+  /** GET /api/v1/products/{shortcode}/variants?size=&locationId=&source= — SKU của đúng 1 dòng. */
   @GetMapping("/{shortcode}/variants")
   public ApiResponse<List<ProductRowResponse>> variants(
       @PathVariable String shortcode,
       @RequestParam String size,
-      @RequestParam String locationId) {
-    return ApiResponse.ok(productCatalogService.variantsForRow(shortcode, size, locationId));
+      @RequestParam String locationId,
+      @RequestParam(defaultValue = "FACTORY") PriceSource source) {
+    return ApiResponse.ok(
+        productCatalogService.variantsForRow(shortcode, size, locationId, source));
   }
 }

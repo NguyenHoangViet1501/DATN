@@ -10,9 +10,11 @@ import static org.mockito.Mockito.when;
 import com.leadsgen.accounting.location.LocationRepository;
 import com.leadsgen.accounting.location.domain.Location;
 import com.leadsgen.accounting.pricing.VariantAddonFeeRepository;
+import com.leadsgen.accounting.pricing.VariantPriceSheetRepository;
 import com.leadsgen.accounting.pricing.VariantShippingPriceRepository;
 import com.leadsgen.accounting.pricing.VariantSideFeeRepository;
 import com.leadsgen.accounting.pricing.VariantTierPriceRepository;
+import com.leadsgen.accounting.pricing.domain.PriceSource;
 import com.leadsgen.accounting.pricing.domain.ShippingMethod;
 import com.leadsgen.accounting.pricing.domain.TierCode;
 import com.leadsgen.accounting.pricing.domain.VariantShippingPrice;
@@ -42,13 +44,14 @@ class ProductCatalogServiceImplTest {
   @Mock private VariantSideFeeRepository sideFeeRepository;
   @Mock private VariantAddonFeeRepository addonRepository;
   @Mock private VariantShippingPriceRepository shippingRepository;
+  @Mock private VariantPriceSheetRepository sheetRepository;
 
   @InjectMocks private ProductCatalogServiceImpl service;
 
   @BeforeEach
   void emptyByDefault() {
-    lenient().when(sideFeeRepository.findByVariantIdIn(anyCollection())).thenReturn(List.of());
-    lenient().when(addonRepository.findByVariantIdIn(anyCollection())).thenReturn(List.of());
+    lenient().when(sideFeeRepository.findByVariantIdInAndPriceSource(anyCollection(), any())).thenReturn(List.of());
+    lenient().when(addonRepository.findByVariantIdInAndPriceSource(anyCollection(), any())).thenReturn(List.of());
   }
 
   @Test
@@ -64,12 +67,12 @@ class ProductCatalogServiceImplTest {
         .thenReturn(List.of(black, white));
     when(locationRepository.findAllById(anyCollection())).thenReturn(List.of(loc("loc1", "TSC")));
     // giá gắn ở variant đại diện (black được sort trước White)
-    when(tierRepository.findByVariantIdIn(anyCollection()))
+    when(tierRepository.findByVariantIdInAndPriceSource(anyCollection(), any()))
         .thenReturn(List.of(tier("v-black", TierCode.STARTER, "6.75")));
-    when(shippingRepository.findByVariantIdIn(anyCollection()))
+    when(shippingRepository.findByVariantIdInAndPriceSource(anyCollection(), any()))
         .thenReturn(List.of(ship("v-black", ShippingMethod.STANDARD, "US_STATE", "7.99", "1.50")));
 
-    ProductCatalogPageResponse res = service.listCatalog(0, 20, null, null);
+    ProductCatalogPageResponse res = service.listCatalog(0, 20, null, null, PriceSource.FACTORY);
 
     assertThat(res.totalElements()).isEqualTo(1);
     assertThat(res.items()).hasSize(1);
@@ -94,7 +97,7 @@ class ProductCatalogServiceImplTest {
         .thenReturn(new PageImpl<>(List.of(p), PageRequest.of(0, 20), 1));
     when(variantRepository.findByProductShortcodeIn(anyCollection())).thenReturn(List.of());
 
-    ProductCatalogPageResponse res = service.listCatalog(0, 20, null, null);
+    ProductCatalogPageResponse res = service.listCatalog(0, 20, null, null, PriceSource.FACTORY);
 
     assertThat(res.items()).hasSize(1);
     assertThat(res.items().get(0).rows()).isEmpty();

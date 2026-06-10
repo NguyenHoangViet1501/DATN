@@ -10,10 +10,17 @@ import {
 const jobEnvelope = apiEnvelope(importJobSchema);
 const historyEnvelope = apiEnvelope(importHistoryPageSchema);
 
+/** Loại giá khi import: giá xưởng (mặc định) hoặc giá khuyến mãi (file CTKM). */
+export type PriceSource = "FACTORY" | "PROMOTION";
+
 /** POST /api/v1/price-imports — upload file CSV giá bán (async) → trả job (PENDING). */
-export async function submitPriceImport(file: File): Promise<ImportJob> {
+export async function submitPriceImport(
+  file: File,
+  source: PriceSource = "FACTORY",
+): Promise<ImportJob> {
   const formData = new FormData();
   formData.append("file", file);
+  formData.append("source", source);
   const res = await apiFetch("/api/v1/price-imports", {
     method: "POST",
     body: formData,

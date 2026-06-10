@@ -2,6 +2,8 @@ package com.leadsgen.accounting.pricing.domain;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -44,6 +46,11 @@ public class VariantPriceSheet {
 
   @Column(name = "product_shortcode", nullable = false, length = 64)
   private String productShortcode;
+
+  @Builder.Default
+  @Enumerated(EnumType.STRING)
+  @Column(name = "price_source", nullable = false, length = 16)
+  private PriceSource priceSource = PriceSource.FACTORY;
 
   @Column(precision = 8, scale = 4)
   private BigDecimal point;

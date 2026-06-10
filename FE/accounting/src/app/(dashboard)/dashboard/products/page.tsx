@@ -3,6 +3,7 @@
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { ImportPriceSheetDialog } from "@/components/product/ImportPriceSheetDialog";
 import { ProductCatalogTable } from "@/components/product/ProductCatalogTable";
+import { ProductTabs } from "@/components/product/ProductTabs";
 import {
   useProductCatalog,
   useProductVariants,
@@ -83,6 +84,8 @@ export default function ProductsPage() {
           + Import bảng giá
         </button>
       </div>
+
+      <ProductTabs />
 
       <ImportPriceSheetDialog open={importOpen} onClose={() => setImportOpen(false)} />
 

@@ -42,6 +42,11 @@ public class VariantTierPrice {
   @Column(name = "tier_code", nullable = false, length = 16)
   private TierCode tierCode;
 
+  @Builder.Default
+  @Enumerated(EnumType.STRING)
+  @Column(name = "price_source", nullable = false, length = 16)
+  private PriceSource priceSource = PriceSource.FACTORY;
+
   @Column(nullable = false, precision = 12, scale = 2)
   private BigDecimal price;
 

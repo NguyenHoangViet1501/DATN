@@ -5,6 +5,7 @@ import com.leadsgen.accounting.salereport.dto.SaleReportImportJobPageResponse;
 import com.leadsgen.accounting.salereport.dto.SaleReportImportJobResponse;
 import com.leadsgen.accounting.reconciliation.RevenueReconciliationService;
 import com.leadsgen.accounting.reconciliation.dto.ImportReconcileResponse;
+import com.leadsgen.accounting.reconciliation.dto.OrderReconPageResponse;
 import com.leadsgen.accounting.reconciliation.dto.ReconciliationResponse;
 import com.leadsgen.accounting.salereport.dto.SaleReportOrderPageResponse;
 import com.leadsgen.accounting.shared.web.ApiResponse;
@@ -95,7 +96,7 @@ public class SaleReportImportController {
     return ApiResponse.ok(recordService.ordersForJob(jobId, Math.max(page, 0), safeSize));
   }
 
-  /** Đối soát doanh thu (B1) của 1 lần import: doanh thu theo ngày + đối soát từng order. */
+  /** Đối soát doanh thu (B1) của 1 lần import: doanh thu theo ngày + đối soát từng order (LIVE). */
   @GetMapping("/{jobId}/reconciliation")
   public ApiResponse<ReconciliationResponse> reconciliation(
       @PathVariable UUID jobId,
@@ -103,5 +104,19 @@ public class SaleReportImportController {
       @RequestParam(defaultValue = "20") int size) {
     int safeSize = Math.min(Math.max(size, 1), MAX_SIZE);
     return ApiResponse.ok(reconciliationService.reconcile(jobId, Math.max(page, 0), safeSize));
+  }
+
+  /**
+   * Kết quả đối soát ĐÃ LƯU (snapshot order-level) của 1 job — cho trang chi tiết ghép cạnh dữ liệu
+   * report. Đọc từ bảng (không tính lại) nên ổn định dù giá đổi sau này; sắp theo order_id khớp thứ
+   * tự /records để FE merge theo trang.
+   */
+  @GetMapping("/{jobId}/reconciliation-results")
+  public ApiResponse<OrderReconPageResponse> reconciliationResults(
+      @PathVariable UUID jobId,
+      @RequestParam(defaultValue = "0") int page,
+      @RequestParam(defaultValue = "20") int size) {
+    int safeSize = Math.min(Math.max(size, 1), MAX_SIZE);
+    return ApiResponse.ok(reconciliationService.storedResults(jobId, Math.max(page, 0), safeSize));
   }
 }

@@ -1,11 +1,17 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { fetchProductCatalog, fetchProductVariants } from "../api/product-api";
+import { fetchProductCatalog, fetchProductVariants, type PriceSource } from "../api/product-api";
 
-/** §2.8: catalog product phân trang (20/trang) + tìm kiếm (q) + lọc tag. Giữ data cũ khi đổi trang. */
-export function useProductCatalog(page: number, size = 20, q = "", tag = "") {
+/** §2.8: catalog product phân trang (20/trang) + tìm kiếm (q) + lọc tag + nguồn giá. Giữ data cũ khi đổi trang. */
+export function useProductCatalog(
+  page: number,
+  size = 20,
+  q = "",
+  tag = "",
+  source: PriceSource = "FACTORY",
+) {
   return useQuery({
-    queryKey: ["product-catalog", page, size, q, tag],
-    queryFn: () => fetchProductCatalog(page, size, q, tag),
+    queryKey: ["product-catalog", page, size, q, tag, source],
+    queryFn: () => fetchProductCatalog(page, size, q, tag, source),
     placeholderData: keepPreviousData,
   });
 }
@@ -18,11 +24,13 @@ export interface VariantRowKey {
 }
 
 /** Chi tiết SKU của đúng 1 dòng — chỉ fetch khi có dòng đang mở (key != null). */
-export function useProductVariants(key: VariantRowKey | null) {
+export function useProductVariants(key: VariantRowKey | null, source: PriceSource = "FACTORY") {
   return useQuery({
-    queryKey: ["product-variants", key?.shortcode, key?.size, key?.locationId],
+    queryKey: ["product-variants", key?.shortcode, key?.size, key?.locationId, source],
     queryFn: () =>
-      key ? fetchProductVariants(key.shortcode, key.size, key.locationId) : Promise.resolve([]),
+      key
+        ? fetchProductVariants(key.shortcode, key.size, key.locationId, source)
+        : Promise.resolve([]),
     enabled: key !== null,
   });
 }

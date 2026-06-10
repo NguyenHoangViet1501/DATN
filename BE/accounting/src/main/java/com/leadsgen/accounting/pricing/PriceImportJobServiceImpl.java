@@ -4,6 +4,7 @@ import com.leadsgen.accounting.pricing.domain.JobDetailType;
 import com.leadsgen.accounting.pricing.domain.PriceImportJob;
 import com.leadsgen.accounting.pricing.domain.PriceImportJobDetail;
 import com.leadsgen.accounting.pricing.domain.PriceImportStatus;
+import com.leadsgen.accounting.pricing.domain.PriceSource;
 import com.leadsgen.accounting.pricing.dto.ImportSummaryResponse;
 import com.leadsgen.accounting.pricing.dto.PriceImportJobPageResponse;
 import com.leadsgen.accounting.pricing.dto.PriceImportJobResponse;
@@ -44,14 +45,15 @@ public class PriceImportJobServiceImpl implements PriceImportJobService {
   private final ApplicationEventPublisher eventPublisher;
 
   @Override
-  public PriceImportJob submit(byte[] content, String sourceFile) {
+  public PriceImportJob submit(byte[] content, String sourceFile, PriceSource source) {
     PriceImportJob job =
         jobRepository.save(
             PriceImportJob.builder()
                 .sourceFile(sourceFile)
                 .status(PriceImportStatus.PENDING)
                 .build());
-    eventPublisher.publishEvent(new PriceImportSubmittedEvent(job.getId(), content, sourceFile));
+    eventPublisher.publishEvent(
+        new PriceImportSubmittedEvent(job.getId(), content, sourceFile, source));
     return job;
   }
 

@@ -1,0 +1,82 @@
+package com.leadsgen.accounting.reconciliation.domain;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.util.UUID;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.EqualsAndHashCode;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
+import org.hibernate.annotations.CreationTimestamp;
+
+/**
+ * Snapshot kết quả đối soát doanh thu 1 order trong 1 lần import (job). Tính & ghi ngay sau khi
+ * import → đóng băng kết quả (đổi giá sau này không ảnh hưởng). 1 dòng = 1 order. KHÔNG lưu chi tiết
+ * line (xem live qua endpoint reconcile khi cần).
+ */
+@Entity
+@Table(name = "order_reconciliation_results")
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
+@EqualsAndHashCode(of = "id")
+public class OrderReconciliationResult {
+
+  @Id
+  @GeneratedValue(strategy = GenerationType.IDENTITY)
+  private Long id;
+
+  @Column(name = "job_id", nullable = false)
+  private UUID jobId;
+
+  @Column(name = "order_id", nullable = false, length = 64)
+  private String orderId;
+
+  @Column(name = "seller_id", length = 64)
+  private String sellerId;
+
+  @Column(name = "seller_tier")
+  private Integer sellerTier;
+
+  @Column(name = "partner_name", length = 255)
+  private String partnerName;
+
+  @Column(name = "payment_date")
+  private LocalDateTime paymentDate;
+
+  @Column(name = "seller_paid_system", precision = 12, scale = 2)
+  private BigDecimal sellerPaidSystem;
+
+  @Column(name = "self_total", precision = 12, scale = 2)
+  private BigDecimal selfTotal;
+
+  @Column(name = "base_self", precision = 12, scale = 2)
+  private BigDecimal baseSelf;
+
+  @Column(name = "ship_self", precision = 12, scale = 2)
+  private BigDecimal shipSelf;
+
+  @Column(name = "scan_self", precision = 12, scale = 2)
+  private BigDecimal scanSelf;
+
+  @Column(precision = 12, scale = 2)
+  private BigDecimal diff;
+
+  @Column(nullable = false, length = 16)
+  private String status;
+
+  @CreationTimestamp
+  @Column(updatable = false)
+  private Instant createdAt;
+}

@@ -4,20 +4,21 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useState } from "react";
 import { Button } from "@/components/ui/Button";
-import {
-  usePriceImportJob,
-  useSubmitPriceImport,
-} from "@/features/product/hooks/use-price-import";
+import type { PriceSource } from "@/features/product/api/price-import-api";
+import { usePriceImportJob, useSubmitPriceImport } from "@/features/product/hooks/use-price-import";
 import { authErrorMessage } from "@/features/auth/api/auth-api";
 
 interface Props {
   open: boolean;
   onClose: () => void;
+  /** Loại giá chọn sẵn khi mở dialog (tab KM mở sẵn PROMOTION). Mặc định FACTORY. */
+  defaultSource?: PriceSource;
 }
 
-export function ImportPriceSheetDialog({ open, onClose }: Props) {
+export function ImportPriceSheetDialog({ open, onClose, defaultSource = "FACTORY" }: Props) {
   const queryClient = useQueryClient();
   const [file, setFile] = useState<File | null>(null);
+  const [source, setSource] = useState<PriceSource>(defaultSource);
   const [jobId, setJobId] = useState<string | null>(null);
 
   const submit = useSubmitPriceImport();
@@ -39,6 +40,7 @@ export function ImportPriceSheetDialog({ open, onClose }: Props) {
 
   const reset = () => {
     setFile(null);
+    setSource(defaultSource);
     setJobId(null);
     submit.reset();
   };
@@ -53,7 +55,7 @@ export function ImportPriceSheetDialog({ open, onClose }: Props) {
     if (!file) {
       return;
     }
-    submit.mutate(file, { onSuccess: (j) => setJobId(j.jobId) });
+    submit.mutate({ file, source }, { onSuccess: (j) => setJobId(j.jobId) });
   };
 
   return (
@@ -75,8 +77,20 @@ export function ImportPriceSheetDialog({ open, onClose }: Props) {
         {!jobId ? (
           <div className="flex flex-col gap-4">
             <p className="text-sm text-zinc-500">
-              Chọn file CSV “Giá bán …”. Hệ thống tự nhận tag (location) từ file và import nền.
+              Chọn file CSV “Giá bán …” hoặc file khuyến mãi (CTKM). Hệ thống tự nhận tag (location)
+              từ file và import nền.
             </p>
+            <label className="flex flex-col gap-1 text-sm">
+              <span className="font-medium text-zinc-700">Loại giá</span>
+              <select
+                value={source}
+                onChange={(e) => setSource(e.target.value as PriceSource)}
+                className="rounded-md border border-zinc-300 px-3 py-2 focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
+              >
+                <option value="FACTORY">Giá xưởng</option>
+                <option value="PROMOTION">Giá khuyến mãi (CTKM)</option>
+              </select>
+            </label>
             <input
               type="file"
               accept=".csv,text/csv"
@@ -172,13 +186,7 @@ function Stat({ label, value }: { label: string; value: number }) {
   );
 }
 
-function SecondaryButton({
-  children,
-  onClick,
-}: {
-  children: ReactNode;
-  onClick: () => void;
-}) {
+function SecondaryButton({ children, onClick }: { children: ReactNode; onClick: () => void }) {
   return (
     <button
       type="button"

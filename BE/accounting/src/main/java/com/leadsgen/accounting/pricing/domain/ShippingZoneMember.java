@@ -42,9 +42,15 @@ public class ShippingZoneMember {
   @Column(nullable = false, length = 64)
   private String tag;
 
-  /** Mã state (vd AK) hoặc country (vd NL) — UNIQUE trong 1 tag. */
+  /** Mã state (vd AK) hoặc country (vd NL) — UNIQUE trong (tag, price_source). */
   @Column(name = "member_code", nullable = false, length = 8)
   private String memberCode;
+
+  /** Nguồn giá sở hữu bộ zone này — FACTORY (giá xưởng) hay PROMOTION (CTKM) tách riêng. */
+  @Builder.Default
+  @Enumerated(EnumType.STRING)
+  @Column(name = "price_source", nullable = false, length = 16)
+  private PriceSource priceSource = PriceSource.FACTORY;
 
   /** Zone key trỏ tới variant_shipping_prices.zone (US_STATE hoặc C_&lt;codes&gt;). */
   @Column(name = "zone_key", nullable = false, length = 64)

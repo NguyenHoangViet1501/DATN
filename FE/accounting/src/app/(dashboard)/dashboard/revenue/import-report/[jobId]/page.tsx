@@ -2,9 +2,11 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { SaleReportRecordsTable } from "@/components/revenue/SaleReportRecordsTable";
+import { useReconciliationResults } from "@/features/revenue/hooks/use-reconciliation";
 import { useSaleReportOrders } from "@/features/revenue/hooks/use-sale-report-import";
+import type { OrderRecon } from "@/features/revenue/schemas/reconciliation-schema";
 
 const PAGE_SIZE = 20;
 
@@ -14,6 +16,16 @@ export default function ImportRecordsPage() {
   const [page, setPage] = useState(0);
 
   const query = useSaleReportOrders(jobId, page, PAGE_SIZE);
+  // Kết quả đối soát đã lưu (cùng page/size → khớp tập order theo trang); ghép theo order_id.
+  const reconQuery = useReconciliationResults(jobId, page, PAGE_SIZE);
+  const reconByOrder = useMemo(() => {
+    const map = new Map<string, OrderRecon>();
+    for (const o of reconQuery.data?.items ?? []) {
+      map.set(o.orderId, o);
+    }
+    return map;
+  }, [reconQuery.data]);
+
   const data = query.data;
   const totalPages = data?.totalPages ?? 0;
 
@@ -53,7 +65,7 @@ export default function ImportRecordsPage() {
         <p className="text-sm text-zinc-500">Không có dữ liệu cho lần import này.</p>
       ) : (
         <>
-          <SaleReportRecordsTable orders={data.items} />
+          <SaleReportRecordsTable orders={data.items} reconByOrder={reconByOrder} />
 
           <div className="flex items-center justify-between text-sm text-zinc-600">
             <span>

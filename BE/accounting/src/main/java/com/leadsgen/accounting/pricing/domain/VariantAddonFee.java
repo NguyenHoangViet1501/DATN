@@ -45,6 +45,11 @@ public class VariantAddonFee {
   @Column(name = "addon_type", nullable = false, length = 32)
   private AddonType addonType;
 
+  @Builder.Default
+  @Enumerated(EnumType.STRING)
+  @Column(name = "price_source", nullable = false, length = 16)
+  private PriceSource priceSource = PriceSource.FACTORY;
+
   @Column(name = "first_amount", precision = 12, scale = 2)
   private BigDecimal firstAmount;
 

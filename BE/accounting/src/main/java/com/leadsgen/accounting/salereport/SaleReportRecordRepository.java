@@ -22,6 +22,12 @@ public interface SaleReportRecordRepository extends JpaRepository<SaleReportReco
   @Query("select distinct r.orderId from SaleReportRecord r where r.importJobId = :jobId")
   Page<String> findDistinctOrderIdsByImportJobId(@Param("jobId") UUID jobId, Pageable pageable);
 
+  /** Tất cả order_id (distinct) của 1 job — dùng khi tính & ghi snapshot đối soát toàn bộ. */
+  @Query(
+      "select distinct r.orderId from SaleReportRecord r where r.importJobId = :jobId"
+          + " order by r.orderId")
+  List<String> findDistinctOrderIds(@Param("jobId") UUID jobId);
+
   /** Line-item của các order trong 1 job (đã sắp để gom ổn định). */
   List<SaleReportRecord>
       findByImportJobIdAndOrderIdInOrderByOrderIdAscPackageIdAscShippingSeqAsc(

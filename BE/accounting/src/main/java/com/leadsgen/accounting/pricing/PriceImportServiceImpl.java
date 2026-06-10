@@ -3,6 +3,7 @@ package com.leadsgen.accounting.pricing;
 import com.leadsgen.accounting.location.LocationRepository;
 import com.leadsgen.accounting.location.domain.Location;
 import com.leadsgen.accounting.pricing.domain.AddonType;
+import com.leadsgen.accounting.pricing.domain.PriceSource;
 import com.leadsgen.accounting.pricing.domain.ShippingZoneMember;
 import com.leadsgen.accounting.pricing.domain.TierCode;
 import com.leadsgen.accounting.pricing.domain.VariantAddonFee;
@@ -26,6 +27,8 @@ import java.io.Reader;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -64,7 +67,8 @@ public class PriceImportServiceImpl implements PriceImportService {
   private final PlatformTransactionManager transactionManager;
 
   @Override
-  public ImportSummaryResponse importPriceSheet(InputStream input, String sourceFile) {
+  public ImportSummaryResponse importPriceSheet(
+      InputStream input, String sourceFile, PriceSource source) {
     ParsedPriceSheet sheet;
     try (Reader reader = new InputStreamReader(input, StandardCharsets.UTF_8)) {
       sheet = parser.parseSheet(reader);
@@ -75,50 +79,92 @@ public class PriceImportServiceImpl implements PriceImportService {
     if (rows.isEmpty()) {
       throw new PriceImportException("File không có dòng giá hợp lệ.");
     }
-    String tag = resolveTag(rows);
-    List<Location> tagLocations = findTagLocations(tag);
-    List<String> locationIds = tagLocations.stream().map(Location::getId).toList();
-    String primaryLocation = pickPrimaryLocation(tagLocations, sourceFile);
-    // Index màu liệt kê tường minh (1 lần/ file) → dòng "The rest color" phủ các màu còn lại.
-    Map<String, Set<String>> explicitColors = VariantResolver.buildExplicitColorIndex(rows);
-
-    // Zone membership theo file (parse từ header) → ghi đè 1 bộ theo tag trước khi gán giá.
-    TransactionTemplate zoneTx = new TransactionTemplate(transactionManager);
-    zoneTx.executeWithoutResult(status -> persistZoneMembers(tag, sheet.zones()));
-    log.info(
-        "Bắt đầu import {} dòng giá cho tag (location {}, primary {}, file {})",
-        rows.size(),
-        locationIds,
-        primaryLocation,
-        sourceFile);
-
     ImportStats stats = new ImportStats();
+
+    // FULL-REPLACE giá KHUYẾN MÃI: file KM là TOÀN BỘ KM hiện hành → xoá sạch PROMOTION cũ trước khi
+    // ghi, để SP đã rút khỏi KM tự biến mất. Giá xưởng (FACTORY) KHÔNG đụng tới.
+    if (source == PriceSource.PROMOTION) {
+      new TransactionTemplate(transactionManager).executeWithoutResult(s -> clearPromotionPrices());
+      log.info("Full-replace KM: đã xoá toàn bộ giá PROMOTION cũ trước khi import file {}", sourceFile);
+    }
+
+    // Gom dòng theo TAG (cột Location). File có thể GỘP NHIỀU XƯỞNG (vd CTKM: cùng SKU ở Matterhorn
+    // 7.5 và Sierra 6.35) → mỗi tag phải resolve location RIÊNG, nếu không giá xưởng này áp nhầm
+    // sang xưởng kia. File 1-xưởng vẫn đúng (chỉ 1 tag).
+    Map<String, List<ParsedPriceRow>> byTag = new LinkedHashMap<>();
+    for (ParsedPriceRow row : rows) {
+      String label = row.locationLabel() == null ? "" : row.locationLabel().trim();
+      byTag.computeIfAbsent(label, k -> new ArrayList<>()).add(row);
+    }
+
     long startedAt = System.currentTimeMillis();
     TransactionTemplate tx = new TransactionTemplate(transactionManager);
-    for (int from = 0; from < rows.size(); from += CHUNK_SIZE) {
-      List<ParsedPriceRow> chunk = rows.subList(from, Math.min(from + CHUNK_SIZE, rows.size()));
-      tx.executeWithoutResult(
-          status ->
-              processChunk(
-                  chunk, locationIds, primaryLocation, explicitColors, sourceFile, stats));
+    TransactionTemplate zoneTx = new TransactionTemplate(transactionManager);
+    String lastPrimary = null;
+
+    for (Map.Entry<String, List<ParsedPriceRow>> entry : byTag.entrySet()) {
+      String tag = entry.getKey();
+      List<ParsedPriceRow> tagRows = entry.getValue();
+      List<Location> tagLocations = tag.isBlank() ? List.of() : locationRepository.findByTag(tag);
+      if (tagLocations.isEmpty()) {
+        log.warn(
+            "Bỏ qua {} dòng: tag '{}' không có location trong DB (file {}).",
+            tagRows.size(),
+            tag,
+            sourceFile);
+        tagRows.forEach(
+            r -> {
+              stats.incRows();
+              stats.skip(
+                  r.shortcode(),
+                  joinSizes(r),
+                  r.color(),
+                  r.rowNumber(),
+                  "tag '" + tag + "' không có location");
+            });
+        continue;
+      }
+      List<String> locationIds = tagLocations.stream().map(Location::getId).toList();
+      String primaryLocation = pickPrimaryLocation(tagLocations, sourceFile);
+      lastPrimary = primaryLocation;
+      Map<String, Set<String>> explicitColors = VariantResolver.buildExplicitColorIndex(tagRows);
+      zoneTx.executeWithoutResult(status -> persistZoneMembers(tag, sheet.zones(), source));
+
+      for (int from = 0; from < tagRows.size(); from += CHUNK_SIZE) {
+        List<ParsedPriceRow> chunk =
+            tagRows.subList(from, Math.min(from + CHUNK_SIZE, tagRows.size()));
+        tx.executeWithoutResult(
+            status ->
+                processChunk(
+                    chunk, locationIds, primaryLocation, explicitColors, sourceFile, source,
+                    stats));
+      }
       log.info(
-          "...đã xử lý {}/{} dòng, gán giá {} variant, tạo mới {} variant ({} ms)",
-          stats.rowsTotal(),
-          rows.size(),
+          "Tag {} ({} location): {} dòng — priced {}, variant mới {}.",
+          tag,
+          locationIds.size(),
+          tagRows.size(),
           stats.variantsPriced(),
-          stats.variantsCreated(),
-          System.currentTimeMillis() - startedAt);
+          stats.variantsCreated());
     }
+
     log.info(
-        "Hoàn tất import: {} dòng, {} variant gán giá, {} variant + {} product tạo mới, {} dòng bỏ"
-            + " qua ({} ms)",
+        "Hoàn tất import {}: {} dòng, {} variant gán giá, {} variant + {} product mới, {} bỏ qua"
+            + " ({} ms)",
+        sourceFile,
         stats.rowsTotal(),
         stats.variantsPriced(),
         stats.variantsCreated(),
         stats.productsCreated(),
         stats.rowsSkipped(),
         System.currentTimeMillis() - startedAt);
-    return toResponse(primaryLocation, sourceFile, stats);
+    return toResponse(lastPrimary, sourceFile, stats);
+  }
+
+  private static String joinSizes(ParsedPriceRow row) {
+    return row.sizeNames() == null || row.sizeNames().isEmpty()
+        ? null
+        : String.join(",", row.sizeNames());
   }
 
   /**
@@ -131,10 +177,11 @@ public class PriceImportServiceImpl implements PriceImportService {
       String primaryLocation,
       Map<String, Set<String>> explicitColors,
       String sourceFile,
+      PriceSource source,
       ImportStats stats) {
     for (ParsedPriceRow row : chunk) {
       stats.incRows();
-      processRow(row, locationIds, primaryLocation, explicitColors, sourceFile, stats);
+      processRow(row, locationIds, primaryLocation, explicitColors, sourceFile, source, stats);
       entityManager.flush();
       entityManager.clear();
     }
@@ -146,17 +193,17 @@ public class PriceImportServiceImpl implements PriceImportService {
       String primaryLocation,
       Map<String, Set<String>> explicitColors,
       String sourceFile,
+      PriceSource source,
       ImportStats stats) {
     List<ProductVariant> variants =
         variantResolver.resolve(row, locationIds, primaryLocation, explicitColors, stats);
     for (ProductVariant variant : variants) {
-      // fresh = chưa có price sheet cho variant → bỏ luôn các findBy con (lần import đầu insert
-      // thẳng).
-      boolean fresh = upsertSheet(variant, row, sourceFile);
-      upsertTiers(variant.getId(), row.tierPrices(), fresh);
-      upsertSideFees(variant.getId(), row.sideFees(), fresh);
-      upsertAddons(variant.getId(), row.addons(), fresh);
-      upsertShipping(variant.getId(), row.shippingPrices(), fresh);
+      // fresh = chưa có price sheet cho variant Ở NGUỒN NÀY → bỏ luôn các findBy con (insert thẳng).
+      boolean fresh = upsertSheet(variant, row, sourceFile, source);
+      upsertTiers(variant.getId(), row.tierPrices(), source, fresh);
+      upsertSideFees(variant.getId(), row.sideFees(), source, fresh);
+      upsertAddons(variant.getId(), row.addons(), source, fresh);
+      upsertShipping(variant.getId(), row.shippingPrices(), source, fresh);
     }
     stats.addPriced(variants.size());
   }
@@ -164,29 +211,12 @@ public class PriceImportServiceImpl implements PriceImportService {
   // ----- Location -----
 
   /**
-   * Lấy TẤT CẢ location của tag (cột Location trong file). 1 file giá phủ cả location chính lẫn
-   * location Label cùng tag (vd Matterhorn = {TSC, TSC TTS}) — hàng UL khớp variant ở location
-   * Label, hàng thường ở location chính. Match variant theo cả tập này để không bỏ sót.
-   */
-  /** Tag của file = cột Location (vd "Matterhorn"). */
-  private String resolveTag(List<ParsedPriceRow> rows) {
-    return rows.stream()
-        .map(ParsedPriceRow::locationLabel)
-        .filter(s -> s != null && !s.isBlank())
-        .findFirst()
-        .orElseThrow(() -> new PriceImportException("Thiếu cột Location trong file."));
-  }
-
-  private List<Location> findTagLocations(String tag) {
-    List<Location> candidates = locationRepository.findByTag(tag);
-    if (candidates.isEmpty()) {
-      throw new PriceImportException("Không có location nào có tag '" + tag + "'.");
-    }
-    return candidates;
-  }
-
-  /**
-   * Location mặc định để tạo orphan (variant màu cụ thể chưa có ở location nào của tag). Ưu tiên
+   * Lấy TẤT CẢ location của tag (cột Location trong file). 1 tag có thể gồm location chính lẫn
+   * location Label (vd Matterhorn = {TSC, TSC TTS}) — hàng UL khớp variant ở location Label, hàng
+   * thường ở location chính. Match variant theo cả tập này để không bỏ sót. File gộp nhiều xưởng
+   * (CTKM): mỗi tag resolve riêng (xem importPriceSheet gom theo tag).
+   *
+   * <p>Location mặc định để tạo orphan (variant màu cụ thể chưa có ở location nào của tag). Ưu tiên
    * location khớp tên file ("...- TSC" → TSC); không khớp được thì lấy location đầu.
    */
   private String pickPrimaryLocation(List<Location> candidates, String sourceFile) {
@@ -236,11 +266,14 @@ public class PriceImportServiceImpl implements PriceImportService {
   /**
    * @return true nếu sheet chưa tồn tại (variant mới được gán giá lần đầu).
    */
-  private boolean upsertSheet(ProductVariant variant, ParsedPriceRow row, String sourceFile) {
-    VariantPriceSheet sheet = sheetRepository.findByVariantId(variant.getId()).orElse(null);
+  private boolean upsertSheet(
+      ProductVariant variant, ParsedPriceRow row, String sourceFile, PriceSource source) {
+    VariantPriceSheet sheet =
+        sheetRepository.findByVariantIdAndPriceSource(variant.getId(), source).orElse(null);
     boolean fresh = sheet == null;
     if (fresh) {
-      sheet = VariantPriceSheet.builder().variantId(variant.getId()).build();
+      sheet =
+          VariantPriceSheet.builder().variantId(variant.getId()).priceSource(source).build();
     }
     sheet.setLocationId(variant.getLocationId());
     sheet.setProductShortcode(variant.getProductShortcode());
@@ -254,7 +287,8 @@ public class PriceImportServiceImpl implements PriceImportService {
     return fresh;
   }
 
-  private void upsertTiers(String variantId, Map<TierCode, BigDecimal> tiers, boolean fresh) {
+  private void upsertTiers(
+      String variantId, Map<TierCode, BigDecimal> tiers, PriceSource source, boolean fresh) {
     tiers.forEach(
         (code, price) -> {
           if (price == null) {
@@ -262,21 +296,27 @@ public class PriceImportServiceImpl implements PriceImportService {
           }
           VariantTierPrice entity =
               fresh
-                  ? VariantTierPrice.builder().variantId(variantId).tierCode(code).build()
+                  ? VariantTierPrice.builder()
+                      .variantId(variantId)
+                      .tierCode(code)
+                      .priceSource(source)
+                      .build()
                   : tierRepository
-                      .findByVariantIdAndTierCode(variantId, code)
+                      .findByVariantIdAndTierCodeAndPriceSource(variantId, code, source)
                       .orElseGet(
                           () ->
                               VariantTierPrice.builder()
                                   .variantId(variantId)
                                   .tierCode(code)
+                                  .priceSource(source)
                                   .build());
           entity.setPrice(scale2(price));
           tierRepository.save(entity);
         });
   }
 
-  private void upsertSideFees(String variantId, Map<String, BigDecimal> sideFees, boolean fresh) {
+  private void upsertSideFees(
+      String variantId, Map<String, BigDecimal> sideFees, PriceSource source, boolean fresh) {
     sideFees.forEach(
         (type, amount) -> {
           if (amount == null) {
@@ -284,27 +324,45 @@ public class PriceImportServiceImpl implements PriceImportService {
           }
           VariantSideFee entity =
               fresh
-                  ? VariantSideFee.builder().variantId(variantId).feeType(type).build()
+                  ? VariantSideFee.builder()
+                      .variantId(variantId)
+                      .feeType(type)
+                      .priceSource(source)
+                      .build()
                   : sideFeeRepository
-                      .findByVariantIdAndFeeType(variantId, type)
+                      .findByVariantIdAndFeeTypeAndPriceSource(variantId, type, source)
                       .orElseGet(
                           () ->
-                              VariantSideFee.builder().variantId(variantId).feeType(type).build());
+                              VariantSideFee.builder()
+                                  .variantId(variantId)
+                                  .feeType(type)
+                                  .priceSource(source)
+                                  .build());
           entity.setAmount(scale2(amount));
           sideFeeRepository.save(entity);
         });
   }
 
-  private void upsertAddons(String variantId, List<AddonValue> addons, boolean fresh) {
+  private void upsertAddons(
+      String variantId, List<AddonValue> addons, PriceSource source, boolean fresh) {
     for (AddonValue addon : addons) {
       AddonType type = addon.type();
       VariantAddonFee entity =
           fresh
-              ? VariantAddonFee.builder().variantId(variantId).addonType(type).build()
+              ? VariantAddonFee.builder()
+                  .variantId(variantId)
+                  .addonType(type)
+                  .priceSource(source)
+                  .build()
               : addonRepository
-                  .findByVariantIdAndAddonType(variantId, type)
+                  .findByVariantIdAndAddonTypeAndPriceSource(variantId, type, source)
                   .orElseGet(
-                      () -> VariantAddonFee.builder().variantId(variantId).addonType(type).build());
+                      () ->
+                          VariantAddonFee.builder()
+                              .variantId(variantId)
+                              .addonType(type)
+                              .priceSource(source)
+                              .build());
       entity.setFirstAmount(scale2(addon.firstAmount()));
       entity.setAddingAmount(scale2(addon.addingAmount()));
       addonRepository.save(entity);
@@ -316,8 +374,17 @@ public class PriceImportServiceImpl implements PriceImportService {
    * rồi insert lại để re-import idempotent. Chỉ US_STATE &amp; nhóm COUNTRY có member; US/WW fallback
    * ở resolver nên bỏ qua.
    */
-  private void persistZoneMembers(String tag, List<ZoneDef> zones) {
-    zoneMemberRepository.deleteByTag(tag);
+  /** Xoá sạch mọi dòng giá nguồn PROMOTION (5 bảng) — dùng cho full-replace khi import file KM. */
+  private void clearPromotionPrices() {
+    tierRepository.deleteByPriceSource(PriceSource.PROMOTION);
+    sideFeeRepository.deleteByPriceSource(PriceSource.PROMOTION);
+    addonRepository.deleteByPriceSource(PriceSource.PROMOTION);
+    shippingRepository.deleteByPriceSource(PriceSource.PROMOTION);
+    sheetRepository.deleteByPriceSource(PriceSource.PROMOTION);
+  }
+
+  private void persistZoneMembers(String tag, List<ZoneDef> zones, PriceSource source) {
+    zoneMemberRepository.deleteByTagAndPriceSource(tag, source);
     for (ZoneDef zone : zones) {
       for (String code : zone.members()) {
         zoneMemberRepository.save(
@@ -326,12 +393,14 @@ public class PriceImportServiceImpl implements PriceImportService {
                 .memberCode(code)
                 .zoneKey(zone.zoneKey())
                 .kind(zone.kind())
+                .priceSource(source)
                 .build());
       }
     }
   }
 
-  private void upsertShipping(String variantId, List<ShippingValue> shippingPrices, boolean fresh) {
+  private void upsertShipping(
+      String variantId, List<ShippingValue> shippingPrices, PriceSource source, boolean fresh) {
     for (ShippingValue ship : shippingPrices) {
       VariantShippingPrice entity =
           fresh
@@ -339,15 +408,18 @@ public class PriceImportServiceImpl implements PriceImportService {
                   .variantId(variantId)
                   .method(ship.method())
                   .zone(ship.zone())
+                  .priceSource(source)
                   .build()
               : shippingRepository
-                  .findByVariantIdAndMethodAndZone(variantId, ship.method(), ship.zone())
+                  .findByVariantIdAndMethodAndZoneAndPriceSource(
+                      variantId, ship.method(), ship.zone(), source)
                   .orElseGet(
                       () ->
                           VariantShippingPrice.builder()
                               .variantId(variantId)
                               .method(ship.method())
                               .zone(ship.zone())
+                              .priceSource(source)
                               .build());
       entity.setFirstAmount(scale2(ship.firstAmount()));
       entity.setAddingAmount(scale2(ship.addingAmount()));

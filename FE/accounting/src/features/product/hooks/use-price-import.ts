@@ -3,11 +3,15 @@ import {
   fetchImportHistory,
   getPriceImportJob,
   submitPriceImport,
+  type PriceSource,
 } from "../api/price-import-api";
 
-/** Upload file giá bán → trả job PENDING (component lưu jobId rồi poll). */
+/** Upload file giá bán (kèm loại giá: xưởng/KM) → job PENDING (component lưu jobId rồi poll). */
 export function useSubmitPriceImport() {
-  return useMutation({ mutationFn: (file: File) => submitPriceImport(file) });
+  return useMutation({
+    mutationFn: (vars: { file: File; source: PriceSource }) =>
+      submitPriceImport(vars.file, vars.source),
+  });
 }
 
 /** Lịch sử import phân trang (10/trang) + lọc khoảng ngày. Giữ data cũ khi đổi trang. */

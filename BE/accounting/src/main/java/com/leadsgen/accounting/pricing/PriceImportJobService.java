@@ -2,6 +2,7 @@ package com.leadsgen.accounting.pricing;
 
 import com.leadsgen.accounting.pricing.domain.PriceImportJob;
 import com.leadsgen.accounting.pricing.domain.PriceImportJobDetail;
+import com.leadsgen.accounting.pricing.domain.PriceSource;
 import com.leadsgen.accounting.pricing.dto.ImportSummaryResponse;
 import com.leadsgen.accounting.pricing.dto.PriceImportJobPageResponse;
 import java.time.LocalDate;
@@ -11,8 +12,8 @@ import java.util.UUID;
 /** Quản lý vòng đời job import giá bán (tạo, tra cứu, cập nhật trạng thái). */
 public interface PriceImportJobService {
 
-  /** Tạo job PENDING và kích hoạt xử lý nền. Trả job đã lưu (để lấy id). */
-  PriceImportJob submit(byte[] content, String sourceFile);
+  /** Tạo job PENDING và kích hoạt xử lý nền. {@code source}=FACTORY|PROMOTION. Trả job đã lưu. */
+  PriceImportJob submit(byte[] content, String sourceFile, PriceSource source);
 
   PriceImportJob get(UUID id);
 

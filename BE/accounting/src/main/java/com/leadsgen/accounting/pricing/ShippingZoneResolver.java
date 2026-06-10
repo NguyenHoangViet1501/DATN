@@ -2,6 +2,7 @@ package com.leadsgen.accounting.pricing;
 
 import com.leadsgen.accounting.location.LocationRepository;
 import com.leadsgen.accounting.location.domain.Location;
+import com.leadsgen.accounting.pricing.domain.PriceSource;
 import com.leadsgen.accounting.pricing.domain.ShippingZoneMember;
 import com.leadsgen.accounting.pricing.domain.ShippingZones;
 import java.util.Locale;
@@ -40,13 +41,13 @@ public class ShippingZoneResolver {
    * @param state mã bang đơn (vd "AA", "CA"); có thể null/blank
    * @return zone key để query variant_shipping_prices(method, zone)
    */
-  public String resolve(String locationId, String country, String state) {
+  public String resolve(String locationId, String country, String state, PriceSource source) {
     String tag = tagOf(locationId);
     if (isUnitedStates(country)) {
-      String zone = lookup(tag, state);
+      String zone = lookup(tag, state, source);
       return zone != null ? zone : ShippingZones.US;
     }
-    String zone = lookup(tag, country);
+    String zone = lookup(tag, country, source);
     return zone != null ? zone : ShippingZones.WW;
   }
 
@@ -57,12 +58,12 @@ public class ShippingZoneResolver {
     return locationRepository.findById(locationId).map(Location::getTag).orElse(null);
   }
 
-  private String lookup(String tag, String code) {
+  private String lookup(String tag, String code, PriceSource source) {
     if (tag == null || code == null || code.isBlank()) {
       return null;
     }
     return memberRepository
-        .findByTagAndMemberCode(tag, code.trim().toUpperCase(Locale.ROOT))
+        .findByTagAndMemberCodeAndPriceSource(tag, code.trim().toUpperCase(Locale.ROOT), source)
         .map(ShippingZoneMember::getZoneKey)
         .orElse(null);
   }

@@ -1,5 +1,6 @@
 package com.leadsgen.accounting.salereport;
 
+import com.leadsgen.accounting.reconciliation.RevenueReconciliationService;
 import com.leadsgen.accounting.salereport.dto.SaleReportImportSummary;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
@@ -10,7 +11,9 @@ import org.springframework.stereotype.Component;
 
 /**
  * Worker nền: lắng nghe {@link SaleReportImportSubmittedEvent}, gọi import (transaction riêng) và cập
- * nhật trạng thái job. Lỗi async ghi vào job (markFailed) — không nuốt âm thầm (§1.21 #6).
+ * nhật trạng thái job, rồi TÍNH & GHI snapshot đối soát (đóng băng kết quả). Lỗi async ghi vào job
+ * (markFailed) — không nuốt âm thầm (§1.21 #6). Lỗi đối soát KHÔNG làm hỏng import (đã thành công) →
+ * chỉ log, có thể tính lại sau.
  */
 @Component
 @RequiredArgsConstructor
@@ -20,6 +23,7 @@ public class SaleReportImportWorker {
 
   private final SaleReportImportService importService;
   private final SaleReportImportJobService jobService;
+  private final RevenueReconciliationService reconciliationService;
 
   @Async("saleReportImportExecutor")
   @EventListener
@@ -32,6 +36,12 @@ public class SaleReportImportWorker {
     } catch (RuntimeException e) {
       log.error("Import Sale report thất bại cho job {}", event.jobId(), e);
       jobService.markFailed(event.jobId(), e.getMessage());
+      return;
+    }
+    try {
+      reconciliationService.reconcileAndPersist(event.jobId());
+    } catch (RuntimeException e) {
+      log.error("Tính & ghi snapshot đối soát thất bại cho job {} (import vẫn OK)", event.jobId(), e);
     }
   }
 }

@@ -6,10 +6,13 @@ import com.leadsgen.accounting.pricing.VariantShippingPriceRepository;
 import com.leadsgen.accounting.pricing.VariantSideFeeRepository;
 import com.leadsgen.accounting.pricing.VariantTierPriceRepository;
 import com.leadsgen.accounting.pricing.domain.AddonType;
+import com.leadsgen.accounting.pricing.domain.PriceSource;
 import com.leadsgen.accounting.pricing.domain.ShippingMethod;
 import com.leadsgen.accounting.pricing.domain.TierCode;
+import com.leadsgen.accounting.pricing.domain.VariantTierPrice;
 import com.leadsgen.accounting.product.ProductVariantRepository;
 import com.leadsgen.accounting.product.domain.ProductVariant;
+import com.leadsgen.accounting.reconciliation.domain.OrderReconciliationResult;
 import com.leadsgen.accounting.reconciliation.dto.LineReconResponse;
 import com.leadsgen.accounting.reconciliation.dto.OrderReconPageResponse;
 import com.leadsgen.accounting.reconciliation.dto.OrderReconResponse;
@@ -29,6 +32,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -61,11 +65,78 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
   private final VariantShippingPriceRepository shippingRepository;
   private final SellerTierHistoryRepository tierHistoryRepository;
   private final ShippingZoneResolver zoneResolver;
+  private final OrderReconciliationResultRepository resultRepository;
+
+  private static final int PERSIST_CHUNK = 200;
 
   @Override
   @Transactional(readOnly = true)
   public ReconciliationResponse reconcile(UUID jobId, int page, int size) {
     return new ReconciliationResponse(buildRevenue(jobId), buildOrders(jobId, page, size));
+  }
+
+  @Override
+  public void reconcileAndPersist(UUID jobId) {
+    resultRepository.deleteByJobId(jobId);
+    List<String> orderIds = recordRepository.findDistinctOrderIds(jobId);
+    for (int from = 0; from < orderIds.size(); from += PERSIST_CHUNK) {
+      List<String> chunk = orderIds.subList(from, Math.min(from + PERSIST_CHUNK, orderIds.size()));
+      List<OrderReconciliationResult> rows =
+          computeOrders(jobId, chunk).stream().map(o -> toEntity(jobId, o)).toList();
+      resultRepository.saveAll(rows);
+    }
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public OrderReconPageResponse storedResults(UUID jobId, int page, int size) {
+    Pageable pageable = PageRequest.of(page, size);
+    Page<OrderReconciliationResult> result =
+        resultRepository.findByJobIdOrderByOrderIdAsc(jobId, pageable);
+    List<OrderReconResponse> items =
+        result.getContent().stream().map(RevenueReconciliationServiceImpl::toResponse).toList();
+    return new OrderReconPageResponse(
+        items,
+        result.getNumber(),
+        result.getSize(),
+        result.getTotalElements(),
+        result.getTotalPages());
+  }
+
+  private static OrderReconciliationResult toEntity(UUID jobId, OrderReconResponse o) {
+    return OrderReconciliationResult.builder()
+        .jobId(jobId)
+        .orderId(o.orderId())
+        .sellerId(o.sellerId())
+        .sellerTier(o.sellerTier())
+        .partnerName(o.partnerName())
+        .paymentDate(o.paymentDate())
+        .sellerPaidSystem(o.sellerPaidSystem())
+        .selfTotal(o.selfTotal())
+        .baseSelf(o.baseSelf())
+        .shipSelf(o.shipSelf())
+        .scanSelf(o.scanSelf())
+        .diff(o.diff())
+        .status(o.status())
+        .build();
+  }
+
+  /** Snapshot → DTO (KHÔNG kèm line: trang chi tiết chỉ hiện tổng order-level). */
+  private static OrderReconResponse toResponse(OrderReconciliationResult e) {
+    return new OrderReconResponse(
+        e.getOrderId(),
+        e.getSellerId(),
+        e.getSellerTier(),
+        e.getPartnerName(),
+        e.getPaymentDate(),
+        e.getSellerPaidSystem(),
+        e.getSelfTotal(),
+        e.getBaseSelf(),
+        e.getShipSelf(),
+        e.getScanSelf(),
+        e.getDiff(),
+        e.getStatus(),
+        List.of());
   }
 
   // ----- Doanh thu (toàn import) -----
@@ -188,8 +259,11 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         hasAddon(r.getAddons(), "SCAN_LABEL")
             ? addonTotal(ctx, variant.getId(), AddonType.PROACTIVE_TRACKING, qty)
             : BigDecimal.ZERO;
+    // "Order with Label" LUÔN cộng nếu variant có (SP US-Label vốn đã gắn label — không có cờ riêng
+    // trong report, chính SKU UL là dấu hiệu). Variant thường không có addon này → 0.
+    BigDecimal orderLabel = addonTotal(ctx, variant.getId(), AddonType.ORDER_WITH_LABEL, qty);
     BigDecimal baseLine =
-        tierPrice.add(printFee).multiply(BigDecimal.valueOf(qty)).add(priority);
+        tierPrice.add(printFee).multiply(BigDecimal.valueOf(qty)).add(priority).add(orderLabel);
     return new LineCalc(true, tierPrice, printFee, priority, scan, baseLine, null);
   }
 
@@ -227,7 +301,13 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       if (method == null) {
         continue;
       }
-      String zone = ctx.zone(zoneResolver, r.getLocationId(), r.getCountry(), r.getAddState());
+      String zone =
+          ctx.zone(
+              zoneResolver,
+              r.getLocationId(),
+              r.getCountry(),
+              r.getAddState(),
+              ctx.sourceOf(variant.getId()));
       BigDecimal[] pair = ctx.shipping(variant.getId(), method, zone);
       if (pair == null) {
         continue;
@@ -292,34 +372,55 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     Map<String, BigDecimal> side = new HashMap<>();
     Map<String, Map<AddonType, BigDecimal[]>> addon = new HashMap<>();
     Map<String, Map<String, BigDecimal[]>> ship = new HashMap<>();
+    // Precedence KM→xưởng: variant có BẤT KỲ dòng PROMOTION (nhận diện qua tier promo) → CHỈ dùng
+    // giá PROMOTION cho variant đó (đè TOÀN BỘ); variant không có KM → dùng FACTORY. Lọc ngay khi
+    // build map để mọi thành phần (tier/side/addon/ship + zone) nhất quán 1 nguồn.
+    List<VariantTierPrice> tierRows =
+        variantIds.isEmpty() ? List.of() : tierRepository.findByVariantIdIn(variantIds);
+    Set<String> promoVariants =
+        tierRows.stream()
+            .filter(t -> t.getPriceSource() == PriceSource.PROMOTION)
+            .map(VariantTierPrice::getVariantId)
+            .collect(Collectors.toSet());
+    tierRows.forEach(
+        t -> {
+          if (keepSource(t.getVariantId(), t.getPriceSource(), promoVariants)) {
+            tier.computeIfAbsent(t.getVariantId(), k -> new HashMap<>())
+                .put(t.getTierCode(), t.getPrice());
+          }
+        });
     if (!variantIds.isEmpty()) {
-      tierRepository
-          .findByVariantIdIn(variantIds)
-          .forEach(
-              t ->
-                  tier.computeIfAbsent(t.getVariantId(), k -> new HashMap<>())
-                      .put(t.getTierCode(), t.getPrice()));
       sideFeeRepository
           .findByVariantIdIn(variantIds)
           .forEach(
               s -> {
-                if (SIDE_FEE_TYPE.equalsIgnoreCase(s.getFeeType())) {
+                if (SIDE_FEE_TYPE.equalsIgnoreCase(s.getFeeType())
+                    && keepSource(s.getVariantId(), s.getPriceSource(), promoVariants)) {
                   side.put(s.getVariantId(), s.getAmount());
                 }
               });
       addonRepository
           .findByVariantIdIn(variantIds)
           .forEach(
-              a ->
+              a -> {
+                if (keepSource(a.getVariantId(), a.getPriceSource(), promoVariants)) {
                   addon.computeIfAbsent(a.getVariantId(), k -> new HashMap<>())
-                      .put(a.getAddonType(), new BigDecimal[] {a.getFirstAmount(), a.getAddingAmount()}));
+                      .put(
+                          a.getAddonType(),
+                          new BigDecimal[] {a.getFirstAmount(), a.getAddingAmount()});
+                }
+              });
       shippingRepository
           .findByVariantIdIn(variantIds)
           .forEach(
-              sp ->
+              sp -> {
+                if (keepSource(sp.getVariantId(), sp.getPriceSource(), promoVariants)) {
                   ship.computeIfAbsent(sp.getVariantId(), k -> new HashMap<>())
-                      .put(sp.getMethod().name() + "|" + sp.getZone(),
-                          new BigDecimal[] {sp.getFirstAmount(), sp.getAddingAmount()}));
+                      .put(
+                          sp.getMethod().name() + "|" + sp.getZone(),
+                          new BigDecimal[] {sp.getFirstAmount(), sp.getAddingAmount()});
+                }
+              });
     }
 
     List<String> sellerIds =
@@ -330,10 +431,18 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
             : tierHistoryRepository.findBySellerIdIn(sellerIds).stream()
                 .collect(Collectors.groupingBy(SellerTierHistory::getSellerId));
 
-    return new PriceCtx(variantBySku, tier, side, addon, ship, tierHistory);
+    return new PriceCtx(variantBySku, tier, side, addon, ship, tierHistory, promoVariants);
   }
 
   // ----- Helpers -----
+
+  /** Giữ dòng giá nếu khớp nguồn hiệu lực của variant: PROMOTION nếu variant có KM, ngược lại FACTORY. */
+  private static boolean keepSource(
+      String variantId, PriceSource rowSource, Set<String> promoVariants) {
+    PriceSource effective =
+        promoVariants.contains(variantId) ? PriceSource.PROMOTION : PriceSource.FACTORY;
+    return rowSource == effective;
+  }
 
   private static int sideTotal(String sideJson) {
     if (sideJson == null) {
@@ -382,6 +491,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     private final Map<String, Map<AddonType, BigDecimal[]>> addon;
     private final Map<String, Map<String, BigDecimal[]>> shipping;
     private final Map<String, List<SellerTierHistory>> tierHistory;
+    private final Set<String> promoVariants;
     private final Map<String, String> zoneCache = new HashMap<>();
 
     PriceCtx(
@@ -390,13 +500,20 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         Map<String, BigDecimal> side,
         Map<String, Map<AddonType, BigDecimal[]>> addon,
         Map<String, Map<String, BigDecimal[]>> shipping,
-        Map<String, List<SellerTierHistory>> tierHistory) {
+        Map<String, List<SellerTierHistory>> tierHistory,
+        Set<String> promoVariants) {
       this.variantBySku = variantBySku;
       this.tier = tier;
       this.side = side;
       this.addon = addon;
       this.shipping = shipping;
       this.tierHistory = tierHistory;
+      this.promoVariants = promoVariants;
+    }
+
+    /** Nguồn giá hiệu lực của variant (để resolve zone đúng bộ): PROMOTION nếu có KM, else FACTORY. */
+    PriceSource sourceOf(String variantId) {
+      return promoVariants.contains(variantId) ? PriceSource.PROMOTION : PriceSource.FACTORY;
     }
 
     ProductVariant variantOf(String ffSku, String sku) {
@@ -427,9 +544,15 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       return m == null ? null : m.get(method.name() + "|" + zone);
     }
 
-    String zone(ShippingZoneResolver resolver, String locationId, String country, String state) {
-      String key = locationId + "|" + country + "|" + state;
-      return zoneCache.computeIfAbsent(key, k -> resolver.resolve(locationId, country, state));
+    String zone(
+        ShippingZoneResolver resolver,
+        String locationId,
+        String country,
+        String state,
+        PriceSource source) {
+      String key = source + "|" + locationId + "|" + country + "|" + state;
+      return zoneCache.computeIfAbsent(
+          key, k -> resolver.resolve(locationId, country, state, source));
     }
   }
 

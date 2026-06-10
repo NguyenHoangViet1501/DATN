@@ -140,8 +140,13 @@ public class PriceSheetParser {
 
   private ColumnDef classifyPricing(
       int i, String g, String s, String c, String cFill, String s2, Map<String, ZoneDef> zoneDefs) {
-    boolean shipping = "Shipping service".equalsIgnoreCase(clean(g));
     String sc = clean(s);
+    // Cột shipping: factory để group="Shipping service"; CTKM để sub="Standard shipping fee" (group
+    // "Production Service"). Nhận cả 2 → CTKM mới parse được ship. Các sub khác (Standard Price,
+    // Priority, Second side price...) không chứa "shipping" nên không bị nhận nhầm.
+    boolean shipping =
+        "Shipping service".equalsIgnoreCase(clean(g))
+            || sc.toLowerCase(Locale.ROOT).contains("shipping");
     if (!shipping) {
       if ("Standard Price".equalsIgnoreCase(sc)) {
         TierCode t = tierOf(c);
@@ -291,13 +296,21 @@ public class PriceSheetParser {
    */
   static ShippingMethod methodOf(String sub) {
     String s = clean(sub).toLowerCase(Locale.ROOT).replaceAll("\\s*update\\s*$", "").trim();
-    return switch (s) {
-      case "economy" -> ShippingMethod.ECONOMY;
-      case "standard" -> ShippingMethod.STANDARD;
-      case "express" -> ShippingMethod.EXPRESS;
-      case "priority express" -> ShippingMethod.PRIORITY_EXPRESS;
-      default -> null;
-    };
+    // Khoan dung (contains) để nhận cả tên gọn của factory ("Standard") lẫn tên dài của CTKM
+    // ("Standard shipping fee"). Phải xét "priority express" trước "express".
+    if (s.contains("priority express")) {
+      return ShippingMethod.PRIORITY_EXPRESS;
+    }
+    if (s.contains("express")) {
+      return ShippingMethod.EXPRESS;
+    }
+    if (s.contains("economy")) {
+      return ShippingMethod.ECONOMY;
+    }
+    if (s.contains("standard")) {
+      return ShippingMethod.STANDARD;
+    }
+    return null;
   }
 
   private static final Pattern COUNTRY_CODE = Pattern.compile("[A-Za-z]{2}");

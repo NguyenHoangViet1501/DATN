@@ -2,10 +2,13 @@ import { ApiError, apiFetch } from "@/lib/api/client";
 import { apiEnvelope } from "@/lib/api/envelope";
 import {
   importReconcileSchema,
+  orderReconResultsPageSchema,
   type ImportReconcile,
+  type OrderReconResultsPage,
 } from "../schemas/reconciliation-schema";
 
 const envelope = apiEnvelope(importReconcileSchema);
+const resultsEnvelope = apiEnvelope(orderReconResultsPageSchema);
 
 /** POST /api/v1/sale-report-imports/reconcile — upload CSV → import ĐỒNG BỘ + đối soát luôn. */
 export async function importAndReconcile(file: File, size = 100): Promise<ImportReconcile> {
@@ -19,6 +22,26 @@ export async function importAndReconcile(file: File, size = 100): Promise<Import
   });
   if (!res.data) {
     throw new ApiError(500, "Phản hồi đối soát không có dữ liệu");
+  }
+  return res.data;
+}
+
+/**
+ * GET /api/v1/sale-report-imports/{jobId}/reconciliation-results — kết quả đối soát ĐÃ LƯU
+ * (snapshot order-level) của 1 job, sắp theo order_id (khớp /records để ghép theo trang).
+ */
+export async function fetchReconciliationResults(
+  jobId: string,
+  page: number,
+  size: number,
+): Promise<OrderReconResultsPage> {
+  const params = new URLSearchParams({ page: String(page), size: String(size) });
+  const res = await apiFetch(
+    `/api/v1/sale-report-imports/${encodeURIComponent(jobId)}/reconciliation-results?${params.toString()}`,
+    { schema: resultsEnvelope },
+  );
+  if (!res.data) {
+    throw new ApiError(500, "Không lấy được kết quả đối soát đã lưu");
   }
   return res.data;
 }
