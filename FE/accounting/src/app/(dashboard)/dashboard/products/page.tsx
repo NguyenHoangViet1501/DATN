@@ -2,6 +2,7 @@
 
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { ImportPriceSheetDialog } from "@/components/product/ImportPriceSheetDialog";
+import { ImportTier6Dialog } from "@/components/product/ImportTier6Dialog";
 import { ProductCatalogTable } from "@/components/product/ProductCatalogTable";
 import { ProductTabs } from "@/components/product/ProductTabs";
 import {
@@ -20,6 +21,7 @@ export default function ProductsPage() {
   const [appliedQ, setAppliedQ] = useState("");
   const [tag, setTag] = useState("");
   const [importOpen, setImportOpen] = useState(false);
+  const [tier6Open, setTier6Open] = useState(false);
 
   // Debounce ô tìm kiếm 300ms → đổi appliedQ + về trang đầu.
   useEffect(() => {
@@ -76,18 +78,28 @@ export default function ProductsPage() {
             Giá &amp; shipping theo bảng giá đã import. Bấm 1 sản phẩm để xem SKU chi tiết.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setImportOpen(true)}
-          className="shrink-0 rounded-md bg-brand px-3 py-2 text-sm font-medium text-white hover:bg-brand/90"
-        >
-          + Import bảng giá
-        </button>
+        <div className="flex shrink-0 gap-2">
+          <button
+            type="button"
+            onClick={() => setTier6Open(true)}
+            className="rounded-md border border-brand px-3 py-2 text-sm font-medium text-brand hover:bg-brand/10"
+          >
+            + Import giá Tier 6
+          </button>
+          <button
+            type="button"
+            onClick={() => setImportOpen(true)}
+            className="rounded-md bg-brand px-3 py-2 text-sm font-medium text-white hover:bg-brand/90"
+          >
+            + Import bảng giá
+          </button>
+        </div>
       </div>
 
       <ProductTabs />
 
       <ImportPriceSheetDialog open={importOpen} onClose={() => setImportOpen(false)} />
+      <ImportTier6Dialog open={tier6Open} onClose={() => setTier6Open(false)} />
 
       <div className="flex flex-wrap items-center gap-3">
         <input

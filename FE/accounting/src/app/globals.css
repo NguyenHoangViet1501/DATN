@@ -1,6 +1,10 @@
 @import "tailwindcss";
 
 :root {
+  /* App thiết kế chỉ cho LIGHT mode (mọi component dùng class nền sáng/chữ tối). Khoá color-scheme
+     để trình duyệt KHÔNG tự áp UA dark (đảo nền/chữ, form control, scrollbar) khi OS ở dark mode →
+     hiển thị đồng nhất, không bị mờ chữ. */
+  color-scheme: light;
   --background: #ffffff;
   --foreground: #171717;
 }
@@ -15,13 +19,6 @@
   --color-brand: #f1592a;
   --color-brand-dark: #d8431a;
   --color-brand-navy: #1b2a4a;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
 }
 
 body {

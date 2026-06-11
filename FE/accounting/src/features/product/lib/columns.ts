@@ -15,6 +15,7 @@ const TIER_LABEL: Record<string, string> = {
   GOLD: "Gold",
   PLATINUM: "Platinum",
   DIAMOND: "Diamond",
+  TIER_6: "Tier 6",
 };
 const METHOD_ORDER = ["ECONOMY", "STANDARD", "EXPRESS", "PRIORITY_EXPRESS"];
 

@@ -4,6 +4,7 @@ import com.leadsgen.accounting.pricing.domain.PriceImportJob;
 import com.leadsgen.accounting.pricing.domain.PriceSource;
 import com.leadsgen.accounting.pricing.dto.PriceImportJobPageResponse;
 import com.leadsgen.accounting.pricing.dto.PriceImportJobResponse;
+import com.leadsgen.accounting.pricing.dto.Tier6ImportResultResponse;
 import com.leadsgen.accounting.shared.web.ApiResponse;
 import java.io.IOException;
 import java.net.URI;
@@ -34,6 +35,7 @@ public class PriceImportController {
   private static final int MAX_SIZE = 100;
 
   private final PriceImportJobService jobService;
+  private final Tier6ImportService tier6ImportService;
 
   /**
    * GET /api/v1/price-imports?page=0&size=10&from=2026-06-01&to=2026-06-06 — lịch sử import phân
@@ -69,5 +71,15 @@ public class PriceImportController {
   public ApiResponse<PriceImportJobResponse> status(@PathVariable UUID jobId) {
     return ApiResponse.ok(
         PriceImportJobResponse.from(jobService.get(jobId), jobService.details(jobId)));
+  }
+
+  /**
+   * POST /api/v1/price-imports/tier6 — nạp giá tier 6 (file cột S_SKU + TIER_6_PRICE). ĐỒNG BỘ: chỉ
+   * upsert bậc TIER_6 (nguồn FACTORY) theo SKU, trả thống kê ngay. Không động tới giá các tier khác.
+   */
+  @PostMapping(value = "/tier6", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+  public ApiResponse<Tier6ImportResultResponse> importTier6(@RequestParam("file") MultipartFile file)
+      throws IOException {
+    return ApiResponse.ok(tier6ImportService.importTier6(file.getBytes()));
   }
 }

@@ -260,6 +260,21 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     // adding*qty) → hiển thị per-line như bảng tính kế toán; tổng = order ship.
     Map<SaleReportRecord, BigDecimal> lineShip = perLineShip(lines, ctx);
 
+    // Phí "Order with Label" (SP US-Label, SKU *UL) = phụ phí SHIP theo report (cột shipping), KHÔNG
+    // vào base. Cộng vào ship per-line (variant thường không có addon này → 0). UL không có dòng
+    // shipping thường nên ship của nó = đúng phí label (vd 0.5), khớp report.
+    for (SaleReportRecord r : lines) {
+      ProductVariant v = ctx.variantOf(r.getFfSku(), r.getSku());
+      if (v == null) {
+        continue;
+      }
+      int qty = r.getQty() == null ? 1 : r.getQty();
+      BigDecimal label = addonTotal(ctx, v.getId(), AddonType.ORDER_WITH_LABEL, qty);
+      if (label.signum() != 0) {
+        lineShip.merge(r, label, BigDecimal::add);
+      }
+    }
+
     for (SaleReportRecord r : lines) {
       sellerPaid = sellerPaid.add(nz(r.getSellerPaid()));
       ProductVariant variant = ctx.variantOf(r.getFfSku(), r.getSku());
@@ -327,11 +342,10 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         hasAddon(r.getAddons(), "SCAN_LABEL")
             ? addonTotal(ctx, variant.getId(), AddonType.PROACTIVE_TRACKING, qty)
             : BigDecimal.ZERO;
-    // "Order with Label" LUÔN cộng nếu variant có (SP US-Label vốn đã gắn label — không có cờ riêng
-    // trong report, chính SKU UL là dấu hiệu). Variant thường không có addon này → 0.
-    BigDecimal orderLabel = addonTotal(ctx, variant.getId(), AddonType.ORDER_WITH_LABEL, qty);
+    // base KHÔNG gồm "Order with Label": phí label của SP US-Label được report tính ở cột SHIPPING,
+    // nên cộng vào SHIP (xem reconcileOrder), không vào base → khớp đúng từng thành phần với report.
     BigDecimal baseLine =
-        tierPrice.add(printFee).multiply(BigDecimal.valueOf(qty)).add(priority).add(orderLabel);
+        tierPrice.add(printFee).multiply(BigDecimal.valueOf(qty)).add(priority);
     return new LineCalc(true, tierPrice, printFee, priority, scan, baseLine, null);
   }
 
@@ -444,7 +458,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
   }
 
   private static TierCode tierCodeOf(int tier) {
-    TierCode[] all = TierCode.values(); // STARTER..DIAMOND (0..5)
+    TierCode[] all = TierCode.values(); // STARTER..DIAMOND (0..5), TIER_6 (6)
     int idx = Math.max(0, Math.min(tier, all.length - 1));
     return all[idx];
   }
@@ -469,9 +483,10 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     Map<String, BigDecimal> side = new HashMap<>();
     Map<String, Map<AddonType, BigDecimal[]>> addon = new HashMap<>();
     Map<String, Map<String, BigDecimal[]>> ship = new HashMap<>();
-    // Precedence KM→xưởng: variant có BẤT KỲ dòng PROMOTION (nhận diện qua tier promo) → CHỈ dùng
-    // giá PROMOTION cho variant đó (đè TOÀN BỘ); variant không có KM → dùng FACTORY. Lọc ngay khi
-    // build map để mọi thành phần (tier/side/addon/ship + zone) nhất quán 1 nguồn.
+    // Precedence KM→xưởng: variant có BẤT KỲ dòng PROMOTION → CHỈ dùng giá PROMOTION cho variant đó
+    // (đè TOÀN BỘ); variant không có KM → dùng FACTORY. NGOẠI LỆ: bậc TIER_6 chỉ có nguồn FACTORY
+    // (không nằm trong file KM) → luôn giữ FACTORY TIER_6 kể cả variant KM, nếu không tier-6 seller
+    // sẽ mất giá base. Lọc ngay khi build map để side/addon/ship + zone nhất quán 1 nguồn (như cũ).
     List<VariantTierPrice> tierRows =
         variantIds.isEmpty() ? List.of() : tierRepository.findByVariantIdIn(variantIds);
     Set<String> promoVariants =
@@ -481,7 +496,11 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
             .collect(Collectors.toSet());
     tierRows.forEach(
         t -> {
-          if (keepSource(t.getVariantId(), t.getPriceSource(), promoVariants)) {
+          boolean keep =
+              keepSource(t.getVariantId(), t.getPriceSource(), promoVariants)
+                  || (t.getTierCode() == TierCode.TIER_6
+                      && t.getPriceSource() == PriceSource.FACTORY);
+          if (keep) {
             tier.computeIfAbsent(t.getVariantId(), k -> new HashMap<>())
                 .put(t.getTierCode(), t.getPrice());
           }

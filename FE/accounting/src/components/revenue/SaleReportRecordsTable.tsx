@@ -16,7 +16,7 @@ interface Col {
   label: string;
   get: (o: SaleReportOrder, l: SaleReportLine) => ReactNode;
   mono?: boolean;
-  /** Cho phép xuống dòng (kẹp 2 dòng) thay vì giữ 1 dòng — dùng cho cột chữ dài (product). */
+  /** Cho phép xuống dòng đầy đủ (hàng tự cao) thay vì giữ 1 dòng — dùng cho cột chữ dài (product). */
   wrap?: boolean;
 }
 
@@ -30,7 +30,7 @@ const PINNED: PinnedCol[] = [
   { key: "package_id", label: "Package", width: 110, get: (_o, l) => l.packageId },
   { key: "seller_id", label: "Seller ID", width: 90, get: (o) => o.sellerId },
   { key: "product_name", label: "Product", width: 200, wrap: true, get: (_o, l) => l.productName },
-  { key: "sku", label: "SKU", width: 175, mono: true, get: (_o, l) => l.sku },
+  { key: "sku", label: "SKU", width: 175, mono: true, wrap: true, get: (_o, l) => l.sku },
   { key: "partner_name", label: "Partner", width: 140, get: (o) => o.partnerName },
 ];
 const PINNED_LEFT: number[] = PINNED.map((_, i) =>
@@ -224,9 +224,11 @@ export function SaleReportRecordsTable({
 }
 
 function cellCls(bg: string, mono?: boolean, wrap?: boolean): string {
+  // Cột wrap (tên sản phẩm): xuống dòng đầy đủ, KHÔNG clamp → hàng tự cao theo nội dung, không cắt
+  // chữ. Cột ghim sticky cùng hàng tự giãn theo (align-top) nên không lệch.
   return (
     "border-r border-b border-zinc-100 px-2 py-1.5 align-top text-zinc-700 " +
-    (wrap ? "whitespace-normal break-words line-clamp-2 " : "whitespace-nowrap ") +
+    (wrap ? "whitespace-normal break-words " : "whitespace-nowrap ") +
     bg +
     (mono ? " font-mono" : "")
   );

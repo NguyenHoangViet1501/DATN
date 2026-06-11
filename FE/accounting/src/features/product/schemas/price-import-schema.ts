@@ -66,6 +66,22 @@ export const importJobSchema = z
   }));
 export type ImportJob = z.infer<typeof importJobSchema>;
 
+/** Kết quả import giá tier 6 (đồng bộ, khớp Tier6ImportResultResponse ở BE). */
+export const tier6ImportResultSchema = z
+  .object({
+    rows_total: z.number(),
+    rows_skipped: z.number(),
+    variants_priced: z.number(),
+    sku_not_found: z.number(),
+  })
+  .transform((r) => ({
+    rowsTotal: r.rows_total,
+    rowsSkipped: r.rows_skipped,
+    variantsPriced: r.variants_priced,
+    skuNotFound: r.sku_not_found,
+  }));
+export type Tier6ImportResult = z.infer<typeof tier6ImportResultSchema>;
+
 /** Trang lịch sử import (§1.16 list shape): mỗi item là 1 job, KHÔNG kèm details. */
 export const importHistoryPageSchema = z
   .object({

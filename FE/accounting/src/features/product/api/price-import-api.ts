@@ -3,12 +3,15 @@ import { apiEnvelope } from "@/lib/api/envelope";
 import {
   importHistoryPageSchema,
   importJobSchema,
+  tier6ImportResultSchema,
   type ImportHistoryPage,
   type ImportJob,
+  type Tier6ImportResult,
 } from "../schemas/price-import-schema";
 
 const jobEnvelope = apiEnvelope(importJobSchema);
 const historyEnvelope = apiEnvelope(importHistoryPageSchema);
+const tier6Envelope = apiEnvelope(tier6ImportResultSchema);
 
 /** Loại giá khi import: giá xưởng (mặc định) hoặc giá khuyến mãi (file CTKM). */
 export type PriceSource = "FACTORY" | "PROMOTION";
@@ -54,6 +57,24 @@ export async function fetchImportHistory(
   });
   if (!res.data) {
     throw new ApiError(500, "Không lấy được lịch sử import");
+  }
+  return res.data;
+}
+
+/**
+ * POST /api/v1/price-imports/tier6 — upload file giá tier 6 (cột S_SKU + TIER_6_PRICE). ĐỒNG BỘ:
+ * trả thống kê ngay (chỉ nạp bậc TIER_6, nguồn FACTORY).
+ */
+export async function submitTier6Import(file: File): Promise<Tier6ImportResult> {
+  const formData = new FormData();
+  formData.append("file", file);
+  const res = await apiFetch("/api/v1/price-imports/tier6", {
+    method: "POST",
+    body: formData,
+    schema: tier6Envelope,
+  });
+  if (!res.data) {
+    throw new ApiError(500, "Phản hồi import tier 6 không có dữ liệu");
   }
   return res.data;
 }

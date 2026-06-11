@@ -1,8 +1,9 @@
-import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   fetchImportHistory,
   getPriceImportJob,
   submitPriceImport,
+  submitTier6Import,
   type PriceSource,
 } from "../api/price-import-api";
 
@@ -11,6 +12,18 @@ export function useSubmitPriceImport() {
   return useMutation({
     mutationFn: (vars: { file: File; source: PriceSource }) =>
       submitPriceImport(vars.file, vars.source),
+  });
+}
+
+/** Upload file giá tier 6 (đồng bộ) → trả thống kê; xong refresh catalog/variant để hiện giá mới. */
+export function useSubmitTier6Import() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (file: File) => submitTier6Import(file),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["product-catalog"] });
+      void queryClient.invalidateQueries({ queryKey: ["product-variants"] });
+    },
   });
 }
 
