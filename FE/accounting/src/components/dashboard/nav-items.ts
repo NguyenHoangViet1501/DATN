@@ -23,6 +23,10 @@ export const NAV_ITEMS: readonly NavItem[] = [
     children: [{ label: "Danh sách xưởng", href: "/dashboard/workshops" }],
   },
   {
+    label: "Quản lý seller",
+    children: [{ label: "Danh sách seller", href: "/dashboard/sellers" }],
+  },
+  {
     label: "Quản lý sản phẩm",
     children: [
       { label: "Danh sách sản phẩm", href: "/dashboard/products" },
