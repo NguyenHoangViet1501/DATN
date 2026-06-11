@@ -82,8 +82,8 @@ public class SaleReportImportServiceImpl implements SaleReportImportService {
       ParsedSaleRow row, Map<String, String> locationIndex, String sourceFile, UUID jobId) {
     SaleReportRecord record =
         recordRepository
-            .findByOrderIdAndPackageIdAndShippingSeqAndSku(
-                row.orderId(), row.packageId(), row.shippingSeq(), row.sku())
+            .findByImportJobIdAndOrderIdAndPackageIdAndShippingSeqAndSku(
+                jobId, row.orderId(), row.packageId(), row.shippingSeq(), row.sku())
             .orElseGet(SaleReportRecord::new);
     record.setOrderId(row.orderId());
     record.setPackageId(row.packageId());

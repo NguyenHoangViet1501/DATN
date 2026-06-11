@@ -5,8 +5,10 @@ import com.leadsgen.accounting.salereport.dto.SaleReportImportJobPageResponse;
 import com.leadsgen.accounting.salereport.dto.SaleReportImportJobResponse;
 import com.leadsgen.accounting.reconciliation.RevenueReconciliationService;
 import com.leadsgen.accounting.reconciliation.dto.ImportReconcileResponse;
+import com.leadsgen.accounting.reconciliation.dto.LineReconResponse;
 import com.leadsgen.accounting.reconciliation.dto.OrderReconPageResponse;
 import com.leadsgen.accounting.reconciliation.dto.ReconciliationResponse;
+import java.util.List;
 import com.leadsgen.accounting.salereport.dto.SaleReportOrderPageResponse;
 import com.leadsgen.accounting.shared.web.ApiResponse;
 import java.io.IOException;
@@ -118,5 +120,19 @@ public class SaleReportImportController {
       @RequestParam(defaultValue = "20") int size) {
     int safeSize = Math.min(Math.max(size, 1), MAX_SIZE);
     return ApiResponse.ok(reconciliationService.storedResults(jobId, Math.max(page, 0), safeSize));
+  }
+
+  /**
+   * Snapshot đối soát theo TỪNG DÒNG (đã lưu) cho các order ở trang (page,size) — FE ghép theo
+   * (order, package, seq, sku) để hiện base/ship/tổng tự tính per-line giống bảng tính kế toán.
+   */
+  @GetMapping("/{jobId}/reconciliation-line-results")
+  public ApiResponse<List<LineReconResponse>> reconciliationLineResults(
+      @PathVariable UUID jobId,
+      @RequestParam(defaultValue = "0") int page,
+      @RequestParam(defaultValue = "20") int size) {
+    int safeSize = Math.min(Math.max(size, 1), MAX_SIZE);
+    return ApiResponse.ok(
+        reconciliationService.storedLineResults(jobId, Math.max(page, 0), safeSize));
   }
 }

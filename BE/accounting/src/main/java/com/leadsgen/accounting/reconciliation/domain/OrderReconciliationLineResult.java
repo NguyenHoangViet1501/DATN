@@ -1,0 +1,77 @@
+package com.leadsgen.accounting.reconciliation.domain;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.UUID;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.EqualsAndHashCode;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
+import org.hibernate.annotations.CreationTimestamp;
+
+/**
+ * Snapshot đối soát theo TỪNG DÒNG line-item của 1 job (child của job, giữ lịch sử từng lần import).
+ * Hiển thị giống bảng tính kế toán: mỗi dòng có base/ship/scan/tổng tự tính riêng. Ship dòng theo
+ * quy tắc per-line (1 dòng "first" của shipping group tính phí đầu, còn lại adding).
+ */
+@Entity
+@Table(name = "order_reconciliation_line_results")
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
+@EqualsAndHashCode(of = "id")
+public class OrderReconciliationLineResult {
+
+  @Id
+  @GeneratedValue(strategy = GenerationType.IDENTITY)
+  private Long id;
+
+  @Column(name = "job_id", nullable = false)
+  private UUID jobId;
+
+  @Column(name = "order_id", nullable = false, length = 64)
+  private String orderId;
+
+  @Column(name = "package_id", nullable = false, length = 64)
+  private String packageId;
+
+  @Column(name = "shipping_seq", nullable = false, length = 16)
+  private String shippingSeq;
+
+  @Column(nullable = false, length = 128)
+  private String sku;
+
+  @Column private Integer qty;
+
+  @Column(name = "base_self", precision = 12, scale = 2)
+  private BigDecimal baseSelf;
+
+  @Column(name = "ship_self", precision = 12, scale = 2)
+  private BigDecimal shipSelf;
+
+  @Column(name = "scan_self", precision = 12, scale = 2)
+  private BigDecimal scanSelf;
+
+  @Column(name = "line_total", precision = 12, scale = 2)
+  private BigDecimal lineTotal;
+
+  @Column(nullable = false)
+  private boolean priced;
+
+  @Column(length = 255)
+  private String note;
+
+  @CreationTimestamp
+  @Column(updatable = false)
+  private Instant createdAt;
+}

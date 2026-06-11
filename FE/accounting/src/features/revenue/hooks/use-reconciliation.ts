@@ -1,5 +1,9 @@
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
-import { fetchReconciliationResults, importAndReconcile } from "../api/reconciliation-api";
+import {
+  fetchReconciliationLineResults,
+  fetchReconciliationResults,
+  importAndReconcile,
+} from "../api/reconciliation-api";
 
 /** Upload file → import + đối soát 1 bước, trả kết quả ngay (không poll). */
 export function useImportAndReconcile() {
@@ -14,6 +18,16 @@ export function useReconciliationResults(jobId: string | null, page: number, siz
   return useQuery({
     queryKey: ["sale-report-recon-results", jobId, page, size],
     queryFn: () => fetchReconciliationResults(jobId ?? "", page, size),
+    enabled: jobId !== null,
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** Kết quả đối soát PER-LINE đã lưu (cho trang chi tiết). Cùng page/size với /records. */
+export function useReconciliationLineResults(jobId: string | null, page: number, size: number) {
+  return useQuery({
+    queryKey: ["sale-report-recon-line-results", jobId, page, size],
+    queryFn: () => fetchReconciliationLineResults(jobId ?? "", page, size),
     enabled: jobId !== null,
     placeholderData: keepPreviousData,
   });

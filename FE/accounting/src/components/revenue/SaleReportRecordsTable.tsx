@@ -1,7 +1,11 @@
 "use client";
 
 import type { CSSProperties, ReactNode } from "react";
-import type { OrderRecon, ReconStatus } from "@/features/revenue/schemas/reconciliation-schema";
+import type {
+  LineRecon,
+  OrderRecon,
+  ReconStatus,
+} from "@/features/revenue/schemas/reconciliation-schema";
 import type {
   SaleReportLine,
   SaleReportOrder,
@@ -29,15 +33,11 @@ const PINNED: PinnedCol[] = [
   { key: "sku", label: "SKU", width: 175, mono: true, get: (_o, l) => l.sku },
   { key: "partner_name", label: "Partner", width: 140, get: (o) => o.partnerName },
 ];
-// Offset trái luỹ kế để sticky nhiều cột (box-border nên width = full box).
 const PINNED_LEFT: number[] = PINNED.map((_, i) =>
   PINNED.slice(0, i).reduce((sum, c) => sum + c.width, 0),
 );
 
-/**
- * Cột KHÔNG cần đối chiếu — dồn về 1 bên (cuộn ngang). Đã tách 4 trường đối chiếu (seller paid /
- * base / ship / tax) sang khối "Đối soát" bên phải để so le với số mình tự tính.
- */
+/** Cột KHÔNG cần đối chiếu — dồn về 1 bên (cuộn ngang). 4 trường đối chiếu tách sang khối phải. */
 const SCROLL: Col[] = [
   { key: "shipping_seq", label: "Ship seq", get: (_o, l) => l.shippingSeq },
   { key: "ff_sku", label: "FF SKU", mono: true, get: (_o, l) => l.ffSku },
@@ -60,67 +60,28 @@ const SCROLL: Col[] = [
 
 const HEADER_TH =
   "border-r border-b border-zinc-300 bg-zinc-100 px-2 py-2 text-left font-semibold whitespace-nowrap";
-/** Header cột "report" của khối đối chiếu (nền vàng nhạt) so le với cột "tính" (nền xanh). */
 const HEADER_TH_REPORT =
   "border-r border-b border-amber-300 bg-amber-100 px-2 py-2 text-left font-semibold whitespace-nowrap";
 const HEADER_TH_CALC =
   "border-r border-b border-emerald-300 bg-emerald-100 px-2 py-2 text-left font-semibold whitespace-nowrap";
 
-/** 1 thành phần cần đối chiếu: giá trị từ report (CSV) ⟷ số mình tự tính (order-level). */
-interface ReconPair {
-  key: string;
-  label: string;
-  report: (o: SaleReportOrder) => ReactNode;
-  self: (r: OrderRecon | undefined) => ReactNode;
-}
-
-const RECON_PAIRS: ReconPair[] = [
-  {
-    key: "base",
-    label: "Base",
-    report: (o) => fmtNum(o.systemBaseCostTotal),
-    self: (r) => fmtNum(r?.baseSelf),
-  },
-  {
-    key: "ship",
-    label: "Ship",
-    report: (o) => fmtNum(o.systemShippingFeeTotal),
-    self: (r) => fmtNum(r?.shipSelf),
-  },
-  {
-    key: "tax",
-    label: "Tax",
-    report: (o) => fmtNum(o.systemTaxTotal),
-    self: (r) => (r ? "0" : "—"), // B1: tax tự tính = 0
-  },
-  {
-    key: "total",
-    label: "Tổng",
-    report: (o) => fmtNum(o.sellerPaidTotal),
-    self: (r) => fmtNum(r?.selfTotal),
-  },
-];
-
-/** Cột đối chiếu phẳng: mỗi pair → [report][tính] (so le), rồi Chênh lệch + trạng thái. */
-interface ReconColumn {
+/** 1 thành phần đối chiếu PER-LINE: report (CSV, theo dòng) ⟷ số mình tự tính (theo dòng). */
+interface PairCol {
   key: string;
   label: string;
   report: boolean;
-  get: (o: SaleReportOrder, r: OrderRecon | undefined) => ReactNode;
+  get: (l: SaleReportLine, lr: LineRecon | undefined) => ReactNode;
 }
 
-const RECON_COLUMNS: ReconColumn[] = [
-  ...RECON_PAIRS.flatMap((p): ReconColumn[] => [
-    { key: `${p.key}_rp`, label: `${p.label} (report)`, report: true, get: (o) => p.report(o) },
-    { key: `${p.key}_sf`, label: `${p.label} (tính)`, report: false, get: (_o, r) => p.self(r) },
-  ]),
-  { key: "recon_diff", label: "Chênh lệch", report: false, get: (_o, r) => fmtNum(r?.diff) },
-  {
-    key: "recon_status",
-    label: "Đối soát",
-    report: false,
-    get: (_o, r) => (r ? <StatusBadge status={r.status} /> : "—"),
-  },
+const PAIR_COLUMNS: PairCol[] = [
+  { key: "base_rp", label: "Base (report)", report: true, get: (l) => fmtNum(l.systemBaseCost) },
+  { key: "base_sf", label: "Base (tính)", report: false, get: (_l, r) => fmtNum(r?.baseLine) },
+  { key: "ship_rp", label: "Ship (report)", report: true, get: (l) => fmtNum(l.systemShippingFee) },
+  { key: "ship_sf", label: "Ship (tính)", report: false, get: (_l, r) => fmtNum(r?.shipSelf) },
+  { key: "tax_rp", label: "Tax (report)", report: true, get: (l) => fmtNum(l.systemTax) },
+  { key: "tax_sf", label: "Tax (tính)", report: false, get: (_l, r) => (r ? "0" : "—") },
+  { key: "total_rp", label: "Tổng (report)", report: true, get: (l) => fmtNum(l.sellerPaid) },
+  { key: "total_sf", label: "Tổng (tính)", report: false, get: (_l, r) => fmtNum(r?.lineTotal) },
 ];
 
 function StatusBadge({ status }: { status: ReconStatus }) {
@@ -135,23 +96,30 @@ function StatusBadge({ status }: { status: ReconStatus }) {
   );
 }
 
+function lineKey(orderId: string, l: SaleReportLine): string {
+  return `${orderId}|${l.packageId ?? ""}|${l.shippingSeq ?? ""}|${l.sku ?? ""}`;
+}
+
 /**
- * Bảng phẳng giống xem DB: 1 dòng = 1 line-item. Trái: cột định danh ghim cứng. Giữa: các trường
- * KHÔNG cần đối chiếu. Phải: khối "Đối soát" — mỗi thành phần để SO LE [giá trị report] → [số mình
- * tự tính] (order-level, hiện ở dòng đầu mỗi order). Dòng cùng order tô nền xen kẽ.
+ * Bảng phẳng: 1 dòng = 1 line-item. Trái ghim định danh, giữa các trường KHÔNG đối chiếu, phải khối
+ * "Đối soát" — mỗi dòng SO LE [report]→[tự tính] PER-LINE (Base/Ship/Tax/Tổng); Chênh lệch + trạng
+ * thái là cấp ORDER (hiện ở dòng đầu mỗi order). Dòng cùng order tô nền xen kẽ.
  */
 export function SaleReportRecordsTable({
   orders,
+  reconByLine,
   reconByOrder,
 }: {
   orders: readonly SaleReportOrder[];
-  /** order_id → kết quả đối soát đã lưu; thiếu = chưa có snapshot (hiện "—"). */
+  /** "order|package|seq|sku" → kết quả đối soát dòng (base/ship/tổng tự tính). */
+  reconByLine?: ReadonlyMap<string, LineRecon>;
+  /** order_id → kết quả order-level (chênh lệch + trạng thái). */
   reconByOrder?: ReadonlyMap<string, OrderRecon>;
 }) {
   const rows = orders.flatMap((order, orderIndex) =>
     order.lineItems.map((line, lineIndex) => ({ order, line, orderIndex, lineIndex })),
   );
-  const showRecon = reconByOrder !== undefined;
+  const showRecon = reconByLine !== undefined;
 
   return (
     <div className="max-h-[70vh] overflow-auto rounded-md border border-zinc-200">
@@ -172,8 +140,9 @@ export function SaleReportRecordsTable({
                 {c.label}
               </th>
             ))}
-            {showRecon
-              ? RECON_COLUMNS.map((c) => (
+            {showRecon ? (
+              <>
+                {PAIR_COLUMNS.map((c) => (
                   <th
                     key={c.key}
                     style={{ position: "sticky", top: 0, zIndex: 20 }}
@@ -181,16 +150,23 @@ export function SaleReportRecordsTable({
                   >
                     {c.label}
                   </th>
-                ))
-              : null}
+                ))}
+                <th style={{ position: "sticky", top: 0, zIndex: 20 }} className={HEADER_TH_CALC}>
+                  Chênh lệch
+                </th>
+                <th style={{ position: "sticky", top: 0, zIndex: 20 }} className={HEADER_TH_CALC}>
+                  Đối soát
+                </th>
+              </>
+            ) : null}
           </tr>
         </thead>
         <tbody>
           {rows.map((r) => {
-            // Nền đặc xen kẽ theo order (cột ghim cần nền đặc để che nội dung cuộn dưới).
             const bg = r.orderIndex % 2 === 0 ? "bg-white" : "bg-amber-50";
-            const recon = reconByOrder?.get(r.order.orderId);
-            // Giá trị order-level chỉ hiện ở dòng ĐẦU của mỗi order (line 0) cho gọn.
+            const lineRecon = reconByLine?.get(lineKey(r.order.orderId, r.line));
+            const orderRecon = reconByOrder?.get(r.order.orderId);
+            // Chênh lệch + trạng thái là cấp order → chỉ hiện ở dòng ĐẦU mỗi order.
             const firstLine = r.lineIndex === 0;
             return (
               <tr
@@ -210,18 +186,34 @@ export function SaleReportRecordsTable({
                     {c.get(r.order, r.line) ?? "—"}
                   </td>
                 ))}
-                {showRecon
-                  ? RECON_COLUMNS.map((c) => (
+                {showRecon ? (
+                  <>
+                    {PAIR_COLUMNS.map((c) => (
                       <td
                         key={c.key}
                         className={
                           cellCls(bg) + (c.report ? " bg-amber-50/50" : " bg-emerald-50/50")
                         }
                       >
-                        {firstLine ? c.get(r.order, recon) : ""}
+                        {c.get(r.line, lineRecon)}
                       </td>
-                    ))
-                  : null}
+                    ))}
+                    <td className={cellCls(bg) + " bg-emerald-50/50"}>
+                      {firstLine ? fmtNum(orderRecon?.diff) : ""}
+                    </td>
+                    <td className={cellCls(bg) + " bg-emerald-50/50"}>
+                      {firstLine ? (
+                        orderRecon ? (
+                          <StatusBadge status={orderRecon.status} />
+                        ) : (
+                          "—"
+                        )
+                      ) : (
+                        ""
+                      )}
+                    </td>
+                  </>
+                ) : null}
               </tr>
             );
           })}
@@ -261,7 +253,7 @@ function pinnedCellStyle(i: number): CSSProperties {
   };
 }
 
-/** LocalDateTime (không TZ, vd "2026-06-05T00:00:15") → hiển thị nguyên văn, không convert. */
+/** LocalDateTime (không TZ) → hiển thị nguyên văn, không convert. */
 function fmtDateTime(s: string | null): string {
   if (!s) {
     return "—";

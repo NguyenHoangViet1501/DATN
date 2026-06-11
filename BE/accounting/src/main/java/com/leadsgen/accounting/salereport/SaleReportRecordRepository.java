@@ -14,9 +14,12 @@ import org.springframework.data.repository.query.Param;
 /** Lưu/đọc line-item Sale report. Upsert theo khóa nghiệp vụ 4 cột. */
 public interface SaleReportRecordRepository extends JpaRepository<SaleReportRecord, Long> {
 
-  /** Khóa nghiệp vụ (order_id, package_id, shipping_seq, sku) — để upsert idempotent. */
-  Optional<SaleReportRecord> findByOrderIdAndPackageIdAndShippingSeqAndSku(
-      String orderId, String packageId, String shippingSeq, String sku);
+  /**
+   * Upsert theo TỪNG JOB: khoá (import_job_id, order, package, seq, sku). Re-import file giống nhau
+   * tạo JOB mới → bộ dòng riêng, KHÔNG ghi đè job cũ (giữ lịch sử từng lần import).
+   */
+  Optional<SaleReportRecord> findByImportJobIdAndOrderIdAndPackageIdAndShippingSeqAndSku(
+      UUID importJobId, String orderId, String packageId, String shippingSeq, String sku);
 
   /** Danh sách order_id (distinct) của 1 job — phân trang theo ORDER để gom hiển thị. */
   @Query("select distinct r.orderId from SaleReportRecord r where r.importJobId = :jobId")

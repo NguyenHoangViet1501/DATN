@@ -12,6 +12,7 @@ import com.leadsgen.accounting.pricing.domain.TierCode;
 import com.leadsgen.accounting.pricing.domain.VariantTierPrice;
 import com.leadsgen.accounting.product.ProductVariantRepository;
 import com.leadsgen.accounting.product.domain.ProductVariant;
+import com.leadsgen.accounting.reconciliation.domain.OrderReconciliationLineResult;
 import com.leadsgen.accounting.reconciliation.domain.OrderReconciliationResult;
 import com.leadsgen.accounting.reconciliation.dto.LineReconResponse;
 import com.leadsgen.accounting.reconciliation.dto.OrderReconPageResponse;
@@ -66,6 +67,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
   private final SellerTierHistoryRepository tierHistoryRepository;
   private final ShippingZoneResolver zoneResolver;
   private final OrderReconciliationResultRepository resultRepository;
+  private final OrderReconciliationLineResultRepository lineResultRepository;
 
   private static final int PERSIST_CHUNK = 200;
 
@@ -78,13 +80,72 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
   @Override
   public void reconcileAndPersist(UUID jobId) {
     resultRepository.deleteByJobId(jobId);
+    lineResultRepository.deleteByJobId(jobId);
     List<String> orderIds = recordRepository.findDistinctOrderIds(jobId);
     for (int from = 0; from < orderIds.size(); from += PERSIST_CHUNK) {
       List<String> chunk = orderIds.subList(from, Math.min(from + PERSIST_CHUNK, orderIds.size()));
-      List<OrderReconciliationResult> rows =
-          computeOrders(jobId, chunk).stream().map(o -> toEntity(jobId, o)).toList();
-      resultRepository.saveAll(rows);
+      List<OrderReconResponse> recon = computeOrders(jobId, chunk);
+      resultRepository.saveAll(recon.stream().map(o -> toEntity(jobId, o)).toList());
+      List<OrderReconciliationLineResult> lineRows =
+          recon.stream()
+              .flatMap(o -> o.lines().stream())
+              .map(l -> toLineEntity(jobId, l))
+              .toList();
+      lineResultRepository.saveAll(lineRows);
     }
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public List<LineReconResponse> storedLineResults(UUID jobId, int page, int size) {
+    Page<OrderReconciliationResult> orderPage =
+        resultRepository.findByJobIdOrderByOrderIdAsc(jobId, PageRequest.of(page, size));
+    List<String> orderIds =
+        orderPage.getContent().stream().map(OrderReconciliationResult::getOrderId).toList();
+    if (orderIds.isEmpty()) {
+      return List.of();
+    }
+    return lineResultRepository
+        .findByJobIdAndOrderIdInOrderByOrderIdAscPackageIdAscShippingSeqAsc(jobId, orderIds)
+        .stream()
+        .map(RevenueReconciliationServiceImpl::toLineResponse)
+        .toList();
+  }
+
+  private static OrderReconciliationLineResult toLineEntity(UUID jobId, LineReconResponse l) {
+    return OrderReconciliationLineResult.builder()
+        .jobId(jobId)
+        .orderId(l.orderId())
+        .packageId(l.packageId() == null ? "" : l.packageId())
+        .shippingSeq(l.shippingSeq() == null ? "" : l.shippingSeq())
+        .sku(l.sku())
+        .qty(l.qty())
+        .baseSelf(l.baseLine())
+        .shipSelf(l.shipSelf())
+        .scanSelf(l.scanFee())
+        .lineTotal(l.lineTotal())
+        .priced(l.priced())
+        .note(l.note())
+        .build();
+  }
+
+  private static LineReconResponse toLineResponse(OrderReconciliationLineResult e) {
+    return new LineReconResponse(
+        e.getOrderId(),
+        e.getPackageId(),
+        e.getShippingSeq(),
+        e.getSku(),
+        null,
+        e.getQty(),
+        null,
+        null,
+        null,
+        e.getScanSelf(),
+        e.getShipSelf(),
+        e.getBaseSelf(),
+        e.getLineTotal(),
+        e.isPriced(),
+        e.getNote());
   }
 
   @Override
@@ -195,6 +256,10 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     boolean missing = false;
     List<LineReconResponse> lineResults = new ArrayList<>(lines.size());
 
+    // Ship tính theo TỪNG DÒNG (mỗi shipping group: 1 dòng "first" = first+adding*(qty-1), còn lại
+    // adding*qty) → hiển thị per-line như bảng tính kế toán; tổng = order ship.
+    Map<SaleReportRecord, BigDecimal> lineShip = perLineShip(lines, ctx);
+
     for (SaleReportRecord r : lines) {
       sellerPaid = sellerPaid.add(nz(r.getSellerPaid()));
       ProductVariant variant = ctx.variantOf(r.getFfSku(), r.getSku());
@@ -205,10 +270,13 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         base = base.add(c.baseLine);
         scan = scan.add(c.scanFee);
       }
-      lineResults.add(c.toResponse(r));
+      lineResults.add(c.toResponse(r, lineShip.getOrDefault(r, BigDecimal.ZERO)));
     }
 
-    BigDecimal ship = missing ? BigDecimal.ZERO : shippingForOrder(lines, ctx);
+    BigDecimal ship =
+        missing
+            ? BigDecimal.ZERO
+            : lineShip.values().stream().reduce(BigDecimal.ZERO, BigDecimal::add);
 
     String status;
     BigDecimal selfTotal;
@@ -278,52 +346,81 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     return first.add(adding.multiply(BigDecimal.valueOf(Math.max(qty - 1, 0))));
   }
 
-  // ----- Ship theo shipping_group: Σ adding(units) + max(first - adding) -----
+  // ----- Ship PER-LINE theo shipping_group: 1 dòng "first" (first+adding*(qty-1)), còn lại adding*qty -----
 
-  private BigDecimal shippingForOrder(List<SaleReportRecord> lines, PriceCtx ctx) {
-    Map<String, List<SaleReportRecord>> groups =
-        lines.stream().collect(Collectors.groupingBy(r -> nzs(r.getShippingGroup())));
-    BigDecimal total = BigDecimal.ZERO;
-    for (List<SaleReportRecord> group : groups.values()) {
-      total = total.add(shippingForGroup(group, ctx));
+  /**
+   * Ship tính RIÊNG cho TỪNG dòng theo quy trình B1 (TSC - Quy trình đối soát doanh thu.csv) + công
+   * thức cột L (Tổng hợp.csv):
+   *
+   * <p>"Sắp xếp sao cho với 1 đơn hàng cùng SHIPPING GROUP, tổng giá ship đạt CAO NHẤT. Mỗi shipping
+   * group: Shipping fee = Fee 1st + adding*(n-1)". Gom theo (SHIPPING GROUP + package giao) — mỗi
+   * shipment trong group tính phí first 1 lần ở dòng MAXIMIZE (max(first−adding)) để tổng ship lớn
+   * nhất; các dòng còn lại adding×qty. Dòng first = `first + adding*(qty-1)`.
+   *
+   * <p>Dòng không tra được giá ship → bỏ qua (0).
+   */
+  private Map<SaleReportRecord, BigDecimal> perLineShip(
+      List<SaleReportRecord> lines, PriceCtx ctx) {
+    Map<SaleReportRecord, BigDecimal> out = new HashMap<>();
+    // Khóa gom = shipping group + đơn giao (package, fallback order) — 1 shipment trong 1 group.
+    Map<String, List<SaleReportRecord>> shipments =
+        lines.stream()
+            .collect(
+                Collectors.groupingBy(
+                    r ->
+                        nzs(r.getShippingGroup())
+                            + "|"
+                            + (nzs(r.getPackageId()).isBlank()
+                                ? nzs(r.getOrderId())
+                                : nzs(r.getPackageId()))));
+    for (List<SaleReportRecord> shipment : shipments.values()) {
+      // Tra giá ship [first, adding] từng dòng (giữ thứ tự để chọn first ổn định).
+      Map<SaleReportRecord, BigDecimal[]> priced = new LinkedHashMap<>();
+      for (SaleReportRecord r : shipment) {
+        ProductVariant variant = ctx.variantOf(r.getFfSku(), r.getSku());
+        if (variant == null) {
+          continue;
+        }
+        ShippingMethod method = methodOf(r.getShippingMethod());
+        if (method == null) {
+          continue;
+        }
+        String zone =
+            ctx.zone(
+                zoneResolver,
+                r.getLocationId(),
+                r.getCountry(),
+                r.getAddState(),
+                ctx.sourceOf(variant.getId()));
+        BigDecimal[] pair = ctx.shipping(variant.getId(), method, zone);
+        if (pair == null) {
+          continue;
+        }
+        priced.put(r, new BigDecimal[] {nz(pair[0]), nz(pair[1])});
+      }
+      // Dòng "first" = dòng có (first − adding) lớn nhất ⇒ tổng ship của shipment cao nhất.
+      SaleReportRecord firstLine = null;
+      BigDecimal bestDelta = null;
+      for (Map.Entry<SaleReportRecord, BigDecimal[]> e : priced.entrySet()) {
+        BigDecimal delta = e.getValue()[0].subtract(e.getValue()[1]);
+        if (bestDelta == null || delta.compareTo(bestDelta) > 0) {
+          bestDelta = delta;
+          firstLine = e.getKey();
+        }
+      }
+      for (Map.Entry<SaleReportRecord, BigDecimal[]> e : priced.entrySet()) {
+        SaleReportRecord r = e.getKey();
+        int qty = r.getQty() == null ? 1 : r.getQty();
+        BigDecimal first = e.getValue()[0];
+        BigDecimal adding = e.getValue()[1];
+        BigDecimal ship =
+            r.equals(firstLine)
+                ? first.add(adding.multiply(BigDecimal.valueOf(Math.max(qty - 1, 0))))
+                : adding.multiply(BigDecimal.valueOf(qty));
+        out.put(r, ship);
+      }
     }
-    return total;
-  }
-
-  private BigDecimal shippingForGroup(List<SaleReportRecord> group, PriceCtx ctx) {
-    List<BigDecimal[]> units = new ArrayList<>(); // mỗi unit: [first, adding]
-    for (SaleReportRecord r : group) {
-      ProductVariant variant = ctx.variantOf(r.getFfSku(), r.getSku());
-      if (variant == null) {
-        continue;
-      }
-      ShippingMethod method = methodOf(r.getShippingMethod());
-      if (method == null) {
-        continue;
-      }
-      String zone =
-          ctx.zone(
-              zoneResolver,
-              r.getLocationId(),
-              r.getCountry(),
-              r.getAddState(),
-              ctx.sourceOf(variant.getId()));
-      BigDecimal[] pair = ctx.shipping(variant.getId(), method, zone);
-      if (pair == null) {
-        continue;
-      }
-      int qty = r.getQty() == null ? 1 : r.getQty();
-      for (int i = 0; i < qty; i++) {
-        units.add(new BigDecimal[] {nz(pair[0]), nz(pair[1])});
-      }
-    }
-    if (units.isEmpty()) {
-      return BigDecimal.ZERO;
-    }
-    BigDecimal addingSum = units.stream().map(u -> u[1]).reduce(BigDecimal.ZERO, BigDecimal::add);
-    BigDecimal bestDelta =
-        units.stream().map(u -> u[0].subtract(u[1])).max(Comparator.naturalOrder()).orElse(BigDecimal.ZERO);
-    return addingSum.add(bestDelta);
+    return out;
   }
 
   // ----- Tier theo seller + payment_date -----
@@ -570,8 +667,12 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       return new LineCalc(false, null, null, null, null, null, note);
     }
 
-    LineReconResponse toResponse(SaleReportRecord r) {
+    LineReconResponse toResponse(SaleReportRecord r, BigDecimal shipSelf) {
+      BigDecimal lineTotal = priced ? nz(baseLine).add(nz(shipSelf)).add(nz(scanFee)) : null;
       return new LineReconResponse(
+          r.getOrderId(),
+          r.getPackageId(),
+          r.getShippingSeq(),
           r.getSku(),
           r.getFfSku(),
           r.getQty(),
@@ -579,7 +680,9 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
           printFee,
           priorityFee,
           scanFee,
+          priced ? shipSelf : null,
           baseLine,
+          lineTotal,
           priced,
           note);
     }

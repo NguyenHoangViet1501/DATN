@@ -1,8 +1,11 @@
 import { z } from "zod";
 
-/** Chi tiết đối soát 1 line-item (giá mình tự tính). */
-const lineReconSchema = z
+/** Chi tiết đối soát 1 line-item (giá mình tự tính, per-line). */
+export const lineReconSchema = z
   .object({
+    order_id: z.string().nullish(),
+    package_id: z.string().nullish(),
+    shipping_seq: z.string().nullish(),
     sku: z.string().nullish(),
     ff_sku: z.string().nullish(),
     qty: z.number().nullish(),
@@ -10,11 +13,16 @@ const lineReconSchema = z
     print_fee: z.number().nullish(),
     priority_fee: z.number().nullish(),
     scan_fee: z.number().nullish(),
+    ship_self: z.number().nullish(),
     base_line: z.number().nullish(),
+    line_total: z.number().nullish(),
     priced: z.boolean(),
     note: z.string().nullish(),
   })
   .transform((l) => ({
+    orderId: l.order_id ?? null,
+    packageId: l.package_id ?? null,
+    shippingSeq: l.shipping_seq ?? null,
     sku: l.sku ?? null,
     ffSku: l.ff_sku ?? null,
     qty: l.qty ?? null,
@@ -22,11 +30,17 @@ const lineReconSchema = z
     printFee: l.print_fee ?? null,
     priorityFee: l.priority_fee ?? null,
     scanFee: l.scan_fee ?? null,
+    shipSelf: l.ship_self ?? null,
     baseLine: l.base_line ?? null,
+    lineTotal: l.line_total ?? null,
     priced: l.priced,
     note: l.note ?? null,
   }));
 export type LineRecon = z.infer<typeof lineReconSchema>;
+
+/** Danh sách kết quả đối soát PER-LINE đã lưu (cho trang chi tiết, ghép theo line key). */
+export const lineReconListSchema = z.array(lineReconSchema);
+export type LineReconList = z.infer<typeof lineReconListSchema>;
 
 export type ReconStatus = "MATCHED" | "MISMATCH" | "MISSING_PRICE";
 

@@ -52,6 +52,7 @@ class RevenueReconciliationServiceImplTest {
   @Mock private SellerTierHistoryRepository tierHistoryRepository;
   @Mock private ShippingZoneResolver zoneResolver;
   @Mock private OrderReconciliationResultRepository resultRepository;
+  @Mock private OrderReconciliationLineResultRepository lineResultRepository;
   @InjectMocks private RevenueReconciliationServiceImpl service;
 
   private SaleReportRecord line(String orderId, String sku, String sellerPaid) {
