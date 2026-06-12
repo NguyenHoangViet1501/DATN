@@ -99,6 +99,82 @@ class PriceSheetParserTest {
   }
 
   @Test
+  void parseDecimal_bócPhầnTrăm() {
+    // Markup dạng "%" (Zion 10%/7%, Denali 12%/15%) → phân số, đồng nhất với file ghi sẵn phân số.
+    assertThat(PriceSheetParser.parseDecimal("10%")).isEqualByComparingTo("0.10");
+    assertThat(PriceSheetParser.parseDecimal("7%")).isEqualByComparingTo("0.07");
+    assertThat(PriceSheetParser.parseDecimal("11.5%")).isEqualByComparingTo("0.115");
+    // Phân số ghi sẵn vẫn giữ nguyên (không nhân/chia nhầm).
+    assertThat(PriceSheetParser.parseDecimal("0.1")).isEqualByComparingTo("0.1");
+    assertThat(PriceSheetParser.parseDecimal("Na")).isNull();
+  }
+
+  @Test
+  void shipUsUpdateNgoặc_đèGiáCũ() {
+    // Zion để cột update dạng ngoặc "US (Update)" (khác Matterhorn "US - Update"). stripVersion
+    // phải bóc "(Update)" để zone về "US", giá update (4.75/2.50) đè giá gốc (4.50/2.40).
+    String csv =
+        String.join(
+            "\n",
+            ",,,,,,Shipping service,,,",
+            ",,,,,,Standard,,Standard,",
+            "Category,Product,Size name,Color,Shortcode,Location,US,,US (Update),",
+            ",,,,,,1st,Adding,1st,Adding",
+            "Cat,Prod,S,All color,USTEST,Zion,4.50,2.40,4.75,2.50");
+    ParsedPriceRow row = parser.parse(new StringReader(csv)).get(0);
+
+    ShippingValue us = shipping(row, ShippingMethod.STANDARD, ShippingZones.US);
+    assertThat(us.firstAmount()).isEqualByComparingTo("4.75");
+    assertThat(us.addingAmount()).isEqualByComparingTo("2.50");
+  }
+
+  @Test
+  void shipUsUpdateTrần_đèGiáCũ() {
+    // Vini Economy để cột update dạng trần "US update" (không gạch/ngoặc). stripVersion phải bóc
+    // " update" để zone về "US", giá update (6.50/1.20) đè giá gốc (5.99/0.99).
+    String csv =
+        String.join(
+            "\n",
+            ",,,,,,Shipping service,,,",
+            ",,,,,,Economy,,Economy,",
+            "Category,Product,Size name,Color,Shortcode,Location,US,,US update,",
+            ",,,,,,1st,Adding,1st,Adding",
+            "Cat,Prod,S,All color,USTEST,Vini,$5.99,$0.99,$6.50,$1.20");
+    ParsedPriceRow row = parser.parse(new StringReader(csv)).get(0);
+
+    ShippingValue us = shipping(row, ShippingMethod.ECONOMY, ShippingZones.US);
+    assertThat(us.firstAmount()).isEqualByComparingTo("6.50");
+    assertThat(us.addingAmount()).isEqualByComparingTo("1.20");
+  }
+
+  @Test
+  void parseDecimal_bóc$() {
+    // Vini ghi giá kèm "$"; file done ghi số trần → cả 2 phải ra cùng số.
+    assertThat(PriceSheetParser.parseDecimal("$16.00")).isEqualByComparingTo("16.00");
+    assertThat(PriceSheetParser.parseDecimal("16.00")).isEqualByComparingTo("16.00");
+    assertThat(PriceSheetParser.parseDecimal("$1,234.50")).isEqualByComparingTo("1234.50");
+  }
+
+  @Test
+  void cộtGroupNote_bịBỏQua() {
+    // Vini: cột chú thích group "Note …", sub forward-fill = "Priority Express", colName rỗng.
+    // Không được nhận nhầm thành addon PRIORITY (chỉ cột Priority thật mới tính).
+    String csv =
+        String.join(
+            "\n",
+            ",,,,,,Additional Service,,Note 17.10.25,",
+            ",,,,,,Priority,,Priority,",
+            "Category,Product,Size name,Color,Shortcode,Location,Surcharge 1st item,Adding,,",
+            ",,,,,,1st,Adding,,",
+            "Cat,Prod,S,All color,USTEST,Vini,$1.25,$0.50,Update Product cost 15.10.25,");
+    ParsedPriceRow row = parser.parse(new StringReader(csv)).get(0);
+
+    AddonValue priority = addon(row, AddonType.PRIORITY);
+    assertThat(priority.firstAmount()).isEqualByComparingTo("1.25"); // chỉ giá thật, không bị note đè
+    assertThat(priority.addingAmount()).isEqualByComparingTo("0.50");
+  }
+
+  @Test
   void parsesDynamicSideFeeColumns() {
     List<ParsedPriceRow> rows = parse(PricingFixtures.sierraCsv());
     assertThat(rows).hasSize(1);

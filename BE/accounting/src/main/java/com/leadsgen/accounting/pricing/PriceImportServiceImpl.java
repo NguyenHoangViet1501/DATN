@@ -16,7 +16,7 @@ import com.leadsgen.accounting.pricing.exception.PriceImportException;
 import com.leadsgen.accounting.pricing.parse.AddonValue;
 import com.leadsgen.accounting.pricing.parse.ParsedPriceRow;
 import com.leadsgen.accounting.pricing.parse.ParsedPriceSheet;
-import com.leadsgen.accounting.pricing.parse.PriceSheetParser;
+import com.leadsgen.accounting.pricing.parse.PriceSheetParserRouter;
 import com.leadsgen.accounting.pricing.parse.ShippingValue;
 import com.leadsgen.accounting.pricing.parse.ZoneDef;
 import com.leadsgen.accounting.product.domain.ProductVariant;
@@ -54,7 +54,7 @@ public class PriceImportServiceImpl implements PriceImportService {
   private static final Logger log = LoggerFactory.getLogger(PriceImportServiceImpl.class);
   private static final int CHUNK_SIZE = 20;
 
-  private final PriceSheetParser parser;
+  private final PriceSheetParserRouter parser;
   private final VariantResolver variantResolver;
   private final LocationRepository locationRepository;
   private final VariantPriceSheetRepository sheetRepository;

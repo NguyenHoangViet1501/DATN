@@ -88,6 +88,8 @@ class ProductCatalogServiceImplTest {
     assertThat(row.prices().shipping()).containsKey("STANDARD_US_STATE");
     assertThat(row.prices().shipping().get("STANDARD_US_STATE").first())
         .isEqualByComparingTo("7.99");
+    // Cột SHIP chỉ gồm zone CÓ giá trong tập đang lọc (không union toàn DB).
+    assertThat(res.columns().shipping()).containsExactly("STANDARD_US_STATE");
   }
 
   @Test

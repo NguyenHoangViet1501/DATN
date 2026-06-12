@@ -140,6 +140,13 @@ public class PriceSheetParser {
 
   private ColumnDef classifyPricing(
       int i, String g, String s, String c, String cFill, String s2, Map<String, ZoneDef> zoneDefs) {
+    // Cột chú thích cuối bảng có group "Note …" (vd Vini "Note 17.10.25"). Sub của chúng bị
+    // forward-fill thành method cũ ("Priority Express") nên nếu không chặn theo group sẽ bị nhận
+    // nhầm thành addon PRIORITY → parseDecimal trên text ghi chú → WARN rác. Không cột giá nào
+    // có group "Note" → chặn an toàn (Grand vốn IGNORE qua sub="Shipping Group", kết quả không đổi).
+    if (clean(g).toLowerCase(Locale.ROOT).startsWith("note")) {
+      return ColumnDef.of(i, Kind.IGNORE);
+    }
     String sc = clean(s);
     // Cột shipping: factory để group="Shipping service"; CTKM để sub="Standard shipping fee" (group
     // "Production Service"). Nhận cả 2 → CTKM mới parse được ship. Các sub khác (Standard Price,
@@ -263,8 +270,15 @@ public class PriceSheetParser {
     if (t.isEmpty()) {
       return null;
     }
+    // Markup/rate dạng phần trăm ("10%", "7%") → phân số (0.10, 0.07), đồng nhất với file ghi sẵn
+    // phân số (Matterhorn "0.1"). Handbook §1.8: rate lưu phân số 4 chữ số thập phân.
+    boolean percent = t.endsWith("%");
+    if (percent) {
+      t = t.substring(0, t.length() - 1).trim();
+    }
     try {
-      return new BigDecimal(t);
+      BigDecimal v = new BigDecimal(t);
+      return percent ? v.movePointLeft(2) : v;
     } catch (NumberFormatException e) {
       log.warn("Giá trị số không hợp lệ, bỏ qua: '{}'", raw);
       return null;
@@ -357,10 +371,14 @@ public class PriceSheetParser {
     return null;
   }
 
-  /** Bỏ hậu tố version: " - Update", " (20.1.26)", " - 20.1.26". Giữ nguyên "(...)" chứa chữ. */
+  /**
+   * Bỏ hậu tố version: hậu tố "Update" mọi biến thể — "US - Update" (Matterhorn), "US (Update)" /
+   * "- (Update)" (Zion), "US update" trần (Vini Economy) — cùng " (20.1.26)", " - 20.1.26". Giữ
+   * nguyên "(...)" chứa chữ KHÁC (vd "US State (AA, AE, ...)") — regex chỉ khớp đúng chữ "update".
+   */
   private static String stripVersion(String s) {
     String r = s;
-    r = r.replaceAll("(?i)\\s*-\\s*update\\s*$", "");
+    r = r.replaceAll("(?i)\\s*-?\\s*\\(?\\s*update\\s*\\)?\\s*$", ""); // dấu gạch & ngoặc đều tùy chọn
     r = r.replaceAll("\\s*\\([\\d.\\s]+\\)\\s*$", "");
     r = r.replaceAll("\\s*-\\s*[\\d.]+\\s*$", "");
     return r.trim();
