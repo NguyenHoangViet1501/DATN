@@ -3,6 +3,7 @@ package com.leadsgen.accounting.reconciliation;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 
 import com.leadsgen.accounting.pricing.ShippingZoneResolver;
@@ -10,19 +11,24 @@ import com.leadsgen.accounting.pricing.VariantAddonFeeRepository;
 import com.leadsgen.accounting.pricing.VariantShippingPriceRepository;
 import com.leadsgen.accounting.pricing.VariantSideFeeRepository;
 import com.leadsgen.accounting.pricing.VariantTierPriceRepository;
+import com.leadsgen.accounting.pricing.domain.AddonType;
 import com.leadsgen.accounting.pricing.domain.PriceSource;
 import com.leadsgen.accounting.pricing.domain.ShippingMethod;
+import com.leadsgen.accounting.pricing.domain.VariantAddonFee;
 import com.leadsgen.accounting.pricing.domain.TierCode;
 import com.leadsgen.accounting.pricing.domain.VariantShippingPrice;
 import com.leadsgen.accounting.pricing.domain.VariantTierPrice;
 import com.leadsgen.accounting.product.ProductVariantRepository;
 import com.leadsgen.accounting.product.domain.ProductVariant;
+import com.leadsgen.accounting.reconciliation.domain.OrderReconciliationLineResult;
+import com.leadsgen.accounting.reconciliation.domain.OrderReconciliationResult;
 import com.leadsgen.accounting.reconciliation.dto.OrderReconResponse;
 import com.leadsgen.accounting.reconciliation.dto.ReconciliationResponse;
 import com.leadsgen.accounting.salereport.SaleReportRecordRepository;
 import com.leadsgen.accounting.salereport.domain.SaleReportRecord;
 import com.leadsgen.accounting.seller.SellerTierHistoryRepository;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -73,9 +79,57 @@ class RevenueReconciliationServiceImplTest {
         .build();
   }
 
+  /** 1 dòng order-with-label trong shipping group {@code grp} (package/seq riêng để là dòng khác). */
+  private SaleReportRecord labelLine(String grp, String seq, String sku, String sellerPaid) {
+    return SaleReportRecord.builder()
+        .id((long) (grp + seq + sku).hashCode()) // id riêng: record dùng equals theo id
+        .orderId("O1")
+        .packageId(grp) // package = group để mỗi group là 1 shipment riêng
+        .shippingSeq(seq)
+        .sku(sku)
+        .qty(1)
+        .side("{\"front\":1,\"back\":0,\"other\":0}")
+        .addons("{\"PRIORITY\":false,\"SCAN_LABEL\":false}")
+        .shippingMethod("standard")
+        .shippingGroup(grp)
+        .country("United States")
+        .sellerId("A1")
+        .paymentDate(LocalDateTime.of(2026, 6, 5, 0, 0, 0))
+        .sellerPaid(new BigDecimal(sellerPaid))
+        .build();
+  }
+
+  private static ProductVariant labelVariant(String id, String sku, String shortcode) {
+    return ProductVariant.builder()
+        .id(id)
+        .sku(sku)
+        .productShortcode(shortcode)
+        .locationId("L1")
+        .build();
+  }
+
+  private static VariantTierPrice starter(String variantId, String price) {
+    return VariantTierPrice.builder()
+        .variantId(variantId)
+        .tierCode(TierCode.STARTER)
+        .price(new BigDecimal(price))
+        .build();
+  }
+
+  private static VariantAddonFee labelFee(String variantId) {
+    return VariantAddonFee.builder()
+        .variantId(variantId)
+        .addonType(AddonType.ORDER_WITH_LABEL)
+        .priceSource(PriceSource.FACTORY)
+        .firstAmount(new BigDecimal("0.50"))
+        .addingAmount(new BigDecimal("0.00"))
+        .build();
+  }
+
   private void stubPage(List<String> orderIds, List<SaleReportRecord> records) {
     Page<String> page = new PageImpl<>(orderIds, PageRequest.of(0, 20), orderIds.size());
-    when(recordRepository.findDistinctOrderIdsByImportJobId(any(), any())).thenReturn(page);
+    when(recordRepository.findDistinctOrderIdsByImportJobId(any(), any(), any(), any()))
+        .thenReturn(page);
     when(recordRepository.findByImportJobIdAndOrderIdInOrderByOrderIdAscPackageIdAscShippingSeqAsc(
             any(), any()))
         .thenReturn(records);
@@ -161,6 +215,91 @@ class RevenueReconciliationServiceImplTest {
   }
 
   @Test
+  void countryZoneKhongCoGia_fallbackWw() {
+    // Zone nhóm country (C_GB) khai báo ở tag nhưng variant CHỈ có giá WW → ship phải fallback WW
+    // (10.99), không bỏ qua dòng. base 5.00 + ship 10.99 = 15.99 = seller paid → MATCHED.
+    stubPage(List.of("O1"), List.of(line("O1", "S1", "15.99")));
+    ProductVariant v = ProductVariant.builder().id("v1").sku("S1").productShortcode("X").build();
+    when(variantRepository.findBySkuIn(any())).thenReturn(List.of(v));
+    when(tierRepository.findByVariantIdIn(any()))
+        .thenReturn(
+            List.of(
+                VariantTierPrice.builder()
+                    .variantId("v1")
+                    .tierCode(TierCode.STARTER)
+                    .price(new BigDecimal("5.00"))
+                    .build()));
+    when(shippingRepository.findByVariantIdIn(any()))
+        .thenReturn(
+            List.of(
+                VariantShippingPrice.builder()
+                    .variantId("v1")
+                    .method(ShippingMethod.STANDARD)
+                    .zone("WW")
+                    .firstAmount(new BigDecimal("10.99"))
+                    .addingAmount(new BigDecimal("5.99"))
+                    .build()));
+    when(zoneResolver.resolve(any(), anyString(), any(), any())).thenReturn("C_GB");
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.shipSelf()).isEqualByComparingTo("10.99");
+    assertThat(o.selfTotal()).isEqualByComparingTo("15.99");
+    assertThat(o.status()).isEqualTo("MATCHED");
+  }
+
+  @Test
+  void promoVariant_zoneWwChiCoFactory_vanLayDuocWw() {
+    // Variant KM (có tier PROMOTION) giao quốc tế: promo chỉ định nghĩa ship US, còn WW chỉ có ở
+    // FACTORY. Ship phải lấy WW factory (10.99) qua overlay + fallback WW, không bị lọc mất → ship 0.
+    // base promo STARTER 5.00 + ship 10.99 = 15.99 = seller paid → MATCHED.
+    stubPage(List.of("O1"), List.of(line("O1", "S1", "15.99")));
+    ProductVariant v = ProductVariant.builder().id("v1").sku("S1").productShortcode("X").build();
+    when(variantRepository.findBySkuIn(any())).thenReturn(List.of(v));
+    when(tierRepository.findByVariantIdIn(any()))
+        .thenReturn(
+            List.of(
+                VariantTierPrice.builder()
+                    .variantId("v1")
+                    .tierCode(TierCode.STARTER)
+                    .priceSource(PriceSource.FACTORY)
+                    .price(new BigDecimal("8.00"))
+                    .build(),
+                VariantTierPrice.builder()
+                    .variantId("v1")
+                    .tierCode(TierCode.STARTER)
+                    .priceSource(PriceSource.PROMOTION)
+                    .price(new BigDecimal("5.00"))
+                    .build()));
+    when(shippingRepository.findByVariantIdIn(any()))
+        .thenReturn(
+            List.of(
+                VariantShippingPrice.builder()
+                    .variantId("v1")
+                    .method(ShippingMethod.STANDARD)
+                    .zone("US")
+                    .priceSource(PriceSource.PROMOTION)
+                    .firstAmount(new BigDecimal("3.99"))
+                    .addingAmount(new BigDecimal("1.50"))
+                    .build(),
+                VariantShippingPrice.builder()
+                    .variantId("v1")
+                    .method(ShippingMethod.STANDARD)
+                    .zone("WW")
+                    .priceSource(PriceSource.FACTORY)
+                    .firstAmount(new BigDecimal("10.99"))
+                    .addingAmount(new BigDecimal("5.99"))
+                    .build()));
+    when(zoneResolver.resolve(any(), anyString(), any(), any())).thenReturn("C_GB");
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.baseSelf()).isEqualByComparingTo("5.00");
+    assertThat(o.shipSelf()).isEqualByComparingTo("10.99");
+    assertThat(o.status()).isEqualTo("MATCHED");
+  }
+
+  @Test
   void promotionOverridesFactory_whenVariantHasPromoPrice() {
     // v1 có CẢ giá xưởng (STARTER 5.00) lẫn khuyến mãi (STARTER 7.50) → KM phải đè (base = 7.50).
     stubPage(List.of("O1"), List.of(line("O1", "S1", "7.50")));
@@ -188,5 +327,281 @@ class RevenueReconciliationServiceImplTest {
 
     assertThat(o.baseSelf()).isEqualByComparingTo("7.50");
     assertThat(o.status()).isEqualTo("MATCHED");
+  }
+
+  @Test
+  void base_uuTienBurgerSku_khongLayFfSku() {
+    // Burger SKU (USPLG, US) và FF SKU (EUG, EU) là 2 variant giá KHÁC nhau → base phải theo BURGER
+    // SKU (5.50) như report, KHÔNG lấy FF SKU (7.00).
+    SaleReportRecord rec =
+        SaleReportRecord.builder()
+            .orderId("O1")
+            .packageId("P1")
+            .shippingSeq("1")
+            .sku("USPLG5000-Black-M")
+            .ffSku("EUG5000-Black-M")
+            .qty(1)
+            .side("{\"front\":1,\"back\":0,\"other\":0}")
+            .addons("{\"PRIORITY\":false,\"SCAN_LABEL\":false}")
+            .shippingMethod("standard")
+            .shippingGroup("G1")
+            .country("United States")
+            .sellerId("A1")
+            .paymentDate(LocalDateTime.of(2026, 6, 5, 0, 0, 0))
+            .sellerPaid(new BigDecimal("5.50"))
+            .build();
+    stubPage(List.of("O1"), List.of(rec));
+    when(variantRepository.findBySkuIn(any()))
+        .thenReturn(
+            List.of(
+                ProductVariant.builder().id("vUS").sku("USPLG5000-Black-M").productShortcode("X").build(),
+                ProductVariant.builder().id("vEU").sku("EUG5000-Black-M").productShortcode("X").build()));
+    when(tierRepository.findByVariantIdIn(any()))
+        .thenReturn(
+            List.of(
+                VariantTierPrice.builder()
+                    .variantId("vUS")
+                    .tierCode(TierCode.STARTER)
+                    .price(new BigDecimal("5.50"))
+                    .build(),
+                VariantTierPrice.builder()
+                    .variantId("vEU")
+                    .tierCode(TierCode.STARTER)
+                    .price(new BigDecimal("7.00"))
+                    .build()));
+    when(shippingRepository.findByVariantIdIn(any())).thenReturn(List.of());
+    when(zoneResolver.resolve(any(), anyString(), any(), any())).thenReturn("US");
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.baseSelf()).isEqualByComparingTo("5.50");
+    assertThat(o.status()).isEqualTo("MATCHED");
+  }
+
+  @Test
+  void scanLabel_khongCongVaoTong_scanSelfVanTinhQuaOverlay() {
+    // Variant KM (promo tier) có PROACTIVE chỉ ở FACTORY → overlay vẫn lấy scan 0.5. selfTotal =
+    // base + ship (KHÔNG gồm scan) = seller_paid → MATCHED; scanSelf hiển thị 0.5.
+    SaleReportRecord rec =
+        SaleReportRecord.builder()
+            .orderId("O1")
+            .packageId("P1")
+            .shippingSeq("1")
+            .sku("S1")
+            .qty(1)
+            .side("{\"front\":1,\"back\":0,\"other\":0}")
+            .addons("{\"PRIORITY\":false,\"SCAN_LABEL\":true}")
+            .shippingMethod("standard")
+            .shippingGroup("G1")
+            .country("United States")
+            .sellerId("A1")
+            .paymentDate(LocalDateTime.of(2026, 6, 5, 0, 0, 0))
+            .sellerPaid(new BigDecimal("5.00"))
+            .build();
+    stubPage(List.of("O1"), List.of(rec));
+    when(variantRepository.findBySkuIn(any()))
+        .thenReturn(List.of(ProductVariant.builder().id("v1").sku("S1").productShortcode("X").build()));
+    when(tierRepository.findByVariantIdIn(any()))
+        .thenReturn(
+            List.of(
+                VariantTierPrice.builder()
+                    .variantId("v1")
+                    .tierCode(TierCode.STARTER)
+                    .priceSource(PriceSource.FACTORY)
+                    .price(new BigDecimal("6.00"))
+                    .build(),
+                VariantTierPrice.builder()
+                    .variantId("v1")
+                    .tierCode(TierCode.STARTER)
+                    .priceSource(PriceSource.PROMOTION)
+                    .price(new BigDecimal("5.00"))
+                    .build()));
+    when(addonRepository.findByVariantIdIn(any()))
+        .thenReturn(
+            List.of(
+                VariantAddonFee.builder()
+                    .variantId("v1")
+                    .addonType(AddonType.PROACTIVE_TRACKING)
+                    .priceSource(PriceSource.FACTORY)
+                    .firstAmount(new BigDecimal("0.50"))
+                    .build()));
+    when(shippingRepository.findByVariantIdIn(any())).thenReturn(List.of());
+    when(zoneResolver.resolve(any(), anyString(), any(), any())).thenReturn("US");
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.baseSelf()).isEqualByComparingTo("5.00"); // promo
+    assertThat(o.scanSelf()).isEqualByComparingTo("0.50"); // resolved qua overlay (factory)
+    assertThat(o.selfTotal()).isEqualByComparingTo("5.00"); // KHÔNG cộng scan
+    assertThat(o.status()).isEqualTo("MATCHED"); // = seller_paid 5.00
+    assertThat(o.lines().get(0).scanFee()).isEqualByComparingTo("0.50");
+    assertThat(o.lines().get(0).lineTotal()).isEqualByComparingTo("5.00"); // base+ship, KHÔNG scan
+  }
+
+  @Test
+  void orderWithLabel_cungShippingGroup_thuMotLan() {
+    // 2 dòng CÙNG shipping group (kể cả product KHÁC nhau) → label thu 1 LẦN (0.5), không 1.0.
+    stubPage(List.of("O1"), List.of(labelLine("G1", "1", "S1A", "5.50"), labelLine("G1", "2", "S2A", "5.00")));
+    when(variantRepository.findBySkuIn(any()))
+        .thenReturn(List.of(labelVariant("vA", "S1A", "PROD1"), labelVariant("vB", "S2A", "PROD2")));
+    when(tierRepository.findByVariantIdIn(any())).thenReturn(List.of(starter("vA", "5.00"), starter("vB", "5.00")));
+    when(addonRepository.findByVariantIdIn(any())).thenReturn(List.of(labelFee("vA"), labelFee("vB")));
+    when(shippingRepository.findByVariantIdIn(any())).thenReturn(List.of());
+    when(zoneResolver.resolve(any(), anyString(), any(), any())).thenReturn("US");
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.shipSelf()).isEqualByComparingTo("0.50"); // 1 shipping group → 1 phí
+    assertThat(o.baseSelf()).isEqualByComparingTo("10.00");
+    assertThat(o.status()).isEqualTo("MATCHED"); // seller_paid 5.5 + 5.0
+  }
+
+  @Test
+  void orderWithLabel_khacShippingGroup_thuMoiGroup() {
+    // 2 shipping group KHÁC nhau (A-A nhóm G1 + B nhóm G2): G1 first 0.5 (item kia adding 0), G2 first
+    // 0.5 → tổng 1.0. Chứng minh gom theo shipping group, không theo product.
+    stubPage(
+        List.of("O1"),
+        List.of(
+            labelLine("G1", "1", "S1A", "5.50"),
+            labelLine("G1", "2", "S1B", "5.00"),
+            labelLine("G2", "3", "S2A", "5.50")));
+    when(variantRepository.findBySkuIn(any()))
+        .thenReturn(
+            List.of(
+                labelVariant("vA", "S1A", "PROD1"),
+                labelVariant("vB", "S1B", "PROD1"),
+                labelVariant("vC", "S2A", "PROD2")));
+    when(tierRepository.findByVariantIdIn(any()))
+        .thenReturn(List.of(starter("vA", "5.00"), starter("vB", "5.00"), starter("vC", "5.00")));
+    when(addonRepository.findByVariantIdIn(any()))
+        .thenReturn(List.of(labelFee("vA"), labelFee("vB"), labelFee("vC")));
+    when(shippingRepository.findByVariantIdIn(any())).thenReturn(List.of());
+    when(zoneResolver.resolve(any(), anyString(), any(), any())).thenReturn("US");
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.shipSelf()).isEqualByComparingTo("1.00"); // 2 shipping group → 2 phí
+    assertThat(o.status()).isEqualTo("MATCHED"); // seller_paid 5.5 + 5.0 + 5.5
+  }
+
+  @Test
+  void locationRecordNull_fallbackLocationVariant() {
+    // Record không có location (partner rỗng) → resolve zone bằng location của VARIANT (theo SKU).
+    SaleReportRecord rec =
+        SaleReportRecord.builder()
+            .id(1L)
+            .orderId("O1")
+            .packageId("P1")
+            .shippingSeq("1")
+            .sku("S1")
+            .qty(1)
+            .side("{\"front\":1,\"back\":0,\"other\":0}")
+            .addons("{\"PRIORITY\":false,\"SCAN_LABEL\":false}")
+            .shippingMethod("standard")
+            .shippingGroup("G1")
+            .country("United Kingdom") // location_id = null (partner rỗng)
+            .sellerId("A1")
+            .paymentDate(LocalDateTime.of(2026, 6, 5, 0, 0, 0))
+            .sellerPaid(new BigDecimal("11.49"))
+            .build();
+    stubPage(List.of("O1"), List.of(rec));
+    when(variantRepository.findBySkuIn(any()))
+        .thenReturn(
+            List.of(
+                ProductVariant.builder()
+                    .id("vUK")
+                    .sku("S1")
+                    .productShortcode("P")
+                    .locationId("LUK")
+                    .build()));
+    when(tierRepository.findByVariantIdIn(any())).thenReturn(List.of(starter("vUK", "5.00")));
+    when(shippingRepository.findByVariantIdIn(any()))
+        .thenReturn(
+            List.of(
+                VariantShippingPrice.builder()
+                    .variantId("vUK")
+                    .method(ShippingMethod.STANDARD)
+                    .zone("C_GB")
+                    .firstAmount(new BigDecimal("6.49"))
+                    .addingAmount(new BigDecimal("2.49"))
+                    .build()));
+    // resolve CHỈ trả zone khi gọi với location của VARIANT (LUK); null/khác → null (mock mặc định).
+    when(zoneResolver.resolve(eq("LUK"), anyString(), any(), any())).thenReturn("C_GB");
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.shipSelf()).isEqualByComparingTo("6.49"); // fallback location variant → C_GB
+    assertThat(o.status()).isEqualTo("MATCHED"); // 5.00 + 6.49
+  }
+
+  @Test
+  void exportResultsCsv_chiTietGhepReportVaTuTinh() {
+    OrderReconciliationResult o =
+        OrderReconciliationResult.builder()
+            .jobId(JOB)
+            .orderId("A10836-CT-5703168")
+            .sellerId("A10836")
+            .sellerTier(0)
+            .partnerName("US Print Factory")
+            .sellerPaidSystem(new BigDecimal("27.24"))
+            .selfTotal(new BigDecimal("27.24"))
+            .baseSelf(new BigDecimal("16.25"))
+            .shipSelf(new BigDecimal("10.99"))
+            .scanSelf(new BigDecimal("0.00"))
+            .diff(new BigDecimal("0.00"))
+            .status("MATCHED")
+            .build();
+    SaleReportRecord rec =
+        SaleReportRecord.builder()
+            .orderId("A10836-CT-5703168")
+            .packageId("VID2656719")
+            .shippingSeq("1")
+            .sku("USUFCC1717-Ivory-2XL")
+            .productName("Unisex T-Shirt | Comfort Colors 1717 (US)-Ivory-2XL")
+            .partnerName("US Print Factory")
+            .sellerId("A10836")
+            .qty(1)
+            .country("United Kingdom")
+            .shippingMethod("standard")
+            .systemBaseCost(new BigDecimal("16.25"))
+            .systemShippingFee(new BigDecimal("10.99"))
+            .systemTax(new BigDecimal("0.00"))
+            .sellerPaid(new BigDecimal("27.24"))
+            .build();
+    OrderReconciliationLineResult line =
+        OrderReconciliationLineResult.builder()
+            .jobId(JOB)
+            .orderId("A10836-CT-5703168")
+            .packageId("VID2656719")
+            .shippingSeq("1")
+            .sku("USUFCC1717-Ivory-2XL")
+            .qty(1)
+            .baseSelf(new BigDecimal("16.25"))
+            .shipSelf(new BigDecimal("10.99"))
+            .scanSelf(new BigDecimal("0.00"))
+            .lineTotal(new BigDecimal("27.24"))
+            .priced(true)
+            .build();
+    when(resultRepository.findForExport(JOB, null, false)).thenReturn(List.of(o));
+    when(recordRepository.findByImportJobIdAndOrderIdInOrderByOrderIdAscPackageIdAscShippingSeqAsc(
+            any(), any()))
+        .thenReturn(List.of(rec));
+    when(lineResultRepository.findByJobIdAndOrderIdInOrderByOrderIdAscPackageIdAscShippingSeqAsc(
+            any(), any()))
+        .thenReturn(List.of(line));
+
+    byte[] csv = service.exportResultsCsv(JOB, null, false);
+    String text = new String(csv, StandardCharsets.UTF_8);
+
+    assertThat(text).startsWith("﻿"); // BOM UTF-8 cho Excel
+    assertThat(text).contains("SKU").contains("Product").contains("Tổng (report)").contains("Trạng thái");
+    assertThat(text)
+        .contains("USUFCC1717-Ivory-2XL")
+        .contains("United Kingdom")
+        .contains("16.25")
+        .contains("10.99")
+        .contains("27.24")
+        .contains("MATCHED");
   }
 }

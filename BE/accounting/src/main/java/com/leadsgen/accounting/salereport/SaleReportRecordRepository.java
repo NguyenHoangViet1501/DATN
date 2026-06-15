@@ -21,9 +21,28 @@ public interface SaleReportRecordRepository extends JpaRepository<SaleReportReco
   Optional<SaleReportRecord> findByImportJobIdAndOrderIdAndPackageIdAndShippingSeqAndSku(
       UUID importJobId, String orderId, String packageId, String shippingSeq, String sku);
 
-  /** Danh sách order_id (distinct) của 1 job — phân trang theo ORDER để gom hiển thị. */
-  @Query("select distinct r.orderId from SaleReportRecord r where r.importJobId = :jobId")
-  Page<String> findDistinctOrderIdsByImportJobId(@Param("jobId") UUID jobId, Pageable pageable);
+  /**
+   * Danh sách order_id (distinct) của 1 job — phân trang theo ORDER để gom hiển thị. Lọc theo
+   * partner_name khi {@code partner} != null (null = mọi partner). Lọc theo trạng thái đối soát khi
+   * {@code status} != null (MATCHED/MISMATCH/MISSING_PRICE) qua snapshot order_reconciliation_results.
+   */
+  @Query(
+      "select distinct r.orderId from SaleReportRecord r where r.importJobId = :jobId"
+          + " and (:partner is null or r.partnerName = :partner)"
+          + " and (:status is null or exists ("
+          + "   select 1 from OrderReconciliationResult o"
+          + "   where o.jobId = r.importJobId and o.orderId = r.orderId and o.status = :status))")
+  Page<String> findDistinctOrderIdsByImportJobId(
+      @Param("jobId") UUID jobId,
+      @Param("partner") String partner,
+      @Param("status") String status,
+      Pageable pageable);
+
+  /** Tên partner (distinct, đã sắp) có trong 1 job — đổ vào dropdown lọc trên trang chi tiết. */
+  @Query(
+      "select distinct r.partnerName from SaleReportRecord r where r.importJobId = :jobId"
+          + " and r.partnerName is not null order by r.partnerName")
+  List<String> findDistinctPartnerNames(@Param("jobId") UUID jobId);
 
   /** Tất cả order_id (distinct) của 1 job — dùng khi tính & ghi snapshot đối soát toàn bộ. */
   @Query(

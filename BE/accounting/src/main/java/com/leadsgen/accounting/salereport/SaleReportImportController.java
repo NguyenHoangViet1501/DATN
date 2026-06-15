@@ -13,10 +13,12 @@ import com.leadsgen.accounting.salereport.dto.SaleReportOrderPageResponse;
 import com.leadsgen.accounting.shared.web.ApiResponse;
 import java.io.IOException;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -88,14 +90,26 @@ public class SaleReportImportController {
             file.getBytes(), file.getOriginalFilename(), Math.max(page, 0), safeSize));
   }
 
-  /** Dữ liệu đã lưu của 1 lần import, gom theo order (phân trang theo order). */
+  /**
+   * Dữ liệu đã lưu của 1 lần import, gom theo order (phân trang theo order). Lọc theo {@code partner}
+   * (partner_name) khi truyền — bỏ trống = mọi partner.
+   */
   @GetMapping("/{jobId}/records")
   public ApiResponse<SaleReportOrderPageResponse> records(
       @PathVariable UUID jobId,
       @RequestParam(defaultValue = "0") int page,
-      @RequestParam(defaultValue = "20") int size) {
+      @RequestParam(defaultValue = "20") int size,
+      @RequestParam(required = false) String partner,
+      @RequestParam(required = false) String status) {
     int safeSize = Math.min(Math.max(size, 1), MAX_SIZE);
-    return ApiResponse.ok(recordService.ordersForJob(jobId, Math.max(page, 0), safeSize));
+    return ApiResponse.ok(
+        recordService.ordersForJob(jobId, Math.max(page, 0), safeSize, partner, status));
+  }
+
+  /** Danh sách partner (distinct) có trong 1 job — đổ vào dropdown lọc trên trang chi tiết. */
+  @GetMapping("/{jobId}/partners")
+  public ApiResponse<List<String>> partners(@PathVariable UUID jobId) {
+    return ApiResponse.ok(recordService.partnersForJob(jobId));
   }
 
   /** Đối soát doanh thu (B1) của 1 lần import: doanh thu theo ngày + đối soát từng order (LIVE). */
@@ -117,9 +131,12 @@ public class SaleReportImportController {
   public ApiResponse<OrderReconPageResponse> reconciliationResults(
       @PathVariable UUID jobId,
       @RequestParam(defaultValue = "0") int page,
-      @RequestParam(defaultValue = "20") int size) {
+      @RequestParam(defaultValue = "20") int size,
+      @RequestParam(required = false) String partner,
+      @RequestParam(required = false) String status) {
     int safeSize = Math.min(Math.max(size, 1), MAX_SIZE);
-    return ApiResponse.ok(reconciliationService.storedResults(jobId, Math.max(page, 0), safeSize));
+    return ApiResponse.ok(
+        reconciliationService.storedResults(jobId, Math.max(page, 0), safeSize, partner, status));
   }
 
   /**
@@ -130,9 +147,28 @@ public class SaleReportImportController {
   public ApiResponse<List<LineReconResponse>> reconciliationLineResults(
       @PathVariable UUID jobId,
       @RequestParam(defaultValue = "0") int page,
-      @RequestParam(defaultValue = "20") int size) {
+      @RequestParam(defaultValue = "20") int size,
+      @RequestParam(required = false) String partner,
+      @RequestParam(required = false) String status) {
     int safeSize = Math.min(Math.max(size, 1), MAX_SIZE);
     return ApiResponse.ok(
-        reconciliationService.storedLineResults(jobId, Math.max(page, 0), safeSize));
+        reconciliationService.storedLineResults(jobId, Math.max(page, 0), safeSize, partner, status));
+  }
+
+  /**
+   * Xuất CSV kết quả đối soát đã lưu của 1 job. {@code mismatchOnly=true} → chỉ đơn chưa khớp (status
+   * != MATCHED). Lọc theo {@code partner} khi truyền. Trả file đính kèm (UTF-8, có BOM cho Excel).
+   */
+  @GetMapping("/{jobId}/reconciliation-results/export")
+  public ResponseEntity<byte[]> exportReconciliationResults(
+      @PathVariable UUID jobId,
+      @RequestParam(required = false) String partner,
+      @RequestParam(defaultValue = "false") boolean mismatchOnly) {
+    byte[] csv = reconciliationService.exportResultsCsv(jobId, partner, mismatchOnly);
+    String filename = "doi-soat-" + jobId + (mismatchOnly ? "-chua-khop" : "-tat-ca") + ".csv";
+    return ResponseEntity.ok()
+        .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
+        .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
+        .body(csv);
   }
 }

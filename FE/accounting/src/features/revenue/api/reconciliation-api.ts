@@ -1,4 +1,4 @@
-import { ApiError, apiFetch } from "@/lib/api/client";
+import { ApiError, apiDownload, apiFetch } from "@/lib/api/client";
 import { apiEnvelope } from "@/lib/api/envelope";
 import {
   importReconcileSchema,
@@ -37,8 +37,16 @@ export async function fetchReconciliationResults(
   jobId: string,
   page: number,
   size: number,
+  partner?: string,
+  status?: string,
 ): Promise<OrderReconResultsPage> {
   const params = new URLSearchParams({ page: String(page), size: String(size) });
+  if (partner) {
+    params.set("partner", partner);
+  }
+  if (status) {
+    params.set("status", status);
+  }
   const res = await apiFetch(
     `/api/v1/sale-report-imports/${encodeURIComponent(jobId)}/reconciliation-results?${params.toString()}`,
     { schema: resultsEnvelope },
@@ -57,11 +65,42 @@ export async function fetchReconciliationLineResults(
   jobId: string,
   page: number,
   size: number,
+  partner?: string,
+  status?: string,
 ): Promise<LineReconList> {
   const params = new URLSearchParams({ page: String(page), size: String(size) });
+  if (partner) {
+    params.set("partner", partner);
+  }
+  if (status) {
+    params.set("status", status);
+  }
   const res = await apiFetch(
     `/api/v1/sale-report-imports/${encodeURIComponent(jobId)}/reconciliation-line-results?${params.toString()}`,
     { schema: lineResultsEnvelope },
   );
   return res.data ?? [];
+}
+
+/**
+ * GET /api/v1/sale-report-imports/{jobId}/reconciliation-results/export — tải CSV kết quả đối soát.
+ * mismatchOnly = true → chỉ đơn chưa khớp. partner để lọc theo partner đang xem.
+ */
+export async function exportReconciliationResultsCsv(
+  jobId: string,
+  opts: { mismatchOnly?: boolean; partner?: string } = {},
+): Promise<Blob> {
+  const params = new URLSearchParams();
+  if (opts.mismatchOnly) {
+    params.set("mismatchOnly", "true");
+  }
+  if (opts.partner) {
+    params.set("partner", opts.partner);
+  }
+  const qs = params.toString();
+  return apiDownload(
+    `/api/v1/sale-report-imports/${encodeURIComponent(jobId)}/reconciliation-results/export${
+      qs ? `?${qs}` : ""
+    }`,
+  );
 }

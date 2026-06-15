@@ -73,3 +73,19 @@ export async function apiFetch<T>(path: string, options: RequestOptions<T> = {})
   const json: unknown = await res.json();
   return schema ? schema.parse(json) : (json as T);
 }
+
+/**
+ * Tải file nhị phân (CSV/xlsx…) kèm auth — trả Blob, KHÔNG parse JSON. Dùng cho export.
+ * Timeout dài hơn mặc định vì export có thể nhiều dòng.
+ */
+export async function apiDownload(path: string, timeoutMs = 30_000): Promise<Blob> {
+  const token = authTokenProvider();
+  const res = await fetch(`${BASE_URL}${path}`, {
+    headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  if (!res.ok) {
+    throw new ApiError(res.status, `Download ${path} failed with ${res.status}`);
+  }
+  return res.blob();
+}

@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { ApiError, apiFetch } from "@/lib/api/client";
 import { apiEnvelope } from "@/lib/api/envelope";
 import {
@@ -12,6 +13,7 @@ import {
 const jobEnvelope = apiEnvelope(saleReportImportJobSchema);
 const historyEnvelope = apiEnvelope(saleReportImportHistoryPageSchema);
 const orderPageEnvelope = apiEnvelope(saleReportOrderPageSchema);
+const partnersEnvelope = apiEnvelope(z.array(z.string()));
 
 /** POST /api/v1/sale-report-imports — upload CSV report (async) → trả job (PENDING). */
 export async function submitSaleReportImport(file: File): Promise<SaleReportImportJob> {
@@ -62,13 +64,24 @@ export async function fetchSaleReportImports(
   return res.data;
 }
 
-/** GET /api/v1/sale-report-imports/{jobId}/records — dữ liệu đã lưu, gom theo order (phân trang). */
+/**
+ * GET /api/v1/sale-report-imports/{jobId}/records — dữ liệu đã lưu, gom theo order (phân trang).
+ * Lọc theo partner (partner_name) khi truyền — bỏ trống = mọi partner.
+ */
 export async function fetchSaleReportOrders(
   jobId: string,
   page: number,
   size: number,
+  partner?: string,
+  status?: string,
 ): Promise<SaleReportOrderPage> {
   const params = new URLSearchParams({ page: String(page), size: String(size) });
+  if (partner) {
+    params.set("partner", partner);
+  }
+  if (status) {
+    params.set("status", status);
+  }
   const res = await apiFetch(
     `/api/v1/sale-report-imports/${encodeURIComponent(jobId)}/records?${params.toString()}`,
     { schema: orderPageEnvelope },
@@ -77,4 +90,13 @@ export async function fetchSaleReportOrders(
     throw new ApiError(500, "Không lấy được dữ liệu import");
   }
   return res.data;
+}
+
+/** GET /api/v1/sale-report-imports/{jobId}/partners — danh sách partner (distinct) để đổ dropdown lọc. */
+export async function fetchSaleReportPartners(jobId: string): Promise<string[]> {
+  const res = await apiFetch(
+    `/api/v1/sale-report-imports/${encodeURIComponent(jobId)}/partners`,
+    { schema: partnersEnvelope },
+  );
+  return res.data ?? [];
 }

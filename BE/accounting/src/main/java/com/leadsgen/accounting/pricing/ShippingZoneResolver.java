@@ -20,7 +20,8 @@ import org.springframework.stereotype.Component;
  * <ol>
  *   <li>country=US &amp; state ∈ bảng (theo tag) → zone_key của state (US_STATE).
  *   <li>country=US, state không match → {@code US} (đất liền).
- *   <li>country (≠US) ∈ bảng → zone_key nhóm country (vd {@code C_AT_FR_NL}).
+ *   <li>country (≠US): chuẩn hóa tên đầy đủ → ISO-2 ({@link CountryCodeResolver}), ∈ bảng →
+ *       zone_key nhóm country (vd {@code C_AT_FR_NL}).
  *   <li>còn lại → {@code WW}.
  * </ol>
  *
@@ -34,6 +35,7 @@ public class ShippingZoneResolver {
 
   private final ShippingZoneMemberRepository memberRepository;
   private final LocationRepository locationRepository;
+  private final CountryCodeResolver countryCodeResolver;
 
   /**
    * @param locationId location sản xuất của variant (→ tag → bộ zone của file)
@@ -47,7 +49,8 @@ public class ShippingZoneResolver {
       String zone = lookup(tag, state, source);
       return zone != null ? zone : ShippingZones.US;
     }
-    String zone = lookup(tag, country, source);
+    // Report ghi tên nước đầy đủ ("United Kingdom") còn member_code là mã ISO-2 ("GB") → chuẩn hóa.
+    String zone = lookup(tag, countryCodeResolver.toIso2(country), source);
     return zone != null ? zone : ShippingZones.WW;
   }
 

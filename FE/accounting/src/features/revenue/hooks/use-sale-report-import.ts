@@ -2,6 +2,7 @@ import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
 import {
   fetchSaleReportImports,
   fetchSaleReportOrders,
+  fetchSaleReportPartners,
   getSaleReportImportJob,
   submitSaleReportImport,
 } from "../api/sale-report-import-api";
@@ -33,11 +34,26 @@ export function useSaleReportImportHistory(page: number, size: number, from: str
   });
 }
 
-/** Dữ liệu 1 lần import gom theo order (cho trang xem chi tiết). */
-export function useSaleReportOrders(jobId: string, page: number, size: number) {
+/** Dữ liệu 1 lần import gom theo order (cho trang xem chi tiết). Lọc theo partner khi truyền. */
+export function useSaleReportOrders(
+  jobId: string,
+  page: number,
+  size: number,
+  partner?: string,
+  status?: string,
+) {
   return useQuery({
-    queryKey: ["sale-report-orders", jobId, page, size],
-    queryFn: () => fetchSaleReportOrders(jobId, page, size),
+    queryKey: ["sale-report-orders", jobId, page, size, partner ?? "", status ?? ""],
+    queryFn: () => fetchSaleReportOrders(jobId, page, size, partner, status),
     placeholderData: keepPreviousData,
+  });
+}
+
+/** Danh sách partner (distinct) của 1 lần import — đổ vào dropdown lọc. */
+export function useSaleReportPartners(jobId: string) {
+  return useQuery({
+    queryKey: ["sale-report-partners", jobId],
+    queryFn: () => fetchSaleReportPartners(jobId),
+    staleTime: 5 * 60 * 1000,
   });
 }

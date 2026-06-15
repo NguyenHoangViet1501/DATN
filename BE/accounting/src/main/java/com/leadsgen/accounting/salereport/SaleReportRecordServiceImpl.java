@@ -30,9 +30,13 @@ public class SaleReportRecordServiceImpl implements SaleReportRecordService {
 
   @Override
   @Transactional(readOnly = true)
-  public SaleReportOrderPageResponse ordersForJob(UUID jobId, int page, int size) {
+  public SaleReportOrderPageResponse ordersForJob(
+      UUID jobId, int page, int size, String partner, String status) {
     Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.ASC, "orderId"));
-    Page<String> orderIdsPage = recordRepository.findDistinctOrderIdsByImportJobId(jobId, pageable);
+    String partnerFilter = blankToNull(partner);
+    Page<String> orderIdsPage =
+        recordRepository.findDistinctOrderIdsByImportJobId(
+            jobId, partnerFilter, blankToNull(status), pageable);
     List<String> orderIds = orderIdsPage.getContent();
 
     List<SaleReportOrderResponse> items =
@@ -43,6 +47,17 @@ public class SaleReportRecordServiceImpl implements SaleReportRecordService {
         orderIdsPage.getSize(),
         orderIdsPage.getTotalElements(),
         orderIdsPage.getTotalPages());
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public List<String> partnersForJob(UUID jobId) {
+    return recordRepository.findDistinctPartnerNames(jobId);
+  }
+
+  /** Chuẩn hoá tham số lọc: chuỗi rỗng/blank coi như không lọc (null). */
+  private static String blankToNull(String s) {
+    return s == null || s.isBlank() ? null : s;
   }
 
   /** Gom records theo order_id (giữ thứ tự trang) rồi dựng header + tổng cho mỗi order. */

@@ -18,12 +18,26 @@ public interface RevenueReconciliationService {
    */
   void reconcileAndPersist(UUID jobId);
 
-  /** Đọc snapshot kết quả đối soát đã lưu (order-level, KHÔNG kèm line) — cho trang chi tiết. */
-  OrderReconPageResponse storedResults(UUID jobId, int page, int size);
+  /**
+   * Đọc snapshot kết quả đối soát đã lưu (order-level, KHÔNG kèm line) — cho trang chi tiết. Lọc
+   * theo partner_name khi {@code partner} != null và trạng thái khi {@code status} != null
+   * (MATCHED/MISMATCH/MISSING_PRICE).
+   */
+  OrderReconPageResponse storedResults(
+      UUID jobId, int page, int size, String partner, String status);
 
   /**
    * Đọc snapshot đối soát theo TỪNG DÒNG đã lưu, cho các order ở trang (page,size) — FE ghép theo
-   * (order, package, seq, sku) để hiện base/ship/tổng tự tính per-line.
+   * (order, package, seq, sku) để hiện base/ship/tổng tự tính per-line. Lọc theo partner_name khi
+   * {@code partner} != null và trạng thái khi {@code status} != null.
    */
-  List<LineReconResponse> storedLineResults(UUID jobId, int page, int size);
+  List<LineReconResponse> storedLineResults(
+      UUID jobId, int page, int size, String partner, String status);
+
+  /**
+   * Xuất CSV kết quả đối soát (order-level) đã lưu của 1 job. {@code mismatchOnly} = true → chỉ đơn
+   * chưa khớp (status != MATCHED). Lọc theo {@code partner} khi != null. Trả bytes CSV (UTF-8, có BOM
+   * cho Excel).
+   */
+  byte[] exportResultsCsv(UUID jobId, String partner, boolean mismatchOnly);
 }

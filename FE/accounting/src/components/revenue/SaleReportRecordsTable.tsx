@@ -14,7 +14,8 @@ import type {
 interface Col {
   key: string;
   label: string;
-  get: (o: SaleReportOrder, l: SaleReportLine) => ReactNode;
+  /** {@code orderRecon} mang dữ liệu cấp order (vd seller_tier đã resolve theo payment_date). */
+  get: (o: SaleReportOrder, l: SaleReportLine, orderRecon?: OrderRecon) => ReactNode;
   mono?: boolean;
   /** Cho phép xuống dòng đầy đủ (hàng tự cao) thay vì giữ 1 dòng — dùng cho cột chữ dài (product). */
   wrap?: boolean;
@@ -29,6 +30,12 @@ const PINNED: PinnedCol[] = [
   { key: "order_id", label: "Order ID", width: 165, mono: true, get: (o) => o.orderId },
   { key: "package_id", label: "Package", width: 110, get: (_o, l) => l.packageId },
   { key: "seller_id", label: "Seller ID", width: 90, get: (o) => o.sellerId },
+  {
+    key: "seller_tier",
+    label: "Seller tier",
+    width: 80,
+    get: (_o, _l, r) => (r?.sellerTier == null ? null : `Tier ${r.sellerTier}`),
+  },
   { key: "product_name", label: "Product", width: 200, wrap: true, get: (_o, l) => l.productName },
   { key: "sku", label: "SKU", width: 175, mono: true, wrap: true, get: (_o, l) => l.sku },
   { key: "partner_name", label: "Partner", width: 140, get: (o) => o.partnerName },
@@ -82,6 +89,15 @@ const PAIR_COLUMNS: PairCol[] = [
   { key: "tax_sf", label: "Tax (tính)", report: false, get: (_l, r) => (r ? "0" : "—") },
   { key: "total_rp", label: "Tổng (report)", report: true, get: (l) => fmtNum(l.sellerPaid) },
   { key: "total_sf", label: "Tổng (tính)", report: false, get: (_l, r) => fmtNum(r?.lineTotal) },
+  // ProActive (scan label) KHÔNG vào tổng đối soát (seller không bị thu) — hiển thị riêng để tham khảo.
+  { key: "scan_sf", label: "ProActive (tính)", report: false, get: (_l, r) => fmtNum(r?.scanFee) },
+  // Buyer paid (tính) = tổng tự tính + ProActive (giống cột BUYER_PAID của report).
+  {
+    key: "buyer_sf",
+    label: "Buyer paid (tính)",
+    report: false,
+    get: (_l, r) => (r ? fmtNum((r.lineTotal ?? 0) + (r.scanFee ?? 0)) : "—"),
+  },
 ];
 
 function StatusBadge({ status }: { status: ReconStatus }) {
@@ -178,12 +194,12 @@ export function SaleReportRecordsTable({
                     style={pinnedCellStyle(i)}
                     className={cellCls(bg, c.mono, c.wrap)}
                   >
-                    {c.get(r.order, r.line) ?? "—"}
+                    {c.get(r.order, r.line, orderRecon) ?? "—"}
                   </td>
                 ))}
                 {SCROLL.map((c) => (
                   <td key={c.key} className={cellCls(bg, c.mono, c.wrap)}>
-                    {c.get(r.order, r.line) ?? "—"}
+                    {c.get(r.order, r.line, orderRecon) ?? "—"}
                   </td>
                 ))}
                 {showRecon ? (
