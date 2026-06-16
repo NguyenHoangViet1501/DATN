@@ -24,6 +24,7 @@ import com.leadsgen.accounting.reconciliation.dto.ReconciliationResponse;
 import com.leadsgen.accounting.reconciliation.dto.RevenueSummaryResponse;
 import com.leadsgen.accounting.salereport.SaleReportRecordRepository;
 import com.leadsgen.accounting.salereport.domain.SaleReportRecord;
+import com.leadsgen.accounting.salereport.parse.PaymentHistoryParser;
 import com.leadsgen.accounting.seller.SellerTierHistoryRepository;
 import com.leadsgen.accounting.seller.domain.SellerTierHistory;
 import java.io.IOException;
@@ -77,6 +78,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
   private final ShippingZoneResolver zoneResolver;
   private final OrderReconciliationResultRepository resultRepository;
   private final OrderReconciliationLineResultRepository lineResultRepository;
+  private final PaymentHistoryParser paymentHistoryParser;
 
   private static final int PERSIST_CHUNK = 200;
 
@@ -105,12 +107,65 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
   }
 
   @Override
+  @Transactional
+  public void applyPaymentHistory(UUID jobId, byte[] paymentContent) {
+    Map<String, BigDecimal> paid = paymentHistoryParser.parse(paymentContent);
+    List<OrderReconciliationResult> results = resultRepository.findByJobId(jobId);
+    for (OrderReconciliationResult result : results) {
+      BigDecimal actual = paid.get(result.getOrderId());
+      result.setBuyerPaidActual(actual == null ? null : scale2(actual));
+      if ("MISSING_PRICE".equals(result.getStatus())) {
+        continue;
+      }
+      if (actual == null) {
+        result.setStatus("NO_PAYMENT");
+        result.setDiff(null);
+        continue;
+      }
+      BigDecimal diff = scale2(nz(result.getBuyerPaidSelf()).subtract(scale2(actual)));
+      result.setDiff(diff);
+      result.setStatus(diff.abs().compareTo(TOLERANCE) <= 0 ? "MATCHED" : "MISMATCH");
+    }
+    resultRepository.saveAll(results);
+  }
+
+  @Override
+  @Transactional
+  public int supplementPaymentHistory(UUID jobId, byte[] paymentContent) {
+    Map<String, BigDecimal> paid = paymentHistoryParser.parse(paymentContent);
+    if (paid.isEmpty()) {
+      return 0;
+    }
+    List<OrderReconciliationResult> results = resultRepository.findByJobId(jobId);
+    int updated = 0;
+    for (OrderReconciliationResult result : results) {
+      BigDecimal actual = paid.get(result.getOrderId());
+      if (actual == null) {
+        continue; // không có trong file bổ sung → GIỮ NGUYÊN (không reset về NO_PAYMENT)
+      }
+      result.setBuyerPaidActual(scale2(actual));
+      if (!"MISSING_PRICE".equals(result.getStatus())) {
+        BigDecimal diff = scale2(nz(result.getBuyerPaidSelf()).subtract(scale2(actual)));
+        result.setDiff(diff);
+        result.setStatus(diff.abs().compareTo(TOLERANCE) <= 0 ? "MATCHED" : "MISMATCH");
+      }
+      updated++;
+    }
+    resultRepository.saveAll(results);
+    return updated;
+  }
+
+  @Override
   @Transactional(readOnly = true)
   public List<LineReconResponse> storedLineResults(
-      UUID jobId, int page, int size, String partner, String status) {
+      UUID jobId, int page, int size, String partner, String status, String orderId) {
     Page<OrderReconciliationResult> orderPage =
         resultRepository.findByJobIdAndPartner(
-            jobId, blankToNull(partner), blankToNull(status), PageRequest.of(page, size));
+            jobId,
+            blankToNull(partner),
+            blankToNull(status),
+            blankToNull(orderId),
+            PageRequest.of(page, size));
     List<String> orderIds =
         orderPage.getContent().stream().map(OrderReconciliationResult::getOrderId).toList();
     if (orderIds.isEmpty()) {
@@ -162,11 +217,11 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
   @Override
   @Transactional(readOnly = true)
   public OrderReconPageResponse storedResults(
-      UUID jobId, int page, int size, String partner, String status) {
+      UUID jobId, int page, int size, String partner, String status, String orderId) {
     Pageable pageable = PageRequest.of(page, size);
     Page<OrderReconciliationResult> result =
         resultRepository.findByJobIdAndPartner(
-            jobId, blankToNull(partner), blankToNull(status), pageable);
+            jobId, blankToNull(partner), blankToNull(status), blankToNull(orderId), pageable);
     List<OrderReconResponse> items =
         result.getContent().stream().map(RevenueReconciliationServiceImpl::toResponse).toList();
     return new OrderReconPageResponse(
@@ -236,6 +291,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
                 "Tổng (report)",
                 "Tổng (tính)",
                 "Buyer paid (tính)",
+                "Buyer Paid thực tế",
                 "Chênh lệch",
                 "Trạng thái",
                 "Ghi chú")
@@ -268,7 +324,8 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
             lr == null ? null : BigDecimal.ZERO, // tax tự tính: chưa tính (B1) → 0
             r.getSellerPaid(),
             lr == null ? null : lr.getLineTotal(),
-            lr == null ? null : nz(lr.getLineTotal()).add(nz(lr.getScanSelf())), // buyer paid = tổng + scan
+            o == null ? null : o.getBuyerPaidSelf(),
+            o == null ? null : o.getBuyerPaidActual(),
             o == null ? null : o.getDiff(),
             o == null ? null : o.getStatus(),
             lr == null ? null : lr.getNote());
@@ -304,6 +361,8 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         .baseSelf(o.baseSelf())
         .shipSelf(o.shipSelf())
         .scanSelf(o.scanSelf())
+        .buyerPaidSelf(o.buyerPaidSelf())
+        .buyerPaidActual(o.buyerPaidActual())
         .diff(o.diff())
         .status(o.status())
         .build();
@@ -322,6 +381,8 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         e.getBaseSelf(),
         e.getShipSelf(),
         e.getScanSelf(),
+        e.getBuyerPaidSelf(),
+        e.getBuyerPaidActual(),
         e.getDiff(),
         e.getStatus(),
         List.of());
@@ -347,7 +408,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
   private OrderReconPageResponse buildOrders(UUID jobId, int page, int size) {
     Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.ASC, "orderId"));
     Page<String> orderIdsPage =
-        recordRepository.findDistinctOrderIdsByImportJobId(jobId, null, null, pageable);
+        recordRepository.findDistinctOrderIdsByImportJobId(jobId, null, null, null, pageable);
     List<String> orderIds = orderIdsPage.getContent();
     List<OrderReconResponse> items =
         orderIds.isEmpty() ? List.of() : computeOrders(jobId, orderIds);
@@ -399,17 +460,22 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
               }
             });
 
+    // Scan label (ProActive) thu 1 LẦN cho mỗi PRODUCT (gom product_shortcode + location, bỏ size/color):
+    // 2 item cùng product → 1 phí 0.5, không phải mỗi item 0.5; product khác nhau → mỗi product 1 phí.
+    Map<SaleReportRecord, BigDecimal> lineScan = perLineScan(lines, ctx);
+
     for (SaleReportRecord r : lines) {
       sellerPaid = sellerPaid.add(nz(r.getSellerPaid()));
       ProductVariant variant = ctx.variantOf(r.getSku(), r.getFfSku());
       LineCalc c = computeLine(r, variant, tierCode, ctx);
+      BigDecimal scanFee = lineScan.getOrDefault(r, BigDecimal.ZERO);
       if (!c.priced) {
         missing = true;
       } else {
         base = base.add(c.baseLine);
-        scan = scan.add(c.scanFee);
+        scan = scan.add(scanFee);
       }
-      lineResults.add(c.toResponse(r, lineShip.getOrDefault(r, BigDecimal.ZERO)));
+      lineResults.add(c.toResponse(r, lineShip.getOrDefault(r, BigDecimal.ZERO), scanFee));
     }
 
     BigDecimal ship =
@@ -420,15 +486,18 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     String status;
     BigDecimal selfTotal;
     BigDecimal diff;
+    BigDecimal buyerPaidSelf;
     if (missing) {
       status = "MISSING_PRICE";
       selfTotal = null;
       diff = null;
+      buyerPaidSelf = null;
     } else {
       // Tổng đối soát doanh thu = base + ship (+ tax sau này) — KHÔNG gồm scan label: thực tế seller
       // KHÔNG bị thu phí scan (đối chiếu chỉ so với seller_paid = buyer_cost + ship + tax). scan vẫn
       // được tính ở scanSelf để hiển thị + cấu thành "buyer paid" (FE = selfTotal + scan).
       selfTotal = scale2(base.add(ship));
+      buyerPaidSelf = scale2(selfTotal.add(scale2(scan)));
       diff = scale2(selfTotal.subtract(scale2(sellerPaid)));
       status = diff.abs().compareTo(TOLERANCE) <= 0 ? "MATCHED" : "MISMATCH";
     }
@@ -443,6 +512,8 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         missing ? null : scale2(base),
         missing ? null : scale2(ship),
         missing ? null : scale2(scan),
+        buyerPaidSelf,
+        null,
         diff,
         status,
         lineResults);
@@ -588,6 +659,56 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         continue;
       }
       BigDecimal[] pair = ctx.addon(v.getId(), AddonType.ORDER_WITH_LABEL);
+      if (pair == null) {
+        continue;
+      }
+      priced.put(r, new BigDecimal[] {nz(pair[0]), nz(pair[1])});
+      byShipment.computeIfAbsent(shipmentKey(r), k -> new ArrayList<>()).add(r);
+    }
+    Map<SaleReportRecord, BigDecimal> out = new HashMap<>();
+    for (List<SaleReportRecord> group : byShipment.values()) {
+      SaleReportRecord firstLine = null;
+      BigDecimal bestDelta = null;
+      for (SaleReportRecord r : group) {
+        BigDecimal[] p = priced.get(r);
+        BigDecimal delta = p[0].subtract(p[1]);
+        if (bestDelta == null || delta.compareTo(bestDelta) > 0) {
+          bestDelta = delta;
+          firstLine = r;
+        }
+      }
+      for (SaleReportRecord r : group) {
+        BigDecimal[] p = priced.get(r);
+        int qty = r.getQty() == null ? 1 : r.getQty();
+        BigDecimal fee =
+            r.equals(firstLine)
+                ? p[0].add(p[1].multiply(BigDecimal.valueOf(Math.max(qty - 1, 0))))
+                : p[1].multiply(BigDecimal.valueOf(qty));
+        out.put(r, fee);
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Phí scan label (ProActive Tracking) thu 1 LẦN cho mỗi SHIPMENT (gom shipping_group + package —
+   * như {@link #perLineShip}/{@link #perLineLabel}). Cùng shipment → dòng "first" = {@code first +
+   * adding*(qty-1)}, dòng còn lại {@code adding*qty} (ProActive adding=0 → 0). Chỉ dòng có cờ
+   * SCAN_LABEL + addon PROACTIVE_TRACKING mới tính; shipment khác nhau → mỗi shipment 1 phí riêng.
+   */
+  private Map<SaleReportRecord, BigDecimal> perLineScan(
+      List<SaleReportRecord> lines, PriceCtx ctx) {
+    Map<SaleReportRecord, BigDecimal[]> priced = new LinkedHashMap<>();
+    Map<String, List<SaleReportRecord>> byShipment = new LinkedHashMap<>();
+    for (SaleReportRecord r : lines) {
+      if (!hasAddon(r.getAddons(), "SCAN_LABEL")) {
+        continue;
+      }
+      ProductVariant v = ctx.variantOf(r.getSku(), r.getFfSku());
+      if (v == null) {
+        continue;
+      }
+      BigDecimal[] pair = ctx.addon(v.getId(), AddonType.PROACTIVE_TRACKING);
       if (pair == null) {
         continue;
       }
@@ -804,7 +925,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
 
   /** Chuẩn hoá tham số lọc partner: chuỗi rỗng/blank coi như không lọc (null). */
   private static String blankToNull(String s) {
-    return s == null || s.isBlank() ? null : s;
+    return s == null || s.isBlank() ? null : s.trim();
   }
 
   /** Bối cảnh giá đã batch-load cho 1 page order + cache zone resolve theo từng call (instance). */
@@ -899,9 +1020,9 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       return new LineCalc(false, null, null, null, null, null, note);
     }
 
-    LineReconResponse toResponse(SaleReportRecord r, BigDecimal shipSelf) {
-      // lineTotal = base + ship (KHÔNG gồm scan) để khớp seller_paid. scanFee vẫn trả riêng; "buyer
-      // paid" (FE) = lineTotal + scanFee.
+    LineReconResponse toResponse(SaleReportRecord r, BigDecimal shipSelf, BigDecimal scanSelf) {
+      // scanSelf = scan đã dedup theo product (truyền từ ngoài), KHÔNG dùng field scanFee per-line.
+      // lineTotal = base + ship (KHÔNG gồm scan) để khớp seller_paid; "buyer paid" (FE) = lineTotal + scan.
       BigDecimal lineTotal = priced ? nz(baseLine).add(nz(shipSelf)) : null;
       return new LineReconResponse(
           r.getOrderId(),
@@ -913,7 +1034,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
           tierPrice,
           printFee,
           priorityFee,
-          scanFee,
+          priced ? scanSelf : null,
           priced ? shipSelf : null,
           baseLine,
           lineTotal,

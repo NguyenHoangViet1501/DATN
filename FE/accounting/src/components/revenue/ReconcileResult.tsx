@@ -11,6 +11,7 @@ const STATUS: Record<ReconStatus, { label: string; cls: string }> = {
   MATCHED: { label: "Khớp", cls: "bg-green-50 text-green-700" },
   MISMATCH: { label: "Lệch", cls: "bg-red-50 text-red-700" },
   MISSING_PRICE: { label: "Thiếu giá", cls: "bg-zinc-100 text-zinc-600" },
+  NO_PAYMENT: { label: "Chưa TT", cls: "bg-zinc-100 text-zinc-600" },
 };
 
 export function ReconcileResult({ data }: { data: ImportReconcile }) {
@@ -18,6 +19,7 @@ export function ReconcileResult({ data }: { data: ImportReconcile }) {
   const matched = orders.filter((o) => o.status === "MATCHED").length;
   const mismatch = orders.filter((o) => o.status === "MISMATCH").length;
   const missing = orders.filter((o) => o.status === "MISSING_PRICE").length;
+  const noPayment = orders.filter((o) => o.status === "NO_PAYMENT").length;
 
   return (
     <div className="flex flex-col gap-4">
@@ -52,6 +54,7 @@ export function ReconcileResult({ data }: { data: ImportReconcile }) {
         <Badge cls="bg-green-50 text-green-700">{matched} khớp</Badge>
         <Badge cls="bg-red-50 text-red-700">{mismatch} lệch</Badge>
         {missing > 0 ? <Badge cls="bg-zinc-100 text-zinc-600">{missing} thiếu giá</Badge> : null}
+        {noPayment > 0 ? <Badge cls="bg-zinc-100 text-zinc-600">{noPayment} chưa TT</Badge> : null}
         <span className="self-center text-xs text-zinc-500">
           (file <b>{data.sourceFile}</b> · {data.rowsImported} dòng đã lưu)
         </span>

@@ -42,7 +42,7 @@ export type LineRecon = z.infer<typeof lineReconSchema>;
 export const lineReconListSchema = z.array(lineReconSchema);
 export type LineReconList = z.infer<typeof lineReconListSchema>;
 
-export type ReconStatus = "MATCHED" | "MISMATCH" | "MISSING_PRICE";
+export type ReconStatus = "MATCHED" | "MISMATCH" | "MISSING_PRICE" | "NO_PAYMENT";
 
 /** Đối soát 1 order: self (mình tính) vs seller_paid (report). */
 export const orderReconSchema = z
@@ -57,6 +57,8 @@ export const orderReconSchema = z
     base_self: z.number().nullish(),
     ship_self: z.number().nullish(),
     scan_self: z.number().nullish(),
+    buyer_paid_self: z.number().nullish(),
+    buyer_paid_actual: z.number().nullish(),
     diff: z.number().nullish(),
     status: z.string(),
     lines: z.array(lineReconSchema).default([]),
@@ -72,6 +74,8 @@ export const orderReconSchema = z
     baseSelf: o.base_self ?? null,
     shipSelf: o.ship_self ?? null,
     scanSelf: o.scan_self ?? null,
+    buyerPaidSelf: o.buyer_paid_self ?? null,
+    buyerPaidActual: o.buyer_paid_actual ?? null,
     diff: o.diff ?? null,
     status: o.status as ReconStatus,
     lines: o.lines,

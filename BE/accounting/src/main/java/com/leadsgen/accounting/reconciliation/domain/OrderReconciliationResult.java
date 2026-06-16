@@ -70,6 +70,12 @@ public class OrderReconciliationResult {
   @Column(name = "scan_self", precision = 12, scale = 2)
   private BigDecimal scanSelf;
 
+  @Column(name = "buyer_paid_self", precision = 12, scale = 2)
+  private BigDecimal buyerPaidSelf;
+
+  @Column(name = "buyer_paid_actual", precision = 12, scale = 2)
+  private BigDecimal buyerPaidActual;
+
   @Column(precision = 12, scale = 2)
   private BigDecimal diff;
 

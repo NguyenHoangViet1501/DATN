@@ -45,6 +45,11 @@ public class SaleReportImportJobServiceImpl implements SaleReportImportJobServic
 
   @Override
   public SaleReportImportJob submit(byte[] content, String sourceFile) {
+    return submit(content, sourceFile, null);
+  }
+
+  @Override
+  public SaleReportImportJob submit(byte[] content, String sourceFile, byte[] paymentContent) {
     SaleReportImportJob job =
         jobRepository.save(
             SaleReportImportJob.builder()
@@ -52,7 +57,7 @@ public class SaleReportImportJobServiceImpl implements SaleReportImportJobServic
                 .status(SaleReportImportStatus.PENDING)
                 .build());
     eventPublisher.publishEvent(
-        new SaleReportImportSubmittedEvent(job.getId(), content, sourceFile));
+        new SaleReportImportSubmittedEvent(job.getId(), content, sourceFile, paymentContent));
     return job;
   }
 

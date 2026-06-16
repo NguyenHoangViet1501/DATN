@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { ApiError, apiDownload, apiFetch } from "@/lib/api/client";
 import { apiEnvelope } from "@/lib/api/envelope";
 import {
@@ -12,6 +13,21 @@ import {
 const envelope = apiEnvelope(importReconcileSchema);
 const resultsEnvelope = apiEnvelope(orderReconResultsPageSchema);
 const lineResultsEnvelope = apiEnvelope(lineReconListSchema);
+const countEnvelope = apiEnvelope(z.number());
+
+/**
+ * POST /api/v1/sale-report-imports/{jobId}/payment-history — BỔ SUNG payment_history cho job đã đối
+ * soát (độc lập). Trả số order được cập nhật.
+ */
+export async function supplementPaymentHistory(jobId: string, file: File): Promise<number> {
+  const formData = new FormData();
+  formData.append("file", file);
+  const res = await apiFetch(
+    `/api/v1/sale-report-imports/${encodeURIComponent(jobId)}/payment-history`,
+    { method: "POST", body: formData, schema: countEnvelope, timeoutMs: 60_000 },
+  );
+  return res.data ?? 0;
+}
 
 /** POST /api/v1/sale-report-imports/reconcile — upload CSV → import ĐỒNG BỘ + đối soát luôn. */
 export async function importAndReconcile(file: File, size = 100): Promise<ImportReconcile> {
@@ -39,6 +55,7 @@ export async function fetchReconciliationResults(
   size: number,
   partner?: string,
   status?: string,
+  orderId?: string,
 ): Promise<OrderReconResultsPage> {
   const params = new URLSearchParams({ page: String(page), size: String(size) });
   if (partner) {
@@ -46,6 +63,9 @@ export async function fetchReconciliationResults(
   }
   if (status) {
     params.set("status", status);
+  }
+  if (orderId) {
+    params.set("orderId", orderId);
   }
   const res = await apiFetch(
     `/api/v1/sale-report-imports/${encodeURIComponent(jobId)}/reconciliation-results?${params.toString()}`,
@@ -67,6 +87,7 @@ export async function fetchReconciliationLineResults(
   size: number,
   partner?: string,
   status?: string,
+  orderId?: string,
 ): Promise<LineReconList> {
   const params = new URLSearchParams({ page: String(page), size: String(size) });
   if (partner) {
@@ -74,6 +95,9 @@ export async function fetchReconciliationLineResults(
   }
   if (status) {
     params.set("status", status);
+  }
+  if (orderId) {
+    params.set("orderId", orderId);
   }
   const res = await apiFetch(
     `/api/v1/sale-report-imports/${encodeURIComponent(jobId)}/reconciliation-line-results?${params.toString()}`,

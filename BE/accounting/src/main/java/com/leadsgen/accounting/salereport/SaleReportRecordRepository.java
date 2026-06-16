@@ -29,6 +29,7 @@ public interface SaleReportRecordRepository extends JpaRepository<SaleReportReco
   @Query(
       "select distinct r.orderId from SaleReportRecord r where r.importJobId = :jobId"
           + " and (:partner is null or r.partnerName = :partner)"
+          + " and (:orderId is null or lower(r.orderId) like lower(concat('%', :orderId, '%')))"
           + " and (:status is null or exists ("
           + "   select 1 from OrderReconciliationResult o"
           + "   where o.jobId = r.importJobId and o.orderId = r.orderId and o.status = :status))")
@@ -36,6 +37,7 @@ public interface SaleReportRecordRepository extends JpaRepository<SaleReportReco
       @Param("jobId") UUID jobId,
       @Param("partner") String partner,
       @Param("status") String status,
+      @Param("orderId") String orderId,
       Pageable pageable);
 
   /** Tên partner (distinct, đã sắp) có trong 1 job — đổ vào dropdown lọc trên trang chi tiết. */

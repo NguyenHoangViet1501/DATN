@@ -105,6 +105,7 @@ function StatusBadge({ status }: { status: ReconStatus }) {
     MATCHED: { cls: "bg-green-100 text-green-700", label: "Khớp" },
     MISMATCH: { cls: "bg-red-100 text-red-700", label: "Lệch" },
     MISSING_PRICE: { cls: "bg-zinc-200 text-zinc-600", label: "Thiếu giá" },
+    NO_PAYMENT: { cls: "bg-zinc-200 text-zinc-600", label: "Chưa TT" },
   };
   const s = map[status];
   return (
@@ -168,6 +169,12 @@ export function SaleReportRecordsTable({
                   </th>
                 ))}
                 <th style={{ position: "sticky", top: 0, zIndex: 20 }} className={HEADER_TH_CALC}>
+                  Tổng Buyer Paid (tính)
+                </th>
+                <th style={{ position: "sticky", top: 0, zIndex: 20 }} className={HEADER_TH_CALC}>
+                  Buyer Paid thực tế
+                </th>
+                <th style={{ position: "sticky", top: 0, zIndex: 20 }} className={HEADER_TH_CALC}>
                   Chênh lệch
                 </th>
                 <th style={{ position: "sticky", top: 0, zIndex: 20 }} className={HEADER_TH_CALC}>
@@ -215,12 +222,18 @@ export function SaleReportRecordsTable({
                       </td>
                     ))}
                     <td className={cellCls(bg) + " bg-emerald-50/50"}>
-                      {firstLine ? fmtNum(orderRecon?.diff) : ""}
+                      {firstLine ? fmtNum(orderRecon?.buyerPaidSelf) : ""}
+                    </td>
+                    <td className={cellCls(bg) + " bg-emerald-50/50"}>
+                      {firstLine ? fmtNum(orderRecon?.buyerPaidActual) : ""}
+                    </td>
+                    <td className={cellCls(bg) + " bg-emerald-50/50"}>
+                      {firstLine ? fmtNum(buyerPaidDiff(orderRecon)) : ""}
                     </td>
                     <td className={cellCls(bg) + " bg-emerald-50/50"}>
                       {firstLine ? (
                         orderRecon ? (
-                          <StatusBadge status={orderRecon.status} />
+                          <StatusBadge status={displayStatus(orderRecon)} />
                         ) : (
                           "—"
                         )
@@ -280,6 +293,20 @@ function fmtDateTime(s: string | null): string {
     .replace("T", " ")
     .replace(/\.\d+$/, "")
     .slice(0, 19);
+}
+
+function buyerPaidDiff(orderRecon: OrderRecon | undefined): number | null {
+  if (orderRecon?.buyerPaidSelf == null || orderRecon.buyerPaidActual == null) {
+    return null;
+  }
+  return orderRecon.buyerPaidSelf - orderRecon.buyerPaidActual;
+}
+
+function displayStatus(orderRecon: OrderRecon): ReconStatus {
+  if (orderRecon.status === "MISSING_PRICE") {
+    return orderRecon.status;
+  }
+  return orderRecon.buyerPaidActual == null ? "NO_PAYMENT" : orderRecon.status;
 }
 
 function fmtNum(n: number | null | undefined): string {

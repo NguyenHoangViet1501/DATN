@@ -26,11 +26,13 @@ import com.leadsgen.accounting.reconciliation.dto.OrderReconResponse;
 import com.leadsgen.accounting.reconciliation.dto.ReconciliationResponse;
 import com.leadsgen.accounting.salereport.SaleReportRecordRepository;
 import com.leadsgen.accounting.salereport.domain.SaleReportRecord;
+import com.leadsgen.accounting.salereport.parse.PaymentHistoryParser;
 import com.leadsgen.accounting.seller.SellerTierHistoryRepository;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -59,6 +61,7 @@ class RevenueReconciliationServiceImplTest {
   @Mock private ShippingZoneResolver zoneResolver;
   @Mock private OrderReconciliationResultRepository resultRepository;
   @Mock private OrderReconciliationLineResultRepository lineResultRepository;
+  @Mock private PaymentHistoryParser paymentHistoryParser;
   @InjectMocks private RevenueReconciliationServiceImpl service;
 
   private SaleReportRecord line(String orderId, String sku, String sellerPaid) {
@@ -116,6 +119,34 @@ class RevenueReconciliationServiceImplTest {
         .build();
   }
 
+  private SaleReportRecord scanLine(String seq, String sku, String sellerPaid) {
+    return SaleReportRecord.builder()
+        .id((long) (seq + sku).hashCode())
+        .orderId("O1")
+        .packageId("PK") // cùng package + group → cùng 1 shipment
+        .shippingSeq(seq)
+        .sku(sku)
+        .qty(1)
+        .side("{\"front\":1,\"back\":0,\"other\":0}")
+        .addons("{\"PRIORITY\":false,\"SCAN_LABEL\":true}")
+        .shippingMethod("standard")
+        .shippingGroup("G-O1")
+        .country("United States")
+        .sellerId("A1")
+        .paymentDate(LocalDateTime.of(2026, 6, 5, 0, 0, 0))
+        .sellerPaid(new BigDecimal(sellerPaid))
+        .build();
+  }
+
+  private static VariantAddonFee proactiveFee(String variantId) {
+    return VariantAddonFee.builder()
+        .variantId(variantId)
+        .addonType(AddonType.PROACTIVE_TRACKING)
+        .priceSource(PriceSource.FACTORY)
+        .firstAmount(new BigDecimal("0.50"))
+        .build();
+  }
+
   private static VariantAddonFee labelFee(String variantId) {
     return VariantAddonFee.builder()
         .variantId(variantId)
@@ -128,7 +159,7 @@ class RevenueReconciliationServiceImplTest {
 
   private void stubPage(List<String> orderIds, List<SaleReportRecord> records) {
     Page<String> page = new PageImpl<>(orderIds, PageRequest.of(0, 20), orderIds.size());
-    when(recordRepository.findDistinctOrderIdsByImportJobId(any(), any(), any(), any()))
+    when(recordRepository.findDistinctOrderIdsByImportJobId(any(), any(), any(), any(), any()))
         .thenReturn(page);
     when(recordRepository.findByImportJobIdAndOrderIdInOrderByOrderIdAscPackageIdAscShippingSeqAsc(
             any(), any()))
@@ -439,6 +470,32 @@ class RevenueReconciliationServiceImplTest {
   }
 
   @Test
+  void scanLabel_cungShippingGroup_thuMotLan() {
+    // 3 item cùng shipping group (kể cả product khác nhau), đều ProActive → scan thu 1 LẦN = 0.5,
+    // KHÔNG phải 3×0.5 = 1.5 (giống order-with-label, gom theo shipment).
+    stubPage(
+        List.of("O1"),
+        List.of(scanLine("1", "S1A", "5.00"), scanLine("2", "S1B", "5.00"), scanLine("3", "S2A", "5.00")));
+    when(variantRepository.findBySkuIn(any()))
+        .thenReturn(
+            List.of(
+                labelVariant("vA", "S1A", "PROD1"),
+                labelVariant("vB", "S1B", "PROD1"),
+                labelVariant("vC", "S2A", "PROD2")));
+    when(tierRepository.findByVariantIdIn(any()))
+        .thenReturn(List.of(starter("vA", "5.00"), starter("vB", "5.00"), starter("vC", "5.00")));
+    when(addonRepository.findByVariantIdIn(any()))
+        .thenReturn(List.of(proactiveFee("vA"), proactiveFee("vB"), proactiveFee("vC")));
+    when(shippingRepository.findByVariantIdIn(any())).thenReturn(List.of());
+    when(zoneResolver.resolve(any(), anyString(), any(), any())).thenReturn("US");
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.scanSelf()).isEqualByComparingTo("0.50"); // 1 shipment → 1 scan
+    assertThat(o.buyerPaidSelf()).isEqualByComparingTo("15.50"); // base 15 + ship 0 + scan 0.5
+  }
+
+  @Test
   void orderWithLabel_cungShippingGroup_thuMotLan() {
     // 2 dòng CÙNG shipping group (kể cả product KHÁC nhau) → label thu 1 LẦN (0.5), không 1.0.
     stubPage(List.of("O1"), List.of(labelLine("G1", "1", "S1A", "5.50"), labelLine("G1", "2", "S2A", "5.00")));
@@ -533,6 +590,83 @@ class RevenueReconciliationServiceImplTest {
 
     assertThat(o.shipSelf()).isEqualByComparingTo("6.49"); // fallback location variant → C_GB
     assertThat(o.status()).isEqualTo("MATCHED"); // 5.00 + 6.49
+  }
+
+  @Test
+  void applyPaymentHistory_matchedWhenBuyerPaidSelfEqualsAmount() {
+    OrderReconciliationResult order =
+        OrderReconciliationResult.builder()
+            .jobId(JOB)
+            .orderId("O1")
+            .buyerPaidSelf(new BigDecimal("10.50"))
+            .status("MISMATCH")
+            .build();
+    when(paymentHistoryParser.parse(any())).thenReturn(Map.of("O1", new BigDecimal("10.50")));
+    when(resultRepository.findByJobId(JOB)).thenReturn(List.of(order));
+
+    service.applyPaymentHistory(JOB, "csv".getBytes(StandardCharsets.UTF_8));
+
+    assertThat(order.getBuyerPaidActual()).isEqualByComparingTo("10.50");
+    assertThat(order.getDiff()).isEqualByComparingTo("0.00");
+    assertThat(order.getStatus()).isEqualTo("MATCHED");
+  }
+
+  @Test
+  void applyPaymentHistory_mismatchWhenBuyerPaidSelfDiffersFromAmount() {
+    OrderReconciliationResult order =
+        OrderReconciliationResult.builder()
+            .jobId(JOB)
+            .orderId("O1")
+            .buyerPaidSelf(new BigDecimal("10.50"))
+            .status("MATCHED")
+            .build();
+    when(paymentHistoryParser.parse(any())).thenReturn(Map.of("O1", new BigDecimal("11.00")));
+    when(resultRepository.findByJobId(JOB)).thenReturn(List.of(order));
+
+    service.applyPaymentHistory(JOB, "csv".getBytes(StandardCharsets.UTF_8));
+
+    assertThat(order.getBuyerPaidActual()).isEqualByComparingTo("11.00");
+    assertThat(order.getDiff()).isEqualByComparingTo("-0.50");
+    assertThat(order.getStatus()).isEqualTo("MISMATCH");
+  }
+
+  @Test
+  void applyPaymentHistory_noPaymentWhenOrderMissingFromPaymentFile() {
+    OrderReconciliationResult order =
+        OrderReconciliationResult.builder()
+            .jobId(JOB)
+            .orderId("O1")
+            .buyerPaidSelf(new BigDecimal("10.50"))
+            .status("MATCHED")
+            .build();
+    when(paymentHistoryParser.parse(any())).thenReturn(Map.of());
+    when(resultRepository.findByJobId(JOB)).thenReturn(List.of(order));
+
+    service.applyPaymentHistory(JOB, "csv".getBytes(StandardCharsets.UTF_8));
+
+    assertThat(order.getBuyerPaidActual()).isNull();
+    assertThat(order.getDiff()).isNull();
+    assertThat(order.getStatus()).isEqualTo("NO_PAYMENT");
+  }
+
+  @Test
+  void applyPaymentHistory_twoItemOrderUsesOrderLevelBuyerPaidSelf() {
+    OrderReconciliationResult order =
+        OrderReconciliationResult.builder()
+            .jobId(JOB)
+            .orderId("O1")
+            .selfTotal(new BigDecimal("20.00"))
+            .scanSelf(new BigDecimal("1.00"))
+            .buyerPaidSelf(new BigDecimal("21.00"))
+            .status("MISMATCH")
+            .build();
+    when(paymentHistoryParser.parse(any())).thenReturn(Map.of("O1", new BigDecimal("21.00")));
+    when(resultRepository.findByJobId(JOB)).thenReturn(List.of(order));
+
+    service.applyPaymentHistory(JOB, "csv".getBytes(StandardCharsets.UTF_8));
+
+    assertThat(order.getBuyerPaidSelf()).isEqualByComparingTo("21.00");
+    assertThat(order.getStatus()).isEqualTo("MATCHED");
   }
 
   @Test

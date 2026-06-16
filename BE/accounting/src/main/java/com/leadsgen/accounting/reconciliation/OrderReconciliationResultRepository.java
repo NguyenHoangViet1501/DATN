@@ -21,11 +21,13 @@ public interface OrderReconciliationResultRepository
   @Query(
       "select r from OrderReconciliationResult r where r.jobId = :jobId"
           + " and (:partner is null or r.partnerName = :partner)"
+          + " and (:orderId is null or lower(r.orderId) like lower(concat('%', :orderId, '%')))"
           + " and (:status is null or r.status = :status) order by r.orderId asc")
   Page<OrderReconciliationResult> findByJobIdAndPartner(
       @Param("jobId") UUID jobId,
       @Param("partner") String partner,
       @Param("status") String status,
+      @Param("orderId") String orderId,
       Pageable pageable);
 
   /**
@@ -41,6 +43,9 @@ public interface OrderReconciliationResultRepository
       @Param("jobId") UUID jobId,
       @Param("partner") String partner,
       @Param("mismatchOnly") boolean mismatchOnly);
+
+  /** Toan bo ket qua order-level cua job de apply payment_history sau khi da tinh snapshot. */
+  List<OrderReconciliationResult> findByJobId(UUID jobId);
 
   /** Xoá snapshot cũ của job trước khi ghi lại (idempotent khi tính lại). */
   @Transactional

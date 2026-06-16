@@ -42,6 +42,15 @@ public class SaleReportImportWorker {
       reconciliationService.reconcileAndPersist(event.jobId());
     } catch (RuntimeException e) {
       log.error("Tính & ghi snapshot đối soát thất bại cho job {} (import vẫn OK)", event.jobId(), e);
+      return;
+    }
+    if (event.paymentContent() == null) {
+      return;
+    }
+    try {
+      reconciliationService.applyPaymentHistory(event.jobId(), event.paymentContent());
+    } catch (RuntimeException e) {
+      log.error("Apply payment_history thất bại cho job {} (snapshot đối soát vẫn OK)", event.jobId(), e);
     }
   }
 }

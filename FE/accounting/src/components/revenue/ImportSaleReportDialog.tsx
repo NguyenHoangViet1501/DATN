@@ -17,6 +17,7 @@ interface Props {
 export function ImportSaleReportDialog({ open, onClose }: Props) {
   const queryClient = useQueryClient();
   const [file, setFile] = useState<File | null>(null);
+  const [paymentFile, setPaymentFile] = useState<File | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
 
   const submit = useSubmitSaleReportImport();
@@ -38,6 +39,7 @@ export function ImportSaleReportDialog({ open, onClose }: Props) {
 
   const reset = () => {
     setFile(null);
+    setPaymentFile(null);
     setJobId(null);
     submit.reset();
   };
@@ -52,7 +54,7 @@ export function ImportSaleReportDialog({ open, onClose }: Props) {
     if (!file) {
       return;
     }
-    submit.mutate(file, { onSuccess: (j) => setJobId(j.jobId) });
+    submit.mutate({ file, paymentFile }, { onSuccess: (j) => setJobId(j.jobId) });
   };
 
   return (
@@ -76,11 +78,17 @@ export function ImportSaleReportDialog({ open, onClose }: Props) {
             <p className="text-sm text-zinc-500">
               Chọn file CSV Sale report. Hệ thống nạp nền theo line-item (đối soát doanh thu).
             </p>
-            <input
-              type="file"
-              accept=".csv,text/csv"
-              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-              className="block w-full text-sm file:mr-3 file:rounded-md file:border-0 file:bg-brand/10 file:px-3 file:py-2 file:text-brand"
+            <FileField
+              id="sale-report-file"
+              label="Tệp Sale report"
+              required
+              onChange={setFile}
+            />
+            <FileField
+              id="payment-history-file"
+              label="Tệp payment_history"
+              hint="Tùy chọn"
+              onChange={setPaymentFile}
             />
             {submit.isError ? (
               <p className="text-sm text-red-600">{authErrorMessage(submit.error)}</p>
@@ -153,6 +161,37 @@ function Stat({ label, value }: { label: string; value: number }) {
       <dt className="text-zinc-500">{label}</dt>
       <dd className="text-right font-medium text-brand-navy">{value}</dd>
     </>
+  );
+}
+
+function FileField({
+  id,
+  label,
+  hint,
+  required,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  hint?: string;
+  required?: boolean;
+  onChange: (file: File | null) => void;
+}) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor={id} className="text-sm font-medium text-brand-navy">
+        {label}
+        {required ? <span className="text-red-600"> *</span> : null}
+        {hint ? <span className="ml-2 font-normal text-zinc-500">({hint})</span> : null}
+      </label>
+      <input
+        id={id}
+        type="file"
+        accept=".csv,text/csv"
+        onChange={(e) => onChange(e.target.files?.[0] ?? null)}
+        className="block w-full text-sm file:mr-3 file:rounded-md file:border-0 file:bg-brand/10 file:px-3 file:py-2 file:text-brand"
+      />
+    </div>
   );
 }
 

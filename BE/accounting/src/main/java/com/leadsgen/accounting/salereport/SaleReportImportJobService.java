@@ -12,6 +12,8 @@ public interface SaleReportImportJobService {
 
   SaleReportImportJob submit(byte[] content, String sourceFile);
 
+  SaleReportImportJob submit(byte[] content, String sourceFile, byte[] paymentContent);
+
   /**
    * Import ĐỒNG BỘ (ngay trong request) rồi đối soát luôn — dùng để test/đối soát nhanh file nhỏ.
    * Khác {@link #submit} (async): trả kết quả đối soát ngay, không cần poll.

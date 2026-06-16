@@ -57,8 +57,13 @@ public class SaleReportImportController {
 
   @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
   public ResponseEntity<ApiResponse<SaleReportImportJobResponse>> submit(
-      @RequestParam("file") MultipartFile file) throws IOException {
-    SaleReportImportJob job = jobService.submit(file.getBytes(), file.getOriginalFilename());
+      @RequestParam("file") MultipartFile file,
+      @RequestParam(value = "paymentFile", required = false) MultipartFile paymentFile)
+      throws IOException {
+    byte[] paymentContent =
+        paymentFile == null || paymentFile.isEmpty() ? null : paymentFile.getBytes();
+    SaleReportImportJob job =
+        jobService.submit(file.getBytes(), file.getOriginalFilename(), paymentContent);
     URI statusUri =
         ServletUriComponentsBuilder.fromCurrentRequest()
             .path("/{id}")
@@ -100,10 +105,11 @@ public class SaleReportImportController {
       @RequestParam(defaultValue = "0") int page,
       @RequestParam(defaultValue = "20") int size,
       @RequestParam(required = false) String partner,
-      @RequestParam(required = false) String status) {
+      @RequestParam(required = false) String status,
+      @RequestParam(required = false) String orderId) {
     int safeSize = Math.min(Math.max(size, 1), MAX_SIZE);
     return ApiResponse.ok(
-        recordService.ordersForJob(jobId, Math.max(page, 0), safeSize, partner, status));
+        recordService.ordersForJob(jobId, Math.max(page, 0), safeSize, partner, status, orderId));
   }
 
   /** Danh sách partner (distinct) có trong 1 job — đổ vào dropdown lọc trên trang chi tiết. */
@@ -133,10 +139,12 @@ public class SaleReportImportController {
       @RequestParam(defaultValue = "0") int page,
       @RequestParam(defaultValue = "20") int size,
       @RequestParam(required = false) String partner,
-      @RequestParam(required = false) String status) {
+      @RequestParam(required = false) String status,
+      @RequestParam(required = false) String orderId) {
     int safeSize = Math.min(Math.max(size, 1), MAX_SIZE);
     return ApiResponse.ok(
-        reconciliationService.storedResults(jobId, Math.max(page, 0), safeSize, partner, status));
+        reconciliationService.storedResults(
+            jobId, Math.max(page, 0), safeSize, partner, status, orderId));
   }
 
   /**
@@ -149,10 +157,12 @@ public class SaleReportImportController {
       @RequestParam(defaultValue = "0") int page,
       @RequestParam(defaultValue = "20") int size,
       @RequestParam(required = false) String partner,
-      @RequestParam(required = false) String status) {
+      @RequestParam(required = false) String status,
+      @RequestParam(required = false) String orderId) {
     int safeSize = Math.min(Math.max(size, 1), MAX_SIZE);
     return ApiResponse.ok(
-        reconciliationService.storedLineResults(jobId, Math.max(page, 0), safeSize, partner, status));
+        reconciliationService.storedLineResults(
+            jobId, Math.max(page, 0), safeSize, partner, status, orderId));
   }
 
   /**
@@ -170,5 +180,15 @@ public class SaleReportImportController {
         .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
         .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
         .body(csv);
+  }
+
+  /**
+   * BỔ SUNG payment_history cho 1 job đã đối soát (độc lập với import): chỉ cập nhật order CÓ trong
+   * file, không reset order khác. Trả số order được cập nhật.
+   */
+  @PostMapping(path = "/{jobId}/payment-history", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+  public ApiResponse<Integer> supplementPaymentHistory(
+      @PathVariable UUID jobId, @RequestParam("file") MultipartFile file) throws IOException {
+    return ApiResponse.ok(reconciliationService.supplementPaymentHistory(jobId, file.getBytes()));
   }
 }

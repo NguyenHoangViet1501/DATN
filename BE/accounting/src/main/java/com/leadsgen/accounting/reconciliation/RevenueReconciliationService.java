@@ -18,13 +18,24 @@ public interface RevenueReconciliationService {
    */
   void reconcileAndPersist(UUID jobId);
 
+  /** Apply payment_history.csv vao snapshot da luu cua job va cap nhat status theo Buyer Paid thuc te. */
+  void applyPaymentHistory(UUID jobId, byte[] paymentContent);
+
+  /**
+   * BỔ SUNG payment_history vào snapshot đã lưu (độc lập với luồng import): CHỈ cập nhật order CÓ
+   * trong file (set buyer_paid_actual + tính lại status), GIỮ NGUYÊN các order không có trong file
+   * (không reset về NO_PAYMENT). Trả số order được cập nhật. Dùng cho nút bổ sung thanh toán ở trang
+   * chi tiết.
+   */
+  int supplementPaymentHistory(UUID jobId, byte[] paymentContent);
+
   /**
    * Đọc snapshot kết quả đối soát đã lưu (order-level, KHÔNG kèm line) — cho trang chi tiết. Lọc
    * theo partner_name khi {@code partner} != null và trạng thái khi {@code status} != null
    * (MATCHED/MISMATCH/MISSING_PRICE).
    */
   OrderReconPageResponse storedResults(
-      UUID jobId, int page, int size, String partner, String status);
+      UUID jobId, int page, int size, String partner, String status, String orderId);
 
   /**
    * Đọc snapshot đối soát theo TỪNG DÒNG đã lưu, cho các order ở trang (page,size) — FE ghép theo
@@ -32,7 +43,7 @@ public interface RevenueReconciliationService {
    * {@code partner} != null và trạng thái khi {@code status} != null.
    */
   List<LineReconResponse> storedLineResults(
-      UUID jobId, int page, int size, String partner, String status);
+      UUID jobId, int page, int size, String partner, String status, String orderId);
 
   /**
    * Xuất CSV kết quả đối soát (order-level) đã lưu của 1 job. {@code mismatchOnly} = true → chỉ đơn

@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useMemo, useRef, useState } from "react";
 import { SaleReportRecordsTable } from "@/components/revenue/SaleReportRecordsTable";
 import {
   useExportReconciliationResults,
   useReconciliationLineResults,
   useReconciliationResults,
+  useSupplementPaymentHistory,
 } from "@/features/revenue/hooks/use-reconciliation";
 import {
   useSaleReportOrders,
@@ -25,8 +26,15 @@ export default function ImportRecordsPage() {
   const [partner, setPartner] = useState("");
   // Lọc theo trạng thái đối soát (rỗng = tất cả). Đổi filter → về trang đầu.
   const [status, setStatus] = useState("");
+  // Tìm theo order_id (chứa). Đổi → về trang đầu.
+  const [orderId, setOrderId] = useState("");
 
   const partnersQuery = useSaleReportPartners(jobId);
+
+  const handleOrderIdChange = (value: string) => {
+    setOrderId(value);
+    setPage(0);
+  };
 
   const handlePartnerChange = (value: string) => {
     setPartner(value);
@@ -43,9 +51,20 @@ export default function ImportRecordsPage() {
     exportMutation.mutate(partner ? { mismatchOnly, partner } : { mismatchOnly });
   };
 
-  const query = useSaleReportOrders(jobId, page, PAGE_SIZE, partner, status);
+  // Bổ sung payment_history (độc lập): chọn file → cập nhật thanh toán còn thiếu cho job này.
+  const paymentInputRef = useRef<HTMLInputElement>(null);
+  const supplementMutation = useSupplementPaymentHistory(jobId);
+  const handlePaymentSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = ""; // cho phép chọn lại cùng file
+    if (file) {
+      supplementMutation.mutate(file);
+    }
+  };
+
+  const query = useSaleReportOrders(jobId, page, PAGE_SIZE, partner, status, orderId);
   // Đối soát order-level (chênh lệch + trạng thái) — ghép theo order_id.
-  const reconQuery = useReconciliationResults(jobId, page, PAGE_SIZE, partner, status);
+  const reconQuery = useReconciliationResults(jobId, page, PAGE_SIZE, partner, status, orderId);
   const reconByOrder = useMemo(() => {
     const map = new Map<string, OrderRecon>();
     for (const o of reconQuery.data?.items ?? []) {
@@ -55,7 +74,7 @@ export default function ImportRecordsPage() {
   }, [reconQuery.data]);
 
   // Đối soát PER-LINE (base/ship/tổng tự tính từng dòng) — ghép theo order|package|seq|sku.
-  const lineQuery = useReconciliationLineResults(jobId, page, PAGE_SIZE, partner, status);
+  const lineQuery = useReconciliationLineResults(jobId, page, PAGE_SIZE, partner, status, orderId);
   const reconByLine = useMemo(() => {
     const map = new Map<string, LineRecon>();
     for (const l of lineQuery.data ?? []) {
@@ -118,7 +137,20 @@ export default function ImportRecordsPage() {
             <option value="MATCHED">Khớp</option>
             <option value="MISMATCH">Lệch</option>
             <option value="MISSING_PRICE">Thiếu giá</option>
+            <option value="NO_PAYMENT">Chưa TT</option>
           </select>
+
+          <label htmlFor="order-search" className="ml-2 text-sm font-medium text-zinc-700">
+            Order ID
+          </label>
+          <input
+            id="order-search"
+            type="search"
+            value={orderId}
+            onChange={(e) => handleOrderIdChange(e.target.value)}
+            placeholder="Tìm theo order id"
+            className="rounded-md border border-zinc-300 px-3 py-2 text-sm text-zinc-700 focus:border-brand-navy focus:outline-none"
+          />
         </div>
 
         <div className="flex items-center gap-2">
@@ -138,11 +170,34 @@ export default function ImportRecordsPage() {
           >
             Xuất đơn chưa khớp
           </button>
+          <input
+            ref={paymentInputRef}
+            type="file"
+            accept=".csv"
+            className="hidden"
+            onChange={handlePaymentSelected}
+          />
+          <button
+            type="button"
+            onClick={() => paymentInputRef.current?.click()}
+            disabled={supplementMutation.isPending}
+            className="rounded-md border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm font-medium text-emerald-800 transition-colors hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {supplementMutation.isPending ? "Đang bổ sung..." : "Bổ sung payment_history"}
+          </button>
         </div>
       </div>
 
       {exportMutation.isError ? (
         <p className="text-sm text-red-600">Không xuất được file CSV. Vui lòng thử lại.</p>
+      ) : null}
+      {supplementMutation.isSuccess ? (
+        <p className="text-sm text-emerald-700">
+          Đã bổ sung payment cho {supplementMutation.data} đơn. Kết quả đối soát đã cập nhật.
+        </p>
+      ) : null}
+      {supplementMutation.isError ? (
+        <p className="text-sm text-red-600">Không bổ sung được payment_history. Vui lòng thử lại.</p>
       ) : null}
 
       {query.isLoading ? (

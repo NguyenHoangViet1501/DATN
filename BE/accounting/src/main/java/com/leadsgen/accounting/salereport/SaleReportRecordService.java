@@ -12,7 +12,7 @@ public interface SaleReportRecordService {
    * thái đối soát khi {@code status} != null (MATCHED/MISMATCH/MISSING_PRICE).
    */
   SaleReportOrderPageResponse ordersForJob(
-      UUID jobId, int page, int size, String partner, String status);
+      UUID jobId, int page, int size, String partner, String status, String orderId);
 
   /** Tên partner (distinct) có trong 1 job — đổ vào dropdown lọc. */
   List<String> partnersForJob(UUID jobId);

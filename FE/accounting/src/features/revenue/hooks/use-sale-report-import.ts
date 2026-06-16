@@ -9,7 +9,10 @@ import {
 
 /** Upload file Sale report → trả job PENDING (component lưu jobId rồi poll). */
 export function useSubmitSaleReportImport() {
-  return useMutation({ mutationFn: (file: File) => submitSaleReportImport(file) });
+  return useMutation({
+    mutationFn: ({ file, paymentFile }: { file: File; paymentFile?: File | null }) =>
+      submitSaleReportImport(file, paymentFile),
+  });
 }
 
 /** Poll trạng thái job: 1.5s/lần khi PENDING/RUNNING, dừng khi SUCCEEDED/FAILED. */
@@ -41,10 +44,11 @@ export function useSaleReportOrders(
   size: number,
   partner?: string,
   status?: string,
+  orderId?: string,
 ) {
   return useQuery({
-    queryKey: ["sale-report-orders", jobId, page, size, partner ?? "", status ?? ""],
-    queryFn: () => fetchSaleReportOrders(jobId, page, size, partner, status),
+    queryKey: ["sale-report-orders", jobId, page, size, partner ?? "", status ?? "", orderId ?? ""],
+    queryFn: () => fetchSaleReportOrders(jobId, page, size, partner, status, orderId),
     placeholderData: keepPreviousData,
   });
 }

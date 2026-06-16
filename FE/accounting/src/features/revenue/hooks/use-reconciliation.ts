@@ -1,10 +1,27 @@
-import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   exportReconciliationResultsCsv,
   fetchReconciliationLineResults,
   fetchReconciliationResults,
   importAndReconcile,
+  supplementPaymentHistory,
 } from "../api/reconciliation-api";
+
+/**
+ * BỔ SUNG payment_history cho 1 job (độc lập): upload file → cập nhật buyer_paid_actual + status cho
+ * các order có trong file. Xong thì refetch kết quả đối soát để bảng cập nhật.
+ */
+export function useSupplementPaymentHistory(jobId: string | null) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (file: File) => supplementPaymentHistory(jobId ?? "", file),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["sale-report-recon-results"] });
+      void queryClient.invalidateQueries({ queryKey: ["sale-report-recon-line-results"] });
+      void queryClient.invalidateQueries({ queryKey: ["sale-report-orders"] });
+    },
+  });
+}
 
 /** Kích hoạt tải file Blob trên trình duyệt (tạo object URL tạm rồi click thẻ a ẩn). */
 function triggerBlobDownload(blob: Blob, filename: string): void {
@@ -33,10 +50,19 @@ export function useReconciliationResults(
   size: number,
   partner?: string,
   status?: string,
+  orderId?: string,
 ) {
   return useQuery({
-    queryKey: ["sale-report-recon-results", jobId, page, size, partner ?? "", status ?? ""],
-    queryFn: () => fetchReconciliationResults(jobId ?? "", page, size, partner, status),
+    queryKey: [
+      "sale-report-recon-results",
+      jobId,
+      page,
+      size,
+      partner ?? "",
+      status ?? "",
+      orderId ?? "",
+    ],
+    queryFn: () => fetchReconciliationResults(jobId ?? "", page, size, partner, status, orderId),
     enabled: jobId !== null,
     placeholderData: keepPreviousData,
   });
@@ -63,10 +89,19 @@ export function useReconciliationLineResults(
   size: number,
   partner?: string,
   status?: string,
+  orderId?: string,
 ) {
   return useQuery({
-    queryKey: ["sale-report-recon-line-results", jobId, page, size, partner ?? "", status ?? ""],
-    queryFn: () => fetchReconciliationLineResults(jobId ?? "", page, size, partner, status),
+    queryKey: [
+      "sale-report-recon-line-results",
+      jobId,
+      page,
+      size,
+      partner ?? "",
+      status ?? "",
+      orderId ?? "",
+    ],
+    queryFn: () => fetchReconciliationLineResults(jobId ?? "", page, size, partner, status, orderId),
     enabled: jobId !== null,
     placeholderData: keepPreviousData,
   });

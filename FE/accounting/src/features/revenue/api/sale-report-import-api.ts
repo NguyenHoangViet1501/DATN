@@ -16,9 +16,15 @@ const orderPageEnvelope = apiEnvelope(saleReportOrderPageSchema);
 const partnersEnvelope = apiEnvelope(z.array(z.string()));
 
 /** POST /api/v1/sale-report-imports — upload CSV report (async) → trả job (PENDING). */
-export async function submitSaleReportImport(file: File): Promise<SaleReportImportJob> {
+export async function submitSaleReportImport(
+  file: File,
+  paymentFile?: File | null,
+): Promise<SaleReportImportJob> {
   const formData = new FormData();
   formData.append("file", file);
+  if (paymentFile) {
+    formData.append("paymentFile", paymentFile);
+  }
   const res = await apiFetch("/api/v1/sale-report-imports", {
     method: "POST",
     body: formData,
@@ -74,6 +80,7 @@ export async function fetchSaleReportOrders(
   size: number,
   partner?: string,
   status?: string,
+  orderId?: string,
 ): Promise<SaleReportOrderPage> {
   const params = new URLSearchParams({ page: String(page), size: String(size) });
   if (partner) {
@@ -81,6 +88,9 @@ export async function fetchSaleReportOrders(
   }
   if (status) {
     params.set("status", status);
+  }
+  if (orderId) {
+    params.set("orderId", orderId);
   }
   const res = await apiFetch(
     `/api/v1/sale-report-imports/${encodeURIComponent(jobId)}/records?${params.toString()}`,
