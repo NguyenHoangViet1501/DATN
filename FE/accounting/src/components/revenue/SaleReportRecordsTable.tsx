@@ -1,6 +1,6 @@
 "use client";
 
-import type { CSSProperties, ReactNode } from "react";
+import type { CSSProperties, ReactNode, RefObject } from "react";
 import type {
   LineRecon,
   OrderRecon,
@@ -86,7 +86,7 @@ const PAIR_COLUMNS: PairCol[] = [
   { key: "ship_rp", label: "Ship (report)", report: true, get: (l) => fmtNum(l.systemShippingFee) },
   { key: "ship_sf", label: "Ship (tính)", report: false, get: (_l, r) => fmtNum(r?.shipSelf) },
   { key: "tax_rp", label: "Tax (report)", report: true, get: (l) => fmtNum(l.systemTax) },
-  { key: "tax_sf", label: "Tax (tính)", report: false, get: (_l, r) => (r ? "0" : "—") },
+  { key: "tax_sf", label: "Tax (tính)", report: false, get: (_l, r) => fmtNum(r?.taxSelf) },
   { key: "total_rp", label: "Tổng (report)", report: true, get: (l) => fmtNum(l.sellerPaid) },
   { key: "total_sf", label: "Tổng (tính)", report: false, get: (_l, r) => fmtNum(r?.lineTotal) },
   // ProActive (scan label) KHÔNG vào tổng đối soát (seller không bị thu) — hiển thị riêng để tham khảo.
@@ -126,12 +126,15 @@ export function SaleReportRecordsTable({
   orders,
   reconByLine,
   reconByOrder,
+  scrollRef,
 }: {
   orders: readonly SaleReportOrder[];
   /** "order|package|seq|sku" → kết quả đối soát dòng (base/ship/tổng tự tính). */
   reconByLine?: ReadonlyMap<string, LineRecon>;
   /** order_id → kết quả order-level (chênh lệch + trạng thái). */
   reconByOrder?: ReadonlyMap<string, OrderRecon>;
+  /** Vùng cuộn của bảng — để trang cha reset về đầu khi đổi trang (Trước/Sau). */
+  scrollRef?: RefObject<HTMLDivElement | null>;
 }) {
   const rows = orders.flatMap((order, orderIndex) =>
     order.lineItems.map((line, lineIndex) => ({ order, line, orderIndex, lineIndex })),
@@ -139,7 +142,10 @@ export function SaleReportRecordsTable({
   const showRecon = reconByLine !== undefined;
 
   return (
-    <div className="max-h-[70vh] overflow-auto rounded-md border border-zinc-200">
+    <div
+      ref={scrollRef}
+      className="max-h-[70vh] overflow-auto rounded-md border border-zinc-200"
+    >
       <table className="w-max border-separate border-spacing-0 text-xs">
         <thead>
           <tr>
@@ -179,6 +185,9 @@ export function SaleReportRecordsTable({
                 </th>
                 <th style={{ position: "sticky", top: 0, zIndex: 20 }} className={HEADER_TH_CALC}>
                   Đối soát
+                </th>
+                <th style={{ position: "sticky", top: 0, zIndex: 20 }} className={HEADER_TH_CALC}>
+                  Ghi chú
                 </th>
               </>
             ) : null}
@@ -240,6 +249,9 @@ export function SaleReportRecordsTable({
                       ) : (
                         ""
                       )}
+                    </td>
+                    <td className={cellCls(bg) + " bg-emerald-50/50"}>
+                      {firstLine ? (orderRecon?.note ?? "—") : ""}
                     </td>
                   </>
                 ) : null}
@@ -304,6 +316,11 @@ function buyerPaidDiff(orderRecon: OrderRecon | undefined): number | null {
 
 function displayStatus(orderRecon: OrderRecon): ReconStatus {
   if (orderRecon.status === "MISSING_PRICE") {
+    return orderRecon.status;
+  }
+  // Đơn seller-paid-only (state=not processed & buyer_paid=0): đối soát theo seller_paid vs payment,
+  // KHÔNG có buyer_paid_actual theo nghĩa thường → tin status backend, không ép "Chưa TT".
+  if (orderRecon.sellerPaidOnly) {
     return orderRecon.status;
   }
   return orderRecon.buyerPaidActual == null ? "NO_PAYMENT" : orderRecon.status;

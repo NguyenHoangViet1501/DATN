@@ -1,5 +1,6 @@
 package com.leadsgen.accounting.reconciliation;
 
+import com.leadsgen.accounting.pricing.CountryCodeResolver;
 import com.leadsgen.accounting.pricing.ShippingZoneResolver;
 import com.leadsgen.accounting.pricing.VariantAddonFeeRepository;
 import com.leadsgen.accounting.pricing.VariantShippingPriceRepository;
@@ -27,6 +28,8 @@ import com.leadsgen.accounting.salereport.domain.SaleReportRecord;
 import com.leadsgen.accounting.salereport.parse.PaymentHistoryParser;
 import com.leadsgen.accounting.seller.SellerTierHistoryRepository;
 import com.leadsgen.accounting.seller.domain.SellerTierHistory;
+import com.leadsgen.accounting.tax.eu.EuTaxRateRepository;
+import com.leadsgen.accounting.tax.eu.domain.EuTaxRate;
 import java.io.IOException;
 import java.io.StringWriter;
 import java.math.BigDecimal;
@@ -66,6 +69,9 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
 
   private static final BigDecimal TOLERANCE = new BigDecimal("0.01");
   private static final String SIDE_FEE_TYPE = "FRONT_BACK";
+  // Nhãn ghi chú MẶC ĐỊNH cho đơn seller-paid-only (state=not processed & buyer_paid=0). Chỉ để hiển
+  // thị cho người dùng (sửa tay được) — KHÔNG dùng làm cờ logic (logic dùng cờ sellerPaidOnly).
+  private static final String NOT_PROCESSED_NOTE = "state: not processed";
   private static final Pattern INT_FIELD = Pattern.compile("\"(front|back|other)\"\\s*:\\s*(\\d+)");
 
   private final SaleReportRecordRepository recordRepository;
@@ -79,6 +85,8 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
   private final OrderReconciliationResultRepository resultRepository;
   private final OrderReconciliationLineResultRepository lineResultRepository;
   private final PaymentHistoryParser paymentHistoryParser;
+  private final EuTaxRateRepository euTaxRateRepository;
+  private final CountryCodeResolver countryCodeResolver;
 
   private static final int PERSIST_CHUNK = 200;
 
@@ -114,6 +122,19 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     for (OrderReconciliationResult result : results) {
       BigDecimal actual = paid.get(result.getOrderId());
       result.setBuyerPaidActual(actual == null ? null : scale2(actual));
+      // Đơn seller-paid-only (state=not processed & buyer_paid=0): chỉ so seller_paid tổng đơn với
+      // amount payment (theo order_id), KHÔNG đối soát base/ship (kể cả khi đang MISSING_PRICE).
+      if (result.isSellerPaidOnly()) {
+        if (actual == null) {
+          result.setStatus("NO_PAYMENT");
+          result.setDiff(null);
+        } else {
+          BigDecimal diff = scale2(nz(result.getSellerPaidSystem()).subtract(scale2(actual)));
+          result.setDiff(diff);
+          result.setStatus(diff.abs().compareTo(TOLERANCE) <= 0 ? "MATCHED" : "MISMATCH");
+        }
+        continue;
+      }
       if ("MISSING_PRICE".equals(result.getStatus())) {
         continue;
       }
@@ -141,10 +162,24 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     for (OrderReconciliationResult result : results) {
       BigDecimal actual = paid.get(result.getOrderId());
       if (actual == null) {
-        continue; // không có trong file bổ sung → GIỮ NGUYÊN (không reset về NO_PAYMENT)
+        // Không có trong file bổ sung này:
+        //  - đã có buyer payment từ lần bổ sung TRƯỚC → GIỮ NGUYÊN (không reset, cho phép bổ sung
+        //    nhiều file).
+        //  - CHƯA từng có buyer payment (vẫn mang trạng thái đối soát seller_paid ban đầu là
+        //    MATCHED/MISMATCH) → đánh dấu "Chưa TT" để lọc NO_PAYMENT đúng (không lẫn vào "Khớp").
+        if (result.getBuyerPaidActual() == null && !"MISSING_PRICE".equals(result.getStatus())) {
+          result.setStatus("NO_PAYMENT");
+          result.setDiff(null);
+        }
+        continue;
       }
       result.setBuyerPaidActual(scale2(actual));
-      if (!"MISSING_PRICE".equals(result.getStatus())) {
+      if (result.isSellerPaidOnly()) {
+        // Đơn seller-paid-only: chỉ so seller_paid tổng đơn với amount payment.
+        BigDecimal diff = scale2(nz(result.getSellerPaidSystem()).subtract(scale2(actual)));
+        result.setDiff(diff);
+        result.setStatus(diff.abs().compareTo(TOLERANCE) <= 0 ? "MATCHED" : "MISMATCH");
+      } else if (!"MISSING_PRICE".equals(result.getStatus())) {
         BigDecimal diff = scale2(nz(result.getBuyerPaidSelf()).subtract(scale2(actual)));
         result.setDiff(diff);
         result.setStatus(diff.abs().compareTo(TOLERANCE) <= 0 ? "MATCHED" : "MISMATCH");
@@ -189,6 +224,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         .baseSelf(l.baseLine())
         .shipSelf(l.shipSelf())
         .scanSelf(l.scanFee())
+        .taxSelf(l.taxSelf())
         .lineTotal(l.lineTotal())
         .priced(l.priced())
         .note(l.note())
@@ -209,6 +245,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         e.getScanSelf(),
         e.getShipSelf(),
         e.getBaseSelf(),
+        e.getTaxSelf(),
         e.getLineTotal(),
         e.isPriced(),
         e.getNote());
@@ -321,7 +358,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
             lr == null ? null : lr.getShipSelf(),
             lr == null ? null : lr.getScanSelf(),
             r.getSystemTax(),
-            lr == null ? null : BigDecimal.ZERO, // tax tự tính: chưa tính (B1) → 0
+            lr == null ? null : lr.getTaxSelf(), // tax tự tính per-line (EU/IOSS = rate*(base+ship))
             r.getSellerPaid(),
             lr == null ? null : lr.getLineTotal(),
             o == null ? null : o.getBuyerPaidSelf(),
@@ -361,10 +398,13 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         .baseSelf(o.baseSelf())
         .shipSelf(o.shipSelf())
         .scanSelf(o.scanSelf())
+        .taxSelf(o.taxSelf())
         .buyerPaidSelf(o.buyerPaidSelf())
         .buyerPaidActual(o.buyerPaidActual())
         .diff(o.diff())
         .status(o.status())
+        .note(o.note())
+        .sellerPaidOnly(o.sellerPaidOnly())
         .build();
   }
 
@@ -381,10 +421,13 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         e.getBaseSelf(),
         e.getShipSelf(),
         e.getScanSelf(),
+        e.getTaxSelf(),
         e.getBuyerPaidSelf(),
         e.getBuyerPaidActual(),
         e.getDiff(),
         e.getStatus(),
+        e.getNote(),
+        e.isSellerPaidOnly(),
         List.of());
   }
 
@@ -425,25 +468,37 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         recordRepository.findByImportJobIdAndOrderIdInOrderByOrderIdAscPackageIdAscShippingSeqAsc(
             jobId, orderIds);
     PriceCtx ctx = loadPrices(records);
+    Map<String, BigDecimal> euTaxRates = loadEuTaxRates();
     Map<String, List<SaleReportRecord>> byOrder = new LinkedHashMap<>();
     orderIds.forEach(id -> byOrder.put(id, new ArrayList<>()));
     records.forEach(r -> byOrder.get(r.getOrderId()).add(r));
     List<OrderReconResponse> out = new ArrayList<>(byOrder.size());
-    byOrder.forEach((orderId, lines) -> out.add(reconcileOrder(orderId, lines, ctx)));
+    byOrder.forEach((orderId, lines) -> out.add(reconcileOrder(orderId, lines, ctx, euTaxRates)));
     return out;
   }
 
+  /** Bảng thuế suất EU (ISO-2 → rate phân số). Bảng tham chiếu nhỏ (~28 dòng) → nạp toàn bộ 1 lần. */
+  private Map<String, BigDecimal> loadEuTaxRates() {
+    return euTaxRateRepository.findAll().stream()
+        .collect(Collectors.toMap(EuTaxRate::getCode, EuTaxRate::getRate));
+  }
+
   private OrderReconResponse reconcileOrder(
-      String orderId, List<SaleReportRecord> lines, PriceCtx ctx) {
+      String orderId, List<SaleReportRecord> lines, PriceCtx ctx, Map<String, BigDecimal> euTaxRates) {
     SaleReportRecord head = lines.get(0);
     int tier = resolveTier(head.getSellerId(), head.getPaymentDate(), ctx);
     TierCode tierCode = tierCodeOf(tier);
 
     BigDecimal base = BigDecimal.ZERO;
     BigDecimal scan = BigDecimal.ZERO;
+    BigDecimal tax = BigDecimal.ZERO;
     BigDecimal sellerPaid = BigDecimal.ZERO;
     boolean missing = false;
     List<LineReconResponse> lineResults = new ArrayList<>(lines.size());
+
+    // Thuế suất EU theo nước của order (cùng nước cho mọi dòng). null = non-EU / không có thuế suất
+    // (vd US — report hiện chưa phát sinh thuế) → tax 0.
+    BigDecimal taxRate = euRate(head.getCountry(), euTaxRates);
 
     // Ship tính theo TỪNG DÒNG (mỗi shipping group: 1 dòng "first" = first+adding*(qty-1), còn lại
     // adding*qty) → hiển thị per-line như bảng tính kế toán; tổng = order ship.
@@ -469,13 +524,25 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       ProductVariant variant = ctx.variantOf(r.getSku(), r.getFfSku());
       LineCalc c = computeLine(r, variant, tierCode, ctx);
       BigDecimal scanFee = lineScan.getOrDefault(r, BigDecimal.ZERO);
+      BigDecimal shipLine = lineShip.getOrDefault(r, BigDecimal.ZERO);
+      // Tax PER-LINE = rate × (base dòng + ship dòng), làm tròn như report (TAX report là theo dòng).
+      BigDecimal taxLine = BigDecimal.ZERO;
       if (!c.priced) {
         missing = true;
       } else {
         base = base.add(c.baseLine);
         scan = scan.add(scanFee);
+        // RULE (tạm): CHỈ tính tax cho dòng mà report CÓ giá tax (systemTax > 0) — tránh tự thêm tax
+        // vào đơn report vốn không có (vd đơn EU TAX=0 → trước đây bị tính dư thành lệch). Chờ xác
+        // nhận kế toán điều kiện đầy đủ (theo country/PLF...) rồi mở rộng.
+        boolean hasReportTax = r.getSystemTax() != null && r.getSystemTax().signum() != 0;
+        taxLine =
+            (taxRate == null || !hasReportTax)
+                ? BigDecimal.ZERO
+                : scale2(taxRate.multiply(c.baseLine.add(shipLine)));
+        tax = tax.add(taxLine);
       }
-      lineResults.add(c.toResponse(r, lineShip.getOrDefault(r, BigDecimal.ZERO), scanFee));
+      lineResults.add(c.toResponse(r, shipLine, scanFee, taxLine));
     }
 
     BigDecimal ship =
@@ -483,20 +550,31 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
             ? BigDecimal.ZERO
             : lineShip.values().stream().reduce(BigDecimal.ZERO, BigDecimal::add);
 
+    // Đơn có state(report)=not processed & buyer_paid toàn đơn = 0: KHÔNG đối soát base/ship — chỉ so
+    // seller_paid tổng đơn với amount payment_history (xác định từ REPORT lúc ghi snapshot). note chỉ
+    // là nhãn mặc định cho người xem (sửa tay được), KHÔNG dùng làm cờ logic.
+    BigDecimal buyerPaidOrder =
+        lines.stream().map(r -> nz(r.getBuyerPaid())).reduce(BigDecimal.ZERO, BigDecimal::add);
+    boolean sellerPaidOnly = isNotProcessed(head.getStatus()) && buyerPaidOrder.signum() == 0;
+    String note = sellerPaidOnly ? NOT_PROCESSED_NOTE : null;
+
     String status;
     BigDecimal selfTotal;
     BigDecimal diff;
     BigDecimal buyerPaidSelf;
+    BigDecimal taxSelf;
     if (missing) {
       status = "MISSING_PRICE";
       selfTotal = null;
       diff = null;
       buyerPaidSelf = null;
+      taxSelf = null;
     } else {
-      // Tổng đối soát doanh thu = base + ship (+ tax sau này) — KHÔNG gồm scan label: thực tế seller
-      // KHÔNG bị thu phí scan (đối chiếu chỉ so với seller_paid = buyer_cost + ship + tax). scan vẫn
-      // được tính ở scanSelf để hiển thị + cấu thành "buyer paid" (FE = selfTotal + scan).
-      selfTotal = scale2(base.add(ship));
+      // Tổng đối soát doanh thu = base + ship + tax — KHÔNG gồm scan label: thực tế seller KHÔNG bị
+      // thu phí scan (đối chiếu chỉ so với seller_paid = buyer_cost + ship + tax). scan vẫn được tính
+      // ở scanSelf để hiển thị + cấu thành "buyer paid" (FE = selfTotal + scan). tax = tổng tax dòng.
+      taxSelf = scale2(tax);
+      selfTotal = scale2(base.add(ship).add(tax));
       buyerPaidSelf = scale2(selfTotal.add(scale2(scan)));
       diff = scale2(selfTotal.subtract(scale2(sellerPaid)));
       status = diff.abs().compareTo(TOLERANCE) <= 0 ? "MATCHED" : "MISMATCH";
@@ -512,11 +590,27 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         missing ? null : scale2(base),
         missing ? null : scale2(ship),
         missing ? null : scale2(scan),
+        taxSelf,
         buyerPaidSelf,
         null,
         diff,
         status,
+        note,
+        sellerPaidOnly,
         lineResults);
+  }
+
+  // ----- Tax tự tính (EU/IOSS) -----
+
+  /**
+   * Thuế suất EU/IOSS theo nước của order: chuẩn hoá country → ISO-2 ({@link CountryCodeResolver})
+   * rồi tra {@code euTaxRates}. null nếu non-EU / chưa có thuế suất (vd US — report hiện chưa phát
+   * sinh thuế) → caller tính tax 0. Tax dòng = {@code rate × (base + ship)} (IOSS Drop, khớp report
+   * dropship→EU), làm tròn HALF_UP 2 chữ số như report.
+   */
+  private BigDecimal euRate(String country, Map<String, BigDecimal> euTaxRates) {
+    String iso2 = countryCodeResolver.toIso2(country);
+    return iso2 == null ? null : euTaxRates.get(iso2);
   }
 
   // ----- Tính 1 line (base + print + priority + scan) -----
@@ -896,6 +990,15 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     return total;
   }
 
+  /** State đơn (report) = "not processed" (chuẩn hoá hoa/thường + khoảng trắng thừa). */
+  // Cột state(report) "not processed" — dữ liệu thực tế VIẾT SAI ("not proccesed"); chấp nhận cả các
+  // biến thể lặp 'c'/'s' (regex proc+es+ed) để không phụ thuộc vào lỗi chính tả của file.
+  private static final Pattern NOT_PROCESSED = Pattern.compile("not\\s+proc+es+ed", Pattern.CASE_INSENSITIVE);
+
+  private static boolean isNotProcessed(String status) {
+    return status != null && NOT_PROCESSED.matcher(status.trim().replaceAll("\\s+", " ")).matches();
+  }
+
   private static boolean hasAddon(String addonsJson, String key) {
     return addonsJson != null && addonsJson.replaceAll("\\s", "").contains("\"" + key + "\":true");
   }
@@ -1020,10 +1123,12 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       return new LineCalc(false, null, null, null, null, null, note);
     }
 
-    LineReconResponse toResponse(SaleReportRecord r, BigDecimal shipSelf, BigDecimal scanSelf) {
+    LineReconResponse toResponse(
+        SaleReportRecord r, BigDecimal shipSelf, BigDecimal scanSelf, BigDecimal taxSelf) {
       // scanSelf = scan đã dedup theo product (truyền từ ngoài), KHÔNG dùng field scanFee per-line.
-      // lineTotal = base + ship (KHÔNG gồm scan) để khớp seller_paid; "buyer paid" (FE) = lineTotal + scan.
-      BigDecimal lineTotal = priced ? nz(baseLine).add(nz(shipSelf)) : null;
+      // lineTotal = base + ship + tax (KHÔNG gồm scan) để khớp seller_paid (= buyer_cost + ship +
+      // tax); "buyer paid" (FE) = lineTotal + scan.
+      BigDecimal lineTotal = priced ? nz(baseLine).add(nz(shipSelf)).add(nz(taxSelf)) : null;
       return new LineReconResponse(
           r.getOrderId(),
           r.getPackageId(),
@@ -1037,6 +1142,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
           priced ? scanSelf : null,
           priced ? shipSelf : null,
           baseLine,
+          priced ? taxSelf : null,
           lineTotal,
           priced,
           note);

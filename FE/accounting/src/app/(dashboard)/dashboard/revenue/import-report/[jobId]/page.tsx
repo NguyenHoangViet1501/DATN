@@ -46,6 +46,18 @@ export default function ImportRecordsPage() {
     setPage(0);
   };
 
+  // Neo đầu trang: vùng cuộn là <main> của layout (overflow-y-auto), KHÔNG phải window — nên cuộn
+  // theo phần tử này để hoạt động đúng dù ancestor nào là vùng cuộn.
+  const topRef = useRef<HTMLDivElement>(null);
+  // Bảng có vùng cuộn dọc RIÊNG (max-h-[70vh] overflow-auto) — phải reset scrollTop của chính nó.
+  const tableScrollRef = useRef<HTMLDivElement>(null);
+  // Đổi trang (Trước/Sau): cuộn cả trang LẪN bảng về đầu để không giữ vị trí scroll cũ ở cuối.
+  const handlePageChange = (next: number) => {
+    setPage(next);
+    topRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    tableScrollRef.current?.scrollTo({ top: 0 });
+  };
+
   const exportMutation = useExportReconciliationResults(jobId);
   const handleExport = (mismatchOnly: boolean) => {
     exportMutation.mutate(partner ? { mismatchOnly, partner } : { mismatchOnly });
@@ -87,7 +99,7 @@ export default function ImportRecordsPage() {
   const totalPages = data?.totalPages ?? 0;
 
   return (
-    <div className="flex flex-col gap-4">
+    <div ref={topRef} className="flex flex-col gap-4">
       <div className="flex items-start justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-brand-navy">Dữ liệu Sale report đã import</h1>
@@ -221,6 +233,7 @@ export default function ImportRecordsPage() {
             orders={data.items}
             reconByLine={reconByLine}
             reconByOrder={reconByOrder}
+            scrollRef={tableScrollRef}
           />
 
           <div className="flex items-center justify-between text-sm text-zinc-600">
@@ -228,10 +241,13 @@ export default function ImportRecordsPage() {
               Trang {page + 1} / {Math.max(totalPages, 1)} · {data.totalElements} order
             </span>
             <div className="flex gap-2">
-              <PageButton onClick={() => setPage(page - 1)} disabled={page <= 0}>
+              <PageButton onClick={() => handlePageChange(page - 1)} disabled={page <= 0}>
                 ← Trước
               </PageButton>
-              <PageButton onClick={() => setPage(page + 1)} disabled={page + 1 >= totalPages}>
+              <PageButton
+                onClick={() => handlePageChange(page + 1)}
+                disabled={page + 1 >= totalPages}
+              >
                 Sau →
               </PageButton>
             </div>

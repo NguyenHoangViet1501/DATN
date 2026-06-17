@@ -70,6 +70,10 @@ public class OrderReconciliationResult {
   @Column(name = "scan_self", precision = 12, scale = 2)
   private BigDecimal scanSelf;
 
+  /** Thuế tự tính (EU/IOSS = rate × (base + ship)); đã cộng vào {@code selfTotal}. NULL khi MISSING_PRICE. */
+  @Column(name = "tax_self", precision = 12, scale = 2)
+  private BigDecimal taxSelf;
+
   @Column(name = "buyer_paid_self", precision = 12, scale = 2)
   private BigDecimal buyerPaidSelf;
 
@@ -81,6 +85,19 @@ public class OrderReconciliationResult {
 
   @Column(nullable = false, length = 16)
   private String status;
+
+  /** Ghi chú đối soát (mặc định "state: not processed" cho đơn seller-paid-only; sửa tay được — KHÔNG dùng làm cờ logic). */
+  @Column(length = 255)
+  private String note;
+
+  /**
+   * Cờ "đối soát theo seller_paid": đơn có state(report)=not processed & buyer_paid=0 → chỉ so
+   * seller_paid tổng đơn với amount payment_history, BỎ đối soát base/ship. Tính từ report lúc ghi
+   * snapshot (KHÔNG suy từ note).
+   */
+  @Builder.Default
+  @Column(name = "seller_paid_only", nullable = false)
+  private boolean sellerPaidOnly = false;
 
   @CreationTimestamp
   @Column(updatable = false)

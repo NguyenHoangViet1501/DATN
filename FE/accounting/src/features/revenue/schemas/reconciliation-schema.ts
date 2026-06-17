@@ -15,6 +15,7 @@ export const lineReconSchema = z
     scan_fee: z.number().nullish(),
     ship_self: z.number().nullish(),
     base_line: z.number().nullish(),
+    tax_self: z.number().nullish(),
     line_total: z.number().nullish(),
     priced: z.boolean(),
     note: z.string().nullish(),
@@ -32,6 +33,7 @@ export const lineReconSchema = z
     scanFee: l.scan_fee ?? null,
     shipSelf: l.ship_self ?? null,
     baseLine: l.base_line ?? null,
+    taxSelf: l.tax_self ?? null,
     lineTotal: l.line_total ?? null,
     priced: l.priced,
     note: l.note ?? null,
@@ -61,6 +63,8 @@ export const orderReconSchema = z
     buyer_paid_actual: z.number().nullish(),
     diff: z.number().nullish(),
     status: z.string(),
+    note: z.string().nullish(),
+    seller_paid_only: z.boolean().default(false),
     lines: z.array(lineReconSchema).default([]),
   })
   .transform((o) => ({
@@ -78,6 +82,8 @@ export const orderReconSchema = z
     buyerPaidActual: o.buyer_paid_actual ?? null,
     diff: o.diff ?? null,
     status: o.status as ReconStatus,
+    note: o.note ?? null,
+    sellerPaidOnly: o.seller_paid_only,
     lines: o.lines,
   }));
 export type OrderRecon = z.infer<typeof orderReconSchema>;

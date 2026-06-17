@@ -29,28 +29,25 @@ public class SaleReportImportWorker {
   @EventListener
   public void onSubmitted(SaleReportImportSubmittedEvent event) {
     jobService.markRunning(event.jobId());
+    SaleReportImportSummary summary;
     try {
-      SaleReportImportSummary summary =
-          importService.importSaleReport(event.content(), event.sourceFile(), event.jobId());
-      jobService.markSucceeded(event.jobId(), summary);
+      summary = importService.importSaleReport(event.content(), event.sourceFile(), event.jobId());
     } catch (RuntimeException e) {
       log.error("Import Sale report thất bại cho job {}", event.jobId(), e);
       jobService.markFailed(event.jobId(), e.getMessage());
       return;
     }
+    // Đối soát + apply payment_history XONG mới markSucceeded → nút "Xem" trên FE chỉ bật khi dữ liệu
+    // ĐỦ (snapshot đã có buyer_paid_actual), tránh hiện trạng thái dở dang "Chưa TT" rồi vài giây sau
+    // mới fill. Lỗi đối soát KHÔNG làm hỏng import (đã OK) → chỉ log, có thể tính lại sau.
     try {
       reconciliationService.reconcileAndPersist(event.jobId());
+      if (event.paymentContent() != null) {
+        reconciliationService.applyPaymentHistory(event.jobId(), event.paymentContent());
+      }
     } catch (RuntimeException e) {
-      log.error("Tính & ghi snapshot đối soát thất bại cho job {} (import vẫn OK)", event.jobId(), e);
-      return;
+      log.error("Đối soát/apply payment_history thất bại cho job {} (import vẫn OK)", event.jobId(), e);
     }
-    if (event.paymentContent() == null) {
-      return;
-    }
-    try {
-      reconciliationService.applyPaymentHistory(event.jobId(), event.paymentContent());
-    } catch (RuntimeException e) {
-      log.error("Apply payment_history thất bại cho job {} (snapshot đối soát vẫn OK)", event.jobId(), e);
-    }
+    jobService.markSucceeded(event.jobId(), summary);
   }
 }

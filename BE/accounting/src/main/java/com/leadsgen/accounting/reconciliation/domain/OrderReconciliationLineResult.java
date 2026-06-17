@@ -62,6 +62,10 @@ public class OrderReconciliationLineResult {
   @Column(name = "scan_self", precision = 12, scale = 2)
   private BigDecimal scanSelf;
 
+  /** Thuế tự tính dòng (EU/IOSS = rate × (base + ship) per-line). Đã gồm trong {@code lineTotal}. */
+  @Column(name = "tax_self", precision = 12, scale = 2)
+  private BigDecimal taxSelf;
+
   @Column(name = "line_total", precision = 12, scale = 2)
   private BigDecimal lineTotal;
 

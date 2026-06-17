@@ -16,6 +16,7 @@ public record LineReconResponse(
     BigDecimal scanFee,
     BigDecimal shipSelf,
     BigDecimal baseLine,
+    BigDecimal taxSelf,
     BigDecimal lineTotal,
     boolean priced,
     String note) {}

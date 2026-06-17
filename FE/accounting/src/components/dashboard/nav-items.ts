@@ -40,6 +40,13 @@ export const NAV_ITEMS: readonly NavItem[] = [
       { label: "Đối soát nhanh", href: "/dashboard/revenue/reconcile" },
     ],
   },
+  {
+    label: "Quản lý tax",
+    children: [
+      { label: "Thuế EU (IOSS)", href: "/dashboard/tax/eu" },
+      { label: "Thuế US", href: "/dashboard/tax/us" },
+    ],
+  },
   { label: "Đối soát giá vốn", href: "/dashboard/cost" },
   { label: "Đối soát giá ship (Gori)", href: "/dashboard/shipping" },
 ];

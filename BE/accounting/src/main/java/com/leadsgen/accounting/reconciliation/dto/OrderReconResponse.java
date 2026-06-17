@@ -19,8 +19,11 @@ public record OrderReconResponse(
     BigDecimal baseSelf,
     BigDecimal shipSelf,
     BigDecimal scanSelf,
+    BigDecimal taxSelf,
     BigDecimal buyerPaidSelf,
     BigDecimal buyerPaidActual,
     BigDecimal diff,
     String status,
+    String note,
+    boolean sellerPaidOnly,
     List<LineReconResponse> lines) {}
