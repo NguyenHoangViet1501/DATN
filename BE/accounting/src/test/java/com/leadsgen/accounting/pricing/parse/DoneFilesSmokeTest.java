@@ -26,7 +26,7 @@ class DoneFilesSmokeTest {
           new PriceSheetParser(),
           new SnowdonPriceParser(),
           new RockyPriceParser(),
-          new PuraPriceParser(), new NevisPriceParser(), new HattaPriceParser(), new EmoryPriceParser());
+          new PuraPriceParser(), new NevisPriceParser(), new HattaPriceParser(), new EmoryPriceParser(), new MoraineSubDimensionPriceParser());
 
   private void assertHealthy(String name, boolean expectDesignFee) throws Exception {
     assumeTrue(Files.exists(DONE.resolve(name)), "thiếu data: " + name);

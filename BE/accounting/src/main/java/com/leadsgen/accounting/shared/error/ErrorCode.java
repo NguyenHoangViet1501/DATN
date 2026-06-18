@@ -21,6 +21,10 @@ public enum ErrorCode {
   SALE_REPORT_IMPORT_FAILED(HttpStatus.UNPROCESSABLE_ENTITY, "Import Sale report thất bại"),
   SALE_REPORT_IMPORT_JOB_NOT_FOUND(HttpStatus.NOT_FOUND, "Không tìm thấy job import Sale report"),
 
+  // Update sản phẩm (đồng bộ master từ data server)
+  PRODUCT_UPDATE_FAILED(HttpStatus.UNPROCESSABLE_ENTITY, "Cập nhật sản phẩm thất bại"),
+  PRODUCT_UPDATE_JOB_NOT_FOUND(HttpStatus.NOT_FOUND, "Không tìm thấy job cập nhật sản phẩm"),
+
   // Auth
   EMAIL_ALREADY_EXISTS(HttpStatus.CONFLICT, "Email đã được đăng ký"),
   INVALID_CREDENTIALS(HttpStatus.UNAUTHORIZED, "Email hoặc mật khẩu không đúng"),

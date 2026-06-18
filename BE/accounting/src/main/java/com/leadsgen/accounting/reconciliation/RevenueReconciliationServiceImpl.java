@@ -43,7 +43,6 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -886,15 +885,13 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     // sẽ mất giá base. Lọc ngay khi build map để side/addon/ship + zone nhất quán 1 nguồn (như cũ).
     List<VariantTierPrice> tierRows =
         variantIds.isEmpty() ? List.of() : tierRepository.findByVariantIdIn(variantIds);
-    Set<String> promoVariants =
-        tierRows.stream()
-            .filter(t -> t.getPriceSource() == PriceSource.PROMOTION)
-            .map(VariantTierPrice::getVariantId)
-            .collect(Collectors.toSet());
+    // Nguồn giá HIỆU LỰC mỗi variant: PROMOTION (có KM) > FACTORY (mặc định). MERGED đang BỎ khỏi
+    // đối soát (để rà base thiếu trên factory) — xem effectiveSourceByVariant.
+    Map<String, PriceSource> effectiveSource = effectiveSourceByVariant(tierRows);
     tierRows.forEach(
         t -> {
           boolean keep =
-              keepSource(t.getVariantId(), t.getPriceSource(), promoVariants)
+              keepSource(t.getVariantId(), t.getPriceSource(), effectiveSource)
                   || (t.getTierCode() == TierCode.TIER_6
                       && t.getPriceSource() == PriceSource.FACTORY);
           if (keep) {
@@ -908,7 +905,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
           .forEach(
               s -> {
                 if (SIDE_FEE_TYPE.equalsIgnoreCase(s.getFeeType())
-                    && keepSource(s.getVariantId(), s.getPriceSource(), promoVariants)) {
+                    && keepSource(s.getVariantId(), s.getPriceSource(), effectiveSource)) {
                   side.put(s.getVariantId(), s.getAmount());
                 }
               });
@@ -921,10 +918,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
           .filter(a -> a.getPriceSource() == PriceSource.FACTORY)
           .forEach(a -> putAddon(addon, a));
       addonRows.stream()
-          .filter(
-              a ->
-                  a.getPriceSource() == PriceSource.PROMOTION
-                      && promoVariants.contains(a.getVariantId()))
+          .filter(a -> isEffectiveOverlay(a.getVariantId(), a.getPriceSource(), effectiveSource))
           .forEach(a -> putAddon(addon, a));
       // Ship: FACTORY làm NỀN, PROMOTION ĐÈ theo từng (method|zone). KHÁC side/addon/tier (lọc cứng 1
       // nguồn) vì zone catch-all WW thường CHỈ có ở FACTORY — file KM chỉ định nghĩa US/US_STATE. Nếu
@@ -935,10 +929,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
           .filter(sp -> sp.getPriceSource() == PriceSource.FACTORY)
           .forEach(sp -> putShip(ship, sp));
       shipRows.stream()
-          .filter(
-              sp ->
-                  sp.getPriceSource() == PriceSource.PROMOTION
-                      && promoVariants.contains(sp.getVariantId()))
+          .filter(sp -> isEffectiveOverlay(sp.getVariantId(), sp.getPriceSource(), effectiveSource))
           .forEach(sp -> putShip(ship, sp));
     }
 
@@ -950,7 +941,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
             : tierHistoryRepository.findBySellerIdIn(sellerIds).stream()
                 .collect(Collectors.groupingBy(SellerTierHistory::getSellerId));
 
-    return new PriceCtx(variantBySku, tier, side, addon, ship, tierHistory, promoVariants);
+    return new PriceCtx(variantBySku, tier, side, addon, ship, tierHistory, effectiveSource);
   }
 
   // ----- Helpers -----
@@ -970,12 +961,34 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         .put(a.getAddonType(), new BigDecimal[] {a.getFirstAmount(), a.getAddingAmount()});
   }
 
-  /** Giữ dòng giá nếu khớp nguồn hiệu lực của variant: PROMOTION nếu variant có KM, ngược lại FACTORY. */
+  /** Giữ dòng giá nếu khớp nguồn hiệu lực của variant (MERGED/PROMOTION/FACTORY — mặc định FACTORY). */
   private static boolean keepSource(
-      String variantId, PriceSource rowSource, Set<String> promoVariants) {
-    PriceSource effective =
-        promoVariants.contains(variantId) ? PriceSource.PROMOTION : PriceSource.FACTORY;
-    return rowSource == effective;
+      String variantId, PriceSource rowSource, Map<String, PriceSource> effectiveSource) {
+    return rowSource == effectiveSource.getOrDefault(variantId, PriceSource.FACTORY);
+  }
+
+  /**
+   * Nguồn giá hiệu lực mỗi variant (theo dòng tier). Hiện <b>BỎ MERGED khỏi đối soát</b> để rà soát
+   * base thiếu trên FACTORY: chỉ PROMOTION (variant có KM) đè FACTORY; MERGED KHÔNG được chọn →
+   * variant chỉ có MERGED rơi về FACTORY (mặc định), thiếu factory → MISSING_PRICE (lộ ra để check).
+   * Muốn dùng lại MERGED: thêm nhánh gán MERGED ở đây (vd khi variant chỉ có MERGED, hoặc ưu tiên cao
+   * nhất).
+   */
+  private static Map<String, PriceSource> effectiveSourceByVariant(List<VariantTierPrice> tierRows) {
+    Map<String, PriceSource> out = new HashMap<>();
+    for (VariantTierPrice t : tierRows) {
+      if (t.getPriceSource() == PriceSource.PROMOTION) {
+        out.putIfAbsent(t.getVariantId(), PriceSource.PROMOTION);
+      }
+    }
+    return out;
+  }
+
+  /** Dòng giá thuộc nguồn hiệu lực của variant VÀ khác FACTORY (FACTORY đã làm nền) → dùng để đè. */
+  private static boolean isEffectiveOverlay(
+      String variantId, PriceSource rowSource, Map<String, PriceSource> effectiveSource) {
+    PriceSource eff = effectiveSource.get(variantId);
+    return eff != null && rowSource == eff;
   }
 
   private static int sideTotal(String sideJson) {
@@ -1039,7 +1052,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     private final Map<String, Map<AddonType, BigDecimal[]>> addon;
     private final Map<String, Map<String, BigDecimal[]>> shipping;
     private final Map<String, List<SellerTierHistory>> tierHistory;
-    private final Set<String> promoVariants;
+    private final Map<String, PriceSource> effectiveSource;
     private final Map<String, String> zoneCache = new HashMap<>();
 
     PriceCtx(
@@ -1049,19 +1062,19 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         Map<String, Map<AddonType, BigDecimal[]>> addon,
         Map<String, Map<String, BigDecimal[]>> shipping,
         Map<String, List<SellerTierHistory>> tierHistory,
-        Set<String> promoVariants) {
+        Map<String, PriceSource> effectiveSource) {
       this.variantBySku = variantBySku;
       this.tier = tier;
       this.side = side;
       this.addon = addon;
       this.shipping = shipping;
       this.tierHistory = tierHistory;
-      this.promoVariants = promoVariants;
+      this.effectiveSource = effectiveSource;
     }
 
-    /** Nguồn giá hiệu lực của variant (để resolve zone đúng bộ): PROMOTION nếu có KM, else FACTORY. */
+    /** Nguồn giá hiệu lực của variant (để resolve zone đúng bộ): MERGED/PROMOTION, mặc định FACTORY. */
     PriceSource sourceOf(String variantId) {
-      return promoVariants.contains(variantId) ? PriceSource.PROMOTION : PriceSource.FACTORY;
+      return effectiveSource.getOrDefault(variantId, PriceSource.FACTORY);
     }
 
     /**

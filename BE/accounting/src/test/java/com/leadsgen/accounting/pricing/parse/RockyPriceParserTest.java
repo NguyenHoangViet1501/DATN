@@ -57,7 +57,7 @@ class RockyPriceParserTest {
             new PriceSheetParser(),
             new SnowdonPriceParser(),
             new RockyPriceParser(Clock.fixed(Instant.parse("2026-06-12T00:00:00Z"), ZoneOffset.UTC)),
-            new PuraPriceParser(), new NevisPriceParser(), new HattaPriceParser(), new EmoryPriceParser());
+            new PuraPriceParser(), new NevisPriceParser(), new HattaPriceParser(), new EmoryPriceParser(), new MoraineSubDimensionPriceParser());
     String head =
         String.join(
             "\n",

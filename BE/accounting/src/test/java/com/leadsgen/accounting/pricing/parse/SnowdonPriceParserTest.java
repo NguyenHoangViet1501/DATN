@@ -46,7 +46,8 @@ class SnowdonPriceParserTest {
             new PriceSheetParser(),
             new SnowdonPriceParser(),
             new RockyPriceParser(),
-            new PuraPriceParser(), new NevisPriceParser(), new HattaPriceParser(), new EmoryPriceParser());
+            new PuraPriceParser(), new NevisPriceParser(), new HattaPriceParser(), new EmoryPriceParser(),
+            new MoraineSubDimensionPriceParser());
 
     // Location=Snowdon → SnowdonPriceParser: chỉ lấy khối USD (tier 6.10), có DESIGN_FEE.
     String snowdonCsv =

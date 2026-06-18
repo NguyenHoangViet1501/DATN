@@ -166,7 +166,12 @@ public class PriceSheetParser {
         return ColumnDef.addon(i, AddonType.ORDER_WITH_LABEL, isAdding(c));
       }
       if ("Second side price".equalsIgnoreCase(sc)) {
-        return ColumnDef.sideFee(i, normalizeFeeType(c));
+        // Cột "Second side price" 1 cột KHÔNG có tên cột con (vd Barnett: base chỉ in 2 mặt) →
+        // mặc định FRONT_BACK (phí in mặt thứ 2 chung). Tránh feeType rỗng làm FE mất tên cột và
+        // đối soát (dùng FRONT_BACK) không cộng được mặt 2. File có tên con (Front/Back, Sleeve,
+        // Neck Label...) giữ nguyên tên đó.
+        String feeType = normalizeFeeType(c);
+        return ColumnDef.sideFee(i, feeType.isEmpty() ? "FRONT_BACK" : feeType);
       }
       if ("ProActive Tracking".equalsIgnoreCase(sc)) {
         return ColumnDef.addon(i, AddonType.PROACTIVE_TRACKING, false);

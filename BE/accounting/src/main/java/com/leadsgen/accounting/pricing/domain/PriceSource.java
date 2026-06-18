@@ -6,5 +6,6 @@ package com.leadsgen.accounting.pricing.domain;
  */
 public enum PriceSource {
   FACTORY,
-  PROMOTION
+  PROMOTION,
+  MERGED
 }

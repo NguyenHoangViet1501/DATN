@@ -32,6 +32,7 @@ public class PriceSheetParserRouter {
   private final NevisPriceParser nevisParser;
   private final HattaPriceParser hattaParser;
   private final EmoryPriceParser emoryParser;
+  private final MoraineSubDimensionPriceParser moraineParser;
 
   public PriceSheetParserRouter(
       PriceSheetParser standardParser,
@@ -40,7 +41,8 @@ public class PriceSheetParserRouter {
       PuraPriceParser puraParser,
       NevisPriceParser nevisParser,
       HattaPriceParser hattaParser,
-      EmoryPriceParser emoryParser) {
+      EmoryPriceParser emoryParser,
+      MoraineSubDimensionPriceParser moraineParser) {
     this.standardParser = standardParser;
     this.snowdonParser = snowdonParser;
     this.rockyParser = rockyParser;
@@ -48,6 +50,7 @@ public class PriceSheetParserRouter {
     this.nevisParser = nevisParser;
     this.hattaParser = hattaParser;
     this.emoryParser = emoryParser;
+    this.moraineParser = moraineParser;
   }
 
   /** Đọc file, chọn parser theo tag, trả {@link ParsedPriceSheet} chuẩn (downstream không đổi). */
@@ -80,6 +83,11 @@ public class PriceSheetParserRouter {
       case "emory" -> {
         log.info("Import: tag '{}' → EmoryPriceParser", tag);
         yield emoryParser.parseSheet(new StringReader(content));
+      }
+      // File 2 khối tiền tệ GBP + USD → parser riêng, CHỈ lấy khối USD (giống Snowdon).
+      case "moraine" -> {
+        log.info("Import: tag '{}' → MoraineSubDimensionPriceParser", tag);
+        yield moraineParser.parseSheet(new StringReader(content));
       }
       default -> standardParser.parseSheet(new StringReader(content));
     };

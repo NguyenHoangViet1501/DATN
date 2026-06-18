@@ -56,7 +56,7 @@ class PuraPriceParserTest {
             new PriceSheetParser(),
             new SnowdonPriceParser(),
             new RockyPriceParser(),
-            new PuraPriceParser(), new NevisPriceParser(), new HattaPriceParser(), new EmoryPriceParser());
+            new PuraPriceParser(), new NevisPriceParser(), new HattaPriceParser(), new EmoryPriceParser(), new MoraineSubDimensionPriceParser());
     String csv =
         String.join(
             "\n",

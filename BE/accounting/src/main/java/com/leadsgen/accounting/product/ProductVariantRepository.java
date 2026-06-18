@@ -18,6 +18,14 @@ public interface ProductVariantRepository extends JpaRepository<ProductVariant, 
   Optional<ProductVariant> findBySkuAndLocationId(String sku, String locationId);
 
   /**
+   * Định danh LOGIC 1 variant (shortcode + size + màu + location) — sku là thuộc tính có thể đổi nên
+   * KHÔNG dùng làm khóa. Dùng cho "Update sản phẩm": tìm đúng variant (kể cả bản do import giá tự tạo
+   * với sku đoán) để sửa sku chuẩn. Có thể trả >1 nếu dữ liệu từng bị tạo trùng → gom về 1.
+   */
+  List<ProductVariant> findByProductShortcodeAndSizeNameAndColorNameAndLocationId(
+      String shortcode, String sizeName, String colorName, String locationId);
+
+  /**
    * Khớp màu cụ thể (shortcode + size + color). shortcode loose/không unique → có thể nhiều row.
    */
   List<ProductVariant> findByProductShortcodeAndSizeNameAndColorName(

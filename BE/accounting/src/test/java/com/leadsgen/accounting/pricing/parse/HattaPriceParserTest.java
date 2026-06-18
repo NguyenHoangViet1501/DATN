@@ -44,7 +44,7 @@ class HattaPriceParserTest {
             new RockyPriceParser(),
             new PuraPriceParser(),
             new NevisPriceParser(),
-            new HattaPriceParser(), new EmoryPriceParser());
+            new HattaPriceParser(), new EmoryPriceParser(), new MoraineSubDimensionPriceParser());
     String csv =
         String.join(
             "\n",

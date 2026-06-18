@@ -50,7 +50,7 @@ class NevisPriceParserTest {
             new SnowdonPriceParser(),
             new RockyPriceParser(),
             new PuraPriceParser(),
-            new NevisPriceParser(Clock.fixed(Instant.parse("2026-06-12T00:00:00Z"), ZoneOffset.UTC)), new HattaPriceParser(), new EmoryPriceParser());
+            new NevisPriceParser(Clock.fixed(Instant.parse("2026-06-12T00:00:00Z"), ZoneOffset.UTC)), new HattaPriceParser(), new EmoryPriceParser(), new MoraineSubDimensionPriceParser());
     String csv =
         String.join(
             "\n",

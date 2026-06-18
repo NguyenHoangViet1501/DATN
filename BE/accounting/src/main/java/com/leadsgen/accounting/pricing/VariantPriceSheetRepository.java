@@ -10,9 +10,16 @@ import org.springframework.transaction.annotation.Transactional;
 
 public interface VariantPriceSheetRepository extends JpaRepository<VariantPriceSheet, Long> {
 
+  /** Variant có giá (header 1-1) chưa? Dùng để chọn variant giữ lại khi gộp bản trùng logic. */
+  boolean existsByVariantId(String variantId);
+
   /** Upsert import: header theo (variant, nguồn giá). */
   Optional<VariantPriceSheet> findByVariantIdAndPriceSource(
       String variantId, PriceSource priceSource);
+
+  /** Batch header theo nguồn cho 1 tập variant — đọc date_version sẵn có (dedup theo ngày khi import). */
+  List<VariantPriceSheet> findByVariantIdInAndPriceSource(
+      java.util.Collection<String> variantIds, PriceSource priceSource);
 
   /** Shortcode (distinct) có giá theo nguồn — lọc product cho tab KM. */
   @Query("select distinct s.productShortcode from VariantPriceSheet s where s.priceSource = :source")

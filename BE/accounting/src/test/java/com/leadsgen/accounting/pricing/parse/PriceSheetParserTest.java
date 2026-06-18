@@ -184,6 +184,25 @@ class PriceSheetParserTest {
         .containsKeys("FRONT_BACK", "SURCHARGE_FRONT_OVERSIZE", "YOKE", "HOOD");
   }
 
+  @Test
+  void secondSidePriceMộtCộtKhôngTênCon_mặcĐịnhFrontBack() {
+    // Barnett (và 1 số xưởng chung): "Second side price" chỉ 1 cột, KHÔNG có tên cột con (base chỉ
+    // in 2 mặt). Phải lưu FRONT_BACK (không để rỗng) → FE hiện đúng tên + đối soát cộng được mặt 2.
+    String csv =
+        String.join(
+            "\n",
+            ",,,,,,Standard Price,Second side price",
+            ",,,,,,Standard Price,Second side price",
+            "Category,Product,Size name,Color,Shortcode,Location,Starter,",
+            ",,,,,,,",
+            "Cat,Prod,S,All color,USTEST,Barnett,5.25,3.5");
+    ParsedPriceRow row = parser.parse(new StringReader(csv)).get(0);
+
+    assertThat(row.sideFees()).containsKey("FRONT_BACK");
+    assertThat(row.sideFees().get("FRONT_BACK")).isEqualByComparingTo("3.5");
+    assertThat(row.sideFees()).doesNotContainKey("");
+  }
+
   private static AddonValue addon(ParsedPriceRow r, AddonType type) {
     return r.addons().stream().filter(a -> a.type() == type).findFirst().orElseThrow();
   }

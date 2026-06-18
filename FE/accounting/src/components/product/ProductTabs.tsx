@@ -6,9 +6,10 @@ import { usePathname } from "next/navigation";
 const TABS = [
   { href: "/dashboard/products", label: "Danh sách sản phẩm" },
   { href: "/dashboard/products/promotion", label: "Sản phẩm khuyến mãi" },
+  { href: "/dashboard/products/merged", label: "Giá merge" },
 ];
 
-/** Tab con trang quản lý sản phẩm: giá xưởng (FACTORY) vs giá khuyến mãi (PROMOTION). */
+/** Tab con trang quản lý sản phẩm: giá xưởng (FACTORY) / khuyến mãi (PROMOTION) / giá merge (MERGED). */
 export function ProductTabs() {
   const pathname = usePathname();
   return (

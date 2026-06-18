@@ -9,6 +9,9 @@ public interface LocationRepository extends JpaRepository<Location, String> {
   /** Tra location theo tag (vd "Matterhorn") — cột Location trong file giá bán là tag. */
   List<Location> findByTag(String tag);
 
+  /** Tra location theo tag KHÔNG phân biệt hoa/thường (file giá đầy đủ ghi "rocky" ↔ tag "Rocky"). */
+  List<Location> findByTagIgnoreCase(String tag);
+
   /**
    * Location có tag (bỏ tag NULL), sắp theo tag rồi name để gom nhóm hiển thị. Master data bị chặn
    * kích thước (~vài chục dòng) nên trả hết, không phân trang.

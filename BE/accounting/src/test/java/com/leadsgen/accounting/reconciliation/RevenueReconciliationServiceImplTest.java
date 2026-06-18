@@ -556,6 +556,68 @@ class RevenueReconciliationServiceImplTest {
   }
 
   @Test
+  void priority_promotionOverFactoryOverMerged_whenVariantHasAllThree() {
+    // Ưu tiên (tạm) PROMOTION > FACTORY > MERGED: v1 có FACTORY 8.00, PROMOTION 7.50, MERGED 5.00
+    // → KM thắng (base = 7.50), KHÔNG lấy MERGED dù MERGED rẻ hơn.
+    stubPage(List.of("O1"), List.of(line("O1", "S1", "7.50")));
+    ProductVariant v = ProductVariant.builder().id("v1").sku("S1").productShortcode("X").build();
+    when(variantRepository.findBySkuIn(any())).thenReturn(List.of(v));
+    when(tierRepository.findByVariantIdIn(any()))
+        .thenReturn(
+            List.of(
+                VariantTierPrice.builder()
+                    .variantId("v1")
+                    .tierCode(TierCode.STARTER)
+                    .priceSource(PriceSource.FACTORY)
+                    .price(new BigDecimal("8.00"))
+                    .build(),
+                VariantTierPrice.builder()
+                    .variantId("v1")
+                    .tierCode(TierCode.STARTER)
+                    .priceSource(PriceSource.PROMOTION)
+                    .price(new BigDecimal("7.50"))
+                    .build(),
+                VariantTierPrice.builder()
+                    .variantId("v1")
+                    .tierCode(TierCode.STARTER)
+                    .priceSource(PriceSource.MERGED)
+                    .price(new BigDecimal("5.00"))
+                    .build()));
+    when(shippingRepository.findByVariantIdIn(any())).thenReturn(List.of());
+    when(zoneResolver.resolve(any(), anyString(), any(), any())).thenReturn("US");
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.baseSelf()).isEqualByComparingTo("7.50");
+    assertThat(o.status()).isEqualTo("MATCHED");
+  }
+
+  @Test
+  void mergedExcludedFromReconciliation_variantWithOnlyMergedIsMissingPrice() {
+    // MERGED bị BỎ khỏi đối soát: SKU chỉ có giá MERGED (không factory/KM) → KHÔNG có giá tier dùng
+    // được → MISSING_PRICE (lộ ra để rà base thiếu trên factory).
+    stubPage(List.of("O1"), List.of(line("O1", "S1", "5.00")));
+    ProductVariant v = ProductVariant.builder().id("v1").sku("S1").productShortcode("X").build();
+    when(variantRepository.findBySkuIn(any())).thenReturn(List.of(v));
+    when(tierRepository.findByVariantIdIn(any()))
+        .thenReturn(
+            List.of(
+                VariantTierPrice.builder()
+                    .variantId("v1")
+                    .tierCode(TierCode.STARTER)
+                    .priceSource(PriceSource.MERGED)
+                    .price(new BigDecimal("5.00"))
+                    .build()));
+    when(shippingRepository.findByVariantIdIn(any())).thenReturn(List.of());
+    when(zoneResolver.resolve(any(), anyString(), any(), any())).thenReturn("US");
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.status()).isEqualTo("MISSING_PRICE");
+    assertThat(o.baseSelf()).isNull();
+  }
+
+  @Test
   void base_uuTienBurgerSku_khongLayFfSku() {
     // Burger SKU (USPLG, US) và FF SKU (EUG, EU) là 2 variant giá KHÁC nhau → base phải theo BURGER
     // SKU (5.50) như report, KHÔNG lấy FF SKU (7.00).

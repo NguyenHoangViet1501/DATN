@@ -2,6 +2,7 @@
 
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { ImportPriceSheetDialog } from "@/components/product/ImportPriceSheetDialog";
+import { ImportProductUpdateDialog } from "@/components/product/ImportProductUpdateDialog";
 import { ImportTier6Dialog } from "@/components/product/ImportTier6Dialog";
 import { ProductCatalogTable } from "@/components/product/ProductCatalogTable";
 import { ProductTabs } from "@/components/product/ProductTabs";
@@ -22,6 +23,7 @@ export default function ProductsPage() {
   const [tag, setTag] = useState("");
   const [importOpen, setImportOpen] = useState(false);
   const [tier6Open, setTier6Open] = useState(false);
+  const [updateOpen, setUpdateOpen] = useState(false);
 
   // Debounce ô tìm kiếm 300ms → đổi appliedQ + về trang đầu.
   useEffect(() => {
@@ -93,6 +95,13 @@ export default function ProductsPage() {
           >
             + Import bảng giá
           </button>
+          <button
+            type="button"
+            onClick={() => setUpdateOpen(true)}
+            className="rounded-md border border-brand px-3 py-2 text-sm font-medium text-brand hover:bg-brand/10"
+          >
+            + Update sản phẩm
+          </button>
         </div>
       </div>
 
@@ -100,6 +109,7 @@ export default function ProductsPage() {
 
       <ImportPriceSheetDialog open={importOpen} onClose={() => setImportOpen(false)} />
       <ImportTier6Dialog open={tier6Open} onClose={() => setTier6Open(false)} />
+      <ImportProductUpdateDialog open={updateOpen} onClose={() => setUpdateOpen(false)} />
 
       <div className="flex flex-wrap items-center gap-3">
         <input
