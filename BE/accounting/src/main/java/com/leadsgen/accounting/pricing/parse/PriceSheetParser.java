@@ -173,8 +173,9 @@ public class PriceSheetParser {
         String feeType = normalizeFeeType(c);
         return ColumnDef.sideFee(i, feeType.isEmpty() ? "FRONT_BACK" : feeType);
       }
-      if ("ProActive Tracking".equalsIgnoreCase(sc)) {
-        return ColumnDef.addon(i, AddonType.PROACTIVE_TRACKING, false);
+      // ProActive Tracking (Scan label) → startsWith để khớp cả header ngắn lẫn dài.
+      if (sc.toLowerCase(Locale.ROOT).startsWith("proactive tracking")) {
+        return ColumnDef.addon(i, AddonType.PROACTIVE_TRACKING, isAdding(c));
       }
     } else {
       ShippingMethod m = methodOf(sc);

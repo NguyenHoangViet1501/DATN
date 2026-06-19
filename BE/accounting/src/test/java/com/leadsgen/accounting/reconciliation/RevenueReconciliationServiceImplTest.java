@@ -1180,4 +1180,73 @@ class RevenueReconciliationServiceImplTest {
         .contains("27.24")
         .contains("MATCHED");
   }
+
+  @Test
+  void reconcile_duplicateSkuDifferentLocations_matchesCorrectLocationPrice() {
+    // Report record has location "L-GEARMENT", SKU "S1", seller paid 9.99
+    SaleReportRecord rec = line("O1", "S1", "9.99");
+    rec.setLocationId("L-GEARMENT");
+    stubPage(List.of("O1"), List.of(rec));
+
+    // Two variants with the same SKU "S1" but different locations
+    ProductVariant vGearment = ProductVariant.builder()
+        .id("v-gearment")
+        .sku("S1")
+        .productShortcode("X")
+        .locationId("L-GEARMENT")
+        .build();
+    ProductVariant vTaylor = ProductVariant.builder()
+        .id("v-taylor")
+        .sku("S1")
+        .productShortcode("X")
+        .locationId("L-TAYLOR")
+        .build();
+
+    when(variantRepository.findBySkuIn(any())).thenReturn(List.of(vGearment, vTaylor));
+
+    // Gearment has base price 5.00, Taylor has base price 10.00
+    when(tierRepository.findByVariantIdIn(any()))
+        .thenReturn(
+            List.of(
+                VariantTierPrice.builder()
+                    .variantId("v-gearment")
+                    .tierCode(TierCode.STARTER)
+                    .price(new BigDecimal("5.00"))
+                    .build(),
+                VariantTierPrice.builder()
+                    .variantId("v-taylor")
+                    .tierCode(TierCode.STARTER)
+                    .price(new BigDecimal("10.00"))
+                    .build()));
+
+    when(shippingRepository.findByVariantIdIn(any()))
+        .thenReturn(
+            List.of(
+                VariantShippingPrice.builder()
+                    .variantId("v-gearment")
+                    .method(ShippingMethod.STANDARD)
+                    .zone("US")
+                    .firstAmount(new BigDecimal("4.99"))
+                    .addingAmount(new BigDecimal("1.50"))
+                    .build(),
+                VariantShippingPrice.builder()
+                    .variantId("v-taylor")
+                    .method(ShippingMethod.STANDARD)
+                    .zone("US")
+                    .firstAmount(new BigDecimal("4.99"))
+                    .addingAmount(new BigDecimal("1.50"))
+                    .build()));
+
+    when(zoneResolver.resolve(any(), anyString(), any(), any())).thenReturn("US");
+
+    ReconciliationResponse res = service.reconcile(JOB, 0, 20);
+
+    OrderReconResponse o = res.orders().items().get(0);
+    assertThat(o.status()).isEqualTo("MATCHED");
+    assertThat(o.selfTotal()).isEqualByComparingTo("9.99");
+    assertThat(o.baseSelf()).isEqualByComparingTo("5.00"); // matches Gearment, not Taylor
+    assertThat(o.shipSelf()).isEqualByComparingTo("4.99");
+    assertThat(o.sellerPaidSystem()).isEqualByComparingTo("9.99");
+    assertThat(o.diff()).isEqualByComparingTo("0.00");
+  }
 }

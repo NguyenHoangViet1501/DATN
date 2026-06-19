@@ -193,8 +193,8 @@ public class NevisPriceParser {
         Long rank = versionRank(c, today); // ngày ở COL-NAME "Front/Back 27.2.26"
         return rank == null ? ColumnDef.of(i, Kind.IGNORE) : ColumnDef.sideFee(i, normalizeFeeType(c), rank);
       }
-      if ("ProActive Tracking".equalsIgnoreCase(sc)) {
-        return ColumnDef.addon(i, AddonType.PROACTIVE_TRACKING, false);
+      if (sc.toLowerCase(Locale.ROOT).startsWith("proactive tracking")) {
+        return ColumnDef.addon(i, AddonType.PROACTIVE_TRACKING, isAdding(c));
       }
     } else {
       ShippingMethod m = methodOf(sc);

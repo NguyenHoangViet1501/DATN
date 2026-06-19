@@ -192,7 +192,7 @@ public class EmoryPriceParser {
       }
       // ProActive Tracking (Scan label) → startsWith.
       if (sc.toLowerCase(Locale.ROOT).startsWith("proactive tracking")) {
-        return ColumnDef.addon(i, AddonType.PROACTIVE_TRACKING, false);
+        return ColumnDef.addon(i, AddonType.PROACTIVE_TRACKING, isAdding(c));
       }
     } else {
       ShippingMethod m = methodOf(sc);

@@ -558,7 +558,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
 
     for (SaleReportRecord r : lines) {
       sellerPaid = sellerPaid.add(nz(r.getSellerPaid()));
-      ProductVariant variant = ctx.variantOf(r.getSku(), r.getFfSku());
+      ProductVariant variant = ctx.variantOf(r.getSku(), r.getFfSku(), r.getLocationId());
       LineCalc c = computeLine(r, variant, tierCode, ctx);
       BigDecimal scanFee = lineScan.getOrDefault(r, BigDecimal.ZERO);
       BigDecimal shipLine = lineShip.getOrDefault(r, BigDecimal.ZERO);
@@ -721,7 +721,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       // Tra giá ship [first, adding] từng dòng (giữ thứ tự để chọn first ổn định).
       Map<SaleReportRecord, BigDecimal[]> priced = new LinkedHashMap<>();
       for (SaleReportRecord r : shipment) {
-        ProductVariant variant = ctx.variantOf(r.getSku(), r.getFfSku());
+        ProductVariant variant = ctx.variantOf(r.getSku(), r.getFfSku(), r.getLocationId());
         if (variant == null) {
           continue;
         }
@@ -794,7 +794,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     Map<SaleReportRecord, BigDecimal[]> priced = new LinkedHashMap<>();
     Map<String, List<SaleReportRecord>> byShipment = new LinkedHashMap<>();
     for (SaleReportRecord r : lines) {
-      ProductVariant v = ctx.variantOf(r.getSku(), r.getFfSku());
+      ProductVariant v = ctx.variantOf(r.getSku(), r.getFfSku(), r.getLocationId());
       if (v == null) {
         continue;
       }
@@ -849,7 +849,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       if (!hasAddon(r.getAddons(), "SCAN_LABEL")) {
         continue;
       }
-      ProductVariant v = ctx.variantOf(r.getSku(), r.getFfSku());
+      ProductVariant v = ctx.variantOf(r.getSku(), r.getFfSku(), r.getLocationId());
       if (v == null) {
         continue;
       }
@@ -922,7 +922,12 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
             .toList();
     Map<String, ProductVariant> variantBySku = new HashMap<>();
     if (!skus.isEmpty()) {
-      variantRepository.findBySkuIn(skus).forEach(v -> variantBySku.put(v.getSku(), v));
+      variantRepository.findBySkuIn(skus).forEach(
+          v -> {
+            String loc = v.getLocationId() != null ? v.getLocationId() : "";
+            variantBySku.put(v.getSku() + "|" + loc, v);
+            variantBySku.putIfAbsent(v.getSku(), v);
+          });
     }
     List<String> variantIds =
         variantBySku.values().stream().map(ProductVariant::getId).distinct().toList();
@@ -1205,9 +1210,29 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
      * fallback FF_SKU khi burger SKU không có trong catalog. Burger SKU ≠ FF SKU (vd US burger fulfill
      * ở EU) → giá khác nhau; đối soát doanh thu phải theo burger SKU để khớp report (B1 dùng BG SKU).
      */
-    ProductVariant variantOf(String sku, String ffSku) {
-      ProductVariant v = sku == null ? null : variantBySku.get(sku);
-      return v != null ? v : (ffSku == null ? null : variantBySku.get(ffSku));
+    ProductVariant variantOf(String sku, String ffSku, String locationId) {
+      String loc = locationId != null ? locationId : "";
+      if (sku != null) {
+        ProductVariant v = variantBySku.get(sku + "|" + loc);
+        if (v != null) {
+          return v;
+        }
+        v = variantBySku.get(sku);
+        if (v != null) {
+          return v;
+        }
+      }
+      if (ffSku != null) {
+        ProductVariant v = variantBySku.get(ffSku + "|" + loc);
+        if (v != null) {
+          return v;
+        }
+        v = variantBySku.get(ffSku);
+        if (v != null) {
+          return v;
+        }
+      }
+      return null;
     }
 
     BigDecimal tierPrice(String variantId, TierCode tierCode) {

@@ -155,8 +155,8 @@ public class PuraPriceParser {
       if ("Second side price".equalsIgnoreCase(sc)) {
         return ColumnDef.sideFee(i, normalizeFeeType(c));
       }
-      if ("ProActive Tracking".equalsIgnoreCase(sc)) {
-        return ColumnDef.addon(i, AddonType.PROACTIVE_TRACKING, false);
+      if (sc.toLowerCase(Locale.ROOT).startsWith("proactive tracking")) {
+        return ColumnDef.addon(i, AddonType.PROACTIVE_TRACKING, isAdding(c));
       }
       // Design fee (1 cột đơn giá trị) → addon DESIGN_FEE.
       if (sc.toLowerCase(Locale.ROOT).startsWith("design fee")) {

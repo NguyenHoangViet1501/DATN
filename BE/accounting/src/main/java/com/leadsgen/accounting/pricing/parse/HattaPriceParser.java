@@ -189,8 +189,8 @@ public class HattaPriceParser {
       if ("Second side price".equalsIgnoreCase(sc)) {
         return ColumnDef.sideFee(i, normalizeFeeType(c));
       }
-      if ("ProActive Tracking".equalsIgnoreCase(sc)) {
-        return ColumnDef.addon(i, AddonType.PROACTIVE_TRACKING, false);
+      if (sc.toLowerCase(Locale.ROOT).startsWith("proactive tracking")) {
+        return ColumnDef.addon(i, AddonType.PROACTIVE_TRACKING, isAdding(c));
       }
       if (sc.toLowerCase(Locale.ROOT).startsWith("design fee")) {
         return ColumnDef.addon(i, AddonType.DESIGN_FEE, false);

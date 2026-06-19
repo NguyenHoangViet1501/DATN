@@ -191,8 +191,8 @@ public class MoraineSubDimensionPriceParser {
         String feeType = normalizeFeeType(c);
         return ColumnDef.sideFee(i, feeType.isEmpty() ? "FRONT_BACK" : feeType);
       }
-      if ("ProActive Tracking".equalsIgnoreCase(sc)) {
-        return ColumnDef.addon(i, AddonType.PROACTIVE_TRACKING, false);
+      if (sc.toLowerCase(Locale.ROOT).startsWith("proactive tracking")) {
+        return ColumnDef.addon(i, AddonType.PROACTIVE_TRACKING, isAdding(c));
       }
       if (sc.toLowerCase(Locale.ROOT).startsWith("design fee")) {
         return ColumnDef.addon(i, AddonType.DESIGN_FEE, false);
