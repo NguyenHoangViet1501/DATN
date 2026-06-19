@@ -11,11 +11,19 @@ import com.leadsgen.accounting.product.parse.ParsedProductRow;
 import com.leadsgen.accounting.product.parse.ParsedProductSheet;
 import com.leadsgen.accounting.product.parse.ProductUpdateParser;
 import com.leadsgen.accounting.pricing.VariantPriceSheetRepository;
+import com.leadsgen.accounting.pricing.VariantTierPriceRepository;
+import com.leadsgen.accounting.pricing.VariantSideFeeRepository;
+import com.leadsgen.accounting.pricing.VariantAddonFeeRepository;
+import com.leadsgen.accounting.pricing.VariantShippingPriceRepository;
 import jakarta.persistence.EntityManager;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -46,6 +54,10 @@ public class ProductUpdateServiceImpl implements ProductUpdateService {
   private final CategoryRepository categoryRepository;
   private final LocationRepository locationRepository;
   private final VariantPriceSheetRepository priceSheetRepository;
+  private final VariantTierPriceRepository tierPriceRepository;
+  private final VariantSideFeeRepository sideFeeRepository;
+  private final VariantAddonFeeRepository addonFeeRepository;
+  private final VariantShippingPriceRepository shippingPriceRepository;
   private final EntityManager entityManager;
   private final PlatformTransactionManager transactionManager;
 
@@ -58,19 +70,32 @@ public class ProductUpdateServiceImpl implements ProductUpdateService {
 
     Counters counters = new Counters();
     List<String> skipReasons = new ArrayList<>(sheet.skipReasons());
+    Set<String> importedShortcodes = new HashSet<>();
+    Set<String> importedLocationIds = new HashSet<>();
+    for (ParsedProductRow row : rows) {
+      if (row.shortcode() != null) {
+        importedShortcodes.add(row.shortcode());
+      }
+      if (row.locationId() != null) {
+        importedLocationIds.add(row.locationId());
+      }
+    }
+
     long startedAt = System.currentTimeMillis();
     TransactionTemplate tx = new TransactionTemplate(transactionManager);
     for (int from = 0; from < rows.size(); from += CHUNK_SIZE) {
       List<ParsedProductRow> chunk = rows.subList(from, Math.min(from + CHUNK_SIZE, rows.size()));
       tx.executeWithoutResult(status -> processChunk(chunk, counters, skipReasons));
     }
+    tx.executeWithoutResult(status -> cleanupStaleVariants(importedShortcodes, importedLocationIds));
     log.info(
         "Hoàn tất cập nhật sản phẩm: tạo {} variant / {} product / {} category / {} location,"
-            + " update {} SKU, giữ nguyên {}, bỏ qua {} ({} ms)",
+            + " update {} location tag / {} SKU, giữ nguyên {}, bỏ qua {} ({} ms)",
         counters.variantsCreated,
         counters.productsCreated,
         counters.categoriesCreated,
         counters.locationsCreated,
+        counters.locationsUpdated,
         counters.variantsUpdated,
         counters.variantsUnchanged,
         sheet.skipped() + counters.mismatchSkipped,
@@ -84,6 +109,7 @@ public class ProductUpdateServiceImpl implements ProductUpdateService {
         counters.productsCreated,
         counters.categoriesCreated,
         counters.locationsCreated,
+        counters.locationsUpdated,
         sheet.skipped() + counters.mismatchSkipped,
         skipReasons);
   }
@@ -105,6 +131,7 @@ public class ProductUpdateServiceImpl implements ProductUpdateService {
    * có → tạo mới.
    */
   private void upsertRow(ParsedProductRow row, Counters counters, List<String> skipReasons) {
+    syncLocation(row, counters);
     List<ProductVariant> sameKey = findLogicalGroup(row);
     if (!sameKey.isEmpty()) {
       reconcileLogicalGroup(sameKey, row, counters, skipReasons);
@@ -237,7 +264,6 @@ public class ProductUpdateServiceImpl implements ProductUpdateService {
               .formatted(row.rowNumber(), row.sku()));
       return;
     }
-    ensureLocation(row, counters);
     ensureProduct(row, counters);
     variantRepository.save(
         ProductVariant.builder()
@@ -261,20 +287,48 @@ public class ProductUpdateServiceImpl implements ProductUpdateService {
             .isPresent();
   }
 
-  private void ensureLocation(ParsedProductRow row, Counters counters) {
+  /**
+   * Đồng bộ location từ file master: tạo mới nếu chưa có, cập nhật name/info/tag nếu file có giá trị
+   * khác DB. Gọi cho MỌI dòng (không chỉ createBrandNew) để đảm bảo tag luôn đúng khi location chuyển
+   * nhóm (vd whitney → sierra).
+   */
+  private void syncLocation(ParsedProductRow row, Counters counters) {
     String id = row.locationId();
-    if (id == null || locationRepository.existsById(id)) {
+    if (id == null || counters.syncedLocationIds.contains(id)) {
       return;
     }
-    locationRepository.save(
-        Location.builder()
-            .id(id)
-            .name(row.locationName() == null ? id : row.locationName())
-            .info(row.locationInfo())
-            .tag(row.locationTag())
-            .active(true)
-            .build());
-    counters.locationsCreated++;
+    Location existing = locationRepository.findById(id).orElse(null);
+    if (existing == null) {
+      locationRepository.save(
+          Location.builder()
+              .id(id)
+              .name(row.locationName() == null ? id : row.locationName())
+              .info(row.locationInfo())
+              .tag(row.locationTag())
+              .active(true)
+              .build());
+      counters.locationsCreated++;
+      counters.syncedLocationIds.add(id);
+      return;
+    }
+    boolean changed = false;
+    if (row.locationName() != null && !row.locationName().equals(existing.getName())) {
+      existing.setName(row.locationName());
+      changed = true;
+    }
+    if (row.locationInfo() != null && !Objects.equals(row.locationInfo(), existing.getInfo())) {
+      existing.setInfo(row.locationInfo());
+      changed = true;
+    }
+    if (row.locationTag() != null && !Objects.equals(row.locationTag(), existing.getTag())) {
+      existing.setTag(row.locationTag());
+      changed = true;
+    }
+    if (changed) {
+      locationRepository.save(existing);
+      counters.locationsUpdated++;
+    }
+    counters.syncedLocationIds.add(id);
   }
 
   /** Tạo product nếu chưa có shortcode (shortcode là khóa logic của catalog); kèm bù category. */
@@ -321,6 +375,43 @@ public class ProductUpdateServiceImpl implements ProductUpdateService {
     return normalize(stored).equals(normalize(fromFile));
   }
 
+  private void cleanupStaleVariants(Set<String> importedShortcodes, Set<String> importedLocationIds) {
+    if (importedShortcodes.isEmpty() || importedLocationIds.isEmpty()) {
+      return;
+    }
+    List<Location> importedLocations = locationRepository.findAllById(importedLocationIds);
+    Set<String> importedTags = importedLocations.stream()
+        .map(Location::getTag)
+        .filter(Objects::nonNull)
+        .filter(t -> !t.isBlank())
+        .collect(Collectors.toSet());
+    if (importedTags.isEmpty()) {
+      return;
+    }
+    List<String> cleanupLocationIds = locationRepository.findByTagIn(importedTags).stream()
+        .map(Location::getId)
+        .filter(id -> !importedLocationIds.contains(id))
+        .toList();
+    if (cleanupLocationIds.isEmpty()) {
+      return;
+    }
+    List<ProductVariant> toDelete = variantRepository.findByProductShortcodeInAndLocationIdIn(
+        importedShortcodes, cleanupLocationIds);
+    if (toDelete.isEmpty()) {
+      return;
+    }
+    List<String> variantIds = toDelete.stream().map(ProductVariant::getId).toList();
+    priceSheetRepository.deleteByVariantIdIn(variantIds);
+    tierPriceRepository.deleteByVariantIdIn(variantIds);
+    sideFeeRepository.deleteByVariantIdIn(variantIds);
+    addonFeeRepository.deleteByVariantIdIn(variantIds);
+    shippingPriceRepository.deleteByVariantIdIn(variantIds);
+
+    variantRepository.deleteAllInBatch(toDelete);
+    log.info("Cleanup: Đã xoá {} variant cũ cùng tag nhưng khác location mới import của {} shortcodes",
+        toDelete.size(), importedShortcodes.size());
+  }
+
   private static String normalize(String s) {
     return s == null ? "" : s.trim().toLowerCase(Locale.ROOT);
   }
@@ -333,6 +424,9 @@ public class ProductUpdateServiceImpl implements ProductUpdateService {
     private int productsCreated;
     private int categoriesCreated;
     private int locationsCreated;
+    private int locationsUpdated;
     private int mismatchSkipped;
+    /** Location đã đồng bộ trong lần import này — tránh query lặp (file thường ~vài nghìn dòng, chỉ 1-2 location). */
+    private final Set<String> syncedLocationIds = new HashSet<>();
   }
 }

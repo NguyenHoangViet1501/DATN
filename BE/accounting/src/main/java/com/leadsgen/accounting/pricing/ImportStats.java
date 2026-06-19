@@ -1,7 +1,9 @@
 package com.leadsgen.accounting.pricing;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /** Thống kê 1 lần import (mutable nội bộ) — counts + danh sách chi tiết (created/skipped). */
 public class ImportStats {
@@ -14,6 +16,8 @@ public class ImportStats {
   private int productsCreated;
   private int rowsSkipped;
   private final List<ImportDetail> details = new ArrayList<>();
+  /** Shortcode đã ghi nhận "chưa tạo" — dedupe để 1 product chỉ liệt kê 1 lần dù nhiều dòng size. */
+  private final Set<String> pendingShortcodes = new HashSet<>();
 
   public void incRows() {
     rowsTotal++;
@@ -41,6 +45,17 @@ public class ImportStats {
     add(
         ImportDetail.createdVariant(
             shortcode, sizeName, colorName, locationId, sku, variantId, rowNumber, reason));
+  }
+
+  /**
+   * Shortcode mới (chưa có product/variant) → CHỈ ghi nhận để tạo thủ công sau, KHÔNG tạo gì. Dedupe
+   * theo shortcode (nhiều dòng size cùng shortcode chỉ liệt kê 1 lần). Không tính vào productsCreated.
+   */
+  public void addPendingProduct(
+      String shortcode, String productName, String locationId, String reason) {
+    if (pendingShortcodes.add(shortcode)) {
+      add(ImportDetail.notCreatedProduct(shortcode, productName, locationId, reason));
+    }
   }
 
   public void skip(

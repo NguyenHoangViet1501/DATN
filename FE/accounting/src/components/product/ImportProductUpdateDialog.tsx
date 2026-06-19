@@ -113,6 +113,7 @@ export function ImportProductUpdateDialog({ open, onClose }: Props) {
               <Stat label="Product tạo mới" value={job.productsCreated} />
               <Stat label="Category tạo mới" value={job.categoriesCreated} />
               <Stat label="Location tạo mới" value={job.locationsCreated} />
+              <Stat label="Location cập nhật" value={job.locationsUpdated} />
               <Stat label="Dòng bỏ qua" value={job.rowsSkipped} />
             </dl>
             <div className="flex justify-end gap-2">

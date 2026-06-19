@@ -32,8 +32,8 @@ import org.springframework.stereotype.Component;
  *       liệt kê; màu cụ thể = đúng màu).
  *   <li><b>Shortcode đã có nhưng THIẾU size/màu</b> → tạo bù: copy màu + sku từ size đầy đủ nhất
  *       (nhiều màu nhất) của shortcode đó tại location, đổi phần size trong sku.
- *   <li><b>Shortcode CHƯA có gì</b> → tạo product mới + 1 variant (màu cụ thể, hoặc màu trống nếu
- *       "All color") dưới location primary.
+ *   <li><b>Shortcode CHƯA có gì</b> → KHÔNG tạo product/variant (tránh SKU đoán bừa); chỉ ghi nhận
+ *       vào job (shortcode + tên + xưởng) để tạo thủ công sau qua chức năng Update/sửa sản phẩm.
  * </ol>
  *
  * <p>Khớp màu cụ thể: ưu tiên <b>token màu trong SKU</b> ({@code &lt;prefix&gt;-&lt;Color&gt;-&lt;size&gt;}),
@@ -127,15 +127,19 @@ public class VariantResolver {
     if (row.isRestColor()) {
       return restColorVariants(shortcode, size, locationIds, explicitColors);
     }
-    List<ProductVariant> candidates =
-        variantRepository.findByProductShortcodeAndSizeNameAndLocationIdIn(
-            shortcode, size, locationIds);
+    boolean allSize = isAllSize(size);
+    List<ProductVariant> candidates = allSize
+        ? variantRepository.findByProductShortcodeAndLocationIdIn(shortcode, locationIds)
+        : variantRepository.findByProductShortcodeAndSizeNameAndLocationIdIn(shortcode, size, locationIds);
     List<ProductVariant> matched =
         row.isAllColor()
             ? candidates
             : candidates.stream().filter(v -> colorMatches(row.color(), v)).toList();
     if (!matched.isEmpty()) {
       return matched;
+    }
+    if (allSize) {
+      return List.of();
     }
 
     // Chưa có variant cho (shortcode, size[, màu]) — xem shortcode đã tồn tại ở tag chưa.
@@ -144,7 +148,17 @@ public class VariantResolver {
     if (!existing.isEmpty()) {
       return createForMissingSize(row, size, existing, stats);
     }
-    return List.of(createNoData(row, size, primaryLocationId, stats));
+    // Nhánh 3: shortcode CHƯA có product/variant nào → KHÔNG tạo gì (tránh tự sinh product + SKU đoán
+    // bừa). Chỉ ghi nhận vào job (shortcode + tên + xưởng) để tạo thủ công sau qua chức năng Update/sửa
+    // sản phẩm. Dedupe theo shortcode ở ImportStats (nhiều dòng size không tạo nhiều mục).
+    String name =
+        row.product() != null && !row.product().isEmpty() ? row.product() : row.shortcode();
+    stats.addPendingProduct(
+        row.shortcode(),
+        name,
+        primaryLocationId,
+        "shortcode chưa có — cần tạo product/variant thủ công");
+    return List.of();
   }
 
   /** Variant của (shortcode, size) tại location, loại các màu đã được liệt kê tường minh. */
@@ -154,9 +168,10 @@ public class VariantResolver {
       Collection<String> locationIds,
       Map<String, Set<String>> explicitColors) {
     Set<String> excluded = explicitColors.getOrDefault(sizeKey(shortcode, size), Set.of());
-    return variantRepository
-        .findByProductShortcodeAndSizeNameAndLocationIdIn(shortcode, size, locationIds)
-        .stream()
+    List<ProductVariant> baseVariants = isAllSize(size)
+        ? variantRepository.findByProductShortcodeAndLocationIdIn(shortcode, locationIds)
+        : variantRepository.findByProductShortcodeAndSizeNameAndLocationIdIn(shortcode, size, locationIds);
+    return baseVariants.stream()
         .filter(v -> !isExplicit(v, excluded))
         .toList();
   }
@@ -220,27 +235,6 @@ public class VariantResolver {
     String sku = swapSizeInSku(reference.getSku(), refSize, size);
     return persistVariant(
         row.shortcode(), size, color, locationId, sku, row.rowNumber(), reason, stats);
-  }
-
-  // ----- Nhánh 3: shortcode chưa có gì → tạo product + 1 variant -----
-
-  private ProductVariant createNoData(
-      ParsedPriceRow row, String size, String locationId, ImportStats stats) {
-    ensureProduct(row, stats, "shortcode chưa có dữ liệu — tạo product mới");
-    String color = row.isAllColor() ? null : row.color();
-    String reason =
-        row.isAllColor()
-            ? "shortcode chưa có dữ liệu — tạo variant màu trống (All color), cần review"
-            : "shortcode chưa có dữ liệu — tạo variant mới, cần review";
-    return persistVariant(
-        row.shortcode(),
-        size,
-        color,
-        locationId,
-        buildSku(row.shortcode(), color, size),
-        row.rowNumber(),
-        reason,
-        stats);
   }
 
   // ----- Chung -----
@@ -322,12 +316,6 @@ public class VariantResolver {
     return sku.length() > ID_MAX ? sku.substring(0, ID_MAX) : sku;
   }
 
-  static String buildSku(String shortcode, String color, String size) {
-    String colorPart = (color == null || color.isBlank()) ? "ALL" : color.replace(" ", "");
-    String raw = shortcode + "-" + colorPart + "-" + size.replace(" ", "");
-    return raw.length() > ID_MAX ? raw.substring(0, ID_MAX) : raw;
-  }
-
   // ----- Khớp màu (SKU là chính, colorName là phụ) -----
 
   /** Variant khớp màu file nếu trùng token màu trong SKU HOẶC trùng colorName (sau chuẩn hoá). */
@@ -361,6 +349,14 @@ public class VariantResolver {
   /** Chuẩn hoá tên màu để so khớp: lowercase + bỏ mọi ký tự không phải [a-z0-9]. */
   static String normalizeColor(String s) {
     return s == null ? "" : NON_ALNUM.matcher(s.toLowerCase(Locale.ROOT)).replaceAll("");
+  }
+
+  private static boolean isAllSize(String size) {
+    if (size == null) {
+      return false;
+    }
+    String s = size.trim();
+    return s.equalsIgnoreCase("All size") || s.equalsIgnoreCase("All sizes");
   }
 
   private static String sizeKey(String shortcode, String size) {

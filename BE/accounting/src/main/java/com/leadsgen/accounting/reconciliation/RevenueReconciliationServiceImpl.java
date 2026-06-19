@@ -14,7 +14,9 @@ import com.leadsgen.accounting.pricing.domain.TierCode;
 import com.leadsgen.accounting.pricing.domain.VariantAddonFee;
 import com.leadsgen.accounting.pricing.domain.VariantShippingPrice;
 import com.leadsgen.accounting.pricing.domain.VariantTierPrice;
+import com.leadsgen.accounting.product.ProductRepository;
 import com.leadsgen.accounting.product.ProductVariantRepository;
+import com.leadsgen.accounting.product.domain.Product;
 import com.leadsgen.accounting.product.domain.ProductVariant;
 import com.leadsgen.accounting.reconciliation.domain.OrderReconciliationLineResult;
 import com.leadsgen.accounting.reconciliation.domain.OrderReconciliationResult;
@@ -86,6 +88,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
   private final PaymentHistoryParser paymentHistoryParser;
   private final EuTaxRateRepository euTaxRateRepository;
   private final CountryCodeResolver countryCodeResolver;
+  private final ProductRepository productRepository;
 
   private static final int PERSIST_CHUNK = 200;
 
@@ -121,14 +124,14 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     for (OrderReconciliationResult result : results) {
       BigDecimal actual = paid.get(result.getOrderId());
       result.setBuyerPaidActual(actual == null ? null : scale2(actual));
-      // Đơn seller-paid-only (state=not processed & buyer_paid=0): chỉ so seller_paid tổng đơn với
+      // Đơn seller-paid-only (state=not processed & buyer_paid=0): chỉ so buyer_paid tự tính với
       // amount payment (theo order_id), KHÔNG đối soát base/ship (kể cả khi đang MISSING_PRICE).
       if (result.isSellerPaidOnly()) {
         if (actual == null) {
           result.setStatus("NO_PAYMENT");
           result.setDiff(null);
         } else {
-          BigDecimal diff = scale2(nz(result.getSellerPaidSystem()).subtract(scale2(actual)));
+          BigDecimal diff = scale2(nz(result.getBuyerPaidSelf()).subtract(scale2(actual)));
           result.setDiff(diff);
           result.setStatus(diff.abs().compareTo(TOLERANCE) <= 0 ? "MATCHED" : "MISMATCH");
         }
@@ -174,8 +177,8 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       }
       result.setBuyerPaidActual(scale2(actual));
       if (result.isSellerPaidOnly()) {
-        // Đơn seller-paid-only: chỉ so seller_paid tổng đơn với amount payment.
-        BigDecimal diff = scale2(nz(result.getSellerPaidSystem()).subtract(scale2(actual)));
+        // Đơn seller-paid-only: chỉ so buyer_paid tự tính với amount payment.
+        BigDecimal diff = scale2(nz(result.getBuyerPaidSelf()).subtract(scale2(actual)));
         result.setDiff(diff);
         result.setStatus(diff.abs().compareTo(TOLERANCE) <= 0 ? "MATCHED" : "MISMATCH");
       } else if (!"MISSING_PRICE".equals(result.getStatus())) {
@@ -562,7 +565,13 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     BigDecimal diff;
     BigDecimal buyerPaidSelf;
     BigDecimal taxSelf;
-    if (missing) {
+    if (sellerPaidOnly) {
+      status = "MATCHED";
+      selfTotal = scale2(sellerPaid);
+      buyerPaidSelf = scale2(sellerPaid.add(scale2(scan)));
+      diff = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+      taxSelf = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+    } else if (missing) {
       status = "MISSING_PRICE";
       selfTotal = null;
       diff = null;
@@ -749,6 +758,11 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     for (SaleReportRecord r : lines) {
       ProductVariant v = ctx.variantOf(r.getSku(), r.getFfSku());
       if (v == null) {
+        continue;
+      }
+      boolean hasLabel = hasAddon(r.getAddons(), "ORDER_WITH_LABEL");
+      boolean isOrderWithLabelProduct = ctx.isOrderWithLabel(v.getProductShortcode());
+      if (!hasLabel && !isOrderWithLabelProduct) {
         continue;
       }
       BigDecimal[] pair = ctx.addon(v.getId(), AddonType.ORDER_WITH_LABEL);
@@ -941,7 +955,19 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
             : tierHistoryRepository.findBySellerIdIn(sellerIds).stream()
                 .collect(Collectors.groupingBy(SellerTierHistory::getSellerId));
 
-    return new PriceCtx(variantBySku, tier, side, addon, ship, tierHistory, effectiveSource);
+    Map<String, String> categoryByShortcode = new HashMap<>();
+    List<String> shortcodes =
+        variantBySku.values().stream()
+            .map(ProductVariant::getProductShortcode)
+            .filter(s -> s != null && !s.isBlank())
+            .distinct()
+            .toList();
+    if (!shortcodes.isEmpty()) {
+      productRepository.findByShortcodeIn(shortcodes)
+          .forEach(p -> categoryByShortcode.put(p.getShortcode(), p.getCategory()));
+    }
+
+    return new PriceCtx(variantBySku, tier, side, addon, ship, tierHistory, effectiveSource, categoryByShortcode);
   }
 
   // ----- Helpers -----
@@ -1053,6 +1079,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     private final Map<String, Map<String, BigDecimal[]>> shipping;
     private final Map<String, List<SellerTierHistory>> tierHistory;
     private final Map<String, PriceSource> effectiveSource;
+    private final Map<String, String> categoryByShortcode;
     private final Map<String, String> zoneCache = new HashMap<>();
 
     PriceCtx(
@@ -1062,7 +1089,8 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         Map<String, Map<AddonType, BigDecimal[]>> addon,
         Map<String, Map<String, BigDecimal[]>> shipping,
         Map<String, List<SellerTierHistory>> tierHistory,
-        Map<String, PriceSource> effectiveSource) {
+        Map<String, PriceSource> effectiveSource,
+        Map<String, String> categoryByShortcode) {
       this.variantBySku = variantBySku;
       this.tier = tier;
       this.side = side;
@@ -1070,6 +1098,15 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       this.shipping = shipping;
       this.tierHistory = tierHistory;
       this.effectiveSource = effectiveSource;
+      this.categoryByShortcode = categoryByShortcode;
+    }
+
+    boolean isOrderWithLabel(String shortcode) {
+      if (shortcode == null) {
+        return false;
+      }
+      String cat = categoryByShortcode.get(shortcode);
+      return cat != null && cat.equalsIgnoreCase("Order with Label");
     }
 
     /** Nguồn giá hiệu lực của variant (để resolve zone đúng bộ): MERGED/PROMOTION, mặc định FACTORY. */

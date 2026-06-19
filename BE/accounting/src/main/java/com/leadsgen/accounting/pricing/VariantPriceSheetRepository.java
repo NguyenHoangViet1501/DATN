@@ -35,4 +35,8 @@ public interface VariantPriceSheetRepository extends JpaRepository<VariantPriceS
   /** Xoá toàn bộ header theo nguồn (full-replace khi import KM). */
   @Transactional
   void deleteByPriceSource(PriceSource priceSource);
+
+  /** Xoá price sheets theo danh sách variantId. */
+  @Transactional
+  void deleteByVariantIdIn(java.util.Collection<String> variantIds);
 }

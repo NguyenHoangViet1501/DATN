@@ -39,7 +39,7 @@ class SaleReportParserTest {
     assertThat(r.sku()).isEqualTo("USTG5000UL-Purple-2XL");
     assertThat(r.qty()).isEqualTo(2);
     assertThat(r.side()).isEqualTo("{\"front\":1,\"back\":1,\"other\":0}");
-    assertThat(r.addons()).isEqualTo("{\"PRIORITY\":true,\"SCAN_LABEL\":true}");
+    assertThat(r.addons()).isEqualTo("{\"PRIORITY\":true,\"SCAN_LABEL\":true,\"ORDER_WITH_LABEL\":false}");
     assertThat(r.sellerPaid()).isEqualByComparingTo(new BigDecimal("9.25"));
     assertThat(r.systemBaseCost()).isEqualByComparingTo(new BigDecimal("8.75"));
     assertThat(r.systemShippingFee()).isEqualByComparingTo(new BigDecimal("0.50"));
@@ -56,8 +56,19 @@ class SaleReportParserTest {
 
     ParsedSaleRow r = parse(row).rows().get(0);
 
-    assertThat(r.addons()).isEqualTo("{\"PRIORITY\":false,\"SCAN_LABEL\":false}");
+    assertThat(r.addons()).isEqualTo("{\"PRIORITY\":false,\"SCAN_LABEL\":false,\"ORDER_WITH_LABEL\":false}");
     assertThat(r.side()).isEqualTo("{\"front\":1,\"back\":0,\"other\":0}");
+  }
+
+  @Test
+  void parsesOrderWithLabel_fromAdditionalService() {
+    String row =
+        "A1-CT-1,P1,1,SKU-A,SKU-A,Tee,1,1,0,0,standard,,order_with_label,"
+            + "A1,MadEngine TTS,05-06-2026 00:00:15,04-JUN-26,6.85,6.35,0.50,0.00";
+
+    ParsedSaleRow r = parse(row).rows().get(0);
+
+    assertThat(r.addons()).isEqualTo("{\"PRIORITY\":false,\"SCAN_LABEL\":false,\"ORDER_WITH_LABEL\":true}");
   }
 
   @Test

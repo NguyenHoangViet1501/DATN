@@ -138,6 +138,8 @@ function ResultSummary({
 }) {
   const router = useRouter();
   const skipped = job.details.filter((d) => d.type === "SKIPPED");
+  // Nhánh 3: shortcode chưa có product/variant → KHÔNG tạo, chỉ ghi nhận để tạo thủ công sau.
+  const pending = job.details.filter((d) => d.type === "PRODUCT_NOT_CREATED");
   const viewHistory = () => {
     onClose();
     router.push("/dashboard/products/import-history");
@@ -151,9 +153,23 @@ function ResultSummary({
         <Stat label="Dòng xử lý" value={job.rowsTotal} />
         <Stat label="Variant gán giá" value={job.variantsPriced} />
         <Stat label="Variant tạo mới" value={job.variantsCreated} />
-        <Stat label="Product tạo mới" value={job.productsCreated} />
+        <Stat label="Product chưa tồn tại (chưa có variant)" value={pending.length} />
         <Stat label="Dòng bỏ qua" value={job.rowsSkipped} />
       </dl>
+      {pending.length > 0 ? (
+        <details className="rounded-md border border-amber-200 bg-amber-50/40 text-xs">
+          <summary className="cursor-pointer px-3 py-2 text-amber-700">
+            {pending.length} product chưa tồn tại — cần tạo thủ công (xem chi tiết)
+          </summary>
+          <ul className="max-h-40 overflow-y-auto px-3 pb-2">
+            {pending.slice(0, 100).map((d, i) => (
+              <li key={i} className="border-t border-amber-100 py-1 text-zinc-600">
+                <code className="text-amber-700">{d.shortcode}</code> — {d.productName ?? ""}
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
       {skipped.length > 0 ? (
         <details className="rounded-md border border-zinc-200 text-xs">
           <summary className="cursor-pointer px-3 py-2 text-zinc-600">

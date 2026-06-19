@@ -148,7 +148,8 @@ public class SaleReportParser {
     String scan = g(rec, "SCANLABEL").toLowerCase(Locale.ROOT);
     String additional = g(rec, "S_ADDITIONAL_SERVICE").toLowerCase(Locale.ROOT);
     boolean scanLabel = scan.contains("proactive") || additional.contains("scan_label");
-    return "{\"PRIORITY\":%b,\"SCAN_LABEL\":%b}".formatted(priority, scanLabel);
+    boolean orderWithLabel = additional.contains("order_with_label");
+    return "{\"PRIORITY\":%b,\"SCAN_LABEL\":%b,\"ORDER_WITH_LABEL\":%b}".formatted(priority, scanLabel, orderWithLabel);
   }
 
   // ----- helpers -----

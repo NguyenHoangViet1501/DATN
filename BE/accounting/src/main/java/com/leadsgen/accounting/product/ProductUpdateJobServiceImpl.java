@@ -96,6 +96,7 @@ public class ProductUpdateJobServiceImpl implements ProductUpdateJobService {
     job.setProductsCreated(summary.productsCreated());
     job.setCategoriesCreated(summary.categoriesCreated());
     job.setLocationsCreated(summary.locationsCreated());
+    job.setLocationsUpdated(summary.locationsUpdated());
     job.setRowsSkipped(summary.rowsSkipped());
     job.setSkippedReasons(cap(String.join("\n", summary.skipReasons()), MAX_TEXT));
     job.setFinishedAt(Instant.now());

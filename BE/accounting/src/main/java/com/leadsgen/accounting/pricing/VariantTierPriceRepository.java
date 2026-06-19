@@ -15,6 +15,10 @@ public interface VariantTierPriceRepository extends JpaRepository<VariantTierPri
   @Transactional
   void deleteByPriceSource(PriceSource priceSource);
 
+  /** Xoá tier prices theo danh sách variantId. */
+  @Transactional
+  void deleteByVariantIdIn(Collection<String> variantIds);
+
   /** Upsert import: 1 dòng theo (variant, tier, nguồn giá). */
   Optional<VariantTierPrice> findByVariantIdAndTierCodeAndPriceSource(
       String variantId, TierCode tierCode, PriceSource priceSource);

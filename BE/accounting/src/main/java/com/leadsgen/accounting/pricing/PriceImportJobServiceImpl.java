@@ -163,6 +163,9 @@ public class PriceImportJobServiceImpl implements PriceImportJobService {
     return switch (d.type()) {
       case CREATED_PRODUCT ->
           "PRODUCT shortcode=%s name=%s".formatted(d.shortcode(), d.productName());
+      case PRODUCT_NOT_CREATED ->
+          "PRODUCT(chưa tạo) shortcode=%s name=%s location=%s"
+              .formatted(d.shortcode(), d.productName(), d.locationId());
       case CREATED_VARIANT ->
           "VARIANT shortcode=%s size=%s color=%s location=%s sku=%s"
               .formatted(d.shortcode(), d.sizeName(), d.colorName(), d.locationId(), d.sku());

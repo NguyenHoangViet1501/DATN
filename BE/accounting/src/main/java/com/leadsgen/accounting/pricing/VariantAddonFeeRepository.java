@@ -16,6 +16,10 @@ public interface VariantAddonFeeRepository extends JpaRepository<VariantAddonFee
   @Transactional
   void deleteByPriceSource(PriceSource priceSource);
 
+  /** Xoá addon fees theo danh sách variantId. */
+  @Transactional
+  void deleteByVariantIdIn(Collection<String> variantIds);
+
   /** Upsert import: 1 dòng theo (variant, addon, nguồn giá). */
   Optional<VariantAddonFee> findByVariantIdAndAddonTypeAndPriceSource(
       String variantId, AddonType addonType, PriceSource priceSource);

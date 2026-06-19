@@ -111,6 +111,7 @@ function DetailGroups({
   locName: (id: string | null | undefined) => string;
 }) {
   const products = details.filter((d) => d.type === "CREATED_PRODUCT");
+  const pending = details.filter((d) => d.type === "PRODUCT_NOT_CREATED");
   const variants = details.filter((d) => d.type === "CREATED_VARIANT");
   const skipped = details.filter((d) => d.type === "SKIPPED");
 
@@ -119,12 +120,28 @@ function DetailGroups({
       <p className="text-sm text-red-700">Lỗi: {job.errorMessage ?? "Không rõ"}</p>
     );
   }
-  if (products.length === 0 && variants.length === 0 && skipped.length === 0) {
+  if (
+    products.length === 0 &&
+    pending.length === 0 &&
+    variants.length === 0 &&
+    skipped.length === 0
+  ) {
     return <p className="text-sm text-zinc-500">Không có mục cần review.</p>;
   }
 
   return (
     <div className="flex flex-col gap-3 text-sm">
+      <Group
+        title={`Product chưa tạo — cần thêm thủ công (${pending.length})`}
+        show={pending.length > 0}
+      >
+        {pending.map((d) => (
+          <li key={`pending-${d.shortcode}`} className="py-1 text-zinc-600">
+            <code className="text-xs text-amber-700">{d.shortcode}</code> — {d.productName ?? ""}{" "}
+            <span className="text-zinc-400">· xưởng: {locName(d.locationId)}</span>
+          </li>
+        ))}
+      </Group>
       <Group title={`Product tạo mới (${products.length})`} show={products.length > 0}>
         {products.map((d) => (
           <li key={d.shortcode} className="py-1 text-zinc-600">

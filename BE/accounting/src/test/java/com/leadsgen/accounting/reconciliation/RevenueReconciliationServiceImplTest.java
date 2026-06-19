@@ -19,7 +19,9 @@ import com.leadsgen.accounting.pricing.domain.VariantAddonFee;
 import com.leadsgen.accounting.pricing.domain.TierCode;
 import com.leadsgen.accounting.pricing.domain.VariantShippingPrice;
 import com.leadsgen.accounting.pricing.domain.VariantTierPrice;
+import com.leadsgen.accounting.product.ProductRepository;
 import com.leadsgen.accounting.product.ProductVariantRepository;
+import com.leadsgen.accounting.product.domain.Product;
 import com.leadsgen.accounting.product.domain.ProductVariant;
 import com.leadsgen.accounting.reconciliation.domain.OrderReconciliationLineResult;
 import com.leadsgen.accounting.reconciliation.domain.OrderReconciliationResult;
@@ -67,6 +69,7 @@ class RevenueReconciliationServiceImplTest {
   @Mock private PaymentHistoryParser paymentHistoryParser;
   @Mock private EuTaxRateRepository euTaxRateRepository;
   @Mock private CountryCodeResolver countryCodeResolver;
+  @Mock private ProductRepository productRepository;
   @InjectMocks private RevenueReconciliationServiceImpl service;
 
   private SaleReportRecord line(String orderId, String sku, String sellerPaid) {
@@ -97,7 +100,7 @@ class RevenueReconciliationServiceImplTest {
         .sku(sku)
         .qty(1)
         .side("{\"front\":1,\"back\":0,\"other\":0}")
-        .addons("{\"PRIORITY\":false,\"SCAN_LABEL\":false}")
+        .addons("{\"PRIORITY\":false,\"SCAN_LABEL\":false,\"ORDER_WITH_LABEL\":true}")
         .shippingMethod("standard")
         .shippingGroup(grp)
         .country("United States")
@@ -173,6 +176,7 @@ class RevenueReconciliationServiceImplTest {
     when(tierHistoryRepository.findBySellerIdIn(any())).thenReturn(List.of());
     when(sideFeeRepository.findByVariantIdIn(any())).thenReturn(List.of());
     when(addonRepository.findByVariantIdIn(any())).thenReturn(List.of());
+    when(productRepository.findByShortcodeIn(any())).thenReturn(List.of());
   }
 
   @Test
@@ -411,6 +415,10 @@ class RevenueReconciliationServiceImplTest {
 
     assertThat(o.sellerPaidOnly()).isTrue();
     assertThat(o.note()).isEqualTo("state: not processed");
+    assertThat(o.buyerPaidSelf()).isEqualByComparingTo("10.00");
+    assertThat(o.selfTotal()).isEqualByComparingTo("10.00");
+    assertThat(o.diff()).isEqualByComparingTo("0.00");
+    assertThat(o.status()).isEqualTo("MATCHED");
   }
 
   @Test
@@ -425,6 +433,10 @@ class RevenueReconciliationServiceImplTest {
 
     assertThat(o.sellerPaidOnly()).isTrue();
     assertThat(o.note()).isEqualTo("state: not processed");
+    assertThat(o.buyerPaidSelf()).isEqualByComparingTo("10.00");
+    assertThat(o.selfTotal()).isEqualByComparingTo("10.00");
+    assertThat(o.diff()).isEqualByComparingTo("0.00");
+    assertThat(o.status()).isEqualTo("MATCHED");
   }
 
   @Test
@@ -800,6 +812,65 @@ class RevenueReconciliationServiceImplTest {
   }
 
   @Test
+  void orderWithLabel_categoryAutomaticallyCharged_evenWithoutAddon() {
+    SaleReportRecord lineUl = SaleReportRecord.builder()
+        .id(1L)
+        .orderId("O1")
+        .packageId("G1")
+        .shippingSeq("1")
+        .sku("SKU_UL")
+        .qty(1)
+        .side("{\"front\":1,\"back\":0,\"other\":0}")
+        .addons("{\"PRIORITY\":false,\"SCAN_LABEL\":false}")
+        .shippingMethod("standard")
+        .shippingGroup("G1")
+        .country("United States")
+        .sellerId("A1")
+        .paymentDate(LocalDateTime.of(2026, 6, 5, 0, 0, 0))
+        .sellerPaid(new BigDecimal("5.50"))
+        .build();
+
+    SaleReportRecord lineNormalNoAddon = SaleReportRecord.builder()
+        .id(2L)
+        .orderId("O1")
+        .packageId("G1")
+        .shippingSeq("2")
+        .sku("SKU_NORMAL")
+        .qty(1)
+        .side("{\"front\":1,\"back\":0,\"other\":0}")
+        .addons("{\"PRIORITY\":false,\"SCAN_LABEL\":false}")
+        .shippingMethod("standard")
+        .shippingGroup("G1")
+        .country("United States")
+        .sellerId("A1")
+        .paymentDate(LocalDateTime.of(2026, 6, 5, 0, 0, 0))
+        .sellerPaid(new BigDecimal("5.00"))
+        .build();
+
+    stubPage(List.of("O1"), List.of(lineUl, lineNormalNoAddon));
+    when(variantRepository.findBySkuIn(any()))
+        .thenReturn(List.of(
+            labelVariant("vA", "SKU_UL", "PRODUL"),
+            labelVariant("vB", "SKU_NORMAL", "PROD2")
+        ));
+    when(productRepository.findByShortcodeIn(any()))
+        .thenReturn(List.of(
+            Product.builder().shortcode("PRODUL").category("Order with Label").build(),
+            Product.builder().shortcode("PROD2").category("Tee").build()
+        ));
+    when(tierRepository.findByVariantIdIn(any())).thenReturn(List.of(starter("vA", "5.00"), starter("vB", "5.00")));
+    when(addonRepository.findByVariantIdIn(any())).thenReturn(List.of(labelFee("vA"), labelFee("vB")));
+    when(shippingRepository.findByVariantIdIn(any())).thenReturn(List.of());
+    when(zoneResolver.resolve(any(), anyString(), any(), any())).thenReturn("US");
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.shipSelf()).isEqualByComparingTo("0.50");
+    assertThat(o.baseSelf()).isEqualByComparingTo("10.00");
+    assertThat(o.status()).isEqualTo("MATCHED");
+  }
+
+  @Test
   void locationRecordNull_fallbackLocationVariant() {
     // Record không có location (partner rỗng) → resolve zone bằng location của VARIANT (theo SKU).
     SaleReportRecord rec =
@@ -996,15 +1067,15 @@ class RevenueReconciliationServiceImplTest {
   }
 
   @Test
-  void supplementPaymentHistory_notProcessedComparesSellerPaidNotBuyerPaid() {
-    // Đơn "not processed" (note đã đánh dấu): chỉ so seller_paid tổng đơn với payment, BỎ QUA
-    // buyer_paid_self (dù lệch). seller_paid 10.00 == payment 10.00 → MATCHED.
+  void supplementPaymentHistory_notProcessedComparesBuyerPaidSelfNotSellerPaid() {
+    // Đơn "not processed" (note đã đánh dấu): chỉ so buyer_paid_self tổng đơn với payment, BỎ QUA
+    // seller_paid_system (dù lệch). buyer_paid_self 10.00 == payment 10.00 → MATCHED.
     OrderReconciliationResult notProcessed =
         OrderReconciliationResult.builder()
             .jobId(JOB)
             .orderId("O1")
-            .sellerPaidSystem(new BigDecimal("10.00"))
-            .buyerPaidSelf(new BigDecimal("99.00"))
+            .sellerPaidSystem(new BigDecimal("99.00"))
+            .buyerPaidSelf(new BigDecimal("10.00"))
             .status("MISMATCH")
             .sellerPaidOnly(true)
             .build();
@@ -1019,13 +1090,15 @@ class RevenueReconciliationServiceImplTest {
   }
 
   @Test
-  void applyPaymentHistory_notProcessedComparesSellerPaidNotBuyerPaid() {
+  void applyPaymentHistory_notProcessedComparesBuyerPaidSelfNotSellerPaid() {
+    // Đơn "not processed" (note đã đánh dấu): chỉ so buyer_paid_self tổng đơn với payment, BỎ QUA
+    // seller_paid_system (dù lệch). buyer_paid_self 10.00 vs payment 12.00 → lệch 2.00 → MISMATCH.
     OrderReconciliationResult notProcessed =
         OrderReconciliationResult.builder()
             .jobId(JOB)
             .orderId("O1")
-            .sellerPaidSystem(new BigDecimal("10.00"))
-            .buyerPaidSelf(new BigDecimal("99.00"))
+            .sellerPaidSystem(new BigDecimal("99.00"))
+            .buyerPaidSelf(new BigDecimal("10.00"))
             .status("MISMATCH")
             .sellerPaidOnly(true)
             .build();
@@ -1034,7 +1107,6 @@ class RevenueReconciliationServiceImplTest {
 
     service.applyPaymentHistory(JOB, "csv".getBytes(StandardCharsets.UTF_8));
 
-    // seller_paid 10.00 vs payment 12.00 → lệch 2.00 → MISMATCH (không dùng buyer_paid_self 99.00).
     assertThat(notProcessed.getStatus()).isEqualTo("MISMATCH");
     assertThat(notProcessed.getDiff()).isEqualByComparingTo("-2.00");
   }

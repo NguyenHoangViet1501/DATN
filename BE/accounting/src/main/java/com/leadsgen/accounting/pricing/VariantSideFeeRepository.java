@@ -15,6 +15,10 @@ public interface VariantSideFeeRepository extends JpaRepository<VariantSideFee, 
   @Transactional
   void deleteByPriceSource(PriceSource priceSource);
 
+  /** Xoá side fees theo danh sách variantId. */
+  @Transactional
+  void deleteByVariantIdIn(Collection<String> variantIds);
+
   /** Upsert import: 1 dòng theo (variant, loại phí, nguồn giá). */
   Optional<VariantSideFee> findByVariantIdAndFeeTypeAndPriceSource(
       String variantId, String feeType, PriceSource priceSource);

@@ -7,6 +7,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.leadsgen.accounting.pricing.domain.JobDetailType;
 import com.leadsgen.accounting.pricing.parse.ParsedPriceRow;
 import com.leadsgen.accounting.product.ProductRepository;
 import com.leadsgen.accounting.product.ProductVariantRepository;
@@ -103,24 +104,25 @@ class VariantResolverTest {
   }
 
   @Test
-  void allColor_noData_createsProductAndNullColorVariant() {
+  void allColor_shortcodeMới_khôngTạoGì_chỉGhiNhậnPending() {
     when(variantRepository.findByProductShortcodeAndSizeNameAndLocationIdIn(
             "USCFP", "One Size", LOCS))
         .thenReturn(List.of());
     when(variantRepository.findByProductShortcodeAndLocationIdIn("USCFP", LOCS))
         .thenReturn(List.of());
-    when(productRepository.findByShortcode("USCFP")).thenReturn(List.of());
 
     List<ProductVariant> result =
         resolver.resolve(row("USCFP", "One Size", "All color"), LOCS, LOC, Map.of(), stats);
 
-    assertThat(result).hasSize(1);
-    assertThat(result.get(0).getColorName()).isNull();
-    assertThat(result.get(0).getLocationId()).isEqualTo(LOC);
-    verify(productRepository).save(any(Product.class));
-    assertThat(stats.productsCreated()).isEqualTo(1);
-    assertThat(stats.variantsCreated()).isEqualTo(1);
-    assertThat(stats.rowsSkipped()).isZero();
+    // KHÔNG tạo product/variant; chỉ ghi nhận pending để tạo thủ công sau.
+    assertThat(result).isEmpty();
+    verify(productRepository, never()).save(any());
+    verify(variantRepository, never()).save(any());
+    assertThat(stats.productsCreated()).isZero();
+    assertThat(stats.variantsCreated()).isZero();
+    assertThat(stats.details())
+        .anyMatch(
+            d -> d.type() == JobDetailType.PRODUCT_NOT_CREATED && "USCFP".equals(d.shortcode()));
   }
 
   @Test
@@ -151,24 +153,23 @@ class VariantResolverTest {
   }
 
   @Test
-  void specificColor_noData_createsProductAndVariant() {
+  void specificColor_shortcodeMới_khôngTạoGì_chỉGhiNhậnPending() {
     when(variantRepository.findByProductShortcodeAndSizeNameAndLocationIdIn(
             eq("USCB"), eq("One Size"), eq(LOCS)))
         .thenReturn(List.of());
     when(variantRepository.findByProductShortcodeAndLocationIdIn("USCB", LOCS))
         .thenReturn(List.of());
-    when(productRepository.findByShortcode("USCB")).thenReturn(List.of());
 
     List<ProductVariant> result =
         resolver.resolve(row("USCB", "One Size", "Black"), LOCS, LOC, Map.of(), stats);
 
-    assertThat(result).hasSize(1);
-    assertThat(result.get(0).getProductShortcode()).isEqualTo("USCB");
-    assertThat(result.get(0).getColorName()).isEqualTo("Black");
-    verify(productRepository).save(any(Product.class));
-    verify(variantRepository).save(any(ProductVariant.class));
-    assertThat(stats.productsCreated()).isEqualTo(1);
-    assertThat(stats.variantsCreated()).isEqualTo(1);
+    assertThat(result).isEmpty();
+    verify(productRepository, never()).save(any());
+    verify(variantRepository, never()).save(any());
+    assertThat(stats.productsCreated()).isZero();
+    assertThat(stats.variantsCreated()).isZero();
+    assertThat(stats.details())
+        .anyMatch(d -> d.type() == JobDetailType.PRODUCT_NOT_CREATED && "USCB".equals(d.shortcode()));
   }
 
   @Test
@@ -187,6 +188,53 @@ class VariantResolverTest {
         resolver.resolve(row("USG5000B", "S", "The rest color"), LOCS, LOC, explicit, stats);
 
     assertThat(result).extracting(ProductVariant::getId).containsExactlyInAnyOrder("v3", "v4");
+    verify(variantRepository, never()).save(any());
+    assertThat(stats.variantsCreated()).isZero();
+  }  @Test
+  void allSize_mapsToAllExistingVariants() {
+    when(variantRepository.findByProductShortcodeAndLocationIdIn("USG5000", LOCS))
+        .thenReturn(
+            List.of(
+                variant("v1", "USG5000", "S", "Black"),
+                variant("v2", "USG5000", "M", "Black"),
+                variant("v3", "USG5000", "L", "White")));
+
+    List<ProductVariant> result =
+        resolver.resolve(row("USG5000", "All size", "All color"), LOCS, LOC, Map.of(), stats);
+
+    assertThat(result).hasSize(3);
+    assertThat(result).extracting(ProductVariant::getId).containsExactlyInAnyOrder("v1", "v2", "v3");
+    verify(variantRepository, never()).save(any());
+    assertThat(stats.variantsCreated()).isZero();
+  }
+
+  @Test
+  void allSize_specificColor_mapsToColorOnly() {
+    when(variantRepository.findByProductShortcodeAndLocationIdIn("USG5000", LOCS))
+        .thenReturn(
+            List.of(
+                variant("v1", "USG5000", "S", "Black"),
+                variant("v2", "USG5000", "M", "Black"),
+                variant("v3", "USG5000", "L", "White")));
+
+    List<ProductVariant> result =
+        resolver.resolve(row("USG5000", "All size", "Black"), LOCS, LOC, Map.of(), stats);
+
+    assertThat(result).hasSize(2);
+    assertThat(result).extracting(ProductVariant::getId).containsExactlyInAnyOrder("v1", "v2");
+    verify(variantRepository, never()).save(any());
+    assertThat(stats.variantsCreated()).isZero();
+  }
+
+  @Test
+  void allSize_noExistingVariants_returnsEmpty_noCreation() {
+    when(variantRepository.findByProductShortcodeAndLocationIdIn("USG5000", LOCS))
+        .thenReturn(List.of());
+
+    List<ProductVariant> result =
+        resolver.resolve(row("USG5000", "All size", "All color"), LOCS, LOC, Map.of(), stats);
+
+    assertThat(result).isEmpty();
     verify(variantRepository, never()).save(any());
     assertThat(stats.variantsCreated()).isZero();
   }

@@ -12,5 +12,6 @@ public record ProductUpdateSummary(
     int productsCreated,
     int categoriesCreated,
     int locationsCreated,
+    int locationsUpdated,
     int rowsSkipped,
     List<String> skipReasons) {}

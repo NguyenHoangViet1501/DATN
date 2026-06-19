@@ -71,6 +71,10 @@ public class ProductUpdateJob {
   private int locationsCreated = 0;
 
   @Builder.Default
+  @Column(name = "locations_updated", nullable = false)
+  private int locationsUpdated = 0;
+
+  @Builder.Default
   @Column(name = "rows_skipped", nullable = false)
   private int rowsSkipped = 0;
 

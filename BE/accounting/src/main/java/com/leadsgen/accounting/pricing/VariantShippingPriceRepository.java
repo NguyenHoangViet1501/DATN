@@ -16,6 +16,10 @@ public interface VariantShippingPriceRepository extends JpaRepository<VariantShi
   @Transactional
   void deleteByPriceSource(PriceSource priceSource);
 
+  /** Xoá shipping prices theo danh sách variantId. */
+  @Transactional
+  void deleteByVariantIdIn(Collection<String> variantIds);
+
   /** Upsert import: 1 dòng theo (variant, method, zone, nguồn giá). */
   Optional<VariantShippingPrice> findByVariantIdAndMethodAndZoneAndPriceSource(
       String variantId, ShippingMethod method, String zone, PriceSource priceSource);

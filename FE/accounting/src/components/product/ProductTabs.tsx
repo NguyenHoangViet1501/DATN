@@ -6,10 +6,11 @@ import { usePathname } from "next/navigation";
 const TABS = [
   { href: "/dashboard/products", label: "Danh sách sản phẩm" },
   { href: "/dashboard/products/promotion", label: "Sản phẩm khuyến mãi" },
-  { href: "/dashboard/products/merged", label: "Giá merge" },
+  // Tab "Giá merge" (MERGED) tạm ẩn khỏi FE — page vẫn còn, chỉ bỏ khỏi điều hướng.
+  // { href: "/dashboard/products/merged", label: "Giá merge" },
 ];
 
-/** Tab con trang quản lý sản phẩm: giá xưởng (FACTORY) / khuyến mãi (PROMOTION) / giá merge (MERGED). */
+/** Tab con trang quản lý sản phẩm: giá xưởng (FACTORY) / khuyến mãi (PROMOTION). */
 export function ProductTabs() {
   const pathname = usePathname();
   return (

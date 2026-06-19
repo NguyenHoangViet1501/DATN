@@ -203,6 +203,60 @@ class PriceSheetParserTest {
     assertThat(row.sideFees()).doesNotContainKey("");
   }
 
+  @Test
+  void fansipan_lấyStandardUpdate_bỏPeakSeason_bằngParserChuẩn() {
+    // Fansipan: khối "Standard" có 3 lớp — base, "(Peak Season ...)", "Standard Update". Parser chuẩn:
+    // cột Peak Season KHÔNG parse được thành zone → bỏ; "Standard Update" ở bên phải → đè base
+    // (phải-nhất thắng). Zone đa quốc gia "MX,BR" → country zone (Standard Update không có → giữ base).
+    String csv =
+        String.join(
+            "\n",
+            String.join(
+                ",", "", "", "", "", "", "", "Production Service", "Shipping service", "", "", "",
+                "", "", "", ""),
+            String.join(
+                ",", "", "", "", "", "", "", "Standard Price", "Standard", "", "", "", "", "",
+                "Standard Update", ""),
+            String.join(
+                ",", "Category", "Product", "Size name", "Color", "Shortcode", "Location",
+                "Starter", "US", "", "\"MX,BR\"", "", "US (Peak Season 13.10.25-19.1.26)", "", "US",
+                ""),
+            String.join(
+                ",", "", "", "", "", "", "", "", "1st", "Adding", "1st", "Adding", "1st", "Adding",
+                "1st", "Adding"),
+            String.join(
+                ",", "Acc", "Keychain", "One Size", "All color", "AAK", "Fansipan", "3.75", "6.55",
+                "1.05", "15.99", "2", "30.99", "30.99", "6.95", "1.05"));
+    ParsedPriceRow r = parser.parse(new StringReader(csv)).get(0);
+
+    // Standard US = Standard Update (6.95), KHÔNG phải base (6.55) hay peak (30.99).
+    ShippingValue us = shipping(r, ShippingMethod.STANDARD, ShippingZones.US);
+    assertThat(us.firstAmount()).isEqualByComparingTo("6.95");
+    // Zone "MX,BR" → country zone; Standard Update không có MX,BR → giữ base 15.99.
+    ShippingValue mxbr = shipping(r, ShippingMethod.STANDARD, "C_BR_MX");
+    assertThat(mxbr.firstAmount()).isEqualByComparingTo("15.99");
+    // Cột Peak Season không tạo zone riêng nào (bị bỏ).
+    assertThat(r.shippingPrices())
+        .noneMatch(s -> s.zone().toLowerCase(java.util.Locale.ROOT).contains("peak"));
+  }
+
+  @Test
+  void allColorsSốNhiều_đượcNhậnLàAllColor() {
+    // Sierra ghi "All colors" (số nhiều) → vẫn phải fan-out mọi màu (isAllColor=true), không bị coi
+    // là 1 màu cụ thể khiến các màu thật giữ giá cũ.
+    String csv =
+        String.join(
+            "\n",
+            ",,,,,,Production Service",
+            ",,,,,,Standard Price",
+            "Category,Product,Size name,Color,Shortcode,Location,Starter",
+            ",,,,,,",
+            "Cat,Prod,S,All colors,USX,Matterhorn,5.5");
+    ParsedPriceRow r = parser.parse(new StringReader(csv)).get(0);
+    assertThat(r.isAllColor()).isTrue();
+    assertThat(r.tierPrices().get(TierCode.STARTER)).isEqualByComparingTo("5.5");
+  }
+
   private static AddonValue addon(ParsedPriceRow r, AddonType type) {
     return r.addons().stream().filter(a -> a.type() == type).findFirst().orElseThrow();
   }
