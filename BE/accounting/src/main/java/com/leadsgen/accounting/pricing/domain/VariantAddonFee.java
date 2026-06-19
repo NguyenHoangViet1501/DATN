@@ -11,6 +11,7 @@ import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.UUID;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.EqualsAndHashCode;
@@ -18,6 +19,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.SQLRestriction;
 import org.hibernate.annotations.UpdateTimestamp;
 
 /**
@@ -32,6 +34,7 @@ import org.hibernate.annotations.UpdateTimestamp;
 @AllArgsConstructor
 @Builder
 @EqualsAndHashCode(of = "id")
+@SQLRestriction("active = 1")
 public class VariantAddonFee {
 
   @Id
@@ -55,6 +58,15 @@ public class VariantAddonFee {
 
   @Column(name = "adding_amount", precision = 12, scale = 2)
   private BigDecimal addingAmount;
+
+  /** Bản đang hiệu lực? Import mới chuyển bản cũ về false (soft-delete, giữ lịch sử). */
+  @Builder.Default
+  @Column(nullable = false)
+  private boolean active = true;
+
+  /** Batch import (= price_import_jobs.id) tạo bản này — để truy ngược phiên bản giá đã dùng. */
+  @Column(name = "batch_id")
+  private UUID batchId;
 
   @Version private Long version;
 

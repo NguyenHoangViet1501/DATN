@@ -33,6 +33,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
@@ -68,7 +69,7 @@ public class PriceImportServiceImpl implements PriceImportService {
 
   @Override
   public ImportSummaryResponse importPriceSheet(
-      InputStream input, String sourceFile, PriceSource source) {
+      InputStream input, String sourceFile, PriceSource source, UUID jobId) {
     ParsedPriceSheet sheet;
     try (Reader reader = new InputStreamReader(input, StandardCharsets.UTF_8)) {
       sheet = parser.parseSheet(reader);
@@ -81,11 +82,14 @@ public class PriceImportServiceImpl implements PriceImportService {
     }
     ImportStats stats = new ImportStats();
 
-    // FULL-REPLACE giá KHUYẾN MÃI: file KM là TOÀN BỘ KM hiện hành → xoá sạch PROMOTION cũ trước khi
-    // ghi, để SP đã rút khỏi KM tự biến mất. Giá xưởng (FACTORY) KHÔNG đụng tới.
+    // FULL-REPLACE giá KHUYẾN MÃI: file KM là TOÀN BỘ KM hiện hành → SOFT-DELETE (active=0) toàn bộ
+    // PROMOTION cũ trước khi ghi, để SP đã rút khỏi KM tự biến mất khỏi bản hiệu lực mà vẫn giữ lịch
+    // sử. Variant còn trong file sẽ được ghi lại bản mới (active=1) ở vòng xử lý bên dưới. FACTORY
+    // KHÔNG đụng tới (chỉ soft-delete theo từng variant được chạm — xem deactivateOldVersions).
     if (source == PriceSource.PROMOTION) {
-      new TransactionTemplate(transactionManager).executeWithoutResult(s -> clearPromotionPrices());
-      log.info("Full-replace KM: đã xoá toàn bộ giá PROMOTION cũ trước khi import file {}", sourceFile);
+      new TransactionTemplate(transactionManager)
+          .executeWithoutResult(s -> deactivatePromotionPrices());
+      log.info("Full-replace KM: đã tắt (active=0) toàn bộ giá PROMOTION cũ trước khi import {}", sourceFile);
     }
 
     // Gom dòng theo TAG (cột Location). File có thể GỘP NHIỀU XƯỞNG (vd CTKM: cùng SKU ở Matterhorn
@@ -137,7 +141,7 @@ public class PriceImportServiceImpl implements PriceImportService {
             status ->
                 processChunk(
                     chunk, locationIds, primaryLocation, explicitColors, sourceFile, source,
-                    stats));
+                    jobId, stats));
       }
       log.info(
           "Tag {} ({} location): {} dòng — priced {}, variant mới {}.",
@@ -178,10 +182,12 @@ public class PriceImportServiceImpl implements PriceImportService {
       Map<String, Set<String>> explicitColors,
       String sourceFile,
       PriceSource source,
+      UUID jobId,
       ImportStats stats) {
     for (ParsedPriceRow row : chunk) {
       stats.incRows();
-      processRow(row, locationIds, primaryLocation, explicitColors, sourceFile, source, stats);
+      processRow(
+          row, locationIds, primaryLocation, explicitColors, sourceFile, source, jobId, stats);
       entityManager.flush();
       entityManager.clear();
     }
@@ -194,18 +200,40 @@ public class PriceImportServiceImpl implements PriceImportService {
       Map<String, Set<String>> explicitColors,
       String sourceFile,
       PriceSource source,
+      UUID jobId,
       ImportStats stats) {
     List<ProductVariant> variants =
         variantResolver.resolve(row, locationIds, primaryLocation, explicitColors, stats);
     for (ProductVariant variant : variants) {
-      // fresh = chưa có price sheet cho variant Ở NGUỒN NÀY → bỏ luôn các findBy con (insert thẳng).
-      boolean fresh = upsertSheet(variant, row, sourceFile, source);
-      upsertTiers(variant.getId(), row.tierPrices(), source, fresh);
-      upsertSideFees(variant.getId(), row.sideFees(), source, fresh);
-      upsertAddons(variant.getId(), row.addons(), source, fresh);
-      upsertShipping(variant.getId(), row.shippingPrices(), source, fresh);
+      // SOFT-DELETE bản giá cũ của variant (5 bảng) Ở NGUỒN NÀY — chỉ chạy 1 lần/variant/import
+      // (variant chạm nhiều dòng vẫn an toàn). Chạy NGAY (bulk update) trước khi ghi bản mới để bản
+      // cũ về active=0, tránh đụng unique 1-active-per-key. Bản giữ lại để truy ngược lịch sử.
+      if (stats.markForDeactivation(variant.getId())) {
+        deactivateOldVersions(variant.getId(), source);
+      }
+      // fresh = chưa có price sheet ACTIVE cho variant Ở NGUỒN NÀY → bỏ luôn các findBy con (insert
+      // thẳng). Sau deactivate, lần đầu chạm → fresh=true; dòng sau cùng variant → fresh=false (update
+      // bản vừa ghi). Mọi bản ghi đều gắn batch_id = jobId.
+      boolean fresh = upsertSheet(variant, row, sourceFile, source, jobId);
+      upsertTiers(variant.getId(), row.tierPrices(), source, jobId, fresh);
+      upsertSideFees(variant.getId(), row.sideFees(), source, jobId, fresh);
+      upsertAddons(variant.getId(), row.addons(), source, jobId, fresh);
+      upsertShipping(variant.getId(), row.shippingPrices(), source, jobId, fresh);
     }
     stats.addPriced(variants.size());
+  }
+
+  /**
+   * Tắt (active=0) mọi bản giá đang hiệu lực của 1 variant theo nguồn — chạy NGAY qua bulk UPDATE
+   * (JPQL @Modifying) nên đẩy thẳng xuống DB trước các INSERT bản mới (flush cuối dòng). Nhờ vậy
+   * partial-unique (1 active/key) không bị đụng. Giữ row cũ làm lịch sử (không xoá).
+   */
+  private void deactivateOldVersions(String variantId, PriceSource source) {
+    sheetRepository.deactivateActive(variantId, source);
+    tierRepository.deactivateActive(variantId, source);
+    sideFeeRepository.deactivateActive(variantId, source);
+    addonRepository.deactivateActive(variantId, source);
+    shippingRepository.deactivateActive(variantId, source);
   }
 
   // ----- Location -----
@@ -267,7 +295,7 @@ public class PriceImportServiceImpl implements PriceImportService {
    * @return true nếu sheet chưa tồn tại (variant mới được gán giá lần đầu).
    */
   private boolean upsertSheet(
-      ProductVariant variant, ParsedPriceRow row, String sourceFile, PriceSource source) {
+      ProductVariant variant, ParsedPriceRow row, String sourceFile, PriceSource source, UUID jobId) {
     VariantPriceSheet sheet =
         sheetRepository.findByVariantIdAndPriceSource(variant.getId(), source).orElse(null);
     boolean fresh = sheet == null;
@@ -283,12 +311,17 @@ public class PriceImportServiceImpl implements PriceImportService {
     sheet.setTax(row.tax());
     sheet.setShippingGroup(row.shippingGroup());
     sheet.setSourceFile(sourceFile);
+    sheet.setBatchId(jobId);
     sheetRepository.save(sheet);
     return fresh;
   }
 
   private void upsertTiers(
-      String variantId, Map<TierCode, BigDecimal> tiers, PriceSource source, boolean fresh) {
+      String variantId,
+      Map<TierCode, BigDecimal> tiers,
+      PriceSource source,
+      UUID jobId,
+      boolean fresh) {
     tiers.forEach(
         (code, price) -> {
           if (price == null) {
@@ -311,12 +344,17 @@ public class PriceImportServiceImpl implements PriceImportService {
                                   .priceSource(source)
                                   .build());
           entity.setPrice(scale2(price));
+          entity.setBatchId(jobId);
           tierRepository.save(entity);
         });
   }
 
   private void upsertSideFees(
-      String variantId, Map<String, BigDecimal> sideFees, PriceSource source, boolean fresh) {
+      String variantId,
+      Map<String, BigDecimal> sideFees,
+      PriceSource source,
+      UUID jobId,
+      boolean fresh) {
     sideFees.forEach(
         (type, amount) -> {
           if (amount == null) {
@@ -339,12 +377,13 @@ public class PriceImportServiceImpl implements PriceImportService {
                                   .priceSource(source)
                                   .build());
           entity.setAmount(scale2(amount));
+          entity.setBatchId(jobId);
           sideFeeRepository.save(entity);
         });
   }
 
   private void upsertAddons(
-      String variantId, List<AddonValue> addons, PriceSource source, boolean fresh) {
+      String variantId, List<AddonValue> addons, PriceSource source, UUID jobId, boolean fresh) {
     for (AddonValue addon : addons) {
       AddonType type = addon.type();
       VariantAddonFee entity =
@@ -365,6 +404,7 @@ public class PriceImportServiceImpl implements PriceImportService {
                               .build());
       entity.setFirstAmount(scale2(addon.firstAmount()));
       entity.setAddingAmount(scale2(addon.addingAmount()));
+      entity.setBatchId(jobId);
       addonRepository.save(entity);
     }
   }
@@ -374,13 +414,17 @@ public class PriceImportServiceImpl implements PriceImportService {
    * rồi insert lại để re-import idempotent. Chỉ US_STATE &amp; nhóm COUNTRY có member; US/WW fallback
    * ở resolver nên bỏ qua.
    */
-  /** Xoá sạch mọi dòng giá nguồn PROMOTION (5 bảng) — dùng cho full-replace khi import file KM. */
-  private void clearPromotionPrices() {
-    tierRepository.deleteByPriceSource(PriceSource.PROMOTION);
-    sideFeeRepository.deleteByPriceSource(PriceSource.PROMOTION);
-    addonRepository.deleteByPriceSource(PriceSource.PROMOTION);
-    shippingRepository.deleteByPriceSource(PriceSource.PROMOTION);
-    sheetRepository.deleteByPriceSource(PriceSource.PROMOTION);
+  /**
+   * SOFT-DELETE mọi dòng giá nguồn PROMOTION đang hiệu lực (5 bảng) — full-replace khi import file
+   * KM: tắt active=0 toàn bộ KM cũ (kể cả SP đã rút khỏi file) nhưng GIỮ làm lịch sử. Variant còn
+   * trong file mới sẽ được ghi lại bản active=1 ở vòng xử lý chính.
+   */
+  private void deactivatePromotionPrices() {
+    tierRepository.deactivateActiveBySource(PriceSource.PROMOTION);
+    sideFeeRepository.deactivateActiveBySource(PriceSource.PROMOTION);
+    addonRepository.deactivateActiveBySource(PriceSource.PROMOTION);
+    shippingRepository.deactivateActiveBySource(PriceSource.PROMOTION);
+    sheetRepository.deactivateActiveBySource(PriceSource.PROMOTION);
   }
 
   private void persistZoneMembers(String tag, List<ZoneDef> zones, PriceSource source) {
@@ -400,7 +444,11 @@ public class PriceImportServiceImpl implements PriceImportService {
   }
 
   private void upsertShipping(
-      String variantId, List<ShippingValue> shippingPrices, PriceSource source, boolean fresh) {
+      String variantId,
+      List<ShippingValue> shippingPrices,
+      PriceSource source,
+      UUID jobId,
+      boolean fresh) {
     for (ShippingValue ship : shippingPrices) {
       VariantShippingPrice entity =
           fresh
@@ -423,6 +471,7 @@ public class PriceImportServiceImpl implements PriceImportService {
                               .build());
       entity.setFirstAmount(scale2(ship.firstAmount()));
       entity.setAddingAmount(scale2(ship.addingAmount()));
+      entity.setBatchId(jobId);
       shippingRepository.save(entity);
     }
   }

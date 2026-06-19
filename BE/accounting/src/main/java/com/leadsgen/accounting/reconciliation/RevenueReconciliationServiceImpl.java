@@ -1,12 +1,14 @@
 package com.leadsgen.accounting.reconciliation;
 
 import com.leadsgen.accounting.pricing.CountryCodeResolver;
+import com.leadsgen.accounting.pricing.PriceImportJobRepository;
 import com.leadsgen.accounting.pricing.ShippingZoneResolver;
 import com.leadsgen.accounting.pricing.VariantAddonFeeRepository;
 import com.leadsgen.accounting.pricing.VariantShippingPriceRepository;
 import com.leadsgen.accounting.pricing.VariantSideFeeRepository;
 import com.leadsgen.accounting.pricing.VariantTierPriceRepository;
 import com.leadsgen.accounting.pricing.domain.AddonType;
+import com.leadsgen.accounting.pricing.domain.PriceImportJob;
 import com.leadsgen.accounting.pricing.domain.PriceSource;
 import com.leadsgen.accounting.pricing.domain.ShippingMethod;
 import com.leadsgen.accounting.pricing.domain.ShippingZones;
@@ -89,6 +91,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
   private final EuTaxRateRepository euTaxRateRepository;
   private final CountryCodeResolver countryCodeResolver;
   private final ProductRepository productRepository;
+  private final PriceImportJobRepository priceImportJobRepository;
 
   private static final int PERSIST_CHUNK = 200;
 
@@ -208,11 +211,30 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     if (orderIds.isEmpty()) {
       return List.of();
     }
-    return lineResultRepository
-        .findByJobIdAndOrderIdInOrderByOrderIdAscPackageIdAscShippingSeqAsc(jobId, orderIds)
-        .stream()
-        .map(RevenueReconciliationServiceImpl::toLineResponse)
-        .toList();
+    List<OrderReconciliationLineResult> lines =
+        lineResultRepository.findByJobIdAndOrderIdInOrderByOrderIdAscPackageIdAscShippingSeqAsc(
+            jobId, orderIds);
+    // Resolve batch_id → job import (file + thời điểm) để FE hiện "phiên bản giá đã dùng" mỗi dòng.
+    Map<UUID, PriceImportJob> batchJobs = loadBatchJobs(lines);
+    return lines.stream().map(e -> toLineResponse(e, batchJobs)).toList();
+  }
+
+  /** Gom batch_id (xưởng + KM) của các dòng rồi nạp price_import_jobs 1 lượt (tránh N+1). */
+  private Map<UUID, PriceImportJob> loadBatchJobs(List<OrderReconciliationLineResult> lines) {
+    java.util.Set<UUID> ids = new java.util.HashSet<>();
+    for (OrderReconciliationLineResult e : lines) {
+      if (e.getFactoryBatchId() != null) {
+        ids.add(e.getFactoryBatchId());
+      }
+      if (e.getPromotionBatchId() != null) {
+        ids.add(e.getPromotionBatchId());
+      }
+    }
+    if (ids.isEmpty()) {
+      return Map.of();
+    }
+    return priceImportJobRepository.findAllById(ids).stream()
+        .collect(Collectors.toMap(PriceImportJob::getId, j -> j));
   }
 
   private static OrderReconciliationLineResult toLineEntity(UUID jobId, LineReconResponse l) {
@@ -229,11 +251,18 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         .taxSelf(l.taxSelf())
         .lineTotal(l.lineTotal())
         .priced(l.priced())
+        .factoryBatchId(l.factoryBatchId())
+        .promotionBatchId(l.promotionBatchId())
         .note(l.note())
         .build();
   }
 
-  private static LineReconResponse toLineResponse(OrderReconciliationLineResult e) {
+  private static LineReconResponse toLineResponse(
+      OrderReconciliationLineResult e, Map<UUID, PriceImportJob> batchJobs) {
+    PriceImportJob fj =
+        e.getFactoryBatchId() == null ? null : batchJobs.get(e.getFactoryBatchId());
+    PriceImportJob pj =
+        e.getPromotionBatchId() == null ? null : batchJobs.get(e.getPromotionBatchId());
     return new LineReconResponse(
         e.getOrderId(),
         e.getPackageId(),
@@ -250,7 +279,13 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         e.getTaxSelf(),
         e.getLineTotal(),
         e.isPriced(),
-        e.getNote());
+        e.getNote(),
+        e.getFactoryBatchId(),
+        e.getPromotionBatchId(),
+        fj == null ? null : fj.getSourceFile(),
+        fj == null ? null : fj.getCreatedAt(),
+        pj == null ? null : pj.getSourceFile(),
+        pj == null ? null : pj.getCreatedAt());
   }
 
   @Override
@@ -544,7 +579,10 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
                 : scale2(taxRate.multiply(c.baseLine.add(shipLine)));
         tax = tax.add(taxLine);
       }
-      lineResults.add(c.toResponse(r, shipLine, scanFee, taxLine));
+      String vid = variant == null ? null : variant.getId();
+      lineResults.add(
+          c.toResponse(
+              r, shipLine, scanFee, taxLine, ctx.factoryBatchOf(vid), ctx.promotionBatchOf(vid)));
     }
 
     BigDecimal ship =
@@ -893,6 +931,10 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     Map<String, BigDecimal> side = new HashMap<>();
     Map<String, Map<AddonType, BigDecimal[]>> addon = new HashMap<>();
     Map<String, Map<String, BigDecimal[]>> ship = new HashMap<>();
+    // batch_id giá hiệu lực mỗi variant (mọi dòng cùng nguồn của 1 variant chia sẻ 1 batch sau
+    // soft-delete) → ghi vào snapshot dòng để truy ngược phiên bản giá đã dùng.
+    Map<String, UUID> factoryBatch = new HashMap<>();
+    Map<String, UUID> promotionBatch = new HashMap<>();
     // Precedence KM→xưởng: variant có BẤT KỲ dòng PROMOTION → CHỈ dùng giá PROMOTION cho variant đó
     // (đè TOÀN BỘ); variant không có KM → dùng FACTORY. NGOẠI LỆ: bậc TIER_6 chỉ có nguồn FACTORY
     // (không nằm trong file KM) → luôn giữ FACTORY TIER_6 kể cả variant KM, nếu không tier-6 seller
@@ -904,6 +946,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     Map<String, PriceSource> effectiveSource = effectiveSourceByVariant(tierRows);
     tierRows.forEach(
         t -> {
+          recordBatch(factoryBatch, promotionBatch, t.getVariantId(), t.getPriceSource(), t.getBatchId());
           boolean keep =
               keepSource(t.getVariantId(), t.getPriceSource(), effectiveSource)
                   || (t.getTierCode() == TierCode.TIER_6
@@ -918,6 +961,8 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
           .findByVariantIdIn(variantIds)
           .forEach(
               s -> {
+                recordBatch(
+                    factoryBatch, promotionBatch, s.getVariantId(), s.getPriceSource(), s.getBatchId());
                 if (SIDE_FEE_TYPE.equalsIgnoreCase(s.getFeeType())
                     && keepSource(s.getVariantId(), s.getPriceSource(), effectiveSource)) {
                   side.put(s.getVariantId(), s.getAmount());
@@ -928,6 +973,8 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       // đó (vd scan), gây tính không nhất quán giữa variant KM và factory. Promo vẫn đè đúng addon nó
       // khai báo; addon promo không có thì dùng FACTORY.
       List<VariantAddonFee> addonRows = addonRepository.findByVariantIdIn(variantIds);
+      addonRows.forEach(
+          a -> recordBatch(factoryBatch, promotionBatch, a.getVariantId(), a.getPriceSource(), a.getBatchId()));
       addonRows.stream()
           .filter(a -> a.getPriceSource() == PriceSource.FACTORY)
           .forEach(a -> putAddon(addon, a));
@@ -939,6 +986,8 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       // lọc cứng PROMOTION, variant KM giao quốc tế (rơi WW) sẽ mất giá ship → lệch. Promo vẫn đè đúng
       // các zone nó khai báo; zone promo không có (vd WW) dùng giá FACTORY.
       List<VariantShippingPrice> shipRows = shippingRepository.findByVariantIdIn(variantIds);
+      shipRows.forEach(
+          sp -> recordBatch(factoryBatch, promotionBatch, sp.getVariantId(), sp.getPriceSource(), sp.getBatchId()));
       shipRows.stream()
           .filter(sp -> sp.getPriceSource() == PriceSource.FACTORY)
           .forEach(sp -> putShip(ship, sp));
@@ -967,7 +1016,29 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
           .forEach(p -> categoryByShortcode.put(p.getShortcode(), p.getCategory()));
     }
 
-    return new PriceCtx(variantBySku, tier, side, addon, ship, tierHistory, effectiveSource, categoryByShortcode);
+    return new PriceCtx(
+        variantBySku, tier, side, addon, ship, tierHistory, effectiveSource, categoryByShortcode,
+        factoryBatch, promotionBatch);
+  }
+
+  /**
+   * Ghi nhận batch_id của 1 nguồn cho variant (lần đầu thắng — mọi dòng cùng nguồn của 1 variant
+   * chung 1 batch sau soft-delete). Bỏ qua batch null (giá ghi trước khi có versioning).
+   */
+  private static void recordBatch(
+      Map<String, UUID> factory,
+      Map<String, UUID> promotion,
+      String variantId,
+      PriceSource source,
+      UUID batchId) {
+    if (batchId == null) {
+      return;
+    }
+    if (source == PriceSource.FACTORY) {
+      factory.putIfAbsent(variantId, batchId);
+    } else if (source == PriceSource.PROMOTION) {
+      promotion.putIfAbsent(variantId, batchId);
+    }
   }
 
   // ----- Helpers -----
@@ -1080,6 +1151,9 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     private final Map<String, List<SellerTierHistory>> tierHistory;
     private final Map<String, PriceSource> effectiveSource;
     private final Map<String, String> categoryByShortcode;
+    /** variant_id → batch_id của giá XƯỞNG / KHUYẾN MÃI đang hiệu lực (để ghi vào snapshot dòng). */
+    private final Map<String, UUID> factoryBatch;
+    private final Map<String, UUID> promotionBatch;
     private final Map<String, String> zoneCache = new HashMap<>();
 
     PriceCtx(
@@ -1090,7 +1164,9 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         Map<String, Map<String, BigDecimal[]>> shipping,
         Map<String, List<SellerTierHistory>> tierHistory,
         Map<String, PriceSource> effectiveSource,
-        Map<String, String> categoryByShortcode) {
+        Map<String, String> categoryByShortcode,
+        Map<String, UUID> factoryBatch,
+        Map<String, UUID> promotionBatch) {
       this.variantBySku = variantBySku;
       this.tier = tier;
       this.side = side;
@@ -1099,6 +1175,16 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       this.tierHistory = tierHistory;
       this.effectiveSource = effectiveSource;
       this.categoryByShortcode = categoryByShortcode;
+      this.factoryBatch = factoryBatch;
+      this.promotionBatch = promotionBatch;
+    }
+
+    UUID factoryBatchOf(String variantId) {
+      return variantId == null ? null : factoryBatch.get(variantId);
+    }
+
+    UUID promotionBatchOf(String variantId) {
+      return variantId == null ? null : promotionBatch.get(variantId);
     }
 
     boolean isOrderWithLabel(String shortcode) {
@@ -1174,7 +1260,12 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     }
 
     LineReconResponse toResponse(
-        SaleReportRecord r, BigDecimal shipSelf, BigDecimal scanSelf, BigDecimal taxSelf) {
+        SaleReportRecord r,
+        BigDecimal shipSelf,
+        BigDecimal scanSelf,
+        BigDecimal taxSelf,
+        UUID factoryBatchId,
+        UUID promotionBatchId) {
       // scanSelf = scan đã dedup theo product (truyền từ ngoài), KHÔNG dùng field scanFee per-line.
       // lineTotal = base + ship + tax (KHÔNG gồm scan) để khớp seller_paid (= buyer_cost + ship +
       // tax); "buyer paid" (FE) = lineTotal + scan.
@@ -1195,7 +1286,14 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
           priced ? taxSelf : null,
           lineTotal,
           priced,
-          note);
+          note,
+          factoryBatchId,
+          promotionBatchId,
+          // File/ngày batch chỉ resolve ở luồng ĐÃ LƯU (storedLineResults); luồng tính trực tiếp để null.
+          null,
+          null,
+          null,
+          null);
     }
   }
 }

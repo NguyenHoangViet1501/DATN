@@ -5,10 +5,25 @@ import com.leadsgen.accounting.pricing.domain.VariantPriceSheet;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.transaction.annotation.Transactional;
 
 public interface VariantPriceSheetRepository extends JpaRepository<VariantPriceSheet, Long> {
+
+  /** Soft-delete: tắt active header đang hiệu lực của 1 variant theo nguồn (bulk, chạy ngay). */
+  @Modifying
+  @Transactional
+  @Query(
+      "update VariantPriceSheet s set s.active = false"
+          + " where s.variantId = :variantId and s.priceSource = :source and s.active = true")
+  int deactivateActive(String variantId, PriceSource source);
+
+  /** Soft-delete toàn bộ header 1 nguồn (full-replace khi import KM). */
+  @Modifying
+  @Transactional
+  @Query("update VariantPriceSheet s set s.active = false where s.priceSource = :source and s.active = true")
+  int deactivateActiveBySource(PriceSource source);
 
   /** Variant có giá (header 1-1) chưa? Dùng để chọn variant giữ lại khi gộp bản trùng logic. */
   boolean existsByVariantId(String variantId);
@@ -36,7 +51,9 @@ public interface VariantPriceSheetRepository extends JpaRepository<VariantPriceS
   @Transactional
   void deleteByPriceSource(PriceSource priceSource);
 
-  /** Xoá price sheets theo danh sách variantId. */
+  /** Xoá HẲN price sheets theo variantId (cả active lẫn lịch sử) — khi variant bị xoá vĩnh viễn. */
+  @Modifying
   @Transactional
+  @Query("delete from VariantPriceSheet s where s.variantId in :variantIds")
   void deleteByVariantIdIn(java.util.Collection<String> variantIds);
 }

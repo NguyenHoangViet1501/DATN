@@ -18,9 +18,21 @@ public class ImportStats {
   private final List<ImportDetail> details = new ArrayList<>();
   /** Shortcode đã ghi nhận "chưa tạo" — dedupe để 1 product chỉ liệt kê 1 lần dù nhiều dòng size. */
   private final Set<String> pendingShortcodes = new HashSet<>();
+  /**
+   * variant_id đã tắt bản giá cũ trong lần import này — chỉ deactivate 1 lần/variant để không tắt
+   * nhầm bản vừa ghi (variant chạm nhiều dòng: vd dòng "All color" + dòng màu cụ thể).
+   */
+  private final Set<String> deactivatedVariants = new HashSet<>();
 
   public void incRows() {
     rowsTotal++;
+  }
+
+  /**
+   * @return true nếu đây là lần ĐẦU chạm variant trong import → cần tắt bản giá cũ trước khi ghi mới.
+   */
+  public boolean markForDeactivation(String variantId) {
+    return deactivatedVariants.add(variantId);
   }
 
   public void addPriced(int n) {

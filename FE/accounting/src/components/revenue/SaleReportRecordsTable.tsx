@@ -98,7 +98,39 @@ const PAIR_COLUMNS: PairCol[] = [
     report: false,
     get: (_l, r) => (r ? fmtNum((r.lineTotal ?? 0) + (r.scanFee ?? 0)) : "—"),
   },
+  // Phiên bản giá đã dùng khi tính dòng — file + ngày import (hover xem đầy đủ). Để sau nhìn lại
+  // biết "đối soát này tính bằng giá của file/lần import nào".
+  { key: "price_ver", label: "Phiên bản giá", report: false, get: (_l, r) => priceVersion(r) },
 ];
+
+/** Hiển thị gọn phiên bản giá (xưởng / KM) đã dùng; tooltip = tên file + thời điểm import đầy đủ. */
+function priceVersion(r: LineRecon | undefined): ReactNode {
+  if (!r) {
+    return "—";
+  }
+  const fx = r.factoryBatchFile;
+  const km = r.promotionBatchFile;
+  if (!fx && !km) {
+    return "—"; // giá ghi trước khi bật versioning (batch_id null) hoặc dòng thiếu giá
+  }
+  const title = [
+    fx ? `Giá xưởng: ${fx}${r.factoryBatchAt ? ` (${fmtDateTime(r.factoryBatchAt)})` : ""}` : null,
+    km ? `KM: ${km}${r.promotionBatchAt ? ` (${fmtDateTime(r.promotionBatchAt)})` : ""}` : null,
+  ]
+    .filter(Boolean)
+    .join("\n");
+  return (
+    <span title={title} className="cursor-help">
+      {fx ? <span className="block truncate">GX: {shortFile(fx)}</span> : null}
+      {km ? <span className="block truncate text-rose-600">KM: {shortFile(km)}</span> : null}
+    </span>
+  );
+}
+
+/** Rút gọn tên file dài cho ô bảng (giữ tooltip đầy đủ). */
+function shortFile(name: string): string {
+  return name.length > 22 ? `${name.slice(0, 12)}…${name.slice(-8)}` : name;
+}
 
 function StatusBadge({ status }: { status: ReconStatus }) {
   const map: Record<ReconStatus, { cls: string; label: string }> = {

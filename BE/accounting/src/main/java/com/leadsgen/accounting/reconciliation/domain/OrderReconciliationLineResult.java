@@ -72,6 +72,14 @@ public class OrderReconciliationLineResult {
   @Column(nullable = false)
   private boolean priced;
 
+  /** batch_id giá XƯỞNG (price_import_jobs.id) đã dùng khi tính dòng — truy ngược phiên bản giá. */
+  @Column(name = "factory_batch_id")
+  private UUID factoryBatchId;
+
+  /** batch_id giá KHUYẾN MÃI đã dùng khi tính dòng (NULL nếu variant không có KM). */
+  @Column(name = "promotion_batch_id")
+  private UUID promotionBatchId;
+
   @Column(length = 255)
   private String note;
 

@@ -7,17 +7,34 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.transaction.annotation.Transactional;
 
 public interface VariantShippingPriceRepository extends JpaRepository<VariantShippingPrice, Long> {
 
+  /** Soft-delete: tắt active mọi bản đang hiệu lực của 1 variant theo nguồn (bulk, chạy ngay). */
+  @Modifying
+  @Transactional
+  @Query(
+      "update VariantShippingPrice s set s.active = false"
+          + " where s.variantId = :variantId and s.priceSource = :source and s.active = true")
+  int deactivateActive(String variantId, PriceSource source);
+
+  /** Soft-delete toàn bộ 1 nguồn (full-replace khi import KM). */
+  @Modifying
+  @Transactional
+  @Query("update VariantShippingPrice s set s.active = false where s.priceSource = :source and s.active = true")
+  int deactivateActiveBySource(PriceSource source);
+
   /** Xoá toàn bộ giá ship theo nguồn (full-replace khi import KM). */
   @Transactional
   void deleteByPriceSource(PriceSource priceSource);
 
-  /** Xoá shipping prices theo danh sách variantId. */
+  /** Xoá HẲN shipping prices theo variantId (cả active lẫn lịch sử) — khi variant bị xoá vĩnh viễn. */
+  @Modifying
   @Transactional
+  @Query("delete from VariantShippingPrice s where s.variantId in :variantIds")
   void deleteByVariantIdIn(Collection<String> variantIds);
 
   /** Upsert import: 1 dòng theo (variant, method, zone, nguồn giá). */

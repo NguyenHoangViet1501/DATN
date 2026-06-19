@@ -19,6 +19,13 @@ export const lineReconSchema = z
     line_total: z.number().nullish(),
     priced: z.boolean(),
     note: z.string().nullish(),
+    // Phiên bản giá đã dùng khi tính dòng (truy ngược): batch + file/ngày import (resolve sẵn ở BE).
+    factory_batch_id: z.string().nullish(),
+    promotion_batch_id: z.string().nullish(),
+    factory_batch_file: z.string().nullish(),
+    factory_batch_at: z.string().nullish(),
+    promotion_batch_file: z.string().nullish(),
+    promotion_batch_at: z.string().nullish(),
   })
   .transform((l) => ({
     orderId: l.order_id ?? null,
@@ -37,6 +44,12 @@ export const lineReconSchema = z
     lineTotal: l.line_total ?? null,
     priced: l.priced,
     note: l.note ?? null,
+    factoryBatchId: l.factory_batch_id ?? null,
+    promotionBatchId: l.promotion_batch_id ?? null,
+    factoryBatchFile: l.factory_batch_file ?? null,
+    factoryBatchAt: l.factory_batch_at ?? null,
+    promotionBatchFile: l.promotion_batch_file ?? null,
+    promotionBatchAt: l.promotion_batch_at ?? null,
   }));
 export type LineRecon = z.infer<typeof lineReconSchema>;
 

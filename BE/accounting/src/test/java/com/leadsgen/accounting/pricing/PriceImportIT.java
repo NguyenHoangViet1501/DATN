@@ -48,7 +48,8 @@ class PriceImportIT {
                 PricingFixtures.standardRow("USMG5000UL", "L", "All color"), // → TSC TTS
                 PricingFixtures.standardRow(NEW_SHORTCODE, "One Size", "Black"))); // → orphan
     try (InputStream in = new ByteArrayInputStream(csv.getBytes(StandardCharsets.UTF_8))) {
-      return priceImportService.importPriceSheet(in, FILENAME, PriceSource.FACTORY);
+      return priceImportService.importPriceSheet(
+          in, FILENAME, PriceSource.FACTORY, java.util.UUID.randomUUID());
     } catch (java.io.IOException e) {
       throw new IllegalStateException(e);
     }
