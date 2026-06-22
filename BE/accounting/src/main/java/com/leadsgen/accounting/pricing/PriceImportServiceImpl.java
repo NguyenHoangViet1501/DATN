@@ -312,6 +312,9 @@ public class PriceImportServiceImpl implements PriceImportService {
     sheet.setShippingGroup(row.shippingGroup());
     sheet.setSourceFile(sourceFile);
     sheet.setBatchId(jobId);
+    // Cửa sổ hiệu lực KM (đọc từ note "Apply from"); FACTORY thường null. Đối soát gate theo D_ACCEPTED.
+    sheet.setApplyFrom(row.applyFrom());
+    sheet.setApplyTo(row.applyTo());
     sheetRepository.save(sheet);
     return fresh;
   }

@@ -2,6 +2,7 @@ package com.leadsgen.accounting.pricing.parse;
 
 import com.leadsgen.accounting.pricing.domain.TierCode;
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 
@@ -25,7 +26,50 @@ public record ParsedPriceRow(
     Map<TierCode, BigDecimal> tierPrices,
     Map<String, BigDecimal> sideFees,
     List<AddonValue> addons,
-    List<ShippingValue> shippingPrices) {
+    List<ShippingValue> shippingPrices,
+    /** Cửa sổ hiệu lực KM đọc từ note "Apply from" (cột note mới nhất thắng). NULL = không giới hạn. */
+    LocalDate applyFrom,
+    LocalDate applyTo) {
+
+  /**
+   * Constructor không có cửa sổ apply (applyFrom/applyTo = null) — cho parser xưởng riêng
+   * (Moraine/Snowdon/...) và test; chỉ file CTKM qua parser chuẩn mới bóc được "Apply from".
+   */
+  public ParsedPriceRow(
+      int rowNumber,
+      String category,
+      String product,
+      List<String> sizeNames,
+      String color,
+      String shortcode,
+      String locationLabel,
+      BigDecimal point,
+      BigDecimal markupRate,
+      String tax,
+      String shippingGroup,
+      Map<TierCode, BigDecimal> tierPrices,
+      Map<String, BigDecimal> sideFees,
+      List<AddonValue> addons,
+      List<ShippingValue> shippingPrices) {
+    this(
+        rowNumber,
+        category,
+        product,
+        sizeNames,
+        color,
+        shortcode,
+        locationLabel,
+        point,
+        markupRate,
+        tax,
+        shippingGroup,
+        tierPrices,
+        sideFees,
+        addons,
+        shippingPrices,
+        null,
+        null);
+  }
 
   /**
    * Color "All color" → fan-out mọi màu của (shortcode, size). Chấp nhận cả số ít/số nhiều
@@ -66,6 +110,8 @@ public record ParsedPriceRow(
         tierPrices,
         sideFees,
         addons,
-        shippingPrices);
+        shippingPrices,
+        applyFrom,
+        applyTo);
   }
 }

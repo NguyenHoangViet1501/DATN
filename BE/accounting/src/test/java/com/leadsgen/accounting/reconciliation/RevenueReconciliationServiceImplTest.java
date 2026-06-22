@@ -9,6 +9,7 @@ import static org.mockito.Mockito.when;
 import com.leadsgen.accounting.pricing.CountryCodeResolver;
 import com.leadsgen.accounting.pricing.ShippingZoneResolver;
 import com.leadsgen.accounting.pricing.VariantAddonFeeRepository;
+import com.leadsgen.accounting.pricing.VariantPriceSheetRepository;
 import com.leadsgen.accounting.pricing.VariantShippingPriceRepository;
 import com.leadsgen.accounting.pricing.VariantSideFeeRepository;
 import com.leadsgen.accounting.pricing.VariantTierPriceRepository;
@@ -70,6 +71,7 @@ class RevenueReconciliationServiceImplTest {
   @Mock private EuTaxRateRepository euTaxRateRepository;
   @Mock private CountryCodeResolver countryCodeResolver;
   @Mock private ProductRepository productRepository;
+  @Mock private VariantPriceSheetRepository priceSheetRepository;
   @InjectMocks private RevenueReconciliationServiceImpl service;
 
   private SaleReportRecord line(String orderId, String sku, String sellerPaid) {

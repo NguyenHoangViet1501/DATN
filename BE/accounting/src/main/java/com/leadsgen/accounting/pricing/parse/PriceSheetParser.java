@@ -9,12 +9,15 @@ import com.leadsgen.accounting.pricing.exception.PriceImportException;
 import java.io.IOException;
 import java.io.Reader;
 import java.math.BigDecimal;
+import java.time.DateTimeException;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVParser;
@@ -131,8 +134,12 @@ public class PriceSheetParser {
     if (k != null) {
       return ColumnDef.of(i, k);
     }
-    // Tax / Note / Shipping Group nằm sau các cột shipping → KHÔNG quan tâm, bỏ qua hết.
-    if (cl.startsWith("note") || cl.equals("tax") || "Shipping Group".equalsIgnoreCase(s)) {
+    // Cột Note → đọc để bóc cửa sổ "Apply from" (KM); năm suy từ nhãn cột (vd "Note 3.6.26" → 2026).
+    if (cl.startsWith("note")) {
+      return ColumnDef.note(i, yearOf(c));
+    }
+    // Tax / Shipping Group nằm sau các cột shipping → KHÔNG quan tâm, bỏ qua.
+    if (cl.equals("tax") || "Shipping Group".equalsIgnoreCase(s)) {
       return ColumnDef.of(i, Kind.IGNORE);
     }
     return null;
@@ -145,7 +152,7 @@ public class PriceSheetParser {
     // nhầm thành addon PRIORITY → parseDecimal trên text ghi chú → WARN rác. Không cột giá nào
     // có group "Note" → chặn an toàn (Grand vốn IGNORE qua sub="Shipping Group", kết quả không đổi).
     if (clean(g).toLowerCase(Locale.ROOT).startsWith("note")) {
-      return ColumnDef.of(i, Kind.IGNORE);
+      return ColumnDef.note(i, yearOf(g));
     }
     String sc = clean(s);
     // Cột shipping: factory để group="Shipping service"; CTKM để sub="Standard shipping fee" (group
@@ -221,6 +228,7 @@ public class PriceSheetParser {
       case SIDE_FEE -> acc.sideFees.put(def.sideFeeType(), parseDecimal(raw));
       case ADDON -> acc.putAddon(def.addon(), def.adding(), parseDecimal(raw));
       case SHIPPING -> acc.putShipping(def.method(), def.zone(), def.adding(), parseDecimal(raw));
+      case NOTE -> acc.addNote(def.noteYear(), clean(raw));
       case IGNORE -> {
         /* bỏ qua */
       }
@@ -296,6 +304,84 @@ public class PriceSheetParser {
     s = s.replaceAll("[^A-Z0-9]+", "_");
     return s.replaceAll("^_+|_+$", "");
   }
+
+  // ----- Note "Apply from" → cửa sổ hiệu lực KM -----
+
+  private static final Pattern APPLY_FROM = Pattern.compile("(?i)apply\\s*from");
+  private static final Pattern DATE_TOKEN = Pattern.compile("(\\d{1,2})\\.(\\d{1,2})(?:\\.(\\d{2,4}))?");
+  private static final Pattern LABEL_YEAR = Pattern.compile("\\d{1,2}\\.\\d{1,2}\\.(\\d{2,4})");
+
+  /** Năm suy từ nhãn cột note (vd "Note 3.6.26" → 2026; "Note" trần → null). */
+  private static Integer yearOf(String label) {
+    Matcher m = LABEL_YEAR.matcher(clean(label));
+    if (!m.find()) {
+      return null;
+    }
+    int y = Integer.parseInt(m.group(1));
+    return y < 100 ? 2000 + y : y;
+  }
+
+  /**
+   * Bóc cửa sổ "Apply from &lt;từ&gt; [to|-] &lt;đến&gt;" từ 1 note. Token ngày đầu = từ, token cuối =
+   * đến (chỉ 1 token → from, to=null). Năm thiếu (vd "11.6 to 9.7") → dùng {@code fallbackYear} (năm
+   * nhãn cột). Note không có "apply from" hoặc không có ngày ("Apply from to") → null.
+   */
+  static LocalDate[] parseApplyWindow(String text, Integer fallbackYear) {
+    if (text == null) {
+      return null;
+    }
+    Matcher am = APPLY_FROM.matcher(text);
+    if (!am.find()) {
+      return null;
+    }
+    Matcher dm = DATE_TOKEN.matcher(text.substring(am.end()));
+    LocalDate first = null;
+    LocalDate last = null;
+    int count = 0;
+    while (dm.find()) {
+      LocalDate d = toDate(dm, fallbackYear);
+      if (d != null) {
+        if (first == null) {
+          first = d;
+        }
+        last = d;
+        count++;
+      }
+    }
+    if (first == null) {
+      return null;
+    }
+    return new LocalDate[] {first, count >= 2 ? last : null};
+  }
+
+  /** 1 token ngày d.m[.yy] → LocalDate (d trước, m sau — định dạng VN). Năm thiếu dùng fallback. */
+  private static LocalDate toDate(Matcher m, Integer fallbackYear) {
+    Integer yy = m.group(3) != null ? Integer.valueOf(m.group(3)) : fallbackYear;
+    if (yy == null) {
+      return null;
+    }
+    int year = yy < 100 ? 2000 + yy : yy;
+    try {
+      return LocalDate.of(year, Integer.parseInt(m.group(2)), Integer.parseInt(m.group(1)));
+    } catch (DateTimeException | NumberFormatException e) {
+      return null;
+    }
+  }
+
+  /** Cửa sổ apply hiệu lực = note "Apply from" ở cột PHẢI NHẤT (mới nhất) bóc được; null = không có. */
+  private static LocalDate[] resolveApplyWindow(List<NoteCell> notes) {
+    LocalDate[] win = null;
+    for (NoteCell n : notes) {
+      LocalDate[] w = parseApplyWindow(n.text(), n.year());
+      if (w != null) {
+        win = w; // cột sau (bên phải) đè cột trước → giữ cái cuối cùng tìm được
+      }
+    }
+    return win;
+  }
+
+  /** 1 ô note (kèm năm suy từ nhãn cột) để bóc cửa sổ apply. */
+  private record NoteCell(Integer year, String text) {}
 
   private static TierCode tierOf(String c) {
     return switch (clean(c).toLowerCase(Locale.ROOT)) {
@@ -442,6 +528,7 @@ public class PriceSheetParser {
     SIDE_FEE,
     ADDON,
     SHIPPING,
+    NOTE,
     IGNORE
   }
 
@@ -453,26 +540,31 @@ public class PriceSheetParser {
       AddonType addon,
       boolean adding,
       ShippingMethod method,
-      String zone) {
+      String zone,
+      Integer noteYear) {
 
     static ColumnDef of(int i, Kind k) {
-      return new ColumnDef(i, k, null, null, null, false, null, null);
+      return new ColumnDef(i, k, null, null, null, false, null, null, null);
     }
 
     static ColumnDef tier(int i, TierCode t) {
-      return new ColumnDef(i, Kind.TIER, t, null, null, false, null, null);
+      return new ColumnDef(i, Kind.TIER, t, null, null, false, null, null, null);
     }
 
     static ColumnDef sideFee(int i, String type) {
-      return new ColumnDef(i, Kind.SIDE_FEE, null, type, null, false, null, null);
+      return new ColumnDef(i, Kind.SIDE_FEE, null, type, null, false, null, null, null);
     }
 
     static ColumnDef addon(int i, AddonType a, boolean adding) {
-      return new ColumnDef(i, Kind.ADDON, null, null, a, adding, null, null);
+      return new ColumnDef(i, Kind.ADDON, null, null, a, adding, null, null, null);
     }
 
     static ColumnDef shipping(int i, ShippingMethod m, String zoneKey, boolean adding) {
-      return new ColumnDef(i, Kind.SHIPPING, null, null, null, adding, m, zoneKey);
+      return new ColumnDef(i, Kind.SHIPPING, null, null, null, adding, m, zoneKey, null);
+    }
+
+    static ColumnDef note(int i, Integer year) {
+      return new ColumnDef(i, Kind.NOTE, null, null, null, false, null, null, year);
     }
   }
 
@@ -492,6 +584,13 @@ public class PriceSheetParser {
     private final Map<String, BigDecimal> sideFees = new LinkedHashMap<>();
     private final Map<AddonType, BigDecimal[]> addons = new EnumMap<>(AddonType.class);
     private final Map<String, BigDecimal[]> shipping = new LinkedHashMap<>();
+    private final List<NoteCell> notes = new ArrayList<>();
+
+    void addNote(Integer year, String text) {
+      if (text != null && !text.isEmpty()) {
+        notes.add(new NoteCell(year, text));
+      }
+    }
 
     void putShippingGroup(String v) {
       if (v != null) {
@@ -546,6 +645,7 @@ public class PriceSheetParser {
               shipList.add(new ShippingValue(ShippingMethod.valueOf(mz[0]), mz[1], p[0], p[1]));
             }
           });
+      LocalDate[] win = resolveApplyWindow(notes);
       return new ParsedPriceRow(
           rowNumber,
           category,
@@ -561,7 +661,9 @@ public class PriceSheetParser {
           new EnumMap<>(tiers),
           new LinkedHashMap<>(sideFees),
           addonList,
-          shipList);
+          shipList,
+          win == null ? null : win[0],
+          win == null ? null : win[1]);
     }
   }
 }

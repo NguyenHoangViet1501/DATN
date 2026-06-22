@@ -74,6 +74,14 @@ public class VariantPriceSheet {
   @Column(name = "source_file", length = 255)
   private String sourceFile;
 
+  /** Cửa sổ hiệu lực KM (đọc từ note "Apply from"). NULL = không giới hạn ngày (áp như cũ). */
+  @Column(name = "apply_from")
+  private java.time.LocalDate applyFrom;
+
+  /** Hạn cuối hiệu lực KM. NULL (mà apply_from != null) = từ apply_from trở đi, không hạn cuối. */
+  @Column(name = "apply_to")
+  private java.time.LocalDate applyTo;
+
   @Builder.Default
   @Column(nullable = false)
   private boolean active = true;

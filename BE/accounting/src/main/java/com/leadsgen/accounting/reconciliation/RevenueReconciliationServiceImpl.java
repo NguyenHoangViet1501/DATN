@@ -4,6 +4,7 @@ import com.leadsgen.accounting.pricing.CountryCodeResolver;
 import com.leadsgen.accounting.pricing.PriceImportJobRepository;
 import com.leadsgen.accounting.pricing.ShippingZoneResolver;
 import com.leadsgen.accounting.pricing.VariantAddonFeeRepository;
+import com.leadsgen.accounting.pricing.VariantPriceSheetRepository;
 import com.leadsgen.accounting.pricing.VariantShippingPriceRepository;
 import com.leadsgen.accounting.pricing.VariantSideFeeRepository;
 import com.leadsgen.accounting.pricing.VariantTierPriceRepository;
@@ -42,6 +43,7 @@ import java.io.StringWriter;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -97,6 +99,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
   private final CountryCodeResolver countryCodeResolver;
   private final ProductRepository productRepository;
   private final PriceImportJobRepository priceImportJobRepository;
+  private final VariantPriceSheetRepository priceSheetRepository;
   private final ReconciliationCorrectionParser correctionParser;
 
   private static final int PERSIST_CHUNK = 200;
@@ -842,18 +845,21 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     if (variant == null) {
       return LineCalc.missing("không tìm thấy variant theo SKU");
     }
-    BigDecimal tierPrice = ctx.tierPrice(variant.getId(), tierCode);
+    LocalDateTime accepted = r.getAcceptedDate(); // gate cửa sổ KM theo D_ACCEPTED
+    BigDecimal tierPrice = ctx.tierPrice(variant.getId(), tierCode, accepted);
     if (tierPrice == null) {
       return LineCalc.missing("chưa có giá tier cho variant");
     }
     int sideTotal = sideTotal(r.getSide());
-    BigDecimal sideFee = nz(ctx.sideFee(variant.getId()));
+    BigDecimal sideFee = nz(ctx.sideFee(variant.getId(), accepted));
     BigDecimal printFee = sideFee.multiply(BigDecimal.valueOf(Math.max(sideTotal - 1, 0)));
     BigDecimal priority =
-        hasAddon(r.getAddons(), "PRIORITY") ? addonTotal(ctx, variant.getId(), AddonType.PRIORITY, qty) : BigDecimal.ZERO;
+        hasAddon(r.getAddons(), "PRIORITY")
+            ? addonTotal(ctx, variant.getId(), AddonType.PRIORITY, qty, accepted)
+            : BigDecimal.ZERO;
     BigDecimal scan =
         hasAddon(r.getAddons(), "SCAN_LABEL")
-            ? addonTotal(ctx, variant.getId(), AddonType.PROACTIVE_TRACKING, qty)
+            ? addonTotal(ctx, variant.getId(), AddonType.PROACTIVE_TRACKING, qty, accepted)
             : BigDecimal.ZERO;
     // base KHÔNG gồm "Order with Label": phí label của SP US-Label được report tính ở cột SHIPPING,
     // nên cộng vào SHIP (xem reconcileOrder), không vào base → khớp đúng từng thành phần với report.
@@ -863,8 +869,9 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
   }
 
   /** addon = first + adding*(qty-1) (ProActive: adding null → 0). */
-  private static BigDecimal addonTotal(PriceCtx ctx, String variantId, AddonType type, int qty) {
-    BigDecimal[] pair = ctx.addon(variantId, type);
+  private static BigDecimal addonTotal(
+      PriceCtx ctx, String variantId, AddonType type, int qty, LocalDateTime accepted) {
+    BigDecimal[] pair = ctx.addon(variantId, type, accepted);
     if (pair == null) {
       return BigDecimal.ZERO;
     }
@@ -917,8 +924,8 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
                 locationId,
                 r.getCountry(),
                 r.getAddState(),
-                ctx.sourceOf(variant.getId()));
-        BigDecimal[] pair = ctx.shipping(variant.getId(), method, zone);
+                ctx.sourceOf(variant.getId(), r.getAcceptedDate()));
+        BigDecimal[] pair = ctx.shipping(variant.getId(), method, zone, r.getAcceptedDate());
         // Zone nhóm country (vd C_GB) khai báo ở cấp tag (cả price sheet) nhưng giá ship theo TỪNG
         // variant — variant có thể không điền giá cho zone đó → fallback WW (catch-all quốc tế đã có
         // giá). Giữ nguyên US/US_STATE (nội địa) để không đổi luồng đối soát US đang đúng.
@@ -926,7 +933,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
             && !ShippingZones.US.equals(zone)
             && !ShippingZones.US_STATE.equals(zone)
             && !ShippingZones.WW.equals(zone)) {
-          pair = ctx.shipping(variant.getId(), method, ShippingZones.WW);
+          pair = ctx.shipping(variant.getId(), method, ShippingZones.WW, r.getAcceptedDate());
         }
         if (pair == null) {
           continue;
@@ -978,7 +985,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       if (!hasLabel && !isOrderWithLabelProduct) {
         continue;
       }
-      BigDecimal[] pair = ctx.addon(v.getId(), AddonType.ORDER_WITH_LABEL);
+      BigDecimal[] pair = ctx.addon(v.getId(), AddonType.ORDER_WITH_LABEL, r.getAcceptedDate());
       if (pair == null) {
         continue;
       }
@@ -1028,7 +1035,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       if (v == null) {
         continue;
       }
-      BigDecimal[] pair = ctx.addon(v.getId(), AddonType.PROACTIVE_TRACKING);
+      BigDecimal[] pair = ctx.addon(v.getId(), AddonType.PROACTIVE_TRACKING, r.getAcceptedDate());
       if (pair == null) {
         continue;
       }
@@ -1115,6 +1122,12 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     // soft-delete) → ghi vào snapshot dòng để truy ngược phiên bản giá đã dùng.
     Map<String, UUID> factoryBatch = new HashMap<>();
     Map<String, UUID> promotionBatch = new HashMap<>();
+    // Bản đồ CHỈ-XƯỞNG (fallback khi đơn ngoài cửa sổ KM) + cửa sổ apply KM theo variant.
+    Map<String, Map<TierCode, BigDecimal>> tierFactory = new HashMap<>();
+    Map<String, BigDecimal> sideFactory = new HashMap<>();
+    Map<String, Map<AddonType, BigDecimal[]>> addonFactory = new HashMap<>();
+    Map<String, Map<String, BigDecimal[]>> shipFactory = new HashMap<>();
+    Map<String, LocalDate[]> promoWindow = new HashMap<>();
     // Precedence KM→xưởng: variant có BẤT KỲ dòng PROMOTION → CHỈ dùng giá PROMOTION cho variant đó
     // (đè TOÀN BỘ); variant không có KM → dùng FACTORY. NGOẠI LỆ: bậc TIER_6 chỉ có nguồn FACTORY
     // (không nằm trong file KM) → luôn giữ FACTORY TIER_6 kể cả variant KM, nếu không tier-6 seller
@@ -1127,6 +1140,10 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     tierRows.forEach(
         t -> {
           recordBatch(factoryBatch, promotionBatch, t.getVariantId(), t.getPriceSource(), t.getBatchId());
+          if (t.getPriceSource() == PriceSource.FACTORY) {
+            tierFactory.computeIfAbsent(t.getVariantId(), k -> new HashMap<>())
+                .put(t.getTierCode(), t.getPrice());
+          }
           boolean keep =
               keepSource(t.getVariantId(), t.getPriceSource(), effectiveSource)
                   || (t.getTierCode() == TierCode.TIER_6
@@ -1143,6 +1160,10 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
               s -> {
                 recordBatch(
                     factoryBatch, promotionBatch, s.getVariantId(), s.getPriceSource(), s.getBatchId());
+                if (s.getPriceSource() == PriceSource.FACTORY
+                    && SIDE_FEE_TYPE.equalsIgnoreCase(s.getFeeType())) {
+                  sideFactory.put(s.getVariantId(), s.getAmount());
+                }
                 if (SIDE_FEE_TYPE.equalsIgnoreCase(s.getFeeType())
                     && keepSource(s.getVariantId(), s.getPriceSource(), effectiveSource)) {
                   side.put(s.getVariantId(), s.getAmount());
@@ -1157,7 +1178,11 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
           a -> recordBatch(factoryBatch, promotionBatch, a.getVariantId(), a.getPriceSource(), a.getBatchId()));
       addonRows.stream()
           .filter(a -> a.getPriceSource() == PriceSource.FACTORY)
-          .forEach(a -> putAddon(addon, a));
+          .forEach(
+              a -> {
+                putAddon(addon, a);
+                putAddon(addonFactory, a);
+              });
       addonRows.stream()
           .filter(a -> isEffectiveOverlay(a.getVariantId(), a.getPriceSource(), effectiveSource))
           .forEach(a -> putAddon(addon, a));
@@ -1170,10 +1195,24 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
           sp -> recordBatch(factoryBatch, promotionBatch, sp.getVariantId(), sp.getPriceSource(), sp.getBatchId()));
       shipRows.stream()
           .filter(sp -> sp.getPriceSource() == PriceSource.FACTORY)
-          .forEach(sp -> putShip(ship, sp));
+          .forEach(
+              sp -> {
+                putShip(ship, sp);
+                putShip(shipFactory, sp);
+              });
       shipRows.stream()
           .filter(sp -> isEffectiveOverlay(sp.getVariantId(), sp.getPriceSource(), effectiveSource))
           .forEach(sp -> putShip(ship, sp));
+      // Cửa sổ apply KM theo variant (từ header giá PROMOTION) — gate đối soát theo D_ACCEPTED.
+      priceSheetRepository
+          .findByVariantIdInAndPriceSource(variantIds, PriceSource.PROMOTION)
+          .forEach(
+              s -> {
+                if (s.getApplyFrom() != null || s.getApplyTo() != null) {
+                  promoWindow.put(
+                      s.getVariantId(), new LocalDate[] {s.getApplyFrom(), s.getApplyTo()});
+                }
+              });
     }
 
     List<String> sellerIds =
@@ -1198,7 +1237,8 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
 
     return new PriceCtx(
         variantBySku, tier, side, addon, ship, tierHistory, effectiveSource, categoryByShortcode,
-        factoryBatch, promotionBatch);
+        factoryBatch, promotionBatch, tierFactory, sideFactory, addonFactory, shipFactory,
+        promoWindow);
   }
 
   /**
@@ -1334,6 +1374,14 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     /** variant_id → batch_id của giá XƯỞNG / KHUYẾN MÃI đang hiệu lực (để ghi vào snapshot dòng). */
     private final Map<String, UUID> factoryBatch;
     private final Map<String, UUID> promotionBatch;
+    // Bản đồ giá CHỈ-XƯỞNG (fallback khi đơn rơi NGOÀI cửa sổ KM). tier/side/addon/shipping ở trên là
+    // bản "hiệu lực" (KM đè nếu có). promoWindow: variant_id → [apply_from, apply_to] (chỉ variant KM
+    // CÓ giới hạn ngày mới có entry); không có entry = KM không giới hạn → áp như cũ.
+    private final Map<String, Map<TierCode, BigDecimal>> tierFactory;
+    private final Map<String, BigDecimal> sideFactory;
+    private final Map<String, Map<AddonType, BigDecimal[]>> addonFactory;
+    private final Map<String, Map<String, BigDecimal[]>> shippingFactory;
+    private final Map<String, LocalDate[]> promoWindow;
     private final Map<String, String> zoneCache = new HashMap<>();
 
     PriceCtx(
@@ -1346,7 +1394,12 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         Map<String, PriceSource> effectiveSource,
         Map<String, String> categoryByShortcode,
         Map<String, UUID> factoryBatch,
-        Map<String, UUID> promotionBatch) {
+        Map<String, UUID> promotionBatch,
+        Map<String, Map<TierCode, BigDecimal>> tierFactory,
+        Map<String, BigDecimal> sideFactory,
+        Map<String, Map<AddonType, BigDecimal[]>> addonFactory,
+        Map<String, Map<String, BigDecimal[]>> shippingFactory,
+        Map<String, LocalDate[]> promoWindow) {
       this.variantBySku = variantBySku;
       this.tier = tier;
       this.side = side;
@@ -1357,6 +1410,34 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       this.categoryByShortcode = categoryByShortcode;
       this.factoryBatch = factoryBatch;
       this.promotionBatch = promotionBatch;
+      this.tierFactory = tierFactory;
+      this.sideFactory = sideFactory;
+      this.addonFactory = addonFactory;
+      this.shippingFactory = shippingFactory;
+      this.promoWindow = promoWindow;
+    }
+
+    /**
+     * Có dùng giá KM cho variant này với đơn nhận ngày {@code accepted} không? KM chỉ áp khi: variant
+     * có KM VÀ (không có cửa sổ ngày HOẶC D_ACCEPTED nằm trong [apply_from, apply_to]). Ngoài cửa sổ
+     * → dùng giá xưởng. accepted null (đơn not-processed) → giá xưởng (moot vì đơn đó đối soát riêng).
+     */
+    boolean usePromo(String variantId, LocalDateTime accepted) {
+      if (effectiveSource.getOrDefault(variantId, PriceSource.FACTORY) != PriceSource.PROMOTION) {
+        return false;
+      }
+      LocalDate[] w = promoWindow.get(variantId);
+      if (w == null) {
+        return true; // KM không giới hạn ngày
+      }
+      if (accepted == null) {
+        return false;
+      }
+      LocalDate d = accepted.toLocalDate();
+      if (w[0] != null && d.isBefore(w[0])) {
+        return false;
+      }
+      return w[1] == null || !d.isAfter(w[1]);
     }
 
     UUID factoryBatchOf(String variantId) {
@@ -1375,9 +1456,11 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       return cat != null && cat.equalsIgnoreCase("Order with Label");
     }
 
-    /** Nguồn giá hiệu lực của variant (để resolve zone đúng bộ): MERGED/PROMOTION, mặc định FACTORY. */
-    PriceSource sourceOf(String variantId) {
-      return effectiveSource.getOrDefault(variantId, PriceSource.FACTORY);
+    /** Nguồn giá hiệu lực của variant cho đơn nhận ngày {@code accepted} (gate cửa sổ KM) — resolve zone đúng bộ. */
+    PriceSource sourceOf(String variantId, LocalDateTime accepted) {
+      return usePromo(variantId, accepted)
+          ? effectiveSource.getOrDefault(variantId, PriceSource.FACTORY)
+          : PriceSource.FACTORY;
     }
 
     /**
@@ -1410,8 +1493,9 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       return null;
     }
 
-    BigDecimal tierPrice(String variantId, TierCode tierCode) {
-      Map<TierCode, BigDecimal> m = tier.get(variantId);
+    BigDecimal tierPrice(String variantId, TierCode tierCode, LocalDateTime accepted) {
+      Map<TierCode, BigDecimal> m =
+          (usePromo(variantId, accepted) ? tier : tierFactory).get(variantId);
       if (m == null) {
         return null;
       }
@@ -1419,17 +1503,19 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       return p != null ? p : m.get(TierCode.STARTER);
     }
 
-    BigDecimal sideFee(String variantId) {
-      return side.get(variantId);
+    BigDecimal sideFee(String variantId, LocalDateTime accepted) {
+      return (usePromo(variantId, accepted) ? side : sideFactory).get(variantId);
     }
 
-    BigDecimal[] addon(String variantId, AddonType type) {
-      Map<AddonType, BigDecimal[]> m = addon.get(variantId);
+    BigDecimal[] addon(String variantId, AddonType type, LocalDateTime accepted) {
+      Map<AddonType, BigDecimal[]> m =
+          (usePromo(variantId, accepted) ? addon : addonFactory).get(variantId);
       return m == null ? null : m.get(type);
     }
 
-    BigDecimal[] shipping(String variantId, ShippingMethod method, String zone) {
-      Map<String, BigDecimal[]> m = shipping.get(variantId);
+    BigDecimal[] shipping(String variantId, ShippingMethod method, String zone, LocalDateTime accepted) {
+      Map<String, BigDecimal[]> m =
+          (usePromo(variantId, accepted) ? shipping : shippingFactory).get(variantId);
       return m == null ? null : m.get(method.name() + "|" + zone);
     }
 
