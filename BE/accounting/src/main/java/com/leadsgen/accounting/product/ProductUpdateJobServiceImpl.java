@@ -1,7 +1,9 @@
 package com.leadsgen.accounting.product;
 
 import com.leadsgen.accounting.product.domain.ProductUpdateJob;
+import com.leadsgen.accounting.product.domain.ProductUpdateJobDetail;
 import com.leadsgen.accounting.product.domain.ProductUpdateStatus;
+import com.leadsgen.accounting.product.dto.ProductUpdateDetail;
 import com.leadsgen.accounting.product.dto.ProductUpdateJobPageResponse;
 import com.leadsgen.accounting.product.dto.ProductUpdateJobResponse;
 import com.leadsgen.accounting.product.dto.ProductUpdateSummary;
@@ -36,6 +38,7 @@ public class ProductUpdateJobServiceImpl implements ProductUpdateJobService {
   private static final LocalDate MAX_DATE = LocalDate.of(9999, 12, 31);
 
   private final ProductUpdateJobRepository jobRepository;
+  private final ProductUpdateJobDetailRepository detailRepository;
   private final ApplicationEventPublisher eventPublisher;
 
   @Override
@@ -56,6 +59,12 @@ public class ProductUpdateJobServiceImpl implements ProductUpdateJobService {
     return jobRepository
         .findById(id)
         .orElseThrow(() -> new ProductUpdateJobNotFoundException("Job không tồn tại: " + id));
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public List<ProductUpdateJobDetail> details(UUID id) {
+    return detailRepository.findByJobIdOrderById(id);
   }
 
   @Override
@@ -101,6 +110,29 @@ public class ProductUpdateJobServiceImpl implements ProductUpdateJobService {
     job.setSkippedReasons(cap(String.join("\n", summary.skipReasons()), MAX_TEXT));
     job.setFinishedAt(Instant.now());
     jobRepository.save(job);
+    persistDetails(id, summary);
+  }
+
+  private void persistDetails(UUID jobId, ProductUpdateSummary summary) {
+    List<ProductUpdateJobDetail> rows =
+        summary.details().stream().map(d -> toEntity(jobId, d)).toList();
+    detailRepository.saveAll(rows);
+  }
+
+  private static ProductUpdateJobDetail toEntity(UUID jobId, ProductUpdateDetail d) {
+    return ProductUpdateJobDetail.builder()
+        .jobId(jobId)
+        .action(d.action())
+        .rowNumberInFile(d.rowNumber())
+        .shortcode(d.shortcode())
+        .sku(d.sku())
+        .variantId(d.variantId())
+        .locationId(d.locationId())
+        .field(d.field())
+        .oldValue(cap(d.oldValue(), 255))
+        .newValue(cap(d.newValue(), 255))
+        .note(cap(d.note(), 500))
+        .build();
   }
 
   @Override

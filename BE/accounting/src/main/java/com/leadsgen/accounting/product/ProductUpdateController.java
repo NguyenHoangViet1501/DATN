@@ -61,6 +61,7 @@ public class ProductUpdateController {
 
   @GetMapping("/{jobId}")
   public ApiResponse<ProductUpdateJobResponse> status(@PathVariable UUID jobId) {
-    return ApiResponse.ok(ProductUpdateJobResponse.from(jobService.get(jobId)));
+    return ApiResponse.ok(
+        ProductUpdateJobResponse.from(jobService.get(jobId), jobService.details(jobId)));
   }
 }

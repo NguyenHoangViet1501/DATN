@@ -14,4 +14,6 @@ public record ProductUpdateSummary(
     int locationsCreated,
     int locationsUpdated,
     int rowsSkipped,
-    List<String> skipReasons) {}
+    List<String> skipReasons,
+    /** Lịch sử chi tiết từng thay đổi (tạo/xoá/đổi sku/đổi location...) để xem lại đã update gì. */
+    List<ProductUpdateDetail> details) {}

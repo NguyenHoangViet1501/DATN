@@ -103,7 +103,10 @@ const PAIR_COLUMNS: PairCol[] = [
   { key: "price_ver", label: "Phiên bản giá", report: false, get: (_l, r) => priceVersion(r) },
 ];
 
-/** Hiển thị gọn phiên bản giá (xưởng / KM) đã dùng; tooltip = tên file + thời điểm import đầy đủ. */
+/**
+ * Phiên bản giá (xưởng / KM) đã dùng: hiện ĐỦ tên file (tự xuống dòng) + ngày import nhỏ bên dưới;
+ * tooltip lặp lại đầy đủ để hover xem nhanh. KHÔNG cắt giữa tên nữa (trước đây "…" nên không đọc hết).
+ */
 function priceVersion(r: LineRecon | undefined): ReactNode {
   if (!r) {
     return "—";
@@ -120,16 +123,31 @@ function priceVersion(r: LineRecon | undefined): ReactNode {
     .filter(Boolean)
     .join("\n");
   return (
-    <span title={title} className="cursor-help">
-      {fx ? <span className="block truncate">GX: {shortFile(fx)}</span> : null}
-      {km ? <span className="block truncate text-rose-600">KM: {shortFile(km)}</span> : null}
+    <span title={title} className="flex max-w-[260px] flex-col gap-1 whitespace-normal break-words">
+      {fx ? <BatchLine prefix="GX" file={fx} at={r.factoryBatchAt} /> : null}
+      {km ? <BatchLine prefix="KM" file={km} at={r.promotionBatchAt} accent /> : null}
     </span>
   );
 }
 
-/** Rút gọn tên file dài cho ô bảng (giữ tooltip đầy đủ). */
-function shortFile(name: string): string {
-  return name.length > 22 ? `${name.slice(0, 12)}…${name.slice(-8)}` : name;
+/** 1 dòng phiên bản giá: nhãn nguồn + tên file đầy đủ (xuống dòng) + ngày import nhỏ. */
+function BatchLine({
+  prefix,
+  file,
+  at,
+  accent,
+}: {
+  prefix: string;
+  file: string;
+  at: string | null;
+  accent?: boolean;
+}) {
+  return (
+    <span className={"block leading-tight " + (accent ? "text-rose-600" : "")}>
+      <span className="font-medium">{prefix}:</span> {file}
+      {at ? <span className="block text-[10px] text-zinc-400">{fmtDateTime(at)}</span> : null}
+    </span>
+  );
 }
 
 function StatusBadge({ status }: { status: ReconStatus }) {

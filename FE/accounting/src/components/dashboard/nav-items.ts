@@ -31,6 +31,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
     children: [
       { label: "Danh sách sản phẩm", href: "/dashboard/products" },
       { label: "Lịch sử import", href: "/dashboard/products/import-history" },
+      { label: "Lịch sử update sản phẩm", href: "/dashboard/products/update-history" },
     ],
   },
   {

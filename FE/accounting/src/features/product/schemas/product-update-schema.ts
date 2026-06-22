@@ -3,6 +3,47 @@ import { z } from "zod";
 /** Trạng thái job "Update sản phẩm" (khớp ProductUpdateStatus ở BE). */
 export type ProductUpdateStatus = "PENDING" | "RUNNING" | "SUCCEEDED" | "FAILED";
 
+/** Loại thay đổi 1 dòng lịch sử (khớp ProductUpdateAction ở BE). */
+export type ProductUpdateAction =
+  | "VARIANT_CREATED"
+  | "VARIANT_DELETED"
+  | "SKU_UPDATED"
+  | "LOCATION_CREATED"
+  | "LOCATION_UPDATED"
+  | "PRODUCT_CREATED"
+  | "CATEGORY_CREATED"
+  | "SKIPPED";
+
+/** 1 dòng lịch sử chi tiết: đã update cái gì + giá trị cũ→mới (khớp ProductUpdateJobDetailResponse). */
+const productUpdateDetailSchema = z
+  .object({
+    action: z.string(),
+    row_number: z.number().nullish(),
+    shortcode: z.string().nullish(),
+    sku: z.string().nullish(),
+    variant_id: z.string().nullish(),
+    location_id: z.string().nullish(),
+    field: z.string().nullish(),
+    old_value: z.string().nullish(),
+    new_value: z.string().nullish(),
+    note: z.string().nullish(),
+    created_at: z.string().nullish(),
+  })
+  .transform((d) => ({
+    action: d.action as ProductUpdateAction,
+    rowNumber: d.row_number ?? null,
+    shortcode: d.shortcode ?? null,
+    sku: d.sku ?? null,
+    variantId: d.variant_id ?? null,
+    locationId: d.location_id ?? null,
+    field: d.field ?? null,
+    oldValue: d.old_value ?? null,
+    newValue: d.new_value ?? null,
+    note: d.note ?? null,
+    createdAt: d.created_at ?? null,
+  }));
+export type ProductUpdateDetail = z.infer<typeof productUpdateDetailSchema>;
+
 /** Trạng thái + kết quả 1 job cập nhật sản phẩm (khớp ProductUpdateJobResponse ở BE). */
 export const productUpdateJobSchema = z
   .object({
@@ -23,6 +64,7 @@ export const productUpdateJobSchema = z
     created_at: z.string().nullish(),
     started_at: z.string().nullish(),
     finished_at: z.string().nullish(),
+    details: z.array(productUpdateDetailSchema).default([]),
   })
   .transform((j) => ({
     jobId: j.job_id ?? null,
@@ -42,5 +84,24 @@ export const productUpdateJobSchema = z
     createdAt: j.created_at ?? null,
     startedAt: j.started_at ?? null,
     finishedAt: j.finished_at ?? null,
+    details: j.details,
   }));
 export type ProductUpdateJob = z.infer<typeof productUpdateJobSchema>;
+
+/** Trang lịch sử update sản phẩm (§1.16 list shape): mỗi item 1 job, KHÔNG kèm details. */
+export const productUpdateHistoryPageSchema = z
+  .object({
+    items: z.array(productUpdateJobSchema),
+    page: z.number(),
+    size: z.number(),
+    total_elements: z.number(),
+    total_pages: z.number(),
+  })
+  .transform((p) => ({
+    items: p.items,
+    page: p.page,
+    size: p.size,
+    totalElements: p.total_elements,
+    totalPages: p.total_pages,
+  }));
+export type ProductUpdateHistoryPage = z.infer<typeof productUpdateHistoryPageSchema>;
