@@ -5,6 +5,7 @@ import com.leadsgen.accounting.salereport.dto.SaleReportImportJobPageResponse;
 import com.leadsgen.accounting.salereport.dto.SaleReportImportJobResponse;
 import com.leadsgen.accounting.reconciliation.RevenueReconciliationService;
 import com.leadsgen.accounting.reconciliation.dto.ImportReconcileResponse;
+import com.leadsgen.accounting.reconciliation.dto.LineCorrectionSummary;
 import com.leadsgen.accounting.reconciliation.dto.LineReconResponse;
 import com.leadsgen.accounting.reconciliation.dto.OrderReconPageResponse;
 import com.leadsgen.accounting.reconciliation.dto.ReconciliationResponse;
@@ -190,5 +191,17 @@ public class SaleReportImportController {
   public ApiResponse<Integer> supplementPaymentHistory(
       @PathVariable UUID jobId, @RequestParam("file") MultipartFile file) throws IOException {
     return ApiResponse.ok(reconciliationService.supplementPaymentHistory(jobId, file.getBytes()));
+  }
+
+  /**
+   * Import file "đơn chưa khớp" đã sửa lại số tự tính (Base/Ship/Tax/Scan tính): ghi đè đúng dòng +
+   * đánh dấu đã sửa tay rồi tính lại trạng thái order. Trả thống kê (số dòng sửa, order khớp lại).
+   */
+  @PostMapping(
+      path = "/{jobId}/reconciliation-line-corrections",
+      consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+  public ApiResponse<LineCorrectionSummary> importLineCorrections(
+      @PathVariable UUID jobId, @RequestParam("file") MultipartFile file) throws IOException {
+    return ApiResponse.ok(reconciliationService.importLineCorrections(jobId, file.getBytes()));
   }
 }

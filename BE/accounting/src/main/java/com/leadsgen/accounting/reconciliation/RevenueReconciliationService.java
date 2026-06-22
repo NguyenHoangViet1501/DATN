@@ -1,5 +1,6 @@
 package com.leadsgen.accounting.reconciliation;
 
+import com.leadsgen.accounting.reconciliation.dto.LineCorrectionSummary;
 import com.leadsgen.accounting.reconciliation.dto.LineReconResponse;
 import com.leadsgen.accounting.reconciliation.dto.OrderReconPageResponse;
 import com.leadsgen.accounting.reconciliation.dto.ReconciliationResponse;
@@ -51,4 +52,11 @@ public interface RevenueReconciliationService {
    * cho Excel).
    */
   byte[] exportResultsCsv(UUID jobId, String partner, boolean mismatchOnly);
+
+  /**
+   * Import file "đơn chưa khớp" đã được kế toán sửa lại số tự tính (Base/Ship/Tax/Scan tính): với mỗi
+   * dòng khớp (order, package, seq, sku) — ô nào có giá trị KHÁC số đang lưu thì ghi đè + đánh dấu
+   * "đã sửa tay" + ghi note; rồi TÍNH LẠI trạng thái các order bị ảnh hưởng. KHÔNG đụng bảng giá.
+   */
+  LineCorrectionSummary importLineCorrections(UUID jobId, byte[] content);
 }

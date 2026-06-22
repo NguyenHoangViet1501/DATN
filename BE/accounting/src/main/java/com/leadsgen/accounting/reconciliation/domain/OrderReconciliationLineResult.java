@@ -72,6 +72,11 @@ public class OrderReconciliationLineResult {
   @Column(nullable = false)
   private boolean priced;
 
+  /** Dòng đã được kế toán sửa tay (import file sửa đối soát) — số khác giá hệ thống tự tính. */
+  @Builder.Default
+  @Column(name = "manually_edited", nullable = false)
+  private boolean manuallyEdited = false;
+
   /** batch_id giá XƯỞNG (price_import_jobs.id) đã dùng khi tính dòng — truy ngược phiên bản giá. */
   @Column(name = "factory_batch_id")
   private UUID factoryBatchId;

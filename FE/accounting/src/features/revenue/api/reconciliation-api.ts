@@ -3,9 +3,11 @@ import { ApiError, apiDownload, apiFetch } from "@/lib/api/client";
 import { apiEnvelope } from "@/lib/api/envelope";
 import {
   importReconcileSchema,
+  lineCorrectionSummarySchema,
   lineReconListSchema,
   orderReconResultsPageSchema,
   type ImportReconcile,
+  type LineCorrectionSummary,
   type LineReconList,
   type OrderReconResultsPage,
 } from "../schemas/reconciliation-schema";
@@ -14,6 +16,7 @@ const envelope = apiEnvelope(importReconcileSchema);
 const resultsEnvelope = apiEnvelope(orderReconResultsPageSchema);
 const lineResultsEnvelope = apiEnvelope(lineReconListSchema);
 const countEnvelope = apiEnvelope(z.number());
+const correctionEnvelope = apiEnvelope(lineCorrectionSummarySchema);
 
 /**
  * POST /api/v1/sale-report-imports/{jobId}/payment-history — BỔ SUNG payment_history cho job đã đối
@@ -27,6 +30,26 @@ export async function supplementPaymentHistory(jobId: string, file: File): Promi
     { method: "POST", body: formData, schema: countEnvelope, timeoutMs: 60_000 },
   );
   return res.data ?? 0;
+}
+
+/**
+ * POST /api/v1/sale-report-imports/{jobId}/reconciliation-line-corrections — upload file "đơn chưa
+ * khớp" đã sửa lại số tự tính → ghi đè dòng + đánh dấu đã sửa tay + tính lại trạng thái order.
+ */
+export async function importLineCorrections(
+  jobId: string,
+  file: File,
+): Promise<LineCorrectionSummary> {
+  const formData = new FormData();
+  formData.append("file", file);
+  const res = await apiFetch(
+    `/api/v1/sale-report-imports/${encodeURIComponent(jobId)}/reconciliation-line-corrections`,
+    { method: "POST", body: formData, schema: correctionEnvelope, timeoutMs: 60_000 },
+  );
+  if (!res.data) {
+    throw new ApiError(500, "Phản hồi import sửa đối soát không có dữ liệu");
+  }
+  return res.data;
 }
 
 /** POST /api/v1/sale-report-imports/reconcile — upload CSV → import ĐỒNG BỘ + đối soát luôn. */

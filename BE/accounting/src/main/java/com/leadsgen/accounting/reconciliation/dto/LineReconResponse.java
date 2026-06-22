@@ -33,4 +33,6 @@ public record LineReconResponse(
     /** Tên file import của batch KM (NULL nếu không có KM). */
     String promotionBatchFile,
     /** Thời điểm import của batch KM. */
-    Instant promotionBatchAt) {}
+    Instant promotionBatchAt,
+    /** Dòng đã được kế toán sửa tay (import file sửa đối soát). */
+    boolean manuallyEdited) {}

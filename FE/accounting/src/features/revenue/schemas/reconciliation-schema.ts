@@ -26,6 +26,7 @@ export const lineReconSchema = z
     factory_batch_at: z.string().nullish(),
     promotion_batch_file: z.string().nullish(),
     promotion_batch_at: z.string().nullish(),
+    manually_edited: z.boolean().default(false),
   })
   .transform((l) => ({
     orderId: l.order_id ?? null,
@@ -50,8 +51,25 @@ export const lineReconSchema = z
     factoryBatchAt: l.factory_batch_at ?? null,
     promotionBatchFile: l.promotion_batch_file ?? null,
     promotionBatchAt: l.promotion_batch_at ?? null,
+    manuallyEdited: l.manually_edited,
   }));
 export type LineRecon = z.infer<typeof lineReconSchema>;
+
+/** Kết quả import file sửa đối soát (khớp LineCorrectionSummary ở BE). */
+export const lineCorrectionSummarySchema = z
+  .object({
+    rows_in_file: z.number(),
+    lines_edited: z.number(),
+    orders_affected: z.number(),
+    orders_matched: z.number(),
+  })
+  .transform((s) => ({
+    rowsInFile: s.rows_in_file,
+    linesEdited: s.lines_edited,
+    ordersAffected: s.orders_affected,
+    ordersMatched: s.orders_matched,
+  }));
+export type LineCorrectionSummary = z.infer<typeof lineCorrectionSummarySchema>;
 
 /** Danh sách kết quả đối soát PER-LINE đã lưu (cho trang chi tiết, ghép theo line key). */
 export const lineReconListSchema = z.array(lineReconSchema);

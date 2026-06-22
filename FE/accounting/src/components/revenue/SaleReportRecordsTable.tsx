@@ -82,7 +82,19 @@ interface PairCol {
 
 const PAIR_COLUMNS: PairCol[] = [
   { key: "base_rp", label: "Base (report)", report: true, get: (l) => fmtNum(l.systemBaseCost) },
-  { key: "base_sf", label: "Base (tính)", report: false, get: (_l, r) => fmtNum(r?.baseLine) },
+  {
+    key: "base_sf",
+    label: "Base (tính)",
+    report: false,
+    get: (_l, r) =>
+      r?.manuallyEdited ? (
+        <span title="Đã sửa tay (import file sửa đối soát)" className="font-medium text-sky-700">
+          ✎ {fmtNum(r?.baseLine)}
+        </span>
+      ) : (
+        fmtNum(r?.baseLine)
+      ),
+  },
   { key: "ship_rp", label: "Ship (report)", report: true, get: (l) => fmtNum(l.systemShippingFee) },
   { key: "ship_sf", label: "Ship (tính)", report: false, get: (_l, r) => fmtNum(r?.shipSelf) },
   { key: "tax_rp", label: "Tax (report)", report: true, get: (l) => fmtNum(l.systemTax) },

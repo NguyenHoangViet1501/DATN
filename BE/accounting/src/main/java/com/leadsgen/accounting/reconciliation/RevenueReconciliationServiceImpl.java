@@ -22,8 +22,11 @@ import com.leadsgen.accounting.product.domain.Product;
 import com.leadsgen.accounting.product.domain.ProductVariant;
 import com.leadsgen.accounting.reconciliation.domain.OrderReconciliationLineResult;
 import com.leadsgen.accounting.reconciliation.domain.OrderReconciliationResult;
+import com.leadsgen.accounting.reconciliation.dto.LineCorrection;
+import com.leadsgen.accounting.reconciliation.dto.LineCorrectionSummary;
 import com.leadsgen.accounting.reconciliation.dto.LineReconResponse;
 import com.leadsgen.accounting.reconciliation.dto.OrderReconPageResponse;
+import com.leadsgen.accounting.reconciliation.exception.ReconciliationException;
 import com.leadsgen.accounting.reconciliation.dto.OrderReconResponse;
 import com.leadsgen.accounting.reconciliation.dto.ReconciliationResponse;
 import com.leadsgen.accounting.reconciliation.dto.RevenueSummaryResponse;
@@ -45,8 +48,10 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -92,6 +97,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
   private final CountryCodeResolver countryCodeResolver;
   private final ProductRepository productRepository;
   private final PriceImportJobRepository priceImportJobRepository;
+  private final ReconciliationCorrectionParser correctionParser;
 
   private static final int PERSIST_CHUNK = 200;
 
@@ -237,6 +243,174 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         .collect(Collectors.toMap(PriceImportJob::getId, j -> j));
   }
 
+  // ----- Import file sửa đối soát (override từng dòng) -----
+
+  @Override
+  @Transactional
+  public LineCorrectionSummary importLineCorrections(UUID jobId, byte[] content) {
+    List<LineCorrection> corrections = correctionParser.parse(content);
+    if (corrections.isEmpty()) {
+      throw new ReconciliationException("File không có dòng nào để sửa.");
+    }
+    Set<String> fileOrderIds =
+        corrections.stream().map(LineCorrection::orderId).collect(Collectors.toSet());
+    List<OrderReconciliationLineResult> lines =
+        lineResultRepository.findByJobIdAndOrderIdInOrderByOrderIdAscPackageIdAscShippingSeqAsc(
+            jobId, fileOrderIds);
+    Map<String, List<OrderReconciliationLineResult>> byKey = new HashMap<>();
+    for (OrderReconciliationLineResult l : lines) {
+      byKey
+          .computeIfAbsent(
+              lineKey(l.getOrderId(), l.getPackageId(), l.getShippingSeq(), l.getSku()),
+              k -> new ArrayList<>())
+          .add(l);
+    }
+
+    int editedLines = 0;
+    Set<String> touchedOrders = new HashSet<>();
+    for (LineCorrection c : corrections) {
+      String key = lineKey(c.orderId(), c.packageId(), c.shippingSeq(), c.sku());
+      for (OrderReconciliationLineResult l : byKey.getOrDefault(key, List.of())) {
+        if (applyCorrection(l, c)) {
+          editedLines++;
+          touchedOrders.add(l.getOrderId());
+        }
+      }
+    }
+    if (editedLines == 0) {
+      return new LineCorrectionSummary(corrections.size(), 0, 0, 0);
+    }
+    lineResultRepository.saveAll(lines);
+    int matched = recomputeTouchedOrders(jobId, touchedOrders);
+    return new LineCorrectionSummary(
+        corrections.size(), editedLines, touchedOrders.size(), matched);
+  }
+
+  /** Ghi đè các ô có giá trị KHÁC số đang lưu; trả true nếu dòng thực sự đổi. */
+  private boolean applyCorrection(OrderReconciliationLineResult l, LineCorrection c) {
+    boolean changed = false;
+    if (c.baseSelf() != null && differs(l.getBaseSelf(), c.baseSelf())) {
+      l.setBaseSelf(scale2(c.baseSelf()));
+      changed = true;
+    }
+    if (c.shipSelf() != null && differs(l.getShipSelf(), c.shipSelf())) {
+      l.setShipSelf(scale2(c.shipSelf()));
+      changed = true;
+    }
+    if (c.taxSelf() != null && differs(l.getTaxSelf(), c.taxSelf())) {
+      l.setTaxSelf(scale2(c.taxSelf()));
+      changed = true;
+    }
+    if (c.scanSelf() != null && differs(l.getScanSelf(), c.scanSelf())) {
+      l.setScanSelf(scale2(c.scanSelf()));
+      changed = true;
+    }
+    if (!changed) {
+      return false;
+    }
+    // lineTotal = base + ship + tax (KHÔNG gồm scan) — khớp công thức lúc tính tự động.
+    l.setLineTotal(scale2(nz(l.getBaseSelf()).add(nz(l.getShipSelf())).add(nz(l.getTaxSelf()))));
+    l.setPriced(l.getBaseSelf() != null);
+    l.setManuallyEdited(true);
+    l.setNote(appendNote(l.getNote(), c.note() != null ? c.note() : "đã sửa tay"));
+    return true;
+  }
+
+  /** Tính lại trạng thái các order bị sửa từ TOÀN BỘ dòng của order (gồm cả dòng không sửa). */
+  private int recomputeTouchedOrders(UUID jobId, Set<String> orderIds) {
+    List<OrderReconciliationResult> orders =
+        resultRepository.findByJobId(jobId).stream()
+            .filter(o -> orderIds.contains(o.getOrderId()))
+            .toList();
+    Map<String, List<OrderReconciliationLineResult>> linesByOrder = new HashMap<>();
+    for (OrderReconciliationLineResult l :
+        lineResultRepository.findByJobIdAndOrderIdInOrderByOrderIdAscPackageIdAscShippingSeqAsc(
+            jobId, orderIds)) {
+      linesByOrder.computeIfAbsent(l.getOrderId(), k -> new ArrayList<>()).add(l);
+    }
+    int matched = 0;
+    for (OrderReconciliationResult o : orders) {
+      recomputeOrder(o, linesByOrder.getOrDefault(o.getOrderId(), List.of()));
+      if ("MATCHED".equals(o.getStatus())) {
+        matched++;
+      }
+    }
+    resultRepository.saveAll(orders);
+    return matched;
+  }
+
+  private void recomputeOrder(
+      OrderReconciliationResult o, List<OrderReconciliationLineResult> lines) {
+    if (o.isSellerPaidOnly() || lines.isEmpty()) {
+      return; // đơn seller-paid-only: đối soát theo seller_paid, không suy từ line
+    }
+    // Ghi chú cấp order = gom note các dòng đã sửa tay (để cột "Ghi chú" hiện rõ đơn này đã sửa).
+    String editNote =
+        lines.stream()
+            .filter(OrderReconciliationLineResult::isManuallyEdited)
+            .map(OrderReconciliationLineResult::getNote)
+            .filter(n -> n != null && !n.isBlank())
+            .distinct()
+            .collect(Collectors.joining(" | "));
+    if (!editNote.isBlank()) {
+      o.setNote(editNote.length() <= 255 ? editNote : editNote.substring(0, 255));
+    }
+    boolean missing = lines.stream().anyMatch(l -> !l.isPriced() || l.getBaseSelf() == null);
+    if (missing) {
+      o.setStatus("MISSING_PRICE");
+      o.setSelfTotal(null);
+      o.setBuyerPaidSelf(null);
+      o.setTaxSelf(null);
+      o.setDiff(null);
+      return;
+    }
+    BigDecimal base = sumLines(lines, OrderReconciliationLineResult::getBaseSelf);
+    BigDecimal ship = sumLines(lines, OrderReconciliationLineResult::getShipSelf);
+    BigDecimal tax = sumLines(lines, OrderReconciliationLineResult::getTaxSelf);
+    BigDecimal scan = sumLines(lines, OrderReconciliationLineResult::getScanSelf);
+    BigDecimal selfTotal = scale2(base.add(ship).add(tax));
+    BigDecimal buyerPaidSelf = scale2(selfTotal.add(scan));
+    o.setBaseSelf(scale2(base));
+    o.setShipSelf(scale2(ship));
+    o.setScanSelf(scale2(scan));
+    o.setTaxSelf(scale2(tax));
+    o.setSelfTotal(selfTotal);
+    o.setBuyerPaidSelf(buyerPaidSelf);
+    // Có Buyer Paid thực tế (đã áp payment) → so buyerPaidSelf vs thực tế. Chưa có & đang NO_PAYMENT
+    // → giữ NO_PAYMENT (chỉ cập nhật số). Chưa có & job mới reconcile → so selfTotal vs seller_paid.
+    if (o.getBuyerPaidActual() != null) {
+      BigDecimal diff = scale2(buyerPaidSelf.subtract(o.getBuyerPaidActual()));
+      o.setDiff(diff);
+      o.setStatus(diff.abs().compareTo(TOLERANCE) <= 0 ? "MATCHED" : "MISMATCH");
+    } else if ("NO_PAYMENT".equals(o.getStatus())) {
+      o.setDiff(null);
+    } else {
+      BigDecimal diff = scale2(selfTotal.subtract(nz(o.getSellerPaidSystem())));
+      o.setDiff(diff);
+      o.setStatus(diff.abs().compareTo(TOLERANCE) <= 0 ? "MATCHED" : "MISMATCH");
+    }
+  }
+
+  private static BigDecimal sumLines(
+      List<OrderReconciliationLineResult> lines,
+      java.util.function.Function<OrderReconciliationLineResult, BigDecimal> getter) {
+    return lines.stream()
+        .map(getter)
+        .map(RevenueReconciliationServiceImpl::nz)
+        .reduce(BigDecimal.ZERO, BigDecimal::add);
+  }
+
+  private static boolean differs(BigDecimal current, BigDecimal next) {
+    BigDecimal a = current == null ? null : current.setScale(2, RoundingMode.HALF_UP);
+    BigDecimal b = next.setScale(2, RoundingMode.HALF_UP);
+    return a == null || a.compareTo(b) != 0;
+  }
+
+  private static String appendNote(String existing, String add) {
+    String text = (existing == null || existing.isBlank()) ? add : existing + " | " + add;
+    return text.length() <= 255 ? text : text.substring(0, 255);
+  }
+
   private static OrderReconciliationLineResult toLineEntity(UUID jobId, LineReconResponse l) {
     return OrderReconciliationLineResult.builder()
         .jobId(jobId)
@@ -285,7 +459,8 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         fj == null ? null : fj.getSourceFile(),
         fj == null ? null : fj.getCreatedAt(),
         pj == null ? null : pj.getSourceFile(),
-        pj == null ? null : pj.getCreatedAt());
+        pj == null ? null : pj.getCreatedAt(),
+        e.isManuallyEdited());
   }
 
   @Override
@@ -1318,7 +1493,8 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
           null,
           null,
           null,
-          null);
+          null,
+          false);
     }
   }
 }

@@ -6,6 +6,7 @@ import { type ReactNode, useMemo, useRef, useState } from "react";
 import { SaleReportRecordsTable } from "@/components/revenue/SaleReportRecordsTable";
 import {
   useExportReconciliationResults,
+  useImportLineCorrections,
   useReconciliationLineResults,
   useReconciliationResults,
   useSupplementPaymentHistory,
@@ -71,6 +72,17 @@ export default function ImportRecordsPage() {
     e.target.value = ""; // cho phép chọn lại cùng file
     if (file) {
       supplementMutation.mutate(file);
+    }
+  };
+
+  // Import file "đơn chưa khớp" đã sửa: ghi đè số tự tính theo dòng → tính lại trạng thái.
+  const correctionInputRef = useRef<HTMLInputElement>(null);
+  const correctionMutation = useImportLineCorrections(jobId);
+  const handleCorrectionSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (file) {
+      correctionMutation.mutate(file);
     }
   };
 
@@ -197,6 +209,22 @@ export default function ImportRecordsPage() {
           >
             {supplementMutation.isPending ? "Đang bổ sung..." : "Bổ sung payment_history"}
           </button>
+          <input
+            ref={correctionInputRef}
+            type="file"
+            accept=".csv"
+            className="hidden"
+            onChange={handleCorrectionSelected}
+          />
+          <button
+            type="button"
+            onClick={() => correctionInputRef.current?.click()}
+            disabled={correctionMutation.isPending}
+            title="Tải file đơn chưa khớp đã sửa lại số tự tính (Base/Ship/Tax/Scan) để ghi đè + tính lại trạng thái"
+            className="rounded-md border border-sky-300 bg-sky-50 px-3 py-2 text-sm font-medium text-sky-800 transition-colors hover:bg-sky-100 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {correctionMutation.isPending ? "Đang sửa..." : "Import sửa đối soát"}
+          </button>
         </div>
       </div>
 
@@ -210,6 +238,18 @@ export default function ImportRecordsPage() {
       ) : null}
       {supplementMutation.isError ? (
         <p className="text-sm text-red-600">Không bổ sung được payment_history. Vui lòng thử lại.</p>
+      ) : null}
+      {correctionMutation.isSuccess ? (
+        <p className="text-sm text-sky-700">
+          Đã sửa {correctionMutation.data.linesEdited} dòng ở {correctionMutation.data.ordersAffected}{" "}
+          order · {correctionMutation.data.ordersMatched} order chuyển sang khớp. Bảng đã cập nhật.
+        </p>
+      ) : null}
+      {correctionMutation.isError ? (
+        <p className="text-sm text-red-600">
+          Không import được file sửa đối soát (kiểm tra đúng file xuất từ &quot;Xuất đơn chưa
+          khớp&quot;).
+        </p>
       ) : null}
 
       {query.isLoading ? (

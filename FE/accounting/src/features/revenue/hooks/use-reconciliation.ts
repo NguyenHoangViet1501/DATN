@@ -4,6 +4,7 @@ import {
   fetchReconciliationLineResults,
   fetchReconciliationResults,
   importAndReconcile,
+  importLineCorrections,
   supplementPaymentHistory,
 } from "../api/reconciliation-api";
 
@@ -15,6 +16,22 @@ export function useSupplementPaymentHistory(jobId: string | null) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (file: File) => supplementPaymentHistory(jobId ?? "", file),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["sale-report-recon-results"] });
+      void queryClient.invalidateQueries({ queryKey: ["sale-report-recon-line-results"] });
+      void queryClient.invalidateQueries({ queryKey: ["sale-report-orders"] });
+    },
+  });
+}
+
+/**
+ * Import file "đơn chưa khớp" đã sửa → ghi đè dòng + tính lại trạng thái. Xong refetch kết quả đối
+ * soát để bảng cập nhật trạng thái mới.
+ */
+export function useImportLineCorrections(jobId: string | null) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (file: File) => importLineCorrections(jobId ?? "", file),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["sale-report-recon-results"] });
       void queryClient.invalidateQueries({ queryKey: ["sale-report-recon-line-results"] });
