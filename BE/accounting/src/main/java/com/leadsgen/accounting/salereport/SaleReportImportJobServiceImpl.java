@@ -9,6 +9,8 @@ import com.leadsgen.accounting.salereport.dto.SaleReportImportJobPageResponse;
 import com.leadsgen.accounting.salereport.dto.SaleReportImportJobResponse;
 import com.leadsgen.accounting.salereport.dto.SaleReportImportSummary;
 import com.leadsgen.accounting.salereport.exception.SaleReportImportJobNotFoundException;
+import com.leadsgen.accounting.shared.error.ErrorCode;
+import com.leadsgen.accounting.shared.exception.BusinessException;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -86,8 +88,13 @@ public class SaleReportImportJobServiceImpl implements SaleReportImportJobServic
           summary.rowsImported(),
           summary.rowsSkipped(),
           recon);
-    } catch (RuntimeException e) {
+    } catch (BusinessException e) {
+      // Lỗi nghiệp vụ → message thân thiện cho job; rethrow để GlobalExceptionHandler trả ApiResponse.
       markFailed(job.getId(), e.getMessage());
+      throw e;
+    } catch (RuntimeException e) {
+      // Lỗi không lường trước: ghi message generic vào job (§1.17), rethrow cho handler xử lý HTTP.
+      markFailed(job.getId(), ErrorCode.INTERNAL_ERROR.defaultMessage());
       throw e;
     }
   }

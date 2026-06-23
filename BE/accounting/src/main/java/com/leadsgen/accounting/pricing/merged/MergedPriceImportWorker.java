@@ -1,6 +1,8 @@
 package com.leadsgen.accounting.pricing.merged;
 
 import com.leadsgen.accounting.pricing.merged.dto.MergedImportResultResponse;
+import com.leadsgen.accounting.shared.error.ErrorCode;
+import com.leadsgen.accounting.shared.exception.BusinessException;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -31,9 +33,14 @@ public class MergedPriceImportWorker {
           importService.importMergedPriceSheet(
               event.content(), event.sourceFile(), event.dateVersion());
       tracker.markSucceeded(event.jobId(), result);
-    } catch (RuntimeException e) {
-      log.error("Import giá đầy đủ thất bại cho job {}", event.jobId(), e);
+    } catch (BusinessException e) {
+      // Lỗi nghiệp vụ (file sai định dạng...) → message thân thiện + có ErrorCode → hiện cho user.
+      log.warn("Import giá đầy đủ lỗi nghiệp vụ cho job {}: {}", event.jobId(), e.getMessage());
       tracker.markFailed(event.jobId(), e.getMessage());
+    } catch (RuntimeException e) {
+      // Lỗi không lường trước: KHÔNG lộ message trần ra FE (§1.17) → message generic, log đầy đủ.
+      log.error("Import giá đầy đủ thất bại cho job {}", event.jobId(), e);
+      tracker.markFailed(event.jobId(), ErrorCode.INTERNAL_ERROR.defaultMessage());
     }
   }
 }

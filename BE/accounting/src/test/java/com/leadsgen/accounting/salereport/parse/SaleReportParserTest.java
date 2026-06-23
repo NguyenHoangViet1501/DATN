@@ -1,7 +1,9 @@
 package com.leadsgen.accounting.salereport.parse;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.leadsgen.accounting.salereport.exception.SaleReportImportException;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
@@ -91,6 +93,40 @@ class SaleReportParserTest {
 
     assertThat(r.addons())
         .isEqualTo("{\"PRIORITY\":false,\"SCAN_LABEL\":false,\"ORDER_WITH_LABEL\":true}");
+  }
+
+  @Test
+  void rejectsWrongFormatFile_withFriendlyMessage() {
+    // File sai (vd file thao tác tay): có header nhưng KHÔNG có cột khóa S_ORDER_ID/BURGER_SKU →
+    // báo "sai định dạng" thay vì lộ raw exception của Commons CSV ra FE.
+    String wrong =
+        "Created Date,Payment Date,Order Type,Status,Order ID,Net Price,Tax,Discount\n"
+            + "5/6/2026,5/6/2026,Drop,success,A1,10,1,0";
+
+    assertThatThrownBy(() -> parser.parse(wrong.getBytes(StandardCharsets.UTF_8)))
+        .isInstanceOf(SaleReportImportException.class)
+        .hasMessageContaining("sai định dạng");
+  }
+
+  @Test
+  void parsesEvenWhenHeaderHasBlankAndExtraColumns() {
+    // Header kèm cột rỗng + cột thừa (",," và "EXTRA") không được làm crash parse (trước đây Commons
+    // CSV ném "A header name is missing"). Vẫn đọc đúng dòng theo TÊN cột.
+    String header =
+        "S_ORDER_ID,PACKAGE_ID,SHIPPING_SEQ,BURGER_SKU,BGP_FF_SKU,PRODUCT,QUANTITY,"
+            + "FRONT,BACK,OTHER_SIDES,S_PRODUCTION_METHOD,SCANLABEL,S_ADDITIONAL_SERVICE,"
+            + "SELLER_ID,PARTNER_NAME,PAYMENT_DATE,D_ORDER,SELLER_PAID,BUYER_COST,"
+            + "BUYER_SHIPPING_FEE,TAX,,EXTRA";
+    String row =
+        "A1-CT-1,P1,1,SKU-A,SKU-A,Tee,1,1,0,0,standard,,,"
+            + "A1,TSC,05-06-2026 00:00:15,04-JUN-26,6.85,6.35,0.50,0.00,,junk";
+
+    ParsedSaleSheet sheet =
+        parser.parse((header + "\n" + row).getBytes(StandardCharsets.UTF_8));
+
+    assertThat(sheet.rows()).hasSize(1);
+    assertThat(sheet.rows().get(0).orderId()).isEqualTo("A1-CT-1");
+    assertThat(sheet.rows().get(0).sku()).isEqualTo("SKU-A");
   }
 
   @Test

@@ -2,6 +2,8 @@ package com.leadsgen.accounting.salereport;
 
 import com.leadsgen.accounting.reconciliation.RevenueReconciliationService;
 import com.leadsgen.accounting.salereport.dto.SaleReportImportSummary;
+import com.leadsgen.accounting.shared.error.ErrorCode;
+import com.leadsgen.accounting.shared.exception.BusinessException;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -32,9 +34,15 @@ public class SaleReportImportWorker {
     SaleReportImportSummary summary;
     try {
       summary = importService.importSaleReport(event.content(), event.sourceFile(), event.jobId());
-    } catch (RuntimeException e) {
-      log.error("Import Sale report thất bại cho job {}", event.jobId(), e);
+    } catch (BusinessException e) {
+      // Lỗi nghiệp vụ (vd file sai định dạng) → message đã thân thiện + có ErrorCode → hiện cho user.
+      log.warn("Import Sale report lỗi nghiệp vụ cho job {}: {}", event.jobId(), e.getMessage());
       jobService.markFailed(event.jobId(), e.getMessage());
+      return;
+    } catch (RuntimeException e) {
+      // Lỗi không lường trước: KHÔNG lộ message trần ra FE (§1.17) → dùng message generic, log đầy đủ.
+      log.error("Import Sale report thất bại cho job {}", event.jobId(), e);
+      jobService.markFailed(event.jobId(), ErrorCode.INTERNAL_ERROR.defaultMessage());
       return;
     }
     // Đối soát + apply payment_history XONG mới markSucceeded → nút "Xem" trên FE chỉ bật khi dữ

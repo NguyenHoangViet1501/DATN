@@ -1,6 +1,8 @@
 package com.leadsgen.accounting.pricing;
 
 import com.leadsgen.accounting.pricing.dto.ImportSummaryResponse;
+import com.leadsgen.accounting.shared.error.ErrorCode;
+import com.leadsgen.accounting.shared.exception.BusinessException;
 import java.io.ByteArrayInputStream;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
@@ -34,9 +36,14 @@ public class PriceImportWorker {
               event.source(),
               event.jobId());
       jobService.markSucceeded(event.jobId(), summary);
-    } catch (RuntimeException e) {
-      log.error("Import giá bán thất bại cho job {}", event.jobId(), e);
+    } catch (BusinessException e) {
+      // Lỗi nghiệp vụ (file sai định dạng...) → message thân thiện + có ErrorCode → hiện cho user.
+      log.warn("Import giá bán lỗi nghiệp vụ cho job {}: {}", event.jobId(), e.getMessage());
       jobService.markFailed(event.jobId(), e.getMessage());
+    } catch (RuntimeException e) {
+      // Lỗi không lường trước: KHÔNG lộ message trần ra FE (§1.17) → message generic, log đầy đủ.
+      log.error("Import giá bán thất bại cho job {}", event.jobId(), e);
+      jobService.markFailed(event.jobId(), ErrorCode.INTERNAL_ERROR.defaultMessage());
     }
   }
 }

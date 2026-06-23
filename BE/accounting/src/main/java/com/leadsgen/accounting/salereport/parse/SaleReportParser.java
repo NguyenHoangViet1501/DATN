@@ -14,6 +14,7 @@ import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVParser;
 import org.apache.commons.csv.CSVRecord;
@@ -69,12 +70,17 @@ public class SaleReportParser {
             .builder()
             .setHeader()
             .setSkipHeaderRecord(true)
+            // File thực tế có thể kèm cột thừa/cột rỗng (vd file thao tác tay): cho phép cột không
+            // tên để Commons CSV KHÔNG ném "A header name is missing" → tự kiểm tra cột bắt buộc bên
+            // dưới rồi báo lỗi thân thiện ("sai định dạng") thay vì lộ raw exception ra FE.
+            .setAllowMissingColumnNames(true)
             .setIgnoreSurroundingSpaces(true)
             .setIgnoreHeaderCase(true)
             .setTrim(true)
             .build();
     try (Reader reader = new StringReader(text);
         CSVParser parser = CSVParser.parse(reader, fmt)) {
+      validateHeaders(parser);
       for (CSVRecord rec : parser) {
         int rowNumber = (int) rec.getRecordNumber() + 1; // +1: dòng 1 = header
         ParsedSaleRow row = toRow(rec, rowNumber);
@@ -165,6 +171,26 @@ public class SaleReportParser {
   }
 
   // ----- helpers -----
+
+  /**
+   * Kiểm tra file có đúng định dạng Sale report không: phải có cột khóa {@code S_ORDER_ID} +
+   * {@code BURGER_SKU}. Thiếu → ném lỗi thân thiện (FE hiện message này thay vì raw exception). Bắt
+   * sớm tại đây để không nhầm file (vd file thao tác tay/báo cáo) với file export hệ thống.
+   */
+  private static void validateHeaders(CSVParser parser) {
+    Map<String, Integer> headers = parser.getHeaderMap();
+    if (!hasHeader(headers, "S_ORDER_ID") || !hasHeader(headers, "BURGER_SKU")) {
+      throw new SaleReportImportException(
+          "File sai định dạng: không phải file Sale report (thiếu cột bắt buộc S_ORDER_ID,"
+              + " BURGER_SKU).");
+    }
+  }
+
+  private static boolean hasHeader(Map<String, Integer> headers, String expected) {
+    String normalized = expected.toLowerCase(Locale.ROOT);
+    return headers.keySet().stream()
+        .anyMatch(h -> h != null && h.trim().toLowerCase(Locale.ROOT).equals(normalized));
+  }
 
   private static String g(CSVRecord rec, String name) {
     if (!rec.isMapped(name)) {
