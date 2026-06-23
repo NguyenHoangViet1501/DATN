@@ -8,7 +8,10 @@ import com.leadsgen.accounting.pricing.domain.TierCode;
 import java.io.StringReader;
 import org.junit.jupiter.api.Test;
 
-/** Parser RIÊNG Pura: tier lấy "Standard Price Update", Design fee, zone "Rest of EU (...)" + "US, WW". */
+/**
+ * Parser RIÊNG Pura: tier lấy "Standard Price Update", Design fee, zone "Rest of EU (...)" + "US,
+ * WW".
+ */
 class PuraPriceParserTest {
 
   private final PuraPriceParser pura = new PuraPriceParser();
@@ -45,8 +48,10 @@ class PuraPriceParserTest {
     assertThat(restEu.firstAmount()).isEqualByComparingTo("10.99");
     assertThat(restEu.addingAmount()).isEqualByComparingTo("4.99");
     // "US, WW" gộp → C_US_WW, ở cả Standard và Express.
-    assertThat(ship(r, ShippingMethod.STANDARD, "C_US_WW").firstAmount()).isEqualByComparingTo("4.50");
-    assertThat(ship(r, ShippingMethod.EXPRESS, "C_US_WW").firstAmount()).isEqualByComparingTo("7.99");
+    assertThat(ship(r, ShippingMethod.STANDARD, "C_US_WW").firstAmount())
+        .isEqualByComparingTo("4.50");
+    assertThat(ship(r, ShippingMethod.EXPRESS, "C_US_WW").firstAmount())
+        .isEqualByComparingTo("7.99");
   }
 
   @Test
@@ -56,7 +61,11 @@ class PuraPriceParserTest {
             new PriceSheetParser(),
             new SnowdonPriceParser(),
             new RockyPriceParser(),
-            new PuraPriceParser(), new NevisPriceParser(), new HattaPriceParser(), new EmoryPriceParser(), new MoraineSubDimensionPriceParser());
+            new PuraPriceParser(),
+            new NevisPriceParser(),
+            new HattaPriceParser(),
+            new EmoryPriceParser(),
+            new MoraineSubDimensionPriceParser());
     String csv =
         String.join(
             "\n",

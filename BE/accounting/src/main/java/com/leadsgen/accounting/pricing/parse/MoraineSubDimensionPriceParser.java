@@ -28,9 +28,9 @@ import org.springframework.stereotype.Component;
  * CHỈ lấy cột giá thuộc khối USD (group chứa "usd": "Production Service (USD)" / "Shipping service
  * (USD)"), bỏ toàn bộ khối GBP. Tự chứa toàn bộ helper để sửa Moraine KHÔNG ảnh hưởng parser khác.
  *
- * <p>Khối USD của Moraine: Standard Price (Starter→Diamond), Second side price (Front/Back), shipping
- * Standard/Express (zone GB). Point/Markup nằm ở cột meta dùng chung (không theo khối tiền tệ) nên vẫn
- * lấy được. parseDecimal bóc £ € $ ¥ + dấu phẩy nghìn; "Na"/rỗng → null.
+ * <p>Khối USD của Moraine: Standard Price (Starter→Diamond), Second side price (Front/Back),
+ * shipping Standard/Express (zone GB). Point/Markup nằm ở cột meta dùng chung (không theo khối tiền
+ * tệ) nên vẫn lấy được. parseDecimal bóc £ € $ ¥ + dấu phẩy nghìn; "Na"/rỗng → null.
  */
 @Component
 public class MoraineSubDimensionPriceParser {
@@ -45,8 +45,10 @@ public class MoraineSubDimensionPriceParser {
     if (rows.size() <= HEADER_ROWS) {
       throw new PriceImportException("File giá bán Moraine thiếu dữ liệu (cần > 4 dòng header).");
     }
-    // Các dòng header có thể KHÁC độ dài (file Moraine: dòng sub/colName ngắn hơn, cột "Adding" cuối
-    // của method phải nhất — Express — nằm NGOÀI độ dài 2 dòng đó). Tính width theo dòng dài nhất rồi
+    // Các dòng header có thể KHÁC độ dài (file Moraine: dòng sub/colName ngắn hơn, cột "Adding"
+    // cuối
+    // của method phải nhất — Express — nằm NGOÀI độ dài 2 dòng đó). Tính width theo dòng dài nhất
+    // rồi
     // ffill KÉO nhãn tới hết width → cột Adding cuối vẫn nhận đúng method/zone (không bị bỏ).
     int width = maxWidth(rows.get(0), rows.get(1), rows.get(2), rows.get(3));
     String[] group = ffill(rows.get(0), width);
@@ -247,8 +249,10 @@ public class MoraineSubDimensionPriceParser {
 
   // ----- Static helpers (tự chứa, KHÔNG dùng chung parser khác) -----
 
-  /** Forward-fill KÉO tới hết {@code width} (kể cả index vượt độ dài dòng) — để nhãn group/sub/zone
-   * phủ cả cột "Adding" cuối khi các dòng header lệch độ dài. */
+  /**
+   * Forward-fill KÉO tới hết {@code width} (kể cả index vượt độ dài dòng) — để nhãn group/sub/zone
+   * phủ cả cột "Adding" cuối khi các dòng header lệch độ dài.
+   */
   private static String[] ffill(String[] row, int width) {
     String[] out = new String[width];
     String last = "";
@@ -292,8 +296,13 @@ public class MoraineSubDimensionPriceParser {
     if (t.isEmpty() || t.equalsIgnoreCase(NA)) {
       return null;
     }
-    t = t.replace("$", "").replace("€", "").replace("£", "").replace("¥", "")
-        .replace(",", "").trim();
+    t =
+        t.replace("$", "")
+            .replace("€", "")
+            .replace("£", "")
+            .replace("¥", "")
+            .replace(",", "")
+            .trim();
     if (t.isEmpty()) {
       return null;
     }
@@ -375,7 +384,8 @@ public class MoraineSubDimensionPriceParser {
         return new ZoneParse(ShippingZones.US, null);
       }
       if (tokens.stream().allMatch(t -> COUNTRY_CODE.matcher(t).matches())) {
-        List<String> members = tokens.stream().map(t -> t.toUpperCase(Locale.ROOT)).sorted().toList();
+        List<String> members =
+            tokens.stream().map(t -> t.toUpperCase(Locale.ROOT)).sorted().toList();
         String key = "C_" + String.join("_", members);
         return new ZoneParse(key, new ZoneDef(key, ZoneKind.COUNTRY, members));
       }

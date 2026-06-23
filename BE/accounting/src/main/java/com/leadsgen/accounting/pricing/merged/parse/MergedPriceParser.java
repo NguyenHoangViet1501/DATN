@@ -27,10 +27,10 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /**
- * Parse file "giá đầy đủ" (MERGED) — format MỚI, khác file giá cũ: 3 tầng header (dòng 0 = index rác;
- * dòng 1 = nhóm method ship Economy/Standard/Express/Priority; dòng 2 = TÊN cột), định danh bằng SKU
- * chi tiết, ship theo TỪNG NƯỚC (tên cột chứa mã nước + "Shipping fee"/"Addition"). Đọc HEADER ĐỘNG
- * theo tên cột (không hardcode index) để chịu lệch cột. "Na"/rỗng → null.
+ * Parse file "giá đầy đủ" (MERGED) — format MỚI, khác file giá cũ: 3 tầng header (dòng 0 = index
+ * rác; dòng 1 = nhóm method ship Economy/Standard/Express/Priority; dòng 2 = TÊN cột), định danh
+ * bằng SKU chi tiết, ship theo TỪNG NƯỚC (tên cột chứa mã nước + "Shipping fee"/"Addition"). Đọc
+ * HEADER ĐỘNG theo tên cột (không hardcode index) để chịu lệch cột. "Na"/rỗng → null.
  */
 @Component
 public class MergedPriceParser {
@@ -49,7 +49,8 @@ public class MergedPriceParser {
     if (rows.size() <= HEADER_ROWS) {
       throw new PriceImportException("File giá đầy đủ thiếu dữ liệu (cần > 3 dòng header).");
     }
-    String[] methodGroup = ffill(rows.get(1)); // nhóm method ship (Economy/Standard/Express/Priority)
+    String[] methodGroup =
+        ffill(rows.get(1)); // nhóm method ship (Economy/Standard/Express/Priority)
     String[] colName = rows.get(2);
     int width = Math.max(methodGroup.length, colName.length);
     Map<String, ZoneDef> zoneDefs = new LinkedHashMap<>();
@@ -190,7 +191,9 @@ public class MergedPriceParser {
 
   // ----- Zone / method helpers -----
 
-  /** Method từ TÊN cột (vd "GB Express Shipping fee" dù nằm ngoài vùng Express). null nếu không có. */
+  /**
+   * Method từ TÊN cột (vd "GB Express Shipping fee" dù nằm ngoài vùng Express). null nếu không có.
+   */
   private static ShippingMethod methodOfName(String head) {
     if (head.contains("priority express")) {
       return ShippingMethod.PRIORITY_EXPRESS;
@@ -267,8 +270,16 @@ public class MergedPriceParser {
     int cut = head.length();
     for (String m :
         new String[] {
-          "shipping", "addition", "adding", "priority", "express", "economy", "standard", "ground",
-          "fee", "item"
+          "shipping",
+          "addition",
+          "adding",
+          "priority",
+          "express",
+          "economy",
+          "standard",
+          "ground",
+          "fee",
+          "item"
         }) {
       int idx = head.indexOf(m);
       if (idx >= 0 && idx < cut) {

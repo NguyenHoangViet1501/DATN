@@ -12,7 +12,9 @@ class MoraineSubDimensionPriceParserTest {
 
   private final MoraineSubDimensionPriceParser moraine = new MoraineSubDimensionPriceParser();
 
-  /** Header mô phỏng cấu trúc thật: 2 khối Production Service (GBP)/(USD) + Shipping service (USD). */
+  /**
+   * Header mô phỏng cấu trúc thật: 2 khối Production Service (GBP)/(USD) + Shipping service (USD).
+   */
   private static String csv(String location) {
     return String.join(
         "\n",
@@ -20,7 +22,8 @@ class MoraineSubDimensionPriceParserTest {
         "Base cost,,,,,,Standard Price,,Standard Price,,Standard,",
         "Category,Product,Size name,Color,Shortcode,Location,Starter,Diamond,Starter,Diamond,GB,",
         ",,,,,,,,,,1st,Adding",
-        "Printed in UK,Standard Towels (UK),19.7x39.4,Colorful,UKHSDST," + location
+        "Printed in UK,Standard Towels (UK),19.7x39.4,Colorful,UKHSDST,"
+            + location
             + ",8.75,8.25,12,11.5,5.49,0.99");
   }
 
@@ -62,8 +65,10 @@ class MoraineSubDimensionPriceParserTest {
 
   @Test
   void headerLệchĐộDài_vẫnLấyExpressAdding() {
-    // Mô phỏng file thật: dòng sub/colName NGẮN hơn (kết thúc ở "Express"/"GB"), cột Adding cuối của
-    // Express nằm ngoài độ dài 2 dòng đó + sau cùng có cột Note. ffill phải kéo nhãn tới hết width để
+    // Mô phỏng file thật: dòng sub/colName NGẮN hơn (kết thúc ở "Express"/"GB"), cột Adding cuối
+    // của
+    // Express nằm ngoài độ dài 2 dòng đó + sau cùng có cột Note. ffill phải kéo nhãn tới hết width
+    // để
     // Express Adding không bị bỏ.
     String csv =
         String.join(
@@ -86,7 +91,8 @@ class MoraineSubDimensionPriceParserTest {
 
   @Test
   void nhiềuMethodShip_đọcĐộngTheoNhãn_đủ1stVàAdding() {
-    // Chứng minh đọc động: USD block có 4 method (Economy/Standard/Express/Priority Express), header
+    // Chứng minh đọc động: USD block có 4 method (Economy/Standard/Express/Priority Express),
+    // header
     // vẫn LỆCH độ dài (sub/colName ngắn). Tất cả phải có đủ 1st + Adding.
     String csv =
         String.join(
@@ -102,16 +108,17 @@ class MoraineSubDimensionPriceParserTest {
     assertAdding(r, ShippingMethod.ECONOMY, "1.99", "0.5");
     assertAdding(r, ShippingMethod.STANDARD, "5.49", "0.99");
     assertAdding(r, ShippingMethod.EXPRESS, "6.99", "0.99");
-    assertAdding(r, ShippingMethod.PRIORITY_EXPRESS, "9.99", "1.99"); // method cuối, Adding ngoài độ dài sub/colName
+    assertAdding(
+        r,
+        ShippingMethod.PRIORITY_EXPRESS,
+        "9.99",
+        "1.99"); // method cuối, Adding ngoài độ dài sub/colName
   }
 
   private static void assertAdding(
       ParsedPriceRow r, ShippingMethod method, String first, String adding) {
     ShippingValue v =
-        r.shippingPrices().stream()
-            .filter(s -> s.method() == method)
-            .findFirst()
-            .orElseThrow();
+        r.shippingPrices().stream().filter(s -> s.method() == method).findFirst().orElseThrow();
     assertThat(v.firstAmount()).isEqualByComparingTo(first);
     assertThat(v.addingAmount()).isEqualByComparingTo(adding);
   }

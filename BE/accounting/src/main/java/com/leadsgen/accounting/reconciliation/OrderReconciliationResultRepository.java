@@ -1,6 +1,7 @@
 package com.leadsgen.accounting.reconciliation;
 
 import com.leadsgen.accounting.reconciliation.domain.OrderReconciliationResult;
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
@@ -50,4 +51,51 @@ public interface OrderReconciliationResultRepository
   /** Xoá snapshot cũ của job trước khi ghi lại (idempotent khi tính lại). */
   @Transactional
   void deleteByJobId(UUID jobId);
+
+  @Query(
+      "select sum(case when r.buyerPaidActual is not null then r.buyerPaidSelf else 0 end) as buyerPaidSelfTotal,"
+          + " sum(r.buyerPaidActual) as buyerPaidActualTotal,"
+          + " sum(r.diff) as diffTotal"
+          + " from OrderReconciliationResult r where r.jobId = :jobId"
+          + " and (:partner is null or r.partnerName = :partner)"
+          + " and (:orderId is null or lower(r.orderId) like lower(concat('%', :orderId, '%')))"
+          + " and (:status is null or r.status = :status)")
+  ReconciliationSummaryProjection sumReconciliationResults(
+      @Param("jobId") UUID jobId,
+      @Param("partner") String partner,
+      @Param("status") String status,
+      @Param("orderId") String orderId);
+
+  interface ReconciliationSummaryProjection {
+    BigDecimal getBuyerPaidSelfTotal();
+
+    BigDecimal getBuyerPaidActualTotal();
+
+    BigDecimal getDiffTotal();
+  }
+
+  @Query(
+      "select r.sellerId as sellerId, "
+          + " coalesce(max(rec.sellerEmail), '') as sellerEmail, "
+          + " sum(case when r.buyerPaidActual is not null then r.buyerPaidSelf else 0 end) as buyerPaidSelf, "
+          + " sum(case when r.buyerPaidActual is not null then r.sellerPaidSystem else 0 end) as sellerPaidSystem, "
+          + " sum(r.buyerPaidActual) as buyerPaidActual "
+          + " from OrderReconciliationResult r "
+          + " left join SaleReportRecord rec on r.jobId = rec.importJobId and r.orderId = rec.orderId "
+          + " where r.jobId = :jobId "
+          + " group by r.sellerId "
+          + " order by r.sellerId asc")
+  List<SellerSummaryProjection> findSellerSummaries(@Param("jobId") UUID jobId);
+
+  interface SellerSummaryProjection {
+    String getSellerId();
+
+    String getSellerEmail();
+
+    BigDecimal getBuyerPaidSelf();
+
+    BigDecimal getSellerPaidSystem();
+
+    BigDecimal getBuyerPaidActual();
+  }
 }

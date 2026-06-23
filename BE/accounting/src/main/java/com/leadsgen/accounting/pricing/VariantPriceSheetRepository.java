@@ -22,7 +22,8 @@ public interface VariantPriceSheetRepository extends JpaRepository<VariantPriceS
   /** Soft-delete toàn bộ header 1 nguồn (full-replace khi import KM). */
   @Modifying
   @Transactional
-  @Query("update VariantPriceSheet s set s.active = false where s.priceSource = :source and s.active = true")
+  @Query(
+      "update VariantPriceSheet s set s.active = false where s.priceSource = :source and s.active = true")
   int deactivateActiveBySource(PriceSource source);
 
   /** Variant có giá (header 1-1) chưa? Dùng để chọn variant giữ lại khi gộp bản trùng logic. */
@@ -32,12 +33,16 @@ public interface VariantPriceSheetRepository extends JpaRepository<VariantPriceS
   Optional<VariantPriceSheet> findByVariantIdAndPriceSource(
       String variantId, PriceSource priceSource);
 
-  /** Batch header theo nguồn cho 1 tập variant — đọc date_version sẵn có (dedup theo ngày khi import). */
+  /**
+   * Batch header theo nguồn cho 1 tập variant — đọc date_version sẵn có (dedup theo ngày khi
+   * import).
+   */
   List<VariantPriceSheet> findByVariantIdInAndPriceSource(
       java.util.Collection<String> variantIds, PriceSource priceSource);
 
   /** Shortcode (distinct) có giá theo nguồn — lọc product cho tab KM. */
-  @Query("select distinct s.productShortcode from VariantPriceSheet s where s.priceSource = :source")
+  @Query(
+      "select distinct s.productShortcode from VariantPriceSheet s where s.priceSource = :source")
   List<String> findShortcodesByPriceSource(PriceSource source);
 
   /** variant_id có giá theo nguồn (trong tập cho trước) — lọc đến cấp variant cho tab KM. */

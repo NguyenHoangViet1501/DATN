@@ -7,14 +7,17 @@ import com.leadsgen.accounting.pricing.domain.TierCode;
 import java.io.StringReader;
 import org.junit.jupiter.api.Test;
 
-/** Parser RIÊNG Hatta: cắt theo vị trí từ marker USD ("Standard Price (USD rate 1.2)"); bỏ khối €. */
+/**
+ * Parser RIÊNG Hatta: cắt theo vị trí từ marker USD ("Standard Price (USD rate 1.2)"); bỏ khối €.
+ */
 class HattaPriceParserTest {
 
   private final HattaPriceParser hatta = new HattaPriceParser();
 
   @Test
   void chỉLấyKhốiUSD_cắtTheoVịTrí() {
-    // EUR (col6-8) đứng trước, USD (col9-11) bắt đầu ở "Standard Price (USD rate 1.2)" → chỉ lấy USD.
+    // EUR (col6-8) đứng trước, USD (col9-11) bắt đầu ở "Standard Price (USD rate 1.2)" → chỉ lấy
+    // USD.
     String csv =
         String.join(
             "\n",
@@ -25,7 +28,8 @@ class HattaPriceParserTest {
             "Cat,Prod,S,All color,EUX,Hatta,€16.25,€4.00,€4.99,$19.50,$4.80,$5.99");
     ParsedPriceRow r = hatta.parseSheet(new StringReader(csv)).rows().get(0);
 
-    assertThat(r.tierPrices().get(TierCode.STARTER)).isEqualByComparingTo("19.50"); // USD, KHÔNG €16.25
+    assertThat(r.tierPrices().get(TierCode.STARTER))
+        .isEqualByComparingTo("19.50"); // USD, KHÔNG €16.25
     assertThat(r.sideFees().get("FRONT_BACK")).isEqualByComparingTo("4.80"); // USD
     ShippingValue de =
         r.shippingPrices().stream()
@@ -44,7 +48,9 @@ class HattaPriceParserTest {
             new RockyPriceParser(),
             new PuraPriceParser(),
             new NevisPriceParser(),
-            new HattaPriceParser(), new EmoryPriceParser(), new MoraineSubDimensionPriceParser());
+            new HattaPriceParser(),
+            new EmoryPriceParser(),
+            new MoraineSubDimensionPriceParser());
     String csv =
         String.join(
             "\n",

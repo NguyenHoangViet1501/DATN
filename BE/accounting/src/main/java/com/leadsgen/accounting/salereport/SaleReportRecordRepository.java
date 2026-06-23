@@ -24,7 +24,8 @@ public interface SaleReportRecordRepository extends JpaRepository<SaleReportReco
   /**
    * Danh sách order_id (distinct) của 1 job — phân trang theo ORDER để gom hiển thị. Lọc theo
    * partner_name khi {@code partner} != null (null = mọi partner). Lọc theo trạng thái đối soát khi
-   * {@code status} != null (MATCHED/MISMATCH/MISSING_PRICE) qua snapshot order_reconciliation_results.
+   * {@code status} != null (MATCHED/MISMATCH/MISSING_PRICE) qua snapshot
+   * order_reconciliation_results.
    */
   @Query(
       "select distinct r.orderId from SaleReportRecord r where r.importJobId = :jobId"
@@ -53,9 +54,8 @@ public interface SaleReportRecordRepository extends JpaRepository<SaleReportReco
   List<String> findDistinctOrderIds(@Param("jobId") UUID jobId);
 
   /** Line-item của các order trong 1 job (đã sắp để gom ổn định). */
-  List<SaleReportRecord>
-      findByImportJobIdAndOrderIdInOrderByOrderIdAscPackageIdAscShippingSeqAsc(
-          UUID importJobId, Collection<String> orderIds);
+  List<SaleReportRecord> findByImportJobIdAndOrderIdInOrderByOrderIdAscPackageIdAscShippingSeqAsc(
+      UUID importJobId, Collection<String> orderIds);
 
   /** Doanh thu theo NGÀY payment_date của 1 job (gom seller_paid). */
   @Query(

@@ -4,12 +4,15 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { type ReactNode, useMemo, useRef, useState } from "react";
 import { SaleReportRecordsTable } from "@/components/revenue/SaleReportRecordsTable";
+import { SellerSummaryTable } from "@/components/revenue/SellerSummaryTable";
 import {
   useExportReconciliationResults,
   useImportLineCorrections,
   useReconciliationLineResults,
   useReconciliationResults,
   useSupplementPaymentHistory,
+  useSellerSummaries,
+  useExportSellerSummaries,
 } from "@/features/revenue/hooks/use-reconciliation";
 import {
   useSaleReportOrders,
@@ -29,6 +32,8 @@ export default function ImportRecordsPage() {
   const [status, setStatus] = useState("");
   // Tìm theo order_id (chứa). Đổi → về trang đầu.
   const [orderId, setOrderId] = useState("");
+  // Tab hiện tại: đối soát order hoặc báo cáo seller
+  const [activeTab, setActiveTab] = useState<"orders" | "sellers">("orders");
 
   const partnersQuery = useSaleReportPartners(jobId);
 
@@ -97,6 +102,10 @@ export default function ImportRecordsPage() {
     return map;
   }, [reconQuery.data]);
 
+  // Hook lấy báo cáo Seller
+  const sellerSummaryQuery = useSellerSummaries(jobId);
+  const exportSellerMutation = useExportSellerSummaries(jobId);
+
   // Đối soát PER-LINE (base/ship/tổng tự tính từng dòng) — ghép theo order|package|seq|sku.
   const lineQuery = useReconciliationLineResults(jobId, page, PAGE_SIZE, partner, status, orderId);
   const reconByLine = useMemo(() => {
@@ -106,6 +115,15 @@ export default function ImportRecordsPage() {
     }
     return map;
   }, [lineQuery.data]);
+
+  const totals = useMemo(() => {
+    if (!reconQuery.data) return undefined;
+    return {
+      buyerPaidSelfTotal: reconQuery.data.buyerPaidSelfTotal,
+      buyerPaidActualTotal: reconQuery.data.buyerPaidActualTotal,
+      diffTotal: reconQuery.data.diffTotal,
+    };
+  }, [reconQuery.data]);
 
   const data = query.data;
   const totalPages = data?.totalPages ?? 0;
@@ -129,104 +147,143 @@ export default function ImportRecordsPage() {
         </Link>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <label htmlFor="partner-filter" className="text-sm font-medium text-zinc-700">
-            Partner
-          </label>
-          <select
-            id="partner-filter"
-            value={partner}
-            onChange={(e) => handlePartnerChange(e.target.value)}
-            className="rounded-md border border-zinc-300 px-3 py-2 text-sm text-zinc-700 focus:border-brand-navy focus:outline-none"
-          >
-            <option value="">Tất cả partner</option>
-            {(partnersQuery.data ?? []).map((p) => (
-              <option key={p} value={p}>
-                {p}
-              </option>
-            ))}
-          </select>
-
-          <label htmlFor="status-filter" className="ml-2 text-sm font-medium text-zinc-700">
-            Đối soát
-          </label>
-          <select
-            id="status-filter"
-            value={status}
-            onChange={(e) => handleStatusChange(e.target.value)}
-            className="rounded-md border border-zinc-300 px-3 py-2 text-sm text-zinc-700 focus:border-brand-navy focus:outline-none"
-          >
-            <option value="">Tất cả</option>
-            <option value="MATCHED">Khớp</option>
-            <option value="MISMATCH">Lệch</option>
-            <option value="MISSING_PRICE">Thiếu giá</option>
-            <option value="NO_PAYMENT">Chưa TT</option>
-          </select>
-
-          <label htmlFor="order-search" className="ml-2 text-sm font-medium text-zinc-700">
-            Order ID
-          </label>
-          <input
-            id="order-search"
-            type="search"
-            value={orderId}
-            onChange={(e) => handleOrderIdChange(e.target.value)}
-            placeholder="Tìm theo order id"
-            className="rounded-md border border-zinc-300 px-3 py-2 text-sm text-zinc-700 focus:border-brand-navy focus:outline-none"
-          />
-        </div>
-
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => handleExport(false)}
-            disabled={exportMutation.isPending}
-            className="rounded-md border border-zinc-300 px-3 py-2 text-sm font-medium text-zinc-700 transition-colors hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            Xuất toàn bộ đối soát
-          </button>
-          <button
-            type="button"
-            onClick={() => handleExport(true)}
-            disabled={exportMutation.isPending}
-            className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-medium text-amber-800 transition-colors hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            Xuất đơn chưa khớp
-          </button>
-          <input
-            ref={paymentInputRef}
-            type="file"
-            accept=".csv"
-            className="hidden"
-            onChange={handlePaymentSelected}
-          />
-          <button
-            type="button"
-            onClick={() => paymentInputRef.current?.click()}
-            disabled={supplementMutation.isPending}
-            className="rounded-md border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm font-medium text-emerald-800 transition-colors hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {supplementMutation.isPending ? "Đang bổ sung..." : "Bổ sung payment_history"}
-          </button>
-          <input
-            ref={correctionInputRef}
-            type="file"
-            accept=".csv"
-            className="hidden"
-            onChange={handleCorrectionSelected}
-          />
-          <button
-            type="button"
-            onClick={() => correctionInputRef.current?.click()}
-            disabled={correctionMutation.isPending}
-            title="Tải file đơn chưa khớp đã sửa lại số tự tính (Base/Ship/Tax/Scan) để ghi đè + tính lại trạng thái"
-            className="rounded-md border border-sky-300 bg-sky-50 px-3 py-2 text-sm font-medium text-sky-800 transition-colors hover:bg-sky-100 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {correctionMutation.isPending ? "Đang sửa..." : "Import sửa đối soát"}
-          </button>
-        </div>
+      {/* Tabs chuyển đổi giao diện */}
+      <div className="flex gap-2 border-b border-zinc-200 text-sm">
+        <button
+          type="button"
+          onClick={() => setActiveTab("orders")}
+          className={`px-4 py-2 font-semibold border-b-2 transition-colors ${
+            activeTab === "orders"
+              ? "border-brand-navy text-brand-navy border-b-2"
+              : "border-transparent text-zinc-500 hover:text-zinc-700"
+          }`}
+        >
+          Chi tiết đối soát
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab("sellers")}
+          className={`px-4 py-2 font-semibold border-b-2 transition-colors ${
+            activeTab === "sellers"
+              ? "border-brand-navy text-brand-navy border-b-2"
+              : "border-transparent text-zinc-500 hover:text-zinc-700"
+          }`}
+        >
+          Báo cáo theo Seller
+        </button>
       </div>
+
+      {activeTab === "orders" ? (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <label htmlFor="partner-filter" className="text-sm font-medium text-zinc-700">
+              Partner
+            </label>
+            <select
+              id="partner-filter"
+              value={partner}
+              onChange={(e) => handlePartnerChange(e.target.value)}
+              className="rounded-md border border-zinc-300 px-3 py-2 text-sm text-zinc-700 focus:border-brand-navy focus:outline-none"
+            >
+              <option value="">Tất cả partner</option>
+              {(partnersQuery.data ?? []).map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </select>
+
+            <label htmlFor="status-filter" className="ml-2 text-sm font-medium text-zinc-700">
+              Đối soát
+            </label>
+            <select
+              id="status-filter"
+              value={status}
+              onChange={(e) => handleStatusChange(e.target.value)}
+              className="rounded-md border border-zinc-300 px-3 py-2 text-sm text-zinc-700 focus:border-brand-navy focus:outline-none"
+            >
+              <option value="">Tất cả</option>
+              <option value="MATCHED">Khớp</option>
+              <option value="MISMATCH">Lệch</option>
+              <option value="MISSING_PRICE">Thiếu giá</option>
+              <option value="NO_PAYMENT">Chưa TT</option>
+            </select>
+
+            <label htmlFor="order-search" className="ml-2 text-sm font-medium text-zinc-700">
+              Order ID
+            </label>
+            <input
+              id="order-search"
+              type="search"
+              value={orderId}
+              onChange={(e) => handleOrderIdChange(e.target.value)}
+              placeholder="Tìm theo order id"
+              className="rounded-md border border-zinc-300 px-3 py-2 text-sm text-zinc-700 focus:border-brand-navy focus:outline-none"
+            />
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => handleExport(false)}
+              disabled={exportMutation.isPending}
+              className="rounded-md border border-zinc-300 px-3 py-2 text-sm font-medium text-zinc-700 transition-colors hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Xuất toàn bộ đối soát
+            </button>
+            <button
+              type="button"
+              onClick={() => handleExport(true)}
+              disabled={exportMutation.isPending}
+              className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-medium text-amber-800 transition-colors hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Xuất đơn chưa khớp
+            </button>
+            <input
+              ref={paymentInputRef}
+              type="file"
+              accept=".csv"
+              className="hidden"
+              onChange={handlePaymentSelected}
+            />
+            <button
+              type="button"
+              onClick={() => paymentInputRef.current?.click()}
+              disabled={supplementMutation.isPending}
+              className="rounded-md border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm font-medium text-emerald-800 transition-colors hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {supplementMutation.isPending ? "Đang bổ sung..." : "Bổ sung payment_history"}
+            </button>
+            <input
+              ref={correctionInputRef}
+              type="file"
+              accept=".csv"
+              className="hidden"
+              onChange={handleCorrectionSelected}
+            />
+            <button
+              type="button"
+              onClick={() => correctionInputRef.current?.click()}
+              disabled={correctionMutation.isPending}
+              title="Tải file đơn chưa khớp đã sửa lại số tự tính (Base/Ship/Tax/Scan) để ghi đè + tính lại trạng thái"
+              className="rounded-md border border-sky-300 bg-sky-50 px-3 py-2 text-sm font-medium text-sky-800 transition-colors hover:bg-sky-100 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {correctionMutation.isPending ? "Đang sửa..." : "Import sửa đối soát"}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={() => exportSellerMutation.mutate()}
+            disabled={exportSellerMutation.isPending}
+            className="rounded-md border border-brand-navy bg-brand/5 px-3.5 py-2 text-sm font-medium text-brand-navy transition-colors hover:bg-brand/10 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {exportSellerMutation.isPending ? "Đang xuất báo cáo..." : "Xuất báo cáo Seller (CSV)"}
+          </button>
+        </div>
+      )}
 
       {exportMutation.isError ? (
         <p className="text-sm text-red-600">Không xuất được file CSV. Vui lòng thử lại.</p>
@@ -252,47 +309,56 @@ export default function ImportRecordsPage() {
         </p>
       ) : null}
 
-      {query.isLoading ? (
-        <p className="text-sm text-zinc-500">Đang tải dữ liệu...</p>
-      ) : query.isError ? (
-        <div className="flex flex-col items-start gap-2 rounded-md bg-red-50 p-4 text-sm text-red-700">
-          <span>Không tải được dữ liệu import.</span>
-          <button
-            type="button"
-            onClick={() => void query.refetch()}
-            className="rounded-md border border-zinc-300 px-3 py-1.5 font-medium text-zinc-700 hover:bg-zinc-100"
-          >
-            Thử lại
-          </button>
-        </div>
-      ) : !data || data.items.length === 0 ? (
-        <p className="text-sm text-zinc-500">Không có dữ liệu cho lần import này.</p>
-      ) : (
-        <>
-          <SaleReportRecordsTable
-            orders={data.items}
-            reconByLine={reconByLine}
-            reconByOrder={reconByOrder}
-            scrollRef={tableScrollRef}
-          />
-
-          <div className="flex items-center justify-between text-sm text-zinc-600">
-            <span>
-              Trang {page + 1} / {Math.max(totalPages, 1)} · {data.totalElements} order
-            </span>
-            <div className="flex gap-2">
-              <PageButton onClick={() => handlePageChange(page - 1)} disabled={page <= 0}>
-                ← Trước
-              </PageButton>
-              <PageButton
-                onClick={() => handlePageChange(page + 1)}
-                disabled={page + 1 >= totalPages}
-              >
-                Sau →
-              </PageButton>
-            </div>
+      {activeTab === "orders" ? (
+        query.isLoading ? (
+          <p className="text-sm text-zinc-500">Đang tải dữ liệu...</p>
+        ) : query.isError ? (
+          <div className="flex flex-col items-start gap-2 rounded-md bg-red-50 p-4 text-sm text-red-700">
+            <span>Không tải được dữ liệu import.</span>
+            <button
+              type="button"
+              onClick={() => void query.refetch()}
+              className="rounded-md border border-zinc-300 px-3 py-1.5 font-medium text-zinc-700 hover:bg-zinc-100"
+            >
+              Thử lại
+            </button>
           </div>
-        </>
+        ) : !data || data.items.length === 0 ? (
+          <p className="text-sm text-zinc-500">Không có dữ liệu cho lần import này.</p>
+        ) : (
+          <>
+            <SaleReportRecordsTable
+              orders={data.items}
+              reconByLine={reconByLine}
+              reconByOrder={reconByOrder}
+              scrollRef={tableScrollRef}
+              totals={totals}
+            />
+
+            <div className="flex items-center justify-between text-sm text-zinc-600">
+              <span>
+                Trang {page + 1} / {Math.max(totalPages, 1)} · {data.totalElements} order
+              </span>
+              <div className="flex gap-2">
+                <PageButton onClick={() => handlePageChange(page - 1)} disabled={page <= 0}>
+                  ← Trước
+                </PageButton>
+                <PageButton
+                  onClick={() => handlePageChange(page + 1)}
+                  disabled={page + 1 >= totalPages}
+                >
+                  Sau →
+                </PageButton>
+              </div>
+            </div>
+          </>
+        )
+      ) : sellerSummaryQuery.isLoading ? (
+        <p className="text-sm text-zinc-500">Đang tải báo cáo Seller...</p>
+      ) : sellerSummaryQuery.isError ? (
+        <p className="text-sm text-red-600">Không tải được báo cáo Seller. Vui lòng thử lại.</p>
+      ) : (
+        <SellerSummaryTable items={sellerSummaryQuery.data ?? []} />
       )}
     </div>
   );

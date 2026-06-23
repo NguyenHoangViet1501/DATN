@@ -8,8 +8,8 @@ import java.util.UUID;
 public interface SaleReportRecordService {
 
   /**
-   * Gom order của 1 job (phân trang). Lọc theo partner_name khi {@code partner} != null và theo trạng
-   * thái đối soát khi {@code status} != null (MATCHED/MISMATCH/MISSING_PRICE).
+   * Gom order của 1 job (phân trang). Lọc theo partner_name khi {@code partner} != null và theo
+   * trạng thái đối soát khi {@code status} != null (MATCHED/MISMATCH/MISSING_PRICE).
    */
   SaleReportOrderPageResponse ordersForJob(
       UUID jobId, int page, int size, String partner, String status, String orderId);

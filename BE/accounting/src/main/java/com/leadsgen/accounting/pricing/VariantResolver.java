@@ -36,10 +36,11 @@ import org.springframework.stereotype.Component;
  *       vào job (shortcode + tên + xưởng) để tạo thủ công sau qua chức năng Update/sửa sản phẩm.
  * </ol>
  *
- * <p>Khớp màu cụ thể: ưu tiên <b>token màu trong SKU</b> ({@code &lt;prefix&gt;-&lt;Color&gt;-&lt;size&gt;}),
- * fallback {@code colorName}. Vì {@code colorName} ở DB không nhất quán (vd SKU "...-ForestGreen-S"
- * nhưng colorName lưu "Forest"), so theo SKU mới khớp đúng. So sánh sau khi chuẩn hoá (bỏ dấu cách /
- * ký tự đặc biệt, lowercase) và bằng <b>tuyệt đối</b> để "Forest" không nhầm sang "Forest Green".
+ * <p>Khớp màu cụ thể: ưu tiên <b>token màu trong SKU</b> ({@code
+ * &lt;prefix&gt;-&lt;Color&gt;-&lt;size&gt;}), fallback {@code colorName}. Vì {@code colorName} ở
+ * DB không nhất quán (vd SKU "...-ForestGreen-S" nhưng colorName lưu "Forest"), so theo SKU mới
+ * khớp đúng. So sánh sau khi chuẩn hoá (bỏ dấu cách / ký tự đặc biệt, lowercase) và bằng <b>tuyệt
+ * đối</b> để "Forest" không nhầm sang "Forest Green".
  *
  * <p>Mọi mục tạo mới đều ghi {@code reason} (flag) để sau cảnh báo người nhập.
  */
@@ -55,11 +56,12 @@ public class VariantResolver {
   private final ProductVariantRepository variantRepository;
 
   /**
-   * Resolve toàn bộ size của 1 dòng. Dòng liệt kê nhiều màu ("A,B,C") → tách thành nhiều dòng 1 màu.
+   * Resolve toàn bộ size của 1 dòng. Dòng liệt kê nhiều màu ("A,B,C") → tách thành nhiều dòng 1
+   * màu.
    *
    * @param explicitColors index {@code shortcode|size → tập màu (đã chuẩn hoá) được liệt kê tường
-   *     minh} (xem {@link #buildExplicitColorIndex}); dùng để dòng "The rest color" loại trừ các màu
-   *     đã có giá riêng.
+   *     minh} (xem {@link #buildExplicitColorIndex}); dùng để dòng "The rest color" loại trừ các
+   *     màu đã có giá riêng.
    */
   public List<ProductVariant> resolve(
       ParsedPriceRow row,
@@ -128,9 +130,11 @@ public class VariantResolver {
       return restColorVariants(shortcode, size, locationIds, explicitColors);
     }
     boolean allSize = isAllSize(size);
-    List<ProductVariant> candidates = allSize
-        ? variantRepository.findByProductShortcodeAndLocationIdIn(shortcode, locationIds)
-        : variantRepository.findByProductShortcodeAndSizeNameAndLocationIdIn(shortcode, size, locationIds);
+    List<ProductVariant> candidates =
+        allSize
+            ? variantRepository.findByProductShortcodeAndLocationIdIn(shortcode, locationIds)
+            : variantRepository.findByProductShortcodeAndSizeNameAndLocationIdIn(
+                shortcode, size, locationIds);
     List<ProductVariant> matched =
         row.isAllColor()
             ? candidates
@@ -148,8 +152,10 @@ public class VariantResolver {
     if (!existing.isEmpty()) {
       return createForMissingSize(row, size, existing, stats);
     }
-    // Nhánh 3: shortcode CHƯA có product/variant nào → KHÔNG tạo gì (tránh tự sinh product + SKU đoán
-    // bừa). Chỉ ghi nhận vào job (shortcode + tên + xưởng) để tạo thủ công sau qua chức năng Update/sửa
+    // Nhánh 3: shortcode CHƯA có product/variant nào → KHÔNG tạo gì (tránh tự sinh product + SKU
+    // đoán
+    // bừa). Chỉ ghi nhận vào job (shortcode + tên + xưởng) để tạo thủ công sau qua chức năng
+    // Update/sửa
     // sản phẩm. Dedupe theo shortcode ở ImportStats (nhiều dòng size không tạo nhiều mục).
     String name =
         row.product() != null && !row.product().isEmpty() ? row.product() : row.shortcode();
@@ -168,12 +174,12 @@ public class VariantResolver {
       Collection<String> locationIds,
       Map<String, Set<String>> explicitColors) {
     Set<String> excluded = explicitColors.getOrDefault(sizeKey(shortcode, size), Set.of());
-    List<ProductVariant> baseVariants = isAllSize(size)
-        ? variantRepository.findByProductShortcodeAndLocationIdIn(shortcode, locationIds)
-        : variantRepository.findByProductShortcodeAndSizeNameAndLocationIdIn(shortcode, size, locationIds);
-    return baseVariants.stream()
-        .filter(v -> !isExplicit(v, excluded))
-        .toList();
+    List<ProductVariant> baseVariants =
+        isAllSize(size)
+            ? variantRepository.findByProductShortcodeAndLocationIdIn(shortcode, locationIds)
+            : variantRepository.findByProductShortcodeAndSizeNameAndLocationIdIn(
+                shortcode, size, locationIds);
+    return baseVariants.stream().filter(v -> !isExplicit(v, excluded)).toList();
   }
 
   // ----- Nhánh 2: shortcode đã có, thiếu size/màu → copy từ size đầy đủ nhất -----
@@ -248,13 +254,15 @@ public class VariantResolver {
       int rowNumber,
       String reason,
       ImportStats stats) {
-    // Idempotent: (sku, location) là UNIQUE → đã tồn tại (re-import / màu lặp ở nhiều dòng) thì dùng lại.
+    // Idempotent: (sku, location) là UNIQUE → đã tồn tại (re-import / màu lặp ở nhiều dòng) thì
+    // dùng lại.
     ProductVariant existing =
         variantRepository.findBySkuAndLocationId(sku, locationId).orElse(null);
     if (existing != null) {
       return existing;
     }
-    String safeColor = color == null || color.length() <= ID_MAX ? color : color.substring(0, ID_MAX);
+    String safeColor =
+        color == null || color.length() <= ID_MAX ? color : color.substring(0, ID_MAX);
     ProductVariant variant =
         ProductVariant.builder()
             .id(newVariantId())
@@ -333,7 +341,9 @@ public class VariantResolver {
         || excludedColors.contains(normalizeColor(variant.getColorName()));
   }
 
-  /** Token màu = đoạn giữa dấu '-' đầu và cuối của SKU ({@code prefix-Color-size}); đã chuẩn hoá. */
+  /**
+   * Token màu = đoạn giữa dấu '-' đầu và cuối của SKU ({@code prefix-Color-size}); đã chuẩn hoá.
+   */
   static String skuColorSegment(String sku) {
     if (sku == null) {
       return "";

@@ -13,8 +13,8 @@ public interface PriceImportService {
    * @param sourceFile tên file nguồn — dùng để suy location (tag cột Location + tên trong file) và
    *     lưu audit.
    * @param source FACTORY (giá xưởng) hoặc PROMOTION (file CTKM) — ghi vào price_source.
-   * @param jobId id job import (= price_import_jobs.id) → lưu vào batch_id mọi bản giá ghi trong lần
-   *     này, để soft-delete theo lô và truy ngược phiên bản giá đã dùng khi đối soát.
+   * @param jobId id job import (= price_import_jobs.id) → lưu vào batch_id mọi bản giá ghi trong
+   *     lần này, để soft-delete theo lô và truy ngược phiên bản giá đã dùng khi đối soát.
    */
   ImportSummaryResponse importPriceSheet(
       InputStream input, String sourceFile, PriceSource source, UUID jobId);

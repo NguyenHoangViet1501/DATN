@@ -83,13 +83,16 @@ public class PriceImportServiceImpl implements PriceImportService {
     ImportStats stats = new ImportStats();
 
     // FULL-REPLACE giá KHUYẾN MÃI: file KM là TOÀN BỘ KM hiện hành → SOFT-DELETE (active=0) toàn bộ
-    // PROMOTION cũ trước khi ghi, để SP đã rút khỏi KM tự biến mất khỏi bản hiệu lực mà vẫn giữ lịch
+    // PROMOTION cũ trước khi ghi, để SP đã rút khỏi KM tự biến mất khỏi bản hiệu lực mà vẫn giữ
+    // lịch
     // sử. Variant còn trong file sẽ được ghi lại bản mới (active=1) ở vòng xử lý bên dưới. FACTORY
     // KHÔNG đụng tới (chỉ soft-delete theo từng variant được chạm — xem deactivateOldVersions).
     if (source == PriceSource.PROMOTION) {
       new TransactionTemplate(transactionManager)
           .executeWithoutResult(s -> deactivatePromotionPrices());
-      log.info("Full-replace KM: đã tắt (active=0) toàn bộ giá PROMOTION cũ trước khi import {}", sourceFile);
+      log.info(
+          "Full-replace KM: đã tắt (active=0) toàn bộ giá PROMOTION cũ trước khi import {}",
+          sourceFile);
     }
 
     // Gom dòng theo TAG (cột Location). File có thể GỘP NHIỀU XƯỞNG (vd CTKM: cùng SKU ở Matterhorn
@@ -140,8 +143,14 @@ public class PriceImportServiceImpl implements PriceImportService {
         tx.executeWithoutResult(
             status ->
                 processChunk(
-                    chunk, locationIds, primaryLocation, explicitColors, sourceFile, source,
-                    jobId, stats));
+                    chunk,
+                    locationIds,
+                    primaryLocation,
+                    explicitColors,
+                    sourceFile,
+                    source,
+                    jobId,
+                    stats));
       }
       log.info(
           "Tag {} ({} location): {} dòng — priced {}, variant mới {}.",
@@ -212,7 +221,8 @@ public class PriceImportServiceImpl implements PriceImportService {
         deactivateOldVersions(variant.getId(), source);
       }
       // fresh = chưa có price sheet ACTIVE cho variant Ở NGUỒN NÀY → bỏ luôn các findBy con (insert
-      // thẳng). Sau deactivate, lần đầu chạm → fresh=true; dòng sau cùng variant → fresh=false (update
+      // thẳng). Sau deactivate, lần đầu chạm → fresh=true; dòng sau cùng variant → fresh=false
+      // (update
       // bản vừa ghi). Mọi bản ghi đều gắn batch_id = jobId.
       boolean fresh = upsertSheet(variant, row, sourceFile, source, jobId);
       upsertTiers(variant.getId(), row.tierPrices(), source, jobId, fresh);
@@ -295,13 +305,16 @@ public class PriceImportServiceImpl implements PriceImportService {
    * @return true nếu sheet chưa tồn tại (variant mới được gán giá lần đầu).
    */
   private boolean upsertSheet(
-      ProductVariant variant, ParsedPriceRow row, String sourceFile, PriceSource source, UUID jobId) {
+      ProductVariant variant,
+      ParsedPriceRow row,
+      String sourceFile,
+      PriceSource source,
+      UUID jobId) {
     VariantPriceSheet sheet =
         sheetRepository.findByVariantIdAndPriceSource(variant.getId(), source).orElse(null);
     boolean fresh = sheet == null;
     if (fresh) {
-      sheet =
-          VariantPriceSheet.builder().variantId(variant.getId()).priceSource(source).build();
+      sheet = VariantPriceSheet.builder().variantId(variant.getId()).priceSource(source).build();
     }
     sheet.setLocationId(variant.getLocationId());
     sheet.setProductShortcode(variant.getProductShortcode());
@@ -312,7 +325,8 @@ public class PriceImportServiceImpl implements PriceImportService {
     sheet.setShippingGroup(row.shippingGroup());
     sheet.setSourceFile(sourceFile);
     sheet.setBatchId(jobId);
-    // Cửa sổ hiệu lực KM (đọc từ note "Apply from"); FACTORY thường null. Đối soát gate theo D_ACCEPTED.
+    // Cửa sổ hiệu lực KM (đọc từ note "Apply from"); FACTORY thường null. Đối soát gate theo
+    // D_ACCEPTED.
     sheet.setApplyFrom(row.applyFrom());
     sheet.setApplyTo(row.applyTo());
     sheetRepository.save(sheet);
@@ -414,8 +428,8 @@ public class PriceImportServiceImpl implements PriceImportService {
 
   /**
    * Ghi đè membership zone của file theo TAG (1 bộ dùng chung cho mọi location cùng tag). Xoá sạch
-   * rồi insert lại để re-import idempotent. Chỉ US_STATE &amp; nhóm COUNTRY có member; US/WW fallback
-   * ở resolver nên bỏ qua.
+   * rồi insert lại để re-import idempotent. Chỉ US_STATE &amp; nhóm COUNTRY có member; US/WW
+   * fallback ở resolver nên bỏ qua.
    */
   /**
    * SOFT-DELETE mọi dòng giá nguồn PROMOTION đang hiệu lực (5 bảng) — full-replace khi import file

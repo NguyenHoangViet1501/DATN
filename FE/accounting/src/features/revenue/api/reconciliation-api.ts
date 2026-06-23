@@ -6,10 +6,12 @@ import {
   lineCorrectionSummarySchema,
   lineReconListSchema,
   orderReconResultsPageSchema,
+  sellerSummaryListSchema,
   type ImportReconcile,
   type LineCorrectionSummary,
   type LineReconList,
   type OrderReconResultsPage,
+  type SellerSummaryList,
 } from "../schemas/reconciliation-schema";
 
 const envelope = apiEnvelope(importReconcileSchema);
@@ -17,6 +19,7 @@ const resultsEnvelope = apiEnvelope(orderReconResultsPageSchema);
 const lineResultsEnvelope = apiEnvelope(lineReconListSchema);
 const countEnvelope = apiEnvelope(z.number());
 const correctionEnvelope = apiEnvelope(lineCorrectionSummarySchema);
+const sellerSummaryEnvelope = apiEnvelope(sellerSummaryListSchema);
 
 /**
  * POST /api/v1/sale-report-imports/{jobId}/payment-history — BỔ SUNG payment_history cho job đã đối
@@ -149,5 +152,21 @@ export async function exportReconciliationResultsCsv(
     `/api/v1/sale-report-imports/${encodeURIComponent(jobId)}/reconciliation-results/export${
       qs ? `?${qs}` : ""
     }`,
+  );
+}
+
+/** GET /api/v1/sale-report-imports/{jobId}/seller-summaries — Báo cáo seller. */
+export async function fetchSellerSummaries(jobId: string): Promise<SellerSummaryList> {
+  const res = await apiFetch(
+    `/api/v1/sale-report-imports/${encodeURIComponent(jobId)}/seller-summaries`,
+    { schema: sellerSummaryEnvelope },
+  );
+  return res.data ?? [];
+}
+
+/** GET /api/v1/sale-report-imports/{jobId}/seller-summaries/export — Tải CSV báo cáo seller. */
+export async function exportSellerSummariesCsv(jobId: string): Promise<Blob> {
+  return apiDownload(
+    `/api/v1/sale-report-imports/${encodeURIComponent(jobId)}/seller-summaries/export`,
   );
 }

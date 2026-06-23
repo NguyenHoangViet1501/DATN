@@ -10,10 +10,10 @@ import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 
 /**
- * Worker nền: lắng nghe {@link SaleReportImportSubmittedEvent}, gọi import (transaction riêng) và cập
- * nhật trạng thái job, rồi TÍNH & GHI snapshot đối soát (đóng băng kết quả). Lỗi async ghi vào job
- * (markFailed) — không nuốt âm thầm (§1.21 #6). Lỗi đối soát KHÔNG làm hỏng import (đã thành công) →
- * chỉ log, có thể tính lại sau.
+ * Worker nền: lắng nghe {@link SaleReportImportSubmittedEvent}, gọi import (transaction riêng) và
+ * cập nhật trạng thái job, rồi TÍNH & GHI snapshot đối soát (đóng băng kết quả). Lỗi async ghi vào
+ * job (markFailed) — không nuốt âm thầm (§1.21 #6). Lỗi đối soát KHÔNG làm hỏng import (đã thành
+ * công) → chỉ log, có thể tính lại sau.
  */
 @Component
 @RequiredArgsConstructor
@@ -37,8 +37,10 @@ public class SaleReportImportWorker {
       jobService.markFailed(event.jobId(), e.getMessage());
       return;
     }
-    // Đối soát + apply payment_history XONG mới markSucceeded → nút "Xem" trên FE chỉ bật khi dữ liệu
-    // ĐỦ (snapshot đã có buyer_paid_actual), tránh hiện trạng thái dở dang "Chưa TT" rồi vài giây sau
+    // Đối soát + apply payment_history XONG mới markSucceeded → nút "Xem" trên FE chỉ bật khi dữ
+    // liệu
+    // ĐỦ (snapshot đã có buyer_paid_actual), tránh hiện trạng thái dở dang "Chưa TT" rồi vài giây
+    // sau
     // mới fill. Lỗi đối soát KHÔNG làm hỏng import (đã OK) → chỉ log, có thể tính lại sau.
     try {
       reconciliationService.reconcileAndPersist(event.jobId());
@@ -46,7 +48,8 @@ public class SaleReportImportWorker {
         reconciliationService.applyPaymentHistory(event.jobId(), event.paymentContent());
       }
     } catch (RuntimeException e) {
-      log.error("Đối soát/apply payment_history thất bại cho job {} (import vẫn OK)", event.jobId(), e);
+      log.error(
+          "Đối soát/apply payment_history thất bại cho job {} (import vẫn OK)", event.jobId(), e);
     }
     jobService.markSucceeded(event.jobId(), summary);
   }

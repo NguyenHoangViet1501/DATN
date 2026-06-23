@@ -9,7 +9,9 @@ public interface LocationRepository extends JpaRepository<Location, String> {
   /** Tra location theo tag (vd "Matterhorn") — cột Location trong file giá bán là tag. */
   List<Location> findByTag(String tag);
 
-  /** Tra location theo tag KHÔNG phân biệt hoa/thường (file giá đầy đủ ghi "rocky" ↔ tag "Rocky"). */
+  /**
+   * Tra location theo tag KHÔNG phân biệt hoa/thường (file giá đầy đủ ghi "rocky" ↔ tag "Rocky").
+   */
   List<Location> findByTagIgnoreCase(String tag);
 
   /** Lấy danh sách location thuộc tập tags. */

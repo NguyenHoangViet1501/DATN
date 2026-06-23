@@ -80,7 +80,10 @@ public class ProductUpdateJobServiceImpl implements ProductUpdateJobService {
     List<ProductUpdateJobResponse> items =
         result.getContent().stream().map(ProductUpdateJobResponse::from).toList();
     return new ProductUpdateJobPageResponse(
-        items, result.getNumber(), result.getSize(), result.getTotalElements(),
+        items,
+        result.getNumber(),
+        result.getSize(),
+        result.getTotalElements(),
         result.getTotalPages());
   }
 

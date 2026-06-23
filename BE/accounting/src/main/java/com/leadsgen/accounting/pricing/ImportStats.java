@@ -16,8 +16,12 @@ public class ImportStats {
   private int productsCreated;
   private int rowsSkipped;
   private final List<ImportDetail> details = new ArrayList<>();
-  /** Shortcode đã ghi nhận "chưa tạo" — dedupe để 1 product chỉ liệt kê 1 lần dù nhiều dòng size. */
+
+  /**
+   * Shortcode đã ghi nhận "chưa tạo" — dedupe để 1 product chỉ liệt kê 1 lần dù nhiều dòng size.
+   */
   private final Set<String> pendingShortcodes = new HashSet<>();
+
   /**
    * variant_id đã tắt bản giá cũ trong lần import này — chỉ deactivate 1 lần/variant để không tắt
    * nhầm bản vừa ghi (variant chạm nhiều dòng: vd dòng "All color" + dòng màu cụ thể).
@@ -29,7 +33,8 @@ public class ImportStats {
   }
 
   /**
-   * @return true nếu đây là lần ĐẦU chạm variant trong import → cần tắt bản giá cũ trước khi ghi mới.
+   * @return true nếu đây là lần ĐẦU chạm variant trong import → cần tắt bản giá cũ trước khi ghi
+   *     mới.
    */
   public boolean markForDeactivation(String variantId) {
     return deactivatedVariants.add(variantId);
@@ -60,8 +65,9 @@ public class ImportStats {
   }
 
   /**
-   * Shortcode mới (chưa có product/variant) → CHỈ ghi nhận để tạo thủ công sau, KHÔNG tạo gì. Dedupe
-   * theo shortcode (nhiều dòng size cùng shortcode chỉ liệt kê 1 lần). Không tính vào productsCreated.
+   * Shortcode mới (chưa có product/variant) → CHỈ ghi nhận để tạo thủ công sau, KHÔNG tạo gì.
+   * Dedupe theo shortcode (nhiều dòng size cùng shortcode chỉ liệt kê 1 lần). Không tính vào
+   * productsCreated.
    */
   public void addPendingProduct(
       String shortcode, String productName, String locationId, String reason) {

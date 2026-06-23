@@ -14,10 +14,10 @@ import org.springframework.stereotype.Component;
 
 /**
  * Parse file "Update sản phẩm" (CSV header 1 dòng, đọc theo TÊN cột → không phụ thuộc thứ tự). Cột:
- * LOCATION_ID, LOCATION_NAME, LOCATION_INFO, LOCATION_TAG, PRODUCT_VARIANT_ID, PRODUCT_VARIANT_COLOR,
- * PRODUCT_VARIANT_SIZE, S_SKU, S_SHORT_CODE, PRODUCT_ID, PRODUCT_NAME, CATEGORY_ID, CATEGORY_NAME.
- * Decode tolerant (byte non-UTF8 → U+FFFD, không fail cả file). Dòng thiếu PRODUCT_VARIANT_ID/S_SKU →
- * bỏ qua.
+ * LOCATION_ID, LOCATION_NAME, LOCATION_INFO, LOCATION_TAG, PRODUCT_VARIANT_ID,
+ * PRODUCT_VARIANT_COLOR, PRODUCT_VARIANT_SIZE, S_SKU, S_SHORT_CODE, PRODUCT_ID, PRODUCT_NAME,
+ * CATEGORY_ID, CATEGORY_NAME. Decode tolerant (byte non-UTF8 → U+FFFD, không fail cả file). Dòng
+ * thiếu PRODUCT_VARIANT_ID/S_SKU → bỏ qua.
  */
 @Component
 public class ProductUpdateParser {

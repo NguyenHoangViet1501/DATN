@@ -1,5 +1,6 @@
 "use client";
 
+import { useMemo } from "react";
 import type { CSSProperties, ReactNode, RefObject } from "react";
 import type {
   LineRecon,
@@ -189,6 +190,7 @@ export function SaleReportRecordsTable({
   reconByLine,
   reconByOrder,
   scrollRef,
+  totals,
 }: {
   orders: readonly SaleReportOrder[];
   /** "order|package|seq|sku" → kết quả đối soát dòng (base/ship/tổng tự tính). */
@@ -197,11 +199,40 @@ export function SaleReportRecordsTable({
   reconByOrder?: ReadonlyMap<string, OrderRecon>;
   /** Vùng cuộn của bảng — để trang cha reset về đầu khi đổi trang (Trước/Sau). */
   scrollRef?: RefObject<HTMLDivElement | null>;
+  /** Tổng cộng (đối soát toàn bộ job) từ API. */
+  totals?: {
+    buyerPaidSelfTotal: number | null;
+    buyerPaidActualTotal: number | null;
+    diffTotal: number | null;
+  } | undefined;
 }) {
   const rows = orders.flatMap((order, orderIndex) =>
     order.lineItems.map((line, lineIndex) => ({ order, line, orderIndex, lineIndex })),
   );
   const showRecon = reconByLine !== undefined;
+
+  // Tính tổng cộng hiển thị (ưu tiên grand totals từ API, fallback tính tổng của trang đang xem)
+  const finalTotals = useMemo(() => {
+    if (totals && totals.buyerPaidSelfTotal !== null) {
+      return totals;
+    }
+    let self = 0;
+    let actual = 0;
+    if (orders && reconByOrder) {
+      for (const order of orders) {
+        const orderRecon = reconByOrder.get(order.orderId);
+        if (orderRecon && orderRecon.buyerPaidActual !== null) {
+          self += orderRecon.buyerPaidSelf ?? 0;
+          actual += orderRecon.buyerPaidActual ?? 0;
+        }
+      }
+    }
+    return {
+      buyerPaidSelfTotal: self,
+      buyerPaidActualTotal: actual,
+      diffTotal: self - actual,
+    };
+  }, [totals, orders, reconByOrder]);
 
   return (
     <div
@@ -256,6 +287,46 @@ export function SaleReportRecordsTable({
           </tr>
         </thead>
         <tbody>
+          {showRecon ? (
+            <tr className="bg-yellow-100 font-bold border-b border-zinc-300 text-zinc-900">
+              {PINNED.map((c, i) => (
+                <td
+                  key={`total-${c.key}`}
+                  style={pinnedCellStyle(i)}
+                  className={cellCls("bg-yellow-100 font-bold text-zinc-900")}
+                >
+                  {i === 0 ? "TỔNG CỘNG" : ""}
+                </td>
+              ))}
+              {SCROLL.map((c) => (
+                <td
+                  key={`total-${c.key}`}
+                  className={cellCls("bg-yellow-100 font-bold text-zinc-900")}
+                >
+                  {c.key === "buyer_paid" ? fmtNum(finalTotals.buyerPaidActualTotal) : ""}
+                </td>
+              ))}
+              {PAIR_COLUMNS.map((c) => (
+                <td
+                  key={`total-${c.key}`}
+                  className={cellCls("bg-yellow-100 font-bold text-zinc-900")}
+                >
+                  {c.key === "buyer_sf" ? fmtNum(finalTotals.buyerPaidSelfTotal) : ""}
+                </td>
+              ))}
+              <td className={cellCls("bg-yellow-100 font-bold text-zinc-900")}>
+                {fmtNum(finalTotals.buyerPaidSelfTotal)}
+              </td>
+              <td className={cellCls("bg-yellow-100 font-bold text-zinc-900")}>
+                {fmtNum(finalTotals.buyerPaidActualTotal)}
+              </td>
+              <td className={cellCls("bg-yellow-100 font-bold text-zinc-900")}>
+                {fmtNum(finalTotals.diffTotal)}
+              </td>
+              <td className={cellCls("bg-yellow-100 font-bold text-zinc-900")}>{""}</td>
+              <td className={cellCls("bg-yellow-100 font-bold text-zinc-900")}>{""}</td>
+            </tr>
+          ) : null}
           {rows.map((r) => {
             const bg = r.orderIndex % 2 === 0 ? "bg-white" : "bg-amber-50";
             const lineRecon = reconByLine?.get(lineKey(r.order.orderId, r.line));

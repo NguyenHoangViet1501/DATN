@@ -18,8 +18,7 @@ public interface SaleReportImportJobService {
    * Import ĐỒNG BỘ (ngay trong request) rồi đối soát luôn — dùng để test/đối soát nhanh file nhỏ.
    * Khác {@link #submit} (async): trả kết quả đối soát ngay, không cần poll.
    */
-  ImportReconcileResponse importAndReconcile(
-      byte[] content, String sourceFile, int page, int size);
+  ImportReconcileResponse importAndReconcile(byte[] content, String sourceFile, int page, int size);
 
   SaleReportImportJob get(UUID id);
 

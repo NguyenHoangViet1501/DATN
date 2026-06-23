@@ -6,8 +6,8 @@ import com.leadsgen.accounting.seller.dto.SellerTierPageResponse;
 public interface SellerService {
 
   /**
-   * @param page trang (0-based), {@code size} số dòng/trang, {@code q} từ khoá (seller_id/tên/email,
-   *     null = không lọc), {@code tier} lọc đúng bậc 0–6 (null = mọi bậc).
+   * @param page trang (0-based), {@code size} số dòng/trang, {@code q} từ khoá
+   *     (seller_id/tên/email, null = không lọc), {@code tier} lọc đúng bậc 0–6 (null = mọi bậc).
    */
   SellerTierPageResponse listTiers(int page, int size, String q, Integer tier);
 }

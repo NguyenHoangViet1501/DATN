@@ -146,6 +146,9 @@ const reconciliationSchema = z
         size: z.number(),
         total_elements: z.number(),
         total_pages: z.number(),
+        buyer_paid_self_total: z.number().nullish(),
+        buyer_paid_actual_total: z.number().nullish(),
+        diff_total: z.number().nullish(),
       })
       .transform((o) => ({
         items: o.items,
@@ -153,6 +156,9 @@ const reconciliationSchema = z
         size: o.size,
         totalElements: o.total_elements,
         totalPages: o.total_pages,
+        buyerPaidSelfTotal: o.buyer_paid_self_total ?? null,
+        buyerPaidActualTotal: o.buyer_paid_actual_total ?? null,
+        diffTotal: o.diff_total ?? null,
       })),
   })
   .transform((r) => ({ revenue: r.revenue, orders: r.orders }));
@@ -185,6 +191,9 @@ export const orderReconResultsPageSchema = z
     size: z.number(),
     total_elements: z.number(),
     total_pages: z.number(),
+    buyer_paid_self_total: z.number().nullish(),
+    buyer_paid_actual_total: z.number().nullish(),
+    diff_total: z.number().nullish(),
   })
   .transform((p) => ({
     items: p.items,
@@ -192,5 +201,29 @@ export const orderReconResultsPageSchema = z
     size: p.size,
     totalElements: p.total_elements,
     totalPages: p.total_pages,
+    buyerPaidSelfTotal: p.buyer_paid_self_total ?? null,
+    buyerPaidActualTotal: p.buyer_paid_actual_total ?? null,
+    diffTotal: p.diff_total ?? null,
   }));
 export type OrderReconResultsPage = z.infer<typeof orderReconResultsPageSchema>;
+
+/** Báo cáo theo seller của 1 job. */
+export const sellerSummarySchema = z
+  .object({
+    seller_id: z.string().nullish(),
+    seller_email: z.string().nullish(),
+    buyer_paid_self: z.number().nullish(),
+    seller_paid_system: z.number().nullish(),
+    buyer_paid_actual: z.number().nullish(),
+  })
+  .transform((s) => ({
+    sellerId: s.seller_id ?? null,
+    sellerEmail: s.seller_email ?? null,
+    buyerPaidSelf: s.buyer_paid_self ?? null,
+    sellerPaidSystem: s.seller_paid_system ?? null,
+    buyerPaidActual: s.buyer_paid_actual ?? null,
+  }));
+export type SellerSummary = z.infer<typeof sellerSummarySchema>;
+
+export const sellerSummaryListSchema = z.array(sellerSummarySchema);
+export type SellerSummaryList = z.infer<typeof sellerSummaryListSchema>;

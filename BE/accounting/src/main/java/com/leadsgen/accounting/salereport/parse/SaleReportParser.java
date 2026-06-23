@@ -23,8 +23,9 @@ import org.springframework.stereotype.Component;
 
 /**
  * Parse file Sale report (CSV header 1 dòng, đọc theo TÊN cột → không phụ thuộc thứ tự). Decode
- * tolerant (file có byte non-UTF8 ở tên/địa chỉ KH — các cột không lưu) để không fail cả file. Build
- * side/addons JSON; parse ngày đa định dạng; số rỗng/"Na" → null. Dòng thiếu order_id/sku → bỏ qua.
+ * tolerant (file có byte non-UTF8 ở tên/địa chỉ KH — các cột không lưu) để không fail cả file.
+ * Build side/addons JSON; parse ngày đa định dạng; số rỗng/"Na" → null. Dòng thiếu order_id/sku →
+ * bỏ qua.
  */
 @Component
 public class SaleReportParser {
@@ -32,17 +33,27 @@ public class SaleReportParser {
   private static final Logger log = LoggerFactory.getLogger(SaleReportParser.class);
   private static final String NA = "na";
 
-  // D_ORDER: "04-JUN-26"; payment/accepted/shipped: "05-06-2026 00:56:48".
-  private static final DateTimeFormatter DMY_TIME =
-      new DateTimeFormatterBuilder()
-          .parseCaseInsensitive()
-          .appendPattern("dd-MM-yyyy HH:mm:ss")
-          .toFormatter(Locale.ENGLISH);
-  private static final DateTimeFormatter DMON_Y =
-      new DateTimeFormatterBuilder()
-          .parseCaseInsensitive()
-          .appendPattern("dd-MMM-yy")
-          .toFormatter(Locale.ENGLISH);
+  // File thực tế dùng NHIỀU định dạng ngày (ngày-trước, kiểu VN): "5/6/2026 23:59", "6/6/2026
+  // 0:30",
+  // "05-06-2026 00:56:48", "5-Jun-26", "04-JUN-26"... Dùng pattern khoan dung (d/M/H 1-2 chữ số) +
+  // thử lần lượt. Có giờ → LocalDateTime; chỉ ngày → atStartOfDay.
+  private static DateTimeFormatter fmt(String pattern) {
+    return new DateTimeFormatterBuilder()
+        .parseCaseInsensitive()
+        .appendPattern(pattern)
+        .toFormatter(Locale.ENGLISH);
+  }
+
+  private static final List<DateTimeFormatter> DATE_TIME_FORMATS =
+      List.of(
+          fmt("d/M/yyyy H:mm:ss"),
+          fmt("d/M/yyyy H:mm"),
+          fmt("dd-MM-yyyy HH:mm:ss"),
+          fmt("d-M-yyyy H:mm:ss"),
+          fmt("d-M-yyyy H:mm"));
+  private static final List<DateTimeFormatter> DATE_ONLY_FORMATS =
+      List.of(
+          fmt("d-MMM-yyyy"), fmt("d-MMM-yy"), fmt("d/M/yyyy"), fmt("d-M-yyyy"), fmt("dd-MM-yyyy"));
 
   private static final int MAX_SKIP_REASONS = 50;
 
@@ -149,7 +160,8 @@ public class SaleReportParser {
     String additional = g(rec, "S_ADDITIONAL_SERVICE").toLowerCase(Locale.ROOT);
     boolean scanLabel = scan.contains("proactive") || additional.contains("scan_label");
     boolean orderWithLabel = additional.contains("order_with_label");
-    return "{\"PRIORITY\":%b,\"SCAN_LABEL\":%b,\"ORDER_WITH_LABEL\":%b}".formatted(priority, scanLabel, orderWithLabel);
+    return "{\"PRIORITY\":%b,\"SCAN_LABEL\":%b,\"ORDER_WITH_LABEL\":%b}"
+        .formatted(priority, scanLabel, orderWithLabel);
   }
 
   // ----- helpers -----
@@ -205,16 +217,21 @@ public class SaleReportParser {
     if (t.isEmpty() || t.equalsIgnoreCase(NA)) {
       return null;
     }
-    try {
-      return LocalDateTime.parse(t, DMY_TIME);
-    } catch (DateTimeParseException ignored) {
-      // thử định dạng ngày-only
+    for (DateTimeFormatter f : DATE_TIME_FORMATS) {
+      try {
+        return LocalDateTime.parse(t, f);
+      } catch (DateTimeParseException ignored) {
+        // thử format kế tiếp
+      }
     }
-    try {
-      return LocalDate.parse(t, DMON_Y).atStartOfDay();
-    } catch (DateTimeParseException e) {
-      log.warn("Ngày không parse được, bỏ qua: '{}'", raw);
-      return null;
+    for (DateTimeFormatter f : DATE_ONLY_FORMATS) {
+      try {
+        return LocalDate.parse(t, f).atStartOfDay();
+      } catch (DateTimeParseException ignored) {
+        // thử format kế tiếp
+      }
     }
+    log.warn("Ngày không parse được, bỏ qua: '{}'", raw);
+    return null;
   }
 }

@@ -23,9 +23,10 @@ import org.hibernate.annotations.UpdateTimestamp;
 import org.hibernate.type.SqlTypes;
 
 /**
- * 1 line-item của Sale report (nạp từ CSV). Khóa nghiệp vụ UNIQUE(order_id, package_id, shipping_seq,
- * sku). Doanh thu tính theo {@code paymentDate}. {@code seller_paid/system_*} là giá trị hệ thống để
- * đối soát; {@code sellerTier}/{@code zone} là snapshot điền ở bước đối soát (giai đoạn ingest = null).
+ * 1 line-item của Sale report (nạp từ CSV). Khóa nghiệp vụ UNIQUE(order_id, package_id,
+ * shipping_seq, sku). Doanh thu tính theo {@code paymentDate}. {@code seller_paid/system_*} là giá
+ * trị hệ thống để đối soát; {@code sellerTier}/{@code zone} là snapshot điền ở bước đối soát (giai
+ * đoạn ingest = null).
  */
 @Entity
 @Table(name = "sale_report_records")

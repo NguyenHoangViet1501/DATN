@@ -15,8 +15,9 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Smoke test các file giá ĐÃ IMPORT (thư mục excel_data_examples/csv/done) qua đúng luồng dispatch
- * ({@link PriceSheetParserRouter}). Bảo chứng thay đổi parser KHÔNG làm hỏng file đã import. Skip khi
- * thiếu data (CI chưa mount). KHÔNG thay thế golden test qua DB (PR1) — chỉ là lưới chặn ở tầng parser.
+ * ({@link PriceSheetParserRouter}). Bảo chứng thay đổi parser KHÔNG làm hỏng file đã import. Skip
+ * khi thiếu data (CI chưa mount). KHÔNG thay thế golden test qua DB (PR1) — chỉ là lưới chặn ở tầng
+ * parser.
  */
 class DoneFilesSmokeTest {
 
@@ -26,7 +27,11 @@ class DoneFilesSmokeTest {
           new PriceSheetParser(),
           new SnowdonPriceParser(),
           new RockyPriceParser(),
-          new PuraPriceParser(), new NevisPriceParser(), new HattaPriceParser(), new EmoryPriceParser(), new MoraineSubDimensionPriceParser());
+          new PuraPriceParser(),
+          new NevisPriceParser(),
+          new HattaPriceParser(),
+          new EmoryPriceParser(),
+          new MoraineSubDimensionPriceParser());
 
   private void assertHealthy(String name, boolean expectDesignFee) throws Exception {
     assumeTrue(Files.exists(DONE.resolve(name)), "thiếu data: " + name);

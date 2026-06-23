@@ -23,7 +23,8 @@ public interface VariantSideFeeRepository extends JpaRepository<VariantSideFee, 
   /** Soft-delete toàn bộ 1 nguồn (full-replace khi import KM). */
   @Modifying
   @Transactional
-  @Query("update VariantSideFee s set s.active = false where s.priceSource = :source and s.active = true")
+  @Query(
+      "update VariantSideFee s set s.active = false where s.priceSource = :source and s.active = true")
   int deactivateActiveBySource(PriceSource source);
 
   /** Xoá toàn bộ phí mặt theo nguồn (full-replace khi import KM). */

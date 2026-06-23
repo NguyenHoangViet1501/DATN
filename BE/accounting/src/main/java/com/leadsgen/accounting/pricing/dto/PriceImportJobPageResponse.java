@@ -7,8 +7,4 @@ import java.util.List;
  * N+1; chi tiết lấy lazy qua GET /price-imports/{id} khi expand).
  */
 public record PriceImportJobPageResponse(
-    List<PriceImportJobResponse> items,
-    int page,
-    int size,
-    long totalElements,
-    int totalPages) {}
+    List<PriceImportJobResponse> items, int page, int size, long totalElements, int totalPages) {}

@@ -87,7 +87,8 @@ class MergedPriceImportServiceImplTest {
   @Test
   void newSku_createsProductAndVariant_andWritesMergedPrices() {
     when(locationRepository.findByTagIgnoreCase("rocky"))
-        .thenReturn(List.of(Location.builder().id("L1").name("Print Logistics").tag("Rocky").build()));
+        .thenReturn(
+            List.of(Location.builder().id("L1").name("Print Logistics").tag("Rocky").build()));
     when(variantRepository.findBySkuIn(any())).thenReturn(List.of());
     when(sheetRepository.findByVariantIdInAndPriceSource(any(), eq(PriceSource.MERGED)))
         .thenReturn(List.of());

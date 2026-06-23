@@ -14,9 +14,9 @@ import org.springframework.transaction.annotation.Transactional;
 public interface VariantTierPriceRepository extends JpaRepository<VariantTierPrice, Long> {
 
   /**
-   * Soft-delete: tắt active bản tier đang hiệu lực của 1 variant theo nguồn (bulk, chạy ngay).
-   * CHỪA TIER_6: bậc này nạp từ FILE RIÊNG (Tier6Import), KHÔNG có trong file giá xưởng/CTKM chính →
-   * nếu tắt theo sẽ mất giá tier-6 sau mỗi lần import giá thường (đối soát/catalog đều mất base).
+   * Soft-delete: tắt active bản tier đang hiệu lực của 1 variant theo nguồn (bulk, chạy ngay). CHỪA
+   * TIER_6: bậc này nạp từ FILE RIÊNG (Tier6Import), KHÔNG có trong file giá xưởng/CTKM chính → nếu
+   * tắt theo sẽ mất giá tier-6 sau mỗi lần import giá thường (đối soát/catalog đều mất base).
    */
   @Modifying
   @Transactional
@@ -29,7 +29,8 @@ public interface VariantTierPriceRepository extends JpaRepository<VariantTierPri
   /** Soft-delete toàn bộ 1 nguồn (full-replace khi import KM). */
   @Modifying
   @Transactional
-  @Query("update VariantTierPrice t set t.active = false where t.priceSource = :source and t.active = true")
+  @Query(
+      "update VariantTierPrice t set t.active = false where t.priceSource = :source and t.active = true")
   int deactivateActiveBySource(PriceSource source);
 
   /** Xoá toàn bộ giá tier theo nguồn (full-replace khi import KM). */

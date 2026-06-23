@@ -8,7 +8,9 @@ import com.leadsgen.accounting.pricing.domain.TierCode;
 import java.io.StringReader;
 import org.junit.jupiter.api.Test;
 
-/** Parser RIÊNG Snowdon: chỉ lấy khối USD, Design fee→addon, ship GB; + router dispatch theo tag. */
+/**
+ * Parser RIÊNG Snowdon: chỉ lấy khối USD, Design fee→addon, ship GB; + router dispatch theo tag.
+ */
 class SnowdonPriceParserTest {
 
   private final SnowdonPriceParser snowdon = new SnowdonPriceParser();
@@ -46,7 +48,10 @@ class SnowdonPriceParserTest {
             new PriceSheetParser(),
             new SnowdonPriceParser(),
             new RockyPriceParser(),
-            new PuraPriceParser(), new NevisPriceParser(), new HattaPriceParser(), new EmoryPriceParser(),
+            new PuraPriceParser(),
+            new NevisPriceParser(),
+            new HattaPriceParser(),
+            new EmoryPriceParser(),
             new MoraineSubDimensionPriceParser());
 
     // Location=Snowdon → SnowdonPriceParser: chỉ lấy khối USD (tier 6.10), có DESIGN_FEE.

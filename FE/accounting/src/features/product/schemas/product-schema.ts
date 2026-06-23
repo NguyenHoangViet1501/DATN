@@ -35,6 +35,8 @@ const productRowSchema = z
     location_id: z.string().nullish(),
     sku: z.string().nullish(),
     prices: pricedCellsSchema,
+    apply_from: z.string().nullish(),
+    apply_to: z.string().nullish(),
   })
   .transform((r) => ({
     size: r.size,
@@ -43,6 +45,8 @@ const productRowSchema = z
     locationId: r.location_id ?? null,
     sku: r.sku,
     prices: r.prices,
+    applyFrom: r.apply_from ?? null,
+    applyTo: r.apply_to ?? null,
   }));
 export type ProductRow = z.infer<typeof productRowSchema>;
 

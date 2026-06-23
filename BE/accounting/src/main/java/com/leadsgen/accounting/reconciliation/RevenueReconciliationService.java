@@ -4,6 +4,7 @@ import com.leadsgen.accounting.reconciliation.dto.LineCorrectionSummary;
 import com.leadsgen.accounting.reconciliation.dto.LineReconResponse;
 import com.leadsgen.accounting.reconciliation.dto.OrderReconPageResponse;
 import com.leadsgen.accounting.reconciliation.dto.ReconciliationResponse;
+import com.leadsgen.accounting.reconciliation.dto.SellerSummaryResponse;
 import java.util.List;
 import java.util.UUID;
 
@@ -14,19 +15,22 @@ public interface RevenueReconciliationService {
   ReconciliationResponse reconcile(UUID jobId, int page, int size);
 
   /**
-   * Tính TẤT CẢ order của job rồi GHI snapshot vào order_reconciliation_results (đóng băng kết quả).
-   * Idempotent: xoá snapshot cũ của job rồi ghi lại. Gọi sau khi import xong.
+   * Tính TẤT CẢ order của job rồi GHI snapshot vào order_reconciliation_results (đóng băng kết
+   * quả). Idempotent: xoá snapshot cũ của job rồi ghi lại. Gọi sau khi import xong.
    */
   void reconcileAndPersist(UUID jobId);
 
-  /** Apply payment_history.csv vao snapshot da luu cua job va cap nhat status theo Buyer Paid thuc te. */
+  /**
+   * Apply payment_history.csv vao snapshot da luu cua job va cap nhat status theo Buyer Paid thuc
+   * te.
+   */
   void applyPaymentHistory(UUID jobId, byte[] paymentContent);
 
   /**
    * BỔ SUNG payment_history vào snapshot đã lưu (độc lập với luồng import): CHỈ cập nhật order CÓ
    * trong file (set buyer_paid_actual + tính lại status), GIỮ NGUYÊN các order không có trong file
-   * (không reset về NO_PAYMENT). Trả số order được cập nhật. Dùng cho nút bổ sung thanh toán ở trang
-   * chi tiết.
+   * (không reset về NO_PAYMENT). Trả số order được cập nhật. Dùng cho nút bổ sung thanh toán ở
+   * trang chi tiết.
    */
   int supplementPaymentHistory(UUID jobId, byte[] paymentContent);
 
@@ -48,15 +52,22 @@ public interface RevenueReconciliationService {
 
   /**
    * Xuất CSV kết quả đối soát (order-level) đã lưu của 1 job. {@code mismatchOnly} = true → chỉ đơn
-   * chưa khớp (status != MATCHED). Lọc theo {@code partner} khi != null. Trả bytes CSV (UTF-8, có BOM
-   * cho Excel).
+   * chưa khớp (status != MATCHED). Lọc theo {@code partner} khi != null. Trả bytes CSV (UTF-8, có
+   * BOM cho Excel).
    */
   byte[] exportResultsCsv(UUID jobId, String partner, boolean mismatchOnly);
 
   /**
-   * Import file "đơn chưa khớp" đã được kế toán sửa lại số tự tính (Base/Ship/Tax/Scan tính): với mỗi
-   * dòng khớp (order, package, seq, sku) — ô nào có giá trị KHÁC số đang lưu thì ghi đè + đánh dấu
-   * "đã sửa tay" + ghi note; rồi TÍNH LẠI trạng thái các order bị ảnh hưởng. KHÔNG đụng bảng giá.
+   * Import file "đơn chưa khớp" đã được kế toán sửa lại số tự tính (Base/Ship/Tax/Scan tính): với
+   * mỗi dòng khớp (order, package, seq, sku) — ô nào có giá trị KHÁC số đang lưu thì ghi đè + đánh
+   * dấu "đã sửa tay" + ghi note; rồi TÍNH LẠI trạng thái các order bị ảnh hưởng. KHÔNG đụng bảng
+   * giá.
    */
   LineCorrectionSummary importLineCorrections(UUID jobId, byte[] content);
+
+  /** Đọc báo cáo theo từng Seller của job. */
+  List<SellerSummaryResponse> storedSellerSummaries(UUID jobId);
+
+  /** Xuất CSV báo cáo Seller của job. */
+  byte[] exportSellerSummariesCsv(UUID jobId);
 }

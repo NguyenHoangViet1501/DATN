@@ -24,7 +24,8 @@ public interface VariantAddonFeeRepository extends JpaRepository<VariantAddonFee
   /** Soft-delete toàn bộ 1 nguồn (full-replace khi import KM). */
   @Modifying
   @Transactional
-  @Query("update VariantAddonFee a set a.active = false where a.priceSource = :source and a.active = true")
+  @Query(
+      "update VariantAddonFee a set a.active = false where a.priceSource = :source and a.active = true")
   int deactivateActiveBySource(PriceSource source);
 
   /** Xoá toàn bộ phí addon theo nguồn (full-replace khi import KM). */

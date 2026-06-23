@@ -8,6 +8,7 @@ import com.leadsgen.accounting.pricing.domain.ShippingMethod;
 import com.leadsgen.accounting.pricing.domain.ShippingZones;
 import com.leadsgen.accounting.pricing.domain.TierCode;
 import java.io.StringReader;
+import java.time.LocalDate;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -15,6 +16,52 @@ import org.junit.jupiter.api.Test;
 class PriceSheetParserTest {
 
   private final PriceSheetParser parser = new PriceSheetParser();
+
+  @Test
+  void parsesApplyWindowWhenNoteLabelInSubRow() {
+    // Tái hiện layout file CTKM thật: nhãn "Note 3.6.26" ở HÀNG SUB (row index 1), KHÔNG ở group
+    // (group bị ffill thành "Production Service"). Năm suy từ nhãn → 11.6/9.7 = 2026.
+    String csv =
+        String.join(
+            "\n",
+            ",,,,,,Production Service,",
+            ",,,,,,Standard Price,Note 3.6.26",
+            "Category,Product,Size name,Color,Shortcode,Location,Starter,",
+            ",,,,,,,",
+            "Printed,T,S,All color,USG5000,Sierra,$5.00,Apply from 11.6 to 9.7");
+    List<ParsedPriceRow> rows = parse(csv);
+    assertThat(rows).hasSize(1);
+    assertThat(rows.get(0).applyFrom()).isEqualTo(LocalDate.of(2026, 6, 11));
+    assertThat(rows.get(0).applyTo()).isEqualTo(LocalDate.of(2026, 7, 9));
+  }
+
+  @Test
+  void parsesApplyWindowFromNoteFormats() {
+    // dấu '-' (dd.m.yy)
+    assertThat(PriceSheetParser.parseApplyWindow("Apply from 1.9.25-30.9.25", null))
+        .containsExactly(LocalDate.of(2025, 9, 1), LocalDate.of(2025, 9, 30));
+    // chữ 'to'
+    assertThat(PriceSheetParser.parseApplyWindow("Apply from 1.4.26 to 30.4.26", null))
+        .containsExactly(LocalDate.of(2026, 4, 1), LocalDate.of(2026, 4, 30));
+    // chỉ ngày bắt đầu → to = null
+    assertThat(PriceSheetParser.parseApplyWindow("Apply from 21.12.25", null))
+        .containsExactly(LocalDate.of(2025, 12, 21), null);
+    // THIẾU NĂM → dùng năm nhãn cột (2026)
+    assertThat(PriceSheetParser.parseApplyWindow("Apply from 11.6 to 9.7", 2026))
+        .containsExactly(LocalDate.of(2026, 6, 11), LocalDate.of(2026, 7, 9));
+    // "Apply from to" rỗng + note không phải apply → null
+    assertThat(PriceSheetParser.parseApplyWindow("Apply from to ", 2026)).isNull();
+    assertThat(PriceSheetParser.parseApplyWindow("Update shipping fee 20.1.26", 2026)).isNull();
+    // RÁC phía sau: ngày trong "Update product cost ... 8.10.25" KHÔNG được nhận làm hạn cuối.
+    assertThat(
+            PriceSheetParser.parseApplyWindow(
+                "Apply from 11.8.25. Update product cost 5.5=>5.75 8.10.25", null))
+        .containsExactly(LocalDate.of(2025, 8, 11), null);
+    assertThat(
+            PriceSheetParser.parseApplyWindow(
+                "Apply from 1.8.25. 8.10.25 Update Product cost +0.25$-30.11.25", null))
+        .containsExactly(LocalDate.of(2025, 8, 1), null);
+  }
 
   private List<ParsedPriceRow> parse(String csv) {
     return parser.parse(new StringReader(csv));
@@ -81,7 +128,10 @@ class PriceSheetParserTest {
     ParsedPriceRow row = sheet.rows().get(0);
     var ship =
         row.shippingPrices().stream()
-            .filter(s -> s.method() == ShippingMethod.STANDARD && s.zone().equals(ShippingZones.US_STATE))
+            .filter(
+                s ->
+                    s.method() == ShippingMethod.STANDARD
+                        && s.zone().equals(ShippingZones.US_STATE))
             .findFirst()
             .orElseThrow();
     assertThat(ship.firstAmount()).isEqualByComparingTo("6.99");
@@ -170,7 +220,8 @@ class PriceSheetParserTest {
     ParsedPriceRow row = parser.parse(new StringReader(csv)).get(0);
 
     AddonValue priority = addon(row, AddonType.PRIORITY);
-    assertThat(priority.firstAmount()).isEqualByComparingTo("1.25"); // chỉ giá thật, không bị note đè
+    assertThat(priority.firstAmount())
+        .isEqualByComparingTo("1.25"); // chỉ giá thật, không bị note đè
     assertThat(priority.addingAmount()).isEqualByComparingTo("0.50");
   }
 
@@ -205,28 +256,85 @@ class PriceSheetParserTest {
 
   @Test
   void fansipan_lấyStandardUpdate_bỏPeakSeason_bằngParserChuẩn() {
-    // Fansipan: khối "Standard" có 3 lớp — base, "(Peak Season ...)", "Standard Update". Parser chuẩn:
+    // Fansipan: khối "Standard" có 3 lớp — base, "(Peak Season ...)", "Standard Update". Parser
+    // chuẩn:
     // cột Peak Season KHÔNG parse được thành zone → bỏ; "Standard Update" ở bên phải → đè base
-    // (phải-nhất thắng). Zone đa quốc gia "MX,BR" → country zone (Standard Update không có → giữ base).
+    // (phải-nhất thắng). Zone đa quốc gia "MX,BR" → country zone (Standard Update không có → giữ
+    // base).
     String csv =
         String.join(
             "\n",
             String.join(
-                ",", "", "", "", "", "", "", "Production Service", "Shipping service", "", "", "",
-                "", "", "", ""),
+                ",",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "Production Service",
+                "Shipping service",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                ""),
             String.join(
-                ",", "", "", "", "", "", "", "Standard Price", "Standard", "", "", "", "", "",
-                "Standard Update", ""),
+                ",",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "Standard Price",
+                "Standard",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "Standard Update",
+                ""),
             String.join(
-                ",", "Category", "Product", "Size name", "Color", "Shortcode", "Location",
-                "Starter", "US", "", "\"MX,BR\"", "", "US (Peak Season 13.10.25-19.1.26)", "", "US",
+                ",",
+                "Category",
+                "Product",
+                "Size name",
+                "Color",
+                "Shortcode",
+                "Location",
+                "Starter",
+                "US",
+                "",
+                "\"MX,BR\"",
+                "",
+                "US (Peak Season 13.10.25-19.1.26)",
+                "",
+                "US",
                 ""),
             String.join(
                 ",", "", "", "", "", "", "", "", "1st", "Adding", "1st", "Adding", "1st", "Adding",
                 "1st", "Adding"),
             String.join(
-                ",", "Acc", "Keychain", "One Size", "All color", "AAK", "Fansipan", "3.75", "6.55",
-                "1.05", "15.99", "2", "30.99", "30.99", "6.95", "1.05"));
+                ",",
+                "Acc",
+                "Keychain",
+                "One Size",
+                "All color",
+                "AAK",
+                "Fansipan",
+                "3.75",
+                "6.55",
+                "1.05",
+                "15.99",
+                "2",
+                "30.99",
+                "30.99",
+                "6.95",
+                "1.05"));
     ParsedPriceRow r = parser.parse(new StringReader(csv)).get(0);
 
     // Standard US = Standard Update (6.95), KHÔNG phải base (6.55) hay peak (30.99).

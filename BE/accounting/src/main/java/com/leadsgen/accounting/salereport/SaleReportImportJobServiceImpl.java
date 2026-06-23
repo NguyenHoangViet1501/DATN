@@ -97,13 +97,13 @@ public class SaleReportImportJobServiceImpl implements SaleReportImportJobServic
   public SaleReportImportJob get(UUID id) {
     return jobRepository
         .findById(id)
-        .orElseThrow(
-            () -> new SaleReportImportJobNotFoundException("Job không tồn tại: " + id));
+        .orElseThrow(() -> new SaleReportImportJobNotFoundException("Job không tồn tại: " + id));
   }
 
   @Override
   @Transactional(readOnly = true)
-  public SaleReportImportJobPageResponse listJobs(int page, int size, LocalDate from, LocalDate to) {
+  public SaleReportImportJobPageResponse listJobs(
+      int page, int size, LocalDate from, LocalDate to) {
     Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"));
     Instant fromInstant = (from == null ? MIN_DATE : from).atStartOfDay(VN_ZONE).toInstant();
     Instant toExclusive =
@@ -114,7 +114,10 @@ public class SaleReportImportJobServiceImpl implements SaleReportImportJobServic
     List<SaleReportImportJobResponse> items =
         result.getContent().stream().map(SaleReportImportJobResponse::from).toList();
     return new SaleReportImportJobPageResponse(
-        items, result.getNumber(), result.getSize(), result.getTotalElements(),
+        items,
+        result.getNumber(),
+        result.getSize(),
+        result.getTotalElements(),
         result.getTotalPages());
   }
 

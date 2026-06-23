@@ -15,6 +15,8 @@ public class EuTaxRateServiceImpl implements EuTaxRateService {
   @Override
   @Transactional(readOnly = true)
   public List<EuTaxRateResponse> listRates() {
-    return repository.findAllByOrderByCountryNameAsc().stream().map(EuTaxRateResponse::from).toList();
+    return repository.findAllByOrderByCountryNameAsc().stream()
+        .map(EuTaxRateResponse::from)
+        .toList();
   }
 }

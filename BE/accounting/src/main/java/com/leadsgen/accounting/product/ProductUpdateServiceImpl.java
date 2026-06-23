@@ -4,6 +4,11 @@ import com.leadsgen.accounting.category.CategoryRepository;
 import com.leadsgen.accounting.category.domain.Category;
 import com.leadsgen.accounting.location.LocationRepository;
 import com.leadsgen.accounting.location.domain.Location;
+import com.leadsgen.accounting.pricing.VariantAddonFeeRepository;
+import com.leadsgen.accounting.pricing.VariantPriceSheetRepository;
+import com.leadsgen.accounting.pricing.VariantShippingPriceRepository;
+import com.leadsgen.accounting.pricing.VariantSideFeeRepository;
+import com.leadsgen.accounting.pricing.VariantTierPriceRepository;
 import com.leadsgen.accounting.product.domain.Product;
 import com.leadsgen.accounting.product.domain.ProductVariant;
 import com.leadsgen.accounting.product.dto.ProductUpdateDetail;
@@ -11,11 +16,6 @@ import com.leadsgen.accounting.product.dto.ProductUpdateSummary;
 import com.leadsgen.accounting.product.parse.ParsedProductRow;
 import com.leadsgen.accounting.product.parse.ParsedProductSheet;
 import com.leadsgen.accounting.product.parse.ProductUpdateParser;
-import com.leadsgen.accounting.pricing.VariantPriceSheetRepository;
-import com.leadsgen.accounting.pricing.VariantTierPriceRepository;
-import com.leadsgen.accounting.pricing.VariantSideFeeRepository;
-import com.leadsgen.accounting.pricing.VariantAddonFeeRepository;
-import com.leadsgen.accounting.pricing.VariantShippingPriceRepository;
 import jakarta.persistence.EntityManager;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -34,10 +34,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Đối chiếu file master "Update sản phẩm" (nguồn data server — chính xác) ngoài transaction, rồi xử
- * lý theo LÔ ({@link #CHUNK_SIZE} dòng = 1 transaction, §1.11/§1.21) để không giữ connection lâu. Mỗi
- * dòng khớp variant theo ĐỊNH DANH LOGIC (shortcode + size + màu + location) — sku là thuộc tính có
- * thể đổi nên KHÔNG dùng làm khóa: khớp được thì gom bản trùng (giữ cái CÓ GIÁ, xoá bản dư không giá)
- * + đổi sku chuẩn; không khớp logic thì thử theo variant_id; vẫn không có → tạo mới + bù
+ * lý theo LÔ ({@link #CHUNK_SIZE} dòng = 1 transaction, §1.11/§1.21) để không giữ connection lâu.
+ * Mỗi dòng khớp variant theo ĐỊNH DANH LOGIC (shortcode + size + màu + location) — sku là thuộc
+ * tính có thể đổi nên KHÔNG dùng làm khóa: khớp được thì gom bản trùng (giữ cái CÓ GIÁ, xoá bản dư
+ * không giá) + đổi sku chuẩn; không khớp logic thì thử theo variant_id; vẫn không có → tạo mới + bù
  * product/category/location còn thiếu. Giá gắn theo variant_id nên đổi sku tại chỗ KHÔNG mất giá;
  * KHÔNG đụng bảng giá. Re-import idempotent (đã chuẩn → unchanged).
  */
@@ -67,8 +67,7 @@ public class ProductUpdateServiceImpl implements ProductUpdateService {
   public ProductUpdateSummary importProductUpdate(byte[] content, String sourceFile, UUID jobId) {
     ParsedProductSheet sheet = parser.parse(content);
     List<ParsedProductRow> rows = sheet.rows();
-    log.info(
-        "Bắt đầu cập nhật {} dòng sản phẩm (file {}, job {})", rows.size(), sourceFile, jobId);
+    log.info("Bắt đầu cập nhật {} dòng sản phẩm (file {}, job {})", rows.size(), sourceFile, jobId);
 
     Counters counters = new Counters();
     List<String> skipReasons = new ArrayList<>(sheet.skipReasons());
@@ -129,10 +128,10 @@ public class ProductUpdateServiceImpl implements ProductUpdateService {
   }
 
   /**
-   * Khớp variant theo ĐỊNH DANH LOGIC (shortcode + size + màu + location) — sku là thuộc tính có thể
-   * đổi nên KHÔNG dùng làm khóa. Khớp được → gom bản trùng + sửa sku chuẩn (kể cả variant do import
-   * giá tự tạo với sku đoán). Không khớp logic → thử theo variant_id (DB seed cùng nguồn); vẫn không
-   * có → tạo mới.
+   * Khớp variant theo ĐỊNH DANH LOGIC (shortcode + size + màu + location) — sku là thuộc tính có
+   * thể đổi nên KHÔNG dùng làm khóa. Khớp được → gom bản trùng + sửa sku chuẩn (kể cả variant do
+   * import giá tự tạo với sku đoán). Không khớp logic → thử theo variant_id (DB seed cùng nguồn);
+   * vẫn không có → tạo mới.
    */
   private void upsertRow(ParsedProductRow row, Counters counters, List<String> skipReasons) {
     syncLocation(row, counters);
@@ -149,7 +148,9 @@ public class ProductUpdateServiceImpl implements ProductUpdateService {
     createBrandNew(row, counters, skipReasons);
   }
 
-  /** Tìm group variant cùng định danh logic; thiếu 1 thành phần khóa → trả rỗng (chuyển nhánh khác). */
+  /**
+   * Tìm group variant cùng định danh logic; thiếu 1 thành phần khóa → trả rỗng (chuyển nhánh khác).
+   */
   private List<ProductVariant> findLogicalGroup(ParsedProductRow row) {
     if (row.shortcode() == null
         || row.locationId() == null
@@ -162,11 +163,15 @@ public class ProductUpdateServiceImpl implements ProductUpdateService {
   }
 
   /**
-   * 1 định danh logic chỉ nên có 1 variant. Giữ lại cái CÓ GIÁ (giá gắn theo variant_id → đổi sku tại
-   * chỗ không mất giá), xoá các bản trùng KHÔNG giá (vd lần import trước tạo dư), rồi đặt sku chuẩn.
+   * 1 định danh logic chỉ nên có 1 variant. Giữ lại cái CÓ GIÁ (giá gắn theo variant_id → đổi sku
+   * tại chỗ không mất giá), xoá các bản trùng KHÔNG giá (vd lần import trước tạo dư), rồi đặt sku
+   * chuẩn.
    */
   private void reconcileLogicalGroup(
-      List<ProductVariant> group, ParsedProductRow row, Counters counters, List<String> skipReasons) {
+      List<ProductVariant> group,
+      ParsedProductRow row,
+      Counters counters,
+      List<String> skipReasons) {
     ProductVariant keep = pickKeep(group);
     boolean removedDup = removeRedundant(group, keep, counters);
     boolean skuChanged = applyStandardSku(keep, row, skipReasons, counters);
@@ -186,7 +191,8 @@ public class ProductUpdateServiceImpl implements ProductUpdateService {
   }
 
   /** Xoá bản trùng KHÔNG giá; flush DELETE ngay để tránh vỡ uk_variant_sku_location khi đổi sku. */
-  private boolean removeRedundant(List<ProductVariant> group, ProductVariant keep, Counters counters) {
+  private boolean removeRedundant(
+      List<ProductVariant> group, ProductVariant keep, Counters counters) {
     boolean removed = false;
     for (ProductVariant v : group) {
       if (v.getId().equals(keep.getId()) || priceSheetRepository.existsByVariantId(v.getId())) {
@@ -195,7 +201,10 @@ public class ProductUpdateServiceImpl implements ProductUpdateService {
       variantRepository.delete(v);
       counters.detail(
           ProductUpdateDetail.variantDeleted(
-              v.getProductShortcode(), v.getSku(), v.getId(), v.getLocationId(),
+              v.getProductShortcode(),
+              v.getSku(),
+              v.getId(),
+              v.getLocationId(),
               "xoá bản trùng định danh không giá"));
       removed = true;
     }
@@ -216,7 +225,8 @@ public class ProductUpdateServiceImpl implements ProductUpdateService {
           "dòng %d: SKU %s đã thuộc variant khác cùng location → giữ nguyên sku cũ"
               .formatted(row.rowNumber(), row.sku());
       addReason(skipReasons, reason);
-      counters.detail(ProductUpdateDetail.skipped(row.rowNumber(), row.shortcode(), keep.getId(), reason));
+      counters.detail(
+          ProductUpdateDetail.skipped(row.rowNumber(), row.shortcode(), keep.getId(), reason));
       return false;
     }
     String oldSku = keep.getSku();
@@ -224,7 +234,12 @@ public class ProductUpdateServiceImpl implements ProductUpdateService {
     variantRepository.save(keep);
     counters.detail(
         ProductUpdateDetail.skuUpdated(
-            row.rowNumber(), row.shortcode(), keep.getId(), keep.getLocationId(), oldSku, row.sku()));
+            row.rowNumber(),
+            row.shortcode(),
+            keep.getId(),
+            keep.getLocationId(),
+            oldSku,
+            row.sku()));
     return true;
   }
 
@@ -234,13 +249,16 @@ public class ProductUpdateServiceImpl implements ProductUpdateService {
    */
   private void updateById(
       ProductVariant variant, ParsedProductRow row, Counters counters, List<String> skipReasons) {
-    if (!matches(variant.getSizeName(), row.size()) || !matches(variant.getColorName(), row.color())) {
+    if (!matches(variant.getSizeName(), row.size())
+        || !matches(variant.getColorName(), row.color())) {
       counters.mismatchSkipped++;
       String reason =
           "dòng %d: variant %s có size/màu không khớp file → bỏ qua"
               .formatted(row.rowNumber(), row.variantId());
       addReason(skipReasons, reason);
-      counters.detail(ProductUpdateDetail.skipped(row.rowNumber(), variant.getProductShortcode(), variant.getId(), reason));
+      counters.detail(
+          ProductUpdateDetail.skipped(
+              row.rowNumber(), variant.getProductShortcode(), variant.getId(), reason));
       return;
     }
     if (variant.getSku().equals(row.sku())) {
@@ -253,7 +271,9 @@ public class ProductUpdateServiceImpl implements ProductUpdateService {
           "dòng %d: SKU %s đã tồn tại ở location này (variant khác) → bỏ qua"
               .formatted(row.rowNumber(), row.sku());
       addReason(skipReasons, reason);
-      counters.detail(ProductUpdateDetail.skipped(row.rowNumber(), variant.getProductShortcode(), variant.getId(), reason));
+      counters.detail(
+          ProductUpdateDetail.skipped(
+              row.rowNumber(), variant.getProductShortcode(), variant.getId(), reason));
       return;
     }
     String oldSku = variant.getSku();
@@ -262,17 +282,21 @@ public class ProductUpdateServiceImpl implements ProductUpdateService {
     counters.variantsUpdated++;
     counters.detail(
         ProductUpdateDetail.skuUpdated(
-            row.rowNumber(), variant.getProductShortcode(), variant.getId(), variant.getLocationId(),
-            oldSku, row.sku()));
+            row.rowNumber(),
+            variant.getProductShortcode(),
+            variant.getId(),
+            variant.getLocationId(),
+            oldSku,
+            row.sku()));
   }
 
   /** Variant hoàn toàn mới: bù location/category/product còn thiếu rồi tạo theo id gốc. */
-  private void createBrandNew(
-      ParsedProductRow row, Counters counters, List<String> skipReasons) {
+  private void createBrandNew(ParsedProductRow row, Counters counters, List<String> skipReasons) {
     if (row.shortcode() == null) {
       counters.mismatchSkipped++;
       String reason =
-          "dòng %d: thiếu S_SHORT_CODE để tạo variant %s".formatted(row.rowNumber(), row.variantId());
+          "dòng %d: thiếu S_SHORT_CODE để tạo variant %s"
+              .formatted(row.rowNumber(), row.variantId());
       addReason(skipReasons, reason);
       counters.detail(ProductUpdateDetail.skipped(row.rowNumber(), null, row.variantId(), reason));
       return;
@@ -303,7 +327,9 @@ public class ProductUpdateServiceImpl implements ProductUpdateService {
             row.rowNumber(), row.shortcode(), row.sku(), row.variantId(), row.locationId()));
   }
 
-  /** (sku, location) đã thuộc 1 variant KHÁC (id ≠ self; self null = bất kỳ)? Chặn vỡ trùng khóa. */
+  /**
+   * (sku, location) đã thuộc 1 variant KHÁC (id ≠ self; self null = bất kỳ)? Chặn vỡ trùng khóa.
+   */
   private boolean skuLocationTakenByOther(String sku, String locationId, String selfId) {
     return locationId != null
         && variantRepository
@@ -313,9 +339,9 @@ public class ProductUpdateServiceImpl implements ProductUpdateService {
   }
 
   /**
-   * Đồng bộ location từ file master: tạo mới nếu chưa có, cập nhật name/info/tag nếu file có giá trị
-   * khác DB. Gọi cho MỌI dòng (không chỉ createBrandNew) để đảm bảo tag luôn đúng khi location chuyển
-   * nhóm (vd whitney → sierra).
+   * Đồng bộ location từ file master: tạo mới nếu chưa có, cập nhật name/info/tag nếu file có giá
+   * trị khác DB. Gọi cho MỌI dòng (không chỉ createBrandNew) để đảm bảo tag luôn đúng khi location
+   * chuyển nhóm (vd whitney → sierra).
    */
   private void syncLocation(ParsedProductRow row, Counters counters) {
     String id = row.locationId();
@@ -339,17 +365,20 @@ public class ProductUpdateServiceImpl implements ProductUpdateService {
     }
     boolean changed = false;
     if (row.locationName() != null && !row.locationName().equals(existing.getName())) {
-      counters.detail(ProductUpdateDetail.locationUpdated(id, "name", existing.getName(), row.locationName()));
+      counters.detail(
+          ProductUpdateDetail.locationUpdated(id, "name", existing.getName(), row.locationName()));
       existing.setName(row.locationName());
       changed = true;
     }
     if (row.locationInfo() != null && !Objects.equals(row.locationInfo(), existing.getInfo())) {
-      counters.detail(ProductUpdateDetail.locationUpdated(id, "info", existing.getInfo(), row.locationInfo()));
+      counters.detail(
+          ProductUpdateDetail.locationUpdated(id, "info", existing.getInfo(), row.locationInfo()));
       existing.setInfo(row.locationInfo());
       changed = true;
     }
     if (row.locationTag() != null && !Objects.equals(row.locationTag(), existing.getTag())) {
-      counters.detail(ProductUpdateDetail.locationUpdated(id, "tag", existing.getTag(), row.locationTag()));
+      counters.detail(
+          ProductUpdateDetail.locationUpdated(id, "tag", existing.getTag(), row.locationTag()));
       existing.setTag(row.locationTag());
       changed = true;
     }
@@ -382,7 +411,9 @@ public class ProductUpdateServiceImpl implements ProductUpdateService {
             row.shortcode(), row.productName() == null ? row.shortcode() : row.productName()));
   }
 
-  /** Tạo category nếu chưa có id; nếu trùng name (unique) với category khác → tái dùng, không tạo. */
+  /**
+   * Tạo category nếu chưa có id; nếu trùng name (unique) với category khác → tái dùng, không tạo.
+   */
   private void ensureCategory(ParsedProductRow row, Counters counters) {
     String id = row.categoryId();
     String name = row.categoryName();
@@ -414,23 +445,26 @@ public class ProductUpdateServiceImpl implements ProductUpdateService {
       return;
     }
     List<Location> importedLocations = locationRepository.findAllById(importedLocationIds);
-    Set<String> importedTags = importedLocations.stream()
-        .map(Location::getTag)
-        .filter(Objects::nonNull)
-        .filter(t -> !t.isBlank())
-        .collect(Collectors.toSet());
+    Set<String> importedTags =
+        importedLocations.stream()
+            .map(Location::getTag)
+            .filter(Objects::nonNull)
+            .filter(t -> !t.isBlank())
+            .collect(Collectors.toSet());
     if (importedTags.isEmpty()) {
       return;
     }
-    List<String> cleanupLocationIds = locationRepository.findByTagIn(importedTags).stream()
-        .map(Location::getId)
-        .filter(id -> !importedLocationIds.contains(id))
-        .toList();
+    List<String> cleanupLocationIds =
+        locationRepository.findByTagIn(importedTags).stream()
+            .map(Location::getId)
+            .filter(id -> !importedLocationIds.contains(id))
+            .toList();
     if (cleanupLocationIds.isEmpty()) {
       return;
     }
-    List<ProductVariant> toDelete = variantRepository.findByProductShortcodeInAndLocationIdIn(
-        importedShortcodes, cleanupLocationIds);
+    List<ProductVariant> toDelete =
+        variantRepository.findByProductShortcodeInAndLocationIdIn(
+            importedShortcodes, cleanupLocationIds);
     if (toDelete.isEmpty()) {
       return;
     }
@@ -438,7 +472,10 @@ public class ProductUpdateServiceImpl implements ProductUpdateService {
     for (ProductVariant v : toDelete) {
       counters.detail(
           ProductUpdateDetail.variantDeleted(
-              v.getProductShortcode(), v.getSku(), v.getId(), v.getLocationId(),
+              v.getProductShortcode(),
+              v.getSku(),
+              v.getId(),
+              v.getLocationId(),
               "cleanup: khác location nhưng cùng tag với location mới import"));
     }
     priceSheetRepository.deleteByVariantIdIn(variantIds);
@@ -448,8 +485,10 @@ public class ProductUpdateServiceImpl implements ProductUpdateService {
     shippingPriceRepository.deleteByVariantIdIn(variantIds);
 
     variantRepository.deleteAllInBatch(toDelete);
-    log.info("Cleanup: Đã xoá {} variant cũ cùng tag nhưng khác location mới import của {} shortcodes",
-        toDelete.size(), importedShortcodes.size());
+    log.info(
+        "Cleanup: Đã xoá {} variant cũ cùng tag nhưng khác location mới import của {} shortcodes",
+        toDelete.size(),
+        importedShortcodes.size());
   }
 
   private static String normalize(String s) {
@@ -466,8 +505,13 @@ public class ProductUpdateServiceImpl implements ProductUpdateService {
     private int locationsCreated;
     private int locationsUpdated;
     private int mismatchSkipped;
-    /** Location đã đồng bộ trong lần import này — tránh query lặp (file thường ~vài nghìn dòng, chỉ 1-2 location). */
+
+    /**
+     * Location đã đồng bộ trong lần import này — tránh query lặp (file thường ~vài nghìn dòng, chỉ
+     * 1-2 location).
+     */
     private final Set<String> syncedLocationIds = new HashSet<>();
+
     /** Lịch sử chi tiết từng thay đổi (cap để tránh phình bộ nhớ với file rất lớn). */
     private final List<ProductUpdateDetail> details = new ArrayList<>();
 

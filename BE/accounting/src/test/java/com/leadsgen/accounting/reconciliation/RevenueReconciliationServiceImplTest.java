@@ -16,8 +16,8 @@ import com.leadsgen.accounting.pricing.VariantTierPriceRepository;
 import com.leadsgen.accounting.pricing.domain.AddonType;
 import com.leadsgen.accounting.pricing.domain.PriceSource;
 import com.leadsgen.accounting.pricing.domain.ShippingMethod;
-import com.leadsgen.accounting.pricing.domain.VariantAddonFee;
 import com.leadsgen.accounting.pricing.domain.TierCode;
+import com.leadsgen.accounting.pricing.domain.VariantAddonFee;
 import com.leadsgen.accounting.pricing.domain.VariantShippingPrice;
 import com.leadsgen.accounting.pricing.domain.VariantTierPrice;
 import com.leadsgen.accounting.product.ProductRepository;
@@ -92,7 +92,9 @@ class RevenueReconciliationServiceImplTest {
         .build();
   }
 
-  /** 1 dòng order-with-label trong shipping group {@code grp} (package/seq riêng để là dòng khác). */
+  /**
+   * 1 dòng order-with-label trong shipping group {@code grp} (package/seq riêng để là dòng khác).
+   */
   private SaleReportRecord labelLine(String grp, String seq, String sku, String sellerPaid) {
     return SaleReportRecord.builder()
         .id((long) (grp + seq + sku).hashCode()) // id riêng: record dùng equals theo id
@@ -224,7 +226,8 @@ class RevenueReconciliationServiceImplTest {
 
   /** Order EU/IOSS dropship: stub thuế suất + chuẩn hoá country → ISO-2. */
   private void stubEuTax() {
-    when(euTaxRateRepository.findAll()).thenReturn(List.of(euRate("DE", "0.1900"), euRate("FR", "0.2000")));
+    when(euTaxRateRepository.findAll())
+        .thenReturn(List.of(euRate("DE", "0.1900"), euRate("FR", "0.2000")));
     when(countryCodeResolver.toIso2("Germany")).thenReturn("DE");
     when(countryCodeResolver.toIso2("France")).thenReturn("FR");
   }
@@ -291,7 +294,8 @@ class RevenueReconciliationServiceImplTest {
 
   @Test
   void euIossDropship_taxAddedToSelfTotal_matchesReport_france() {
-    // A20905-CT-5706528 (FR 20%): base 5.50 + ship 5.49 + tax 0.20×10.99=2.198→2.20 = 13.19 → MATCHED.
+    // A20905-CT-5706528 (FR 20%): base 5.50 + ship 5.49 + tax 0.20×10.99=2.198→2.20 = 13.19 →
+    // MATCHED.
     stubPage(List.of("O-FR"), List.of(euLine("O-FR", "France", "13.19", "2.20")));
     stubEuVariant("5.49");
     stubEuTax();
@@ -322,7 +326,8 @@ class RevenueReconciliationServiceImplTest {
 
   @Test
   void usOrder_noTaxRate_taxSelfZero() {
-    // Đơn US: country không map thuế suất EU → tax 0, đối soát base+ship như cũ (không đổi luồng US).
+    // Đơn US: country không map thuế suất EU → tax 0, đối soát base+ship như cũ (không đổi luồng
+    // US).
     stubPage(List.of("O1"), List.of(line("O1", "S1", "9.99")));
     ProductVariant v = ProductVariant.builder().id("v1").sku("S1").productShortcode("X").build();
     when(variantRepository.findBySkuIn(any())).thenReturn(List.of(v));
@@ -384,7 +389,9 @@ class RevenueReconciliationServiceImplTest {
     assertThat(o.lines().get(0).priced()).isFalse();
   }
 
-  /** Record với state(report)="not processed" + buyer_paid=0 (giá trị mặc định cho field còn lại). */
+  /**
+   * Record với state(report)="not processed" + buyer_paid=0 (giá trị mặc định cho field còn lại).
+   */
   private SaleReportRecord notProcessedLine(String sellerPaid, String state, String buyerPaid) {
     return SaleReportRecord.builder()
         .orderId("O1")
@@ -407,7 +414,8 @@ class RevenueReconciliationServiceImplTest {
 
   @Test
   void sellerPaidOnly_flaggedWhenStateNotProcessedAndBuyerPaidZero() {
-    // state="Not Processed" (chuẩn hoá hoa/thường) + buyer_paid=0 → cờ sellerPaidOnly + ghi chú mặc định.
+    // state="Not Processed" (chuẩn hoá hoa/thường) + buyer_paid=0 → cờ sellerPaidOnly + ghi chú mặc
+    // định.
     stubPage(List.of("O1"), List.of(notProcessedLine("10.00", "Not Processed", "0")));
     when(variantRepository.findBySkuIn(any())).thenReturn(List.of());
     when(tierRepository.findByVariantIdIn(any())).thenReturn(List.of());
@@ -491,7 +499,8 @@ class RevenueReconciliationServiceImplTest {
   @Test
   void promoVariant_zoneWwChiCoFactory_vanLayDuocWw() {
     // Variant KM (có tier PROMOTION) giao quốc tế: promo chỉ định nghĩa ship US, còn WW chỉ có ở
-    // FACTORY. Ship phải lấy WW factory (10.99) qua overlay + fallback WW, không bị lọc mất → ship 0.
+    // FACTORY. Ship phải lấy WW factory (10.99) qua overlay + fallback WW, không bị lọc mất → ship
+    // 0.
     // base promo STARTER 5.00 + ship 10.99 = 15.99 = seller paid → MATCHED.
     stubPage(List.of("O1"), List.of(line("O1", "S1", "15.99")));
     ProductVariant v = ProductVariant.builder().id("v1").sku("S1").productShortcode("X").build();
@@ -656,8 +665,16 @@ class RevenueReconciliationServiceImplTest {
     when(variantRepository.findBySkuIn(any()))
         .thenReturn(
             List.of(
-                ProductVariant.builder().id("vUS").sku("USPLG5000-Black-M").productShortcode("X").build(),
-                ProductVariant.builder().id("vEU").sku("EUG5000-Black-M").productShortcode("X").build()));
+                ProductVariant.builder()
+                    .id("vUS")
+                    .sku("USPLG5000-Black-M")
+                    .productShortcode("X")
+                    .build(),
+                ProductVariant.builder()
+                    .id("vEU")
+                    .sku("EUG5000-Black-M")
+                    .productShortcode("X")
+                    .build()));
     when(tierRepository.findByVariantIdIn(any()))
         .thenReturn(
             List.of(
@@ -702,7 +719,8 @@ class RevenueReconciliationServiceImplTest {
             .build();
     stubPage(List.of("O1"), List.of(rec));
     when(variantRepository.findBySkuIn(any()))
-        .thenReturn(List.of(ProductVariant.builder().id("v1").sku("S1").productShortcode("X").build()));
+        .thenReturn(
+            List.of(ProductVariant.builder().id("v1").sku("S1").productShortcode("X").build()));
     when(tierRepository.findByVariantIdIn(any()))
         .thenReturn(
             List.of(
@@ -746,7 +764,10 @@ class RevenueReconciliationServiceImplTest {
     // KHÔNG phải 3×0.5 = 1.5 (giống order-with-label, gom theo shipment).
     stubPage(
         List.of("O1"),
-        List.of(scanLine("1", "S1A", "5.00"), scanLine("2", "S1B", "5.00"), scanLine("3", "S2A", "5.00")));
+        List.of(
+            scanLine("1", "S1A", "5.00"),
+            scanLine("2", "S1B", "5.00"),
+            scanLine("3", "S2A", "5.00")));
     when(variantRepository.findBySkuIn(any()))
         .thenReturn(
             List.of(
@@ -769,11 +790,16 @@ class RevenueReconciliationServiceImplTest {
   @Test
   void orderWithLabel_cungShippingGroup_thuMotLan() {
     // 2 dòng CÙNG shipping group (kể cả product KHÁC nhau) → label thu 1 LẦN (0.5), không 1.0.
-    stubPage(List.of("O1"), List.of(labelLine("G1", "1", "S1A", "5.50"), labelLine("G1", "2", "S2A", "5.00")));
+    stubPage(
+        List.of("O1"),
+        List.of(labelLine("G1", "1", "S1A", "5.50"), labelLine("G1", "2", "S2A", "5.00")));
     when(variantRepository.findBySkuIn(any()))
-        .thenReturn(List.of(labelVariant("vA", "S1A", "PROD1"), labelVariant("vB", "S2A", "PROD2")));
-    when(tierRepository.findByVariantIdIn(any())).thenReturn(List.of(starter("vA", "5.00"), starter("vB", "5.00")));
-    when(addonRepository.findByVariantIdIn(any())).thenReturn(List.of(labelFee("vA"), labelFee("vB")));
+        .thenReturn(
+            List.of(labelVariant("vA", "S1A", "PROD1"), labelVariant("vB", "S2A", "PROD2")));
+    when(tierRepository.findByVariantIdIn(any()))
+        .thenReturn(List.of(starter("vA", "5.00"), starter("vB", "5.00")));
+    when(addonRepository.findByVariantIdIn(any()))
+        .thenReturn(List.of(labelFee("vA"), labelFee("vB")));
     when(shippingRepository.findByVariantIdIn(any())).thenReturn(List.of());
     when(zoneResolver.resolve(any(), anyString(), any(), any())).thenReturn("US");
 
@@ -786,7 +812,8 @@ class RevenueReconciliationServiceImplTest {
 
   @Test
   void orderWithLabel_khacShippingGroup_thuMoiGroup() {
-    // 2 shipping group KHÁC nhau (A-A nhóm G1 + B nhóm G2): G1 first 0.5 (item kia adding 0), G2 first
+    // 2 shipping group KHÁC nhau (A-A nhóm G1 + B nhóm G2): G1 first 0.5 (item kia adding 0), G2
+    // first
     // 0.5 → tổng 1.0. Chứng minh gom theo shipping group, không theo product.
     stubPage(
         List.of("O1"),
@@ -815,53 +842,56 @@ class RevenueReconciliationServiceImplTest {
 
   @Test
   void orderWithLabel_categoryAutomaticallyCharged_evenWithoutAddon() {
-    SaleReportRecord lineUl = SaleReportRecord.builder()
-        .id(1L)
-        .orderId("O1")
-        .packageId("G1")
-        .shippingSeq("1")
-        .sku("SKU_UL")
-        .qty(1)
-        .side("{\"front\":1,\"back\":0,\"other\":0}")
-        .addons("{\"PRIORITY\":false,\"SCAN_LABEL\":false}")
-        .shippingMethod("standard")
-        .shippingGroup("G1")
-        .country("United States")
-        .sellerId("A1")
-        .paymentDate(LocalDateTime.of(2026, 6, 5, 0, 0, 0))
-        .sellerPaid(new BigDecimal("5.50"))
-        .build();
+    SaleReportRecord lineUl =
+        SaleReportRecord.builder()
+            .id(1L)
+            .orderId("O1")
+            .packageId("G1")
+            .shippingSeq("1")
+            .sku("SKU_UL")
+            .qty(1)
+            .side("{\"front\":1,\"back\":0,\"other\":0}")
+            .addons("{\"PRIORITY\":false,\"SCAN_LABEL\":false}")
+            .shippingMethod("standard")
+            .shippingGroup("G1")
+            .country("United States")
+            .sellerId("A1")
+            .paymentDate(LocalDateTime.of(2026, 6, 5, 0, 0, 0))
+            .sellerPaid(new BigDecimal("5.50"))
+            .build();
 
-    SaleReportRecord lineNormalNoAddon = SaleReportRecord.builder()
-        .id(2L)
-        .orderId("O1")
-        .packageId("G1")
-        .shippingSeq("2")
-        .sku("SKU_NORMAL")
-        .qty(1)
-        .side("{\"front\":1,\"back\":0,\"other\":0}")
-        .addons("{\"PRIORITY\":false,\"SCAN_LABEL\":false}")
-        .shippingMethod("standard")
-        .shippingGroup("G1")
-        .country("United States")
-        .sellerId("A1")
-        .paymentDate(LocalDateTime.of(2026, 6, 5, 0, 0, 0))
-        .sellerPaid(new BigDecimal("5.00"))
-        .build();
+    SaleReportRecord lineNormalNoAddon =
+        SaleReportRecord.builder()
+            .id(2L)
+            .orderId("O1")
+            .packageId("G1")
+            .shippingSeq("2")
+            .sku("SKU_NORMAL")
+            .qty(1)
+            .side("{\"front\":1,\"back\":0,\"other\":0}")
+            .addons("{\"PRIORITY\":false,\"SCAN_LABEL\":false}")
+            .shippingMethod("standard")
+            .shippingGroup("G1")
+            .country("United States")
+            .sellerId("A1")
+            .paymentDate(LocalDateTime.of(2026, 6, 5, 0, 0, 0))
+            .sellerPaid(new BigDecimal("5.00"))
+            .build();
 
     stubPage(List.of("O1"), List.of(lineUl, lineNormalNoAddon));
     when(variantRepository.findBySkuIn(any()))
-        .thenReturn(List.of(
-            labelVariant("vA", "SKU_UL", "PRODUL"),
-            labelVariant("vB", "SKU_NORMAL", "PROD2")
-        ));
+        .thenReturn(
+            List.of(
+                labelVariant("vA", "SKU_UL", "PRODUL"), labelVariant("vB", "SKU_NORMAL", "PROD2")));
     when(productRepository.findByShortcodeIn(any()))
-        .thenReturn(List.of(
-            Product.builder().shortcode("PRODUL").category("Order with Label").build(),
-            Product.builder().shortcode("PROD2").category("Tee").build()
-        ));
-    when(tierRepository.findByVariantIdIn(any())).thenReturn(List.of(starter("vA", "5.00"), starter("vB", "5.00")));
-    when(addonRepository.findByVariantIdIn(any())).thenReturn(List.of(labelFee("vA"), labelFee("vB")));
+        .thenReturn(
+            List.of(
+                Product.builder().shortcode("PRODUL").category("Order with Label").build(),
+                Product.builder().shortcode("PROD2").category("Tee").build()));
+    when(tierRepository.findByVariantIdIn(any()))
+        .thenReturn(List.of(starter("vA", "5.00"), starter("vB", "5.00")));
+    when(addonRepository.findByVariantIdIn(any()))
+        .thenReturn(List.of(labelFee("vA"), labelFee("vB")));
     when(shippingRepository.findByVariantIdIn(any())).thenReturn(List.of());
     when(zoneResolver.resolve(any(), anyString(), any(), any())).thenReturn("US");
 
@@ -913,7 +943,8 @@ class RevenueReconciliationServiceImplTest {
                     .firstAmount(new BigDecimal("6.49"))
                     .addingAmount(new BigDecimal("2.49"))
                     .build()));
-    // resolve CHỈ trả zone khi gọi với location của VARIANT (LUK); null/khác → null (mock mặc định).
+    // resolve CHỈ trả zone khi gọi với location của VARIANT (LUK); null/khác → null (mock mặc
+    // định).
     when(zoneResolver.resolve(eq("LUK"), anyString(), any(), any())).thenReturn("C_GB");
 
     OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
@@ -1032,7 +1063,8 @@ class RevenueReconciliationServiceImplTest {
 
   @Test
   void supplementPaymentHistory_keepsAlreadyPaidOrderWhenNotInNewFile() {
-    // Bổ sung nhiều file: order đã có buyer payment từ lần trước, không có trong file mới → GIỮ NGUYÊN.
+    // Bổ sung nhiều file: order đã có buyer payment từ lần trước, không có trong file mới → GIỮ
+    // NGUYÊN.
     OrderReconciliationResult alreadyPaid =
         OrderReconciliationResult.builder()
             .jobId(JOB)
@@ -1173,7 +1205,11 @@ class RevenueReconciliationServiceImplTest {
     String text = new String(csv, StandardCharsets.UTF_8);
 
     assertThat(text).startsWith("﻿"); // BOM UTF-8 cho Excel
-    assertThat(text).contains("SKU").contains("Product").contains("Tổng (report)").contains("Trạng thái");
+    assertThat(text)
+        .contains("SKU")
+        .contains("Product")
+        .contains("Tổng (report)")
+        .contains("Trạng thái");
     assertThat(text)
         .contains("USUFCC1717-Ivory-2XL")
         .contains("United Kingdom")
@@ -1191,18 +1227,20 @@ class RevenueReconciliationServiceImplTest {
     stubPage(List.of("O1"), List.of(rec));
 
     // Two variants with the same SKU "S1" but different locations
-    ProductVariant vGearment = ProductVariant.builder()
-        .id("v-gearment")
-        .sku("S1")
-        .productShortcode("X")
-        .locationId("L-GEARMENT")
-        .build();
-    ProductVariant vTaylor = ProductVariant.builder()
-        .id("v-taylor")
-        .sku("S1")
-        .productShortcode("X")
-        .locationId("L-TAYLOR")
-        .build();
+    ProductVariant vGearment =
+        ProductVariant.builder()
+            .id("v-gearment")
+            .sku("S1")
+            .productShortcode("X")
+            .locationId("L-GEARMENT")
+            .build();
+    ProductVariant vTaylor =
+        ProductVariant.builder()
+            .id("v-taylor")
+            .sku("S1")
+            .productShortcode("X")
+            .locationId("L-TAYLOR")
+            .build();
 
     when(variantRepository.findBySkuIn(any())).thenReturn(List.of(vGearment, vTaylor));
 
@@ -1250,5 +1288,87 @@ class RevenueReconciliationServiceImplTest {
     assertThat(o.shipSelf()).isEqualByComparingTo("4.99");
     assertThat(o.sellerPaidSystem()).isEqualByComparingTo("9.99");
     assertThat(o.diff()).isEqualByComparingTo("0.00");
+  }
+
+  @Test
+  void storedSellerSummaries_returnsMappedList() {
+    UUID jobId = UUID.randomUUID();
+    OrderReconciliationResultRepository.SellerSummaryProjection p1 =
+        new OrderReconciliationResultRepository.SellerSummaryProjection() {
+          @Override
+          public String getSellerId() {
+            return "S1";
+          }
+
+          @Override
+          public String getSellerEmail() {
+            return "seller1@test.com";
+          }
+
+          @Override
+          public BigDecimal getBuyerPaidSelf() {
+            return new BigDecimal("100.00");
+          }
+
+          @Override
+          public BigDecimal getSellerPaidSystem() {
+            return new BigDecimal("90.00");
+          }
+
+          @Override
+          public BigDecimal getBuyerPaidActual() {
+            return new BigDecimal("100.00");
+          }
+        };
+    when(resultRepository.findSellerSummaries(jobId)).thenReturn(List.of(p1));
+
+    List<com.leadsgen.accounting.reconciliation.dto.SellerSummaryResponse> res =
+        service.storedSellerSummaries(jobId);
+    assertThat(res).hasSize(1);
+    assertThat(res.get(0).sellerId()).isEqualTo("S1");
+    assertThat(res.get(0).sellerEmail()).isEqualTo("seller1@test.com");
+    assertThat(res.get(0).buyerPaidSelf()).isEqualByComparingTo("100.00");
+    assertThat(res.get(0).sellerPaidSystem()).isEqualByComparingTo("90.00");
+    assertThat(res.get(0).buyerPaidActual()).isEqualByComparingTo("100.00");
+  }
+
+  @Test
+  void exportSellerSummariesCsv_generatesCorrectCsv() {
+    UUID jobId = UUID.randomUUID();
+    OrderReconciliationResultRepository.SellerSummaryProjection p1 =
+        new OrderReconciliationResultRepository.SellerSummaryProjection() {
+          @Override
+          public String getSellerId() {
+            return "S1";
+          }
+
+          @Override
+          public String getSellerEmail() {
+            return "seller1@test.com";
+          }
+
+          @Override
+          public BigDecimal getBuyerPaidSelf() {
+            return new BigDecimal("100.00");
+          }
+
+          @Override
+          public BigDecimal getSellerPaidSystem() {
+            return new BigDecimal("90.00");
+          }
+
+          @Override
+          public BigDecimal getBuyerPaidActual() {
+            return new BigDecimal("95.00");
+          }
+        };
+    when(resultRepository.findSellerSummaries(jobId)).thenReturn(List.of(p1));
+
+    byte[] csv = service.exportSellerSummariesCsv(jobId);
+    String content = new String(csv, java.nio.charset.StandardCharsets.UTF_8);
+    assertThat(content)
+        .contains(
+            "Mã seller,Mail seller,Tự tính,CMS,Thực tế,CL Thực tế - Tự tính,CL Tự tính - CMS");
+    assertThat(content).contains("S1,seller1@test.com,100.00,90.00,95.00,-5.00,10.00");
   }
 }

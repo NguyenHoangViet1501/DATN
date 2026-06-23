@@ -24,8 +24,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Nạp giá tier 6: parse file → gom theo SKU (dòng sau ghi đè dòng trước cùng SKU) → match variant
- * theo SKU → upsert {@link VariantTierPrice}(TIER_6, FACTORY). Ghi theo LÔ {@link #CHUNK_SIZE} SKU =
- * 1 transaction (không giữ connection lâu, §1.11/§1.21). KHÔNG đụng các tier khác cũng như parser
+ * theo SKU → upsert {@link VariantTierPrice}(TIER_6, FACTORY). Ghi theo LÔ {@link #CHUNK_SIZE} SKU
+ * = 1 transaction (không giữ connection lâu, §1.11/§1.21). KHÔNG đụng các tier khác cũng như parser
  * giá xưởng/CTKM (tránh lỗi chéo).
  */
 @Service

@@ -56,7 +56,9 @@ public class PaymentHistoryParser {
 
   private static void validateHeaders(CSVParser parser) {
     Map<String, Integer> headers = parser.getHeaderMap();
-    if (!hasHeader(headers, "Order ID") || !hasHeader(headers, "Amount") || !hasHeader(headers, "State")) {
+    if (!hasHeader(headers, "Order ID")
+        || !hasHeader(headers, "Amount")
+        || !hasHeader(headers, "State")) {
       throw new SaleReportImportException(
           "File payment_history phai co cac cot bat buoc: Order ID, Amount, State.");
     }

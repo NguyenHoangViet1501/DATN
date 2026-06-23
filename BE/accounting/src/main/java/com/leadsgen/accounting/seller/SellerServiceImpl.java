@@ -22,7 +22,8 @@ public class SellerServiceImpl implements SellerService {
   public SellerTierPageResponse listTiers(int page, int size, String q, Integer tier) {
     String query = (q == null || q.isBlank()) ? null : q.trim();
     Pageable pageable =
-        PageRequest.of(page, size, Sort.by("sellerId").and(Sort.by(Sort.Direction.DESC, "effectiveFrom")));
+        PageRequest.of(
+            page, size, Sort.by("sellerId").and(Sort.by(Sort.Direction.DESC, "effectiveFrom")));
     Page<SellerTierHistory> result = repository.search(query, tier, pageable);
     return new SellerTierPageResponse(
         result.getContent().stream().map(SellerTierResponse::from).toList(),

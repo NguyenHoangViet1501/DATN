@@ -51,7 +51,9 @@ public record ImportDetail(
         reason);
   }
 
-  /** Shortcode mới — ghi nhận để tạo thủ công sau (không tạo product/variant). Giữ tên + location. */
+  /**
+   * Shortcode mới — ghi nhận để tạo thủ công sau (không tạo product/variant). Giữ tên + location.
+   */
   static ImportDetail notCreatedProduct(
       String shortcode, String productName, String locationId, String reason) {
     return new ImportDetail(

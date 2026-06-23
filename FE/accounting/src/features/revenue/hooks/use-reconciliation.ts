@@ -6,6 +6,8 @@ import {
   importAndReconcile,
   importLineCorrections,
   supplementPaymentHistory,
+  fetchSellerSummaries,
+  exportSellerSummariesCsv,
 } from "../api/reconciliation-api";
 
 /**
@@ -121,5 +123,24 @@ export function useReconciliationLineResults(
     queryFn: () => fetchReconciliationLineResults(jobId ?? "", page, size, partner, status, orderId),
     enabled: jobId !== null,
     placeholderData: keepPreviousData,
+  });
+}
+
+/** Hook lấy báo cáo Seller cho job. */
+export function useSellerSummaries(jobId: string | null) {
+  return useQuery({
+    queryKey: ["sale-report-seller-summaries", jobId],
+    queryFn: () => fetchSellerSummaries(jobId ?? ""),
+    enabled: jobId !== null,
+  });
+}
+
+/** Hook xuất báo cáo Seller của job ra CSV. */
+export function useExportSellerSummaries(jobId: string | null) {
+  return useMutation({
+    mutationFn: async () => {
+      const blob = await exportSellerSummariesCsv(jobId ?? "");
+      triggerBlobDownload(blob, `bao-cao-seller-${jobId ?? "export"}.csv`);
+    },
   });
 }

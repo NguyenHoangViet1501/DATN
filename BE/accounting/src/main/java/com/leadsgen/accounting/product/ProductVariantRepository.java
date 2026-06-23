@@ -18,9 +18,9 @@ public interface ProductVariantRepository extends JpaRepository<ProductVariant, 
   Optional<ProductVariant> findBySkuAndLocationId(String sku, String locationId);
 
   /**
-   * Định danh LOGIC 1 variant (shortcode + size + màu + location) — sku là thuộc tính có thể đổi nên
-   * KHÔNG dùng làm khóa. Dùng cho "Update sản phẩm": tìm đúng variant (kể cả bản do import giá tự tạo
-   * với sku đoán) để sửa sku chuẩn. Có thể trả >1 nếu dữ liệu từng bị tạo trùng → gom về 1.
+   * Định danh LOGIC 1 variant (shortcode + size + màu + location) — sku là thuộc tính có thể đổi
+   * nên KHÔNG dùng làm khóa. Dùng cho "Update sản phẩm": tìm đúng variant (kể cả bản do import giá
+   * tự tạo với sku đoán) để sửa sku chuẩn. Có thể trả >1 nếu dữ liệu từng bị tạo trùng → gom về 1.
    */
   List<ProductVariant> findByProductShortcodeAndSizeNameAndColorNameAndLocationId(
       String shortcode, String sizeName, String colorName, String locationId);
@@ -68,9 +68,11 @@ public interface ProductVariantRepository extends JpaRepository<ProductVariant, 
       String shortcode, String sizeName, String locationId);
 
   /** Shortcode có variant ở tập location (lọc theo tag → location của tag đó). */
-  @Query("select distinct v.productShortcode from ProductVariant v where v.locationId in :locationIds")
+  @Query(
+      "select distinct v.productShortcode from ProductVariant v where v.locationId in :locationIds")
   List<String> findDistinctShortcodesByLocationIdIn(
-      @org.springframework.data.repository.query.Param("locationIds") Collection<String> locationIds);
+      @org.springframework.data.repository.query.Param("locationIds")
+          Collection<String> locationIds);
 
   /** Shortcode có variant với sku chứa q (tìm kiếm theo SKU). */
   @Query(

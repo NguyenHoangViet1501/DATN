@@ -10,4 +10,10 @@ public record ProductRowResponse(
     String location,
     String locationId,
     String sku,
-    PricedCells prices) {}
+    PricedCells prices,
+    /**
+     * Cửa sổ hiệu lực KM (chỉ nguồn PROMOTION) đọc từ note "Apply from"; NULL = không giới hạn
+     * ngày.
+     */
+    java.time.LocalDate applyFrom,
+    java.time.LocalDate applyTo) {}

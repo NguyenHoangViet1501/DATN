@@ -23,8 +23,8 @@ import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 /**
  * Import file "Update sản phẩm" theo cơ chế ASYNC (§1.21): POST nhận file CSV master → trả 202 +
- * job_id, xử lý chạy nền (tạo bản ghi còn thiếu + đổi SKU variant đã có, KHÔNG đụng bảng giá). Client
- * poll GET /{jobId} để xem tiến độ/kết quả.
+ * job_id, xử lý chạy nền (tạo bản ghi còn thiếu + đổi SKU variant đã có, KHÔNG đụng bảng giá).
+ * Client poll GET /{jobId} để xem tiến độ/kết quả.
  */
 @RestController
 @RequestMapping("/api/v1/product-updates")

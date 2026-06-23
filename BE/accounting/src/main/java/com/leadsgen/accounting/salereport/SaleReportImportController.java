@@ -1,21 +1,22 @@
 package com.leadsgen.accounting.salereport;
 
-import com.leadsgen.accounting.salereport.domain.SaleReportImportJob;
-import com.leadsgen.accounting.salereport.dto.SaleReportImportJobPageResponse;
-import com.leadsgen.accounting.salereport.dto.SaleReportImportJobResponse;
 import com.leadsgen.accounting.reconciliation.RevenueReconciliationService;
 import com.leadsgen.accounting.reconciliation.dto.ImportReconcileResponse;
 import com.leadsgen.accounting.reconciliation.dto.LineCorrectionSummary;
 import com.leadsgen.accounting.reconciliation.dto.LineReconResponse;
 import com.leadsgen.accounting.reconciliation.dto.OrderReconPageResponse;
 import com.leadsgen.accounting.reconciliation.dto.ReconciliationResponse;
-import java.util.List;
+import com.leadsgen.accounting.reconciliation.dto.SellerSummaryResponse;
+import com.leadsgen.accounting.salereport.domain.SaleReportImportJob;
+import com.leadsgen.accounting.salereport.dto.SaleReportImportJobPageResponse;
+import com.leadsgen.accounting.salereport.dto.SaleReportImportJobResponse;
 import com.leadsgen.accounting.salereport.dto.SaleReportOrderPageResponse;
 import com.leadsgen.accounting.shared.web.ApiResponse;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -81,8 +82,8 @@ public class SaleReportImportController {
   }
 
   /**
-   * Upload file → import ĐỒNG BỘ rồi đối soát LUÔN, trả kết quả trong 1 lần gọi (test/đối soát nhanh).
-   * Khác POST thường (async + poll). Phù hợp file nhỏ/vừa.
+   * Upload file → import ĐỒNG BỘ rồi đối soát LUÔN, trả kết quả trong 1 lần gọi (test/đối soát
+   * nhanh). Khác POST thường (async + poll). Phù hợp file nhỏ/vừa.
    */
   @PostMapping(path = "/reconcile", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
   public ApiResponse<ImportReconcileResponse> importAndReconcile(
@@ -97,8 +98,8 @@ public class SaleReportImportController {
   }
 
   /**
-   * Dữ liệu đã lưu của 1 lần import, gom theo order (phân trang theo order). Lọc theo {@code partner}
-   * (partner_name) khi truyền — bỏ trống = mọi partner.
+   * Dữ liệu đã lưu của 1 lần import, gom theo order (phân trang theo order). Lọc theo {@code
+   * partner} (partner_name) khi truyền — bỏ trống = mọi partner.
    */
   @GetMapping("/{jobId}/records")
   public ApiResponse<SaleReportOrderPageResponse> records(
@@ -167,8 +168,9 @@ public class SaleReportImportController {
   }
 
   /**
-   * Xuất CSV kết quả đối soát đã lưu của 1 job. {@code mismatchOnly=true} → chỉ đơn chưa khớp (status
-   * != MATCHED). Lọc theo {@code partner} khi truyền. Trả file đính kèm (UTF-8, có BOM cho Excel).
+   * Xuất CSV kết quả đối soát đã lưu của 1 job. {@code mismatchOnly=true} → chỉ đơn chưa khớp
+   * (status != MATCHED). Lọc theo {@code partner} khi truyền. Trả file đính kèm (UTF-8, có BOM cho
+   * Excel).
    */
   @GetMapping("/{jobId}/reconciliation-results/export")
   public ResponseEntity<byte[]> exportReconciliationResults(
@@ -203,5 +205,22 @@ public class SaleReportImportController {
   public ApiResponse<LineCorrectionSummary> importLineCorrections(
       @PathVariable UUID jobId, @RequestParam("file") MultipartFile file) throws IOException {
     return ApiResponse.ok(reconciliationService.importLineCorrections(jobId, file.getBytes()));
+  }
+
+  /** Đọc báo cáo Seller của job. */
+  @GetMapping("/{jobId}/seller-summaries")
+  public ApiResponse<List<SellerSummaryResponse>> sellerSummaries(@PathVariable UUID jobId) {
+    return ApiResponse.ok(reconciliationService.storedSellerSummaries(jobId));
+  }
+
+  /** Xuất CSV báo cáo Seller của job. */
+  @GetMapping("/{jobId}/seller-summaries/export")
+  public ResponseEntity<byte[]> exportSellerSummaries(@PathVariable UUID jobId) {
+    byte[] csv = reconciliationService.exportSellerSummariesCsv(jobId);
+    String filename = "bao-cao-seller-" + jobId + ".csv";
+    return ResponseEntity.ok()
+        .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
+        .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
+        .body(csv);
   }
 }

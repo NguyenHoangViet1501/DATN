@@ -255,8 +255,13 @@ public class PuraPriceParser {
     if (t.isEmpty() || t.equalsIgnoreCase(NA)) {
       return null;
     }
-    t = t.replace("$", "").replace("€", "").replace("£", "").replace("¥", "")
-        .replace(",", "").trim();
+    t =
+        t.replace("$", "")
+            .replace("€", "")
+            .replace("£", "")
+            .replace("¥", "")
+            .replace(",", "")
+            .trim();
     if (t.isEmpty()) {
       return null;
     }
@@ -348,7 +353,8 @@ public class PuraPriceParser {
         return new ZoneParse(ShippingZones.US, null);
       }
       if (tokens.stream().allMatch(t -> COUNTRY_CODE.matcher(t).matches())) {
-        List<String> members = tokens.stream().map(t -> t.toUpperCase(Locale.ROOT)).sorted().toList();
+        List<String> members =
+            tokens.stream().map(t -> t.toUpperCase(Locale.ROOT)).sorted().toList();
         String key = "C_" + String.join("_", members);
         return new ZoneParse(key, new ZoneDef(key, ZoneKind.COUNTRY, members));
       }

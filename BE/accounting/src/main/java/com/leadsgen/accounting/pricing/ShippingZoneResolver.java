@@ -13,9 +13,9 @@ import org.springframework.stereotype.Component;
 /**
  * Resolve địa chỉ đơn (country, state) → <b>zone key</b> cho variant ở 1 location.
  *
- * <p>Membership zone định nghĩa theo <b>tag</b> (file giá; vd Matterhorn 11 mã, Grand 8 mã). Variant
- * chỉ mang {@code location_id} → tra {@code locations.tag} rồi tra {@code shipping_zone_members}.
- * Quy tắc:
+ * <p>Membership zone định nghĩa theo <b>tag</b> (file giá; vd Matterhorn 11 mã, Grand 8 mã).
+ * Variant chỉ mang {@code location_id} → tra {@code locations.tag} rồi tra {@code
+ * shipping_zone_members}. Quy tắc:
  *
  * <ol>
  *   <li>country=US &amp; state ∈ bảng (theo tag) → zone_key của state (US_STATE).

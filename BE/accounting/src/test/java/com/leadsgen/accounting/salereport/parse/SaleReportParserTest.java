@@ -11,6 +11,25 @@ class SaleReportParserTest {
 
   private final SaleReportParser parser = new SaleReportParser();
 
+  @Test
+  void parsesRealWorldDateFormats() {
+    // Các định dạng ngày THỰC TẾ trong file report (gạch chéo, không giây, single-digit, MMM).
+    assertThat(SaleReportParser.parseDateTime("5/6/2026 23:59"))
+        .isEqualTo(LocalDateTime.of(2026, 6, 5, 23, 59));
+    assertThat(SaleReportParser.parseDateTime("6/6/2026 0:30"))
+        .isEqualTo(LocalDateTime.of(2026, 6, 6, 0, 30));
+    assertThat(SaleReportParser.parseDateTime("6/6/2026 13:01"))
+        .isEqualTo(LocalDateTime.of(2026, 6, 6, 13, 1));
+    assertThat(SaleReportParser.parseDateTime("05-06-2026 00:56:48"))
+        .isEqualTo(LocalDateTime.of(2026, 6, 5, 0, 56, 48));
+    assertThat(SaleReportParser.parseDateTime("5-Jun-26"))
+        .isEqualTo(LocalDateTime.of(2026, 6, 5, 0, 0));
+    assertThat(SaleReportParser.parseDateTime("04-JUN-26"))
+        .isEqualTo(LocalDateTime.of(2026, 6, 4, 0, 0));
+    assertThat(SaleReportParser.parseDateTime("")).isNull();
+    assertThat(SaleReportParser.parseDateTime("Na")).isNull();
+  }
+
   private static final String HEADER =
       "S_ORDER_ID,PACKAGE_ID,SHIPPING_SEQ,BURGER_SKU,BGP_FF_SKU,PRODUCT,QUANTITY,"
           + "FRONT,BACK,OTHER_SIDES,S_PRODUCTION_METHOD,SCANLABEL,S_ADDITIONAL_SERVICE,"
@@ -39,7 +58,8 @@ class SaleReportParserTest {
     assertThat(r.sku()).isEqualTo("USTG5000UL-Purple-2XL");
     assertThat(r.qty()).isEqualTo(2);
     assertThat(r.side()).isEqualTo("{\"front\":1,\"back\":1,\"other\":0}");
-    assertThat(r.addons()).isEqualTo("{\"PRIORITY\":true,\"SCAN_LABEL\":true,\"ORDER_WITH_LABEL\":false}");
+    assertThat(r.addons())
+        .isEqualTo("{\"PRIORITY\":true,\"SCAN_LABEL\":true,\"ORDER_WITH_LABEL\":false}");
     assertThat(r.sellerPaid()).isEqualByComparingTo(new BigDecimal("9.25"));
     assertThat(r.systemBaseCost()).isEqualByComparingTo(new BigDecimal("8.75"));
     assertThat(r.systemShippingFee()).isEqualByComparingTo(new BigDecimal("0.50"));
@@ -56,7 +76,8 @@ class SaleReportParserTest {
 
     ParsedSaleRow r = parse(row).rows().get(0);
 
-    assertThat(r.addons()).isEqualTo("{\"PRIORITY\":false,\"SCAN_LABEL\":false,\"ORDER_WITH_LABEL\":false}");
+    assertThat(r.addons())
+        .isEqualTo("{\"PRIORITY\":false,\"SCAN_LABEL\":false,\"ORDER_WITH_LABEL\":false}");
     assertThat(r.side()).isEqualTo("{\"front\":1,\"back\":0,\"other\":0}");
   }
 
@@ -68,7 +89,8 @@ class SaleReportParserTest {
 
     ParsedSaleRow r = parse(row).rows().get(0);
 
-    assertThat(r.addons()).isEqualTo("{\"PRIORITY\":false,\"SCAN_LABEL\":false,\"ORDER_WITH_LABEL\":true}");
+    assertThat(r.addons())
+        .isEqualTo("{\"PRIORITY\":false,\"SCAN_LABEL\":false,\"ORDER_WITH_LABEL\":true}");
   }
 
   @Test

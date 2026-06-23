@@ -46,7 +46,8 @@ public class SaleReportImportServiceImpl implements SaleReportImportService {
     ParsedSaleSheet sheet = parser.parse(content);
     List<ParsedSaleRow> rows = sheet.rows();
     Map<String, String> locationIndex = buildLocationIndex();
-    log.info("Bắt đầu import {} dòng Sale report (file {}, job {})", rows.size(), sourceFile, jobId);
+    log.info(
+        "Bắt đầu import {} dòng Sale report (file {}, job {})", rows.size(), sourceFile, jobId);
 
     int[] imported = {0};
     long startedAt = System.currentTimeMillis();
@@ -62,7 +63,11 @@ public class SaleReportImportServiceImpl implements SaleReportImportService {
         sheet.skipped(),
         System.currentTimeMillis() - startedAt);
     return new SaleReportImportSummary(
-        sourceFile, rows.size() + sheet.skipped(), imported[0], sheet.skipped(), sheet.skipReasons());
+        sourceFile,
+        rows.size() + sheet.skipped(),
+        imported[0],
+        sheet.skipped(),
+        sheet.skipReasons());
   }
 
   /** flush+clear mỗi dòng để giữ persistence context nhỏ (O(n)). */
@@ -133,7 +138,9 @@ public class SaleReportImportServiceImpl implements SaleReportImportService {
     return key.isEmpty() ? null : index.get(key);
   }
 
-  /** Nạp 1 lần: map normalize(name)→id và normalize(tag)→id (master data nhỏ). Name ưu tiên hơn tag. */
+  /**
+   * Nạp 1 lần: map normalize(name)→id và normalize(tag)→id (master data nhỏ). Name ưu tiên hơn tag.
+   */
   private Map<String, String> buildLocationIndex() {
     Map<String, String> index = new HashMap<>();
     for (Location loc : locationRepository.findAll()) {

@@ -50,14 +50,22 @@ class ProductCatalogServiceImplTest {
 
   @BeforeEach
   void emptyByDefault() {
-    lenient().when(sideFeeRepository.findByVariantIdInAndPriceSource(anyCollection(), any())).thenReturn(List.of());
-    lenient().when(addonRepository.findByVariantIdInAndPriceSource(anyCollection(), any())).thenReturn(List.of());
+    lenient()
+        .when(sideFeeRepository.findByVariantIdInAndPriceSource(anyCollection(), any()))
+        .thenReturn(List.of());
+    lenient()
+        .when(addonRepository.findByVariantIdInAndPriceSource(anyCollection(), any()))
+        .thenReturn(List.of());
   }
 
   @Test
   void summaryGomTheoSizeLocation_AllColor_kemGia() {
     Product p =
-        Product.builder().shortcode("USG5000").name("Gildan 5000").category("Printed Apparel").build();
+        Product.builder()
+            .shortcode("USG5000")
+            .name("Gildan 5000")
+            .category("Printed Apparel")
+            .build();
     when(productRepository.search(isNull(), anyCollection(), any(Pageable.class)))
         .thenReturn(new PageImpl<>(List.of(p), PageRequest.of(0, 20), 1));
     // 2 màu cùng (shortcode, size S, location loc1) → 1 dòng summary "All color"

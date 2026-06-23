@@ -67,7 +67,9 @@ public class VariantPriceSheet {
   @Column(name = "shipping_group", length = 32)
   private String shippingGroup;
 
-  /** Ngày hiệu lực giá MERGED (người import nhập). File mới hơn ghi đè SKU trùng. NULL ở FACTORY/KM. */
+  /**
+   * Ngày hiệu lực giá MERGED (người import nhập). File mới hơn ghi đè SKU trùng. NULL ở FACTORY/KM.
+   */
   @Column(name = "date_version")
   private java.time.LocalDate dateVersion;
 

@@ -28,12 +28,12 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /**
- * Parser RIÊNG cho Rocky (Print Logistics / Print Logistics UK) — nhiều bản giá theo NGÀY trong cùng
- * file: tier "Standard Price 27.2.26", shipping "PL (12.2.26)" / "PL (13.4.26)"... KHÔNG dùng chung
- * {@code PriceSheetParser} (chuẩn 6 xưởng) để cách ly hoàn toàn. Tự chứa mọi helper.
+ * Parser RIÊNG cho Rocky (Print Logistics / Print Logistics UK) — nhiều bản giá theo NGÀY trong
+ * cùng file: tier "Standard Price 27.2.26", shipping "PL (12.2.26)" / "PL (13.4.26)"... KHÔNG dùng
+ * chung {@code PriceSheetParser} (chuẩn 6 xưởng) để cách ly hoàn toàn. Tự chứa mọi helper.
  *
- * <p>Quy tắc chọn giá khi 1 key (tier-code, hoặc method|zone) có NHIỀU bản: lấy bản "mới nhất áp dụng
- * tới hôm nay" theo hạng:
+ * <p>Quy tắc chọn giá khi 1 key (tier-code, hoặc method|zone) có NHIỀU bản: lấy bản "mới nhất áp
+ * dụng tới hôm nay" theo hạng:
  *
  * <ul>
  *   <li>baseline (không ngày, không "update") = thấp nhất;
@@ -81,7 +81,8 @@ public class RockyPriceParser {
     String[] sub2 = rows.get(3);
     int width = maxWidth(group, sub, colName, colFill, sub2);
     Map<String, ZoneDef> zoneDefs = new LinkedHashMap<>();
-    List<ColumnDef> columns = buildColumns(group, sub, colName, colFill, sub2, width, today, zoneDefs);
+    List<ColumnDef> columns =
+        buildColumns(group, sub, colName, colFill, sub2, width, today, zoneDefs);
 
     List<ParsedPriceRow> result = new ArrayList<>();
     for (int i = HEADER_ROWS; i < rows.size(); i++) {
@@ -225,8 +226,8 @@ public class RockyPriceParser {
   }
 
   /**
-   * Hạng "bản mới nhất tới hôm nay". null = bản tương lai (D &gt; hôm nay) → bỏ. baseline =
-   * {@link #BASELINE_RANK}; "update" = {@link #UPDATE_RANK}; có ngày ≤ hôm nay = epochDay.
+   * Hạng "bản mới nhất tới hôm nay". null = bản tương lai (D &gt; hôm nay) → bỏ. baseline = {@link
+   * #BASELINE_RANK}; "update" = {@link #UPDATE_RANK}; có ngày ≤ hôm nay = epochDay.
    */
   private static Long versionRank(String header, LocalDate today) {
     String low = clean(header).toLowerCase(Locale.ROOT);
@@ -242,7 +243,10 @@ public class RockyPriceParser {
 
   private static final Pattern DATE = Pattern.compile("(\\d{1,2})\\.(\\d{1,2})\\.(\\d{2})");
 
-  /** Tách ngày "d.M.yy" (2 số năm → 20xx) trong chuỗi header. Sai format → null (coi như không ngày). */
+  /**
+   * Tách ngày "d.M.yy" (2 số năm → 20xx) trong chuỗi header. Sai format → null (coi như không
+   * ngày).
+   */
   private static LocalDate findDate(String s) {
     Matcher m = DATE.matcher(clean(s));
     if (!m.find()) {
@@ -287,7 +291,8 @@ public class RockyPriceParser {
       case TIER -> acc.putTier(def.tier(), parseDecimal(raw), def.rank());
       case SIDE_FEE -> acc.sideFees.put(def.sideFeeType(), parseDecimal(raw));
       case ADDON -> acc.putAddon(def.addon(), def.adding(), parseDecimal(raw));
-      case SHIPPING -> acc.putShipping(def.method(), def.zone(), def.adding(), parseDecimal(raw), def.rank());
+      case SHIPPING ->
+          acc.putShipping(def.method(), def.zone(), def.adding(), parseDecimal(raw), def.rank());
       case IGNORE -> {
         /* bỏ qua */
       }
@@ -339,8 +344,13 @@ public class RockyPriceParser {
     if (t.isEmpty() || t.equalsIgnoreCase(NA)) {
       return null;
     }
-    t = t.replace("$", "").replace("€", "").replace("£", "").replace("¥", "")
-        .replace(",", "").trim();
+    t =
+        t.replace("$", "")
+            .replace("€", "")
+            .replace("£", "")
+            .replace("¥", "")
+            .replace(",", "")
+            .trim();
     if (t.isEmpty()) {
       return null;
     }
@@ -422,7 +432,8 @@ public class RockyPriceParser {
         return new ZoneParse(ShippingZones.US, null);
       }
       if (tokens.stream().allMatch(t -> COUNTRY_CODE.matcher(t).matches())) {
-        List<String> members = tokens.stream().map(t -> t.toUpperCase(Locale.ROOT)).sorted().toList();
+        List<String> members =
+            tokens.stream().map(t -> t.toUpperCase(Locale.ROOT)).sorted().toList();
         String key = "C_" + String.join("_", members);
         return new ZoneParse(key, new ZoneDef(key, ZoneKind.COUNTRY, members));
       }
@@ -433,7 +444,9 @@ public class RockyPriceParser {
     return null;
   }
 
-  /** Bỏ hậu tố version: "(d.M.yy)", "- d.M.yy", "(...)" số, "- Update"/"(Update)" để ra tên zone. */
+  /**
+   * Bỏ hậu tố version: "(d.M.yy)", "- d.M.yy", "(...)" số, "- Update"/"(Update)" để ra tên zone.
+   */
   private static String stripVersion(String s) {
     String r = s;
     r = r.replaceAll("(?i)\\s*-?\\s*\\(?\\s*update\\s*\\)?\\s*$", "");
@@ -571,9 +584,11 @@ public class RockyPriceParser {
 
     /**
      * Shipping: hạng cao hơn (bản mới hơn) → reset cặp 1st/adding của bản đó; cùng hạng → điền slot
-     * còn lại; hạng thấp hơn → bỏ. (1st luôn đứng trước Adding trong header nên reset rồi điền đúng.)
+     * còn lại; hạng thấp hơn → bỏ. (1st luôn đứng trước Adding trong header nên reset rồi điền
+     * đúng.)
      */
-    void putShipping(ShippingMethod m, String zoneKey, boolean adding, BigDecimal value, long rank) {
+    void putShipping(
+        ShippingMethod m, String zoneKey, boolean adding, BigDecimal value, long rank) {
       String key = m + "|" + zoneKey;
       int idx = adding ? 1 : 0;
       Long best = shipRank.get(key);

@@ -4,8 +4,8 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 /**
- * 1 dòng Sale report đã parse + ép kiểu (chưa gắn audit/snapshot). {@code rowNumber} = số dòng trong
- * file (cho log/skip). side/addons là chuỗi JSON dựng sẵn. Giá trị rỗng/"Na" → null.
+ * 1 dòng Sale report đã parse + ép kiểu (chưa gắn audit/snapshot). {@code rowNumber} = số dòng
+ * trong file (cho log/skip). side/addons là chuỗi JSON dựng sẵn. Giá trị rỗng/"Na" → null.
  */
 public record ParsedSaleRow(
     int rowNumber,

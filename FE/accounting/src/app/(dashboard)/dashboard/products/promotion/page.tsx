@@ -145,6 +145,7 @@ export default function PromotionProductsPage() {
             onToggle={onToggleRow}
             variants={variantsQuery.data}
             variantsLoading={variantsQuery.isLoading}
+            showApplyWindow
           />
 
           <div className="flex items-center justify-between text-sm text-zinc-600">

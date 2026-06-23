@@ -10,7 +10,9 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import org.junit.jupiter.api.Test;
 
-/** Parser RIÊNG Rocky: chọn bản giá theo NGÀY gần hôm nay nhất; tier dated thắng baseline; giữ tag. */
+/**
+ * Parser RIÊNG Rocky: chọn bản giá theo NGÀY gần hôm nay nhất; tier dated thắng baseline; giữ tag.
+ */
 class RockyPriceParserTest {
 
   // "Hôm nay" cố định = 2026-06-12 để test tất định.
@@ -56,8 +58,13 @@ class RockyPriceParserTest {
         new PriceSheetParserRouter(
             new PriceSheetParser(),
             new SnowdonPriceParser(),
-            new RockyPriceParser(Clock.fixed(Instant.parse("2026-06-12T00:00:00Z"), ZoneOffset.UTC)),
-            new PuraPriceParser(), new NevisPriceParser(), new HattaPriceParser(), new EmoryPriceParser(), new MoraineSubDimensionPriceParser());
+            new RockyPriceParser(
+                Clock.fixed(Instant.parse("2026-06-12T00:00:00Z"), ZoneOffset.UTC)),
+            new PuraPriceParser(),
+            new NevisPriceParser(),
+            new HattaPriceParser(),
+            new EmoryPriceParser(),
+            new MoraineSubDimensionPriceParser());
     String head =
         String.join(
             "\n",

@@ -107,7 +107,9 @@ public class MergedPriceImportServiceImpl implements MergedPriceImportService {
     for (int from = 0; from < rows.size(); from += CHUNK_SIZE) {
       List<ParsedMergedRow> chunk = rows.subList(from, Math.min(from + CHUNK_SIZE, rows.size()));
       tx.executeWithoutResult(
-          s -> processChunk(chunk, variantBySku, labelToLocation, existingDate, dateVersion, counters));
+          s ->
+              processChunk(
+                  chunk, variantBySku, labelToLocation, existingDate, dateVersion, counters));
     }
 
     log.info(
@@ -158,7 +160,10 @@ public class MergedPriceImportServiceImpl implements MergedPriceImportService {
     return (dash < 0 ? label : label.substring(0, dash)).trim();
   }
 
-  /** Ghi zone members (per-country) cho từng tag location của file, nguồn MERGED. Re-import idempotent. */
+  /**
+   * Ghi zone members (per-country) cho từng tag location của file, nguồn MERGED. Re-import
+   * idempotent.
+   */
   private void persistZoneMembers(Map<String, Location> labelToLocation, List<ZoneDef> zones) {
     Set<String> tags = new LinkedHashSet<>();
     labelToLocation.values().forEach(loc -> tags.add(loc.getTag()));
@@ -190,7 +195,11 @@ public class MergedPriceImportServiceImpl implements MergedPriceImportService {
 
   private Map<String, ProductVariant> loadVariantsBySku(List<ParsedMergedRow> rows) {
     List<String> skus =
-        rows.stream().map(ParsedMergedRow::sku).filter(s -> s != null && !s.isBlank()).distinct().toList();
+        rows.stream()
+            .map(ParsedMergedRow::sku)
+            .filter(s -> s != null && !s.isBlank())
+            .distinct()
+            .toList();
     Map<String, ProductVariant> map = new HashMap<>();
     for (int from = 0; from < skus.size(); from += SKU_LOOKUP_BATCH) {
       List<String> batch = skus.subList(from, Math.min(from + SKU_LOOKUP_BATCH, skus.size()));
@@ -199,7 +208,8 @@ public class MergedPriceImportServiceImpl implements MergedPriceImportService {
     return map;
   }
 
-  private Map<String, LocalDate> loadExistingDateVersions(java.util.Collection<ProductVariant> variants) {
+  private Map<String, LocalDate> loadExistingDateVersions(
+      java.util.Collection<ProductVariant> variants) {
     List<String> ids = variants.stream().map(ProductVariant::getId).distinct().toList();
     Map<String, LocalDate> map = new HashMap<>();
     for (int from = 0; from < ids.size(); from += SKU_LOOKUP_BATCH) {
@@ -245,7 +255,8 @@ public class MergedPriceImportServiceImpl implements MergedPriceImportService {
         continue;
       }
       boolean fresh =
-          upsertSheet(variantId, variant.getProductShortcode(), variant.getLocationId(), row, dateVersion);
+          upsertSheet(
+              variantId, variant.getProductShortcode(), variant.getLocationId(), row, dateVersion);
       upsertTiers(variantId, row.tierPrices(), fresh);
       upsertSideFees(variantId, row.sideFees(), fresh);
       upsertAddons(variantId, row.addons(), fresh);
@@ -257,7 +268,10 @@ public class MergedPriceImportServiceImpl implements MergedPriceImportService {
     }
   }
 
-  /** SKU chưa có → tạo Product (shortcode=SKU) + ProductVariant. File MERGED không có shortcode riêng. */
+  /**
+   * SKU chưa có → tạo Product (shortcode=SKU) + ProductVariant. File MERGED không có shortcode
+   * riêng.
+   */
   private ProductVariant createProductAndVariant(
       ParsedMergedRow row, String sku, Map<String, Location> labelToLocation) {
     if (productRepository.findByShortcode(sku).isEmpty()) {
@@ -286,12 +300,17 @@ public class MergedPriceImportServiceImpl implements MergedPriceImportService {
   // ----- Upserts (nguồn MERGED) — tách riêng, không đụng PriceImport file cũ -----
 
   private boolean upsertSheet(
-      String variantId, String shortcode, String locationId, ParsedMergedRow row, LocalDate dateVersion) {
+      String variantId,
+      String shortcode,
+      String locationId,
+      ParsedMergedRow row,
+      LocalDate dateVersion) {
     VariantPriceSheet sheet =
         sheetRepository.findByVariantIdAndPriceSource(variantId, PriceSource.MERGED).orElse(null);
     boolean fresh = sheet == null;
     if (fresh) {
-      sheet = VariantPriceSheet.builder().variantId(variantId).priceSource(PriceSource.MERGED).build();
+      sheet =
+          VariantPriceSheet.builder().variantId(variantId).priceSource(PriceSource.MERGED).build();
     }
     sheet.setLocationId(locationId);
     sheet.setProductShortcode(shortcode);

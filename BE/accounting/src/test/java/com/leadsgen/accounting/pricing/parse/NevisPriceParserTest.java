@@ -32,7 +32,8 @@ class NevisPriceParserTest {
 
     assertThat(r.tierPrices().get(TierCode.STARTER)).isEqualByComparingTo("15.00");
     assertThat(r.sideFees()).containsKey("FRONT_BACK");
-    assertThat(r.sideFees().get("FRONT_BACK")).isEqualByComparingTo("5.50"); // dated thắng, KHÔNG tách fee rác
+    assertThat(r.sideFees().get("FRONT_BACK"))
+        .isEqualByComparingTo("5.50"); // dated thắng, KHÔNG tách fee rác
     ShippingValue gb =
         r.shippingPrices().stream()
             .filter(s -> s.method() == ShippingMethod.STANDARD && s.zone().equals("C_GB"))
@@ -50,7 +51,11 @@ class NevisPriceParserTest {
             new SnowdonPriceParser(),
             new RockyPriceParser(),
             new PuraPriceParser(),
-            new NevisPriceParser(Clock.fixed(Instant.parse("2026-06-12T00:00:00Z"), ZoneOffset.UTC)), new HattaPriceParser(), new EmoryPriceParser(), new MoraineSubDimensionPriceParser());
+            new NevisPriceParser(
+                Clock.fixed(Instant.parse("2026-06-12T00:00:00Z"), ZoneOffset.UTC)),
+            new HattaPriceParser(),
+            new EmoryPriceParser(),
+            new MoraineSubDimensionPriceParser());
     String csv =
         String.join(
             "\n",

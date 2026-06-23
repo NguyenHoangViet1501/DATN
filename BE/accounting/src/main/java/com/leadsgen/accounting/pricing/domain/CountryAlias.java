@@ -18,10 +18,10 @@ import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
 /**
- * Map tên nước (cột COUNTRY trong sale report — tên tiếng Anh đầy đủ vd "United Kingdom") → mã ISO-2
- * (vd "GB"). Cầu nối để resolve zone ship: report dùng tên đầy đủ còn {@code shipping_zone_members}
- * dùng mã 2 ký tự. Chỉ seed các nước có zone ship riêng; nước khác để resolver fallback WW.
- * {@code countryName} lưu UPPERCASE để tra không phân biệt hoa thường.
+ * Map tên nước (cột COUNTRY trong sale report — tên tiếng Anh đầy đủ vd "United Kingdom") → mã
+ * ISO-2 (vd "GB"). Cầu nối để resolve zone ship: report dùng tên đầy đủ còn {@code
+ * shipping_zone_members} dùng mã 2 ký tự. Chỉ seed các nước có zone ship riêng; nước khác để
+ * resolver fallback WW. {@code countryName} lưu UPPERCASE để tra không phân biệt hoa thường.
  */
 @Entity
 @Table(name = "country_aliases")

@@ -18,8 +18,8 @@ import org.hibernate.annotations.UpdateTimestamp;
 
 /**
  * Thuế suất IOSS theo nước EU (1 dòng = 1 nước). {@code code} = mã viết tắt ISO-2 (vd "DE"), khóa
- * chính để map trực tiếp với cột COUNTRY của report sau khi chuẩn hóa. {@code rate} lưu dạng phân số
- * 4 chữ số (handbook §1.8): 0.2000 = 20%.
+ * chính để map trực tiếp với cột COUNTRY của report sau khi chuẩn hóa. {@code rate} lưu dạng phân
+ * số 4 chữ số (handbook §1.8): 0.2000 = 20%.
  */
 @Entity
 @Table(name = "eu_tax_rates")

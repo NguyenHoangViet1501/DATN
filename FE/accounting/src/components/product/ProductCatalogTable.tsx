@@ -40,6 +40,8 @@ interface Props {
   onToggle: (shortcode: string, size: string, locationId: string) => void;
   variants: ProductRow[] | undefined;
   variantsLoading: boolean;
+  /** Tab KM: hiện thêm cột "Ngày áp dụng KM" (apply_from→apply_to) ở cuối bảng. */
+  showApplyWindow?: boolean;
 }
 
 export function ProductCatalogTable({
@@ -49,10 +51,11 @@ export function ProductCatalogTable({
   onToggle,
   variants,
   variantsLoading,
+  showApplyWindow = false,
 }: Props) {
   const priceCols = buildPriceColumns(columns);
   const spans = groupSpans(priceCols);
-  const totalCols = ID_COLS.length + priceCols.length;
+  const totalCols = ID_COLS.length + priceCols.length + (showApplyWindow ? 1 : 0);
   const groupStart = priceCols.map((c, i) => i === 0 || priceCols[i - 1]?.group !== c.group);
 
   return (
@@ -80,6 +83,15 @@ export function ProductCatalogTable({
                 {s.group}
               </th>
             ))}
+            {showApplyWindow ? (
+              <th
+                rowSpan={2}
+                style={{ position: "sticky", top: 0, zIndex: 20, minWidth: 150 }}
+                className="border-r border-b border-l-2 border-zinc-400 bg-zinc-100 px-2 text-center font-semibold whitespace-nowrap"
+              >
+                Ngày áp dụng KM
+              </th>
+            ) : null}
           </tr>
           <tr>
             {priceCols.map((c, i) => (
@@ -111,6 +123,7 @@ export function ProductCatalogTable({
                   groupStart={groupStart}
                   isOpen={isOpen}
                   totalCols={totalCols}
+                  showApplyWindow={showApplyWindow}
                   variants={isOpen ? variants : undefined}
                   variantsLoading={isOpen && variantsLoading}
                   onToggle={() =>
@@ -133,6 +146,7 @@ function SummaryRow({
   groupStart,
   isOpen,
   totalCols,
+  showApplyWindow,
   variants,
   variantsLoading,
   onToggle,
@@ -143,6 +157,7 @@ function SummaryRow({
   groupStart: boolean[];
   isOpen: boolean;
   totalCols: number;
+  showApplyWindow: boolean;
   variants: ProductRow[] | undefined;
   variantsLoading: boolean;
   onToggle: () => void;
@@ -183,6 +198,11 @@ function SummaryRow({
             {c.get(row)}
           </td>
         ))}
+        {showApplyWindow ? (
+          <td className="border-r border-b border-l-2 border-zinc-400 bg-white px-2 py-1 text-center whitespace-nowrap text-zinc-600">
+            {fmtWindow(row)}
+          </td>
+        ) : null}
       </tr>
 
       {isOpen && variantsLoading ? (
@@ -220,6 +240,11 @@ function SummaryRow({
                   {c.get(v)}
                 </td>
               ))}
+              {showApplyWindow ? (
+                <td className="border-r border-b border-l-2 border-zinc-400 bg-amber-50 px-2 py-1 text-center whitespace-nowrap text-zinc-600">
+                  {fmtWindow(v)}
+                </td>
+              ) : null}
             </tr>
           ))
         : null}
@@ -298,5 +323,32 @@ function emptyRow(): ProductRow {
     locationId: null,
     sku: null,
     prices: { tiers: {}, sideFees: {}, addons: {}, shipping: {} },
+    applyFrom: null,
+    applyTo: null,
   };
+}
+
+/**
+ * Cửa sổ KM: có cả 2 đầu → "dd/mm/yy – dd/mm/yy"; chỉ ngày bắt đầu → "Từ dd/mm/yy"; chỉ hạn cuối →
+ * "Đến dd/mm/yy"; không có cửa sổ → "—" (KM không giới hạn ngày).
+ */
+function fmtWindow(row: ProductRow): string {
+  const from = row.applyFrom ? fmtDate(row.applyFrom) : null;
+  const to = row.applyTo ? fmtDate(row.applyTo) : null;
+  if (from && to) {
+    return `${from} – ${to}`;
+  }
+  if (from) {
+    return `Từ ${from}`;
+  }
+  if (to) {
+    return `Đến ${to}`;
+  }
+  return "—";
+}
+
+/** ISO "2026-06-11" → "11/06/26". */
+function fmtDate(iso: string): string {
+  const [y, m, d] = iso.split("-");
+  return y && m && d ? `${d}/${m}/${y.slice(2)}` : iso;
 }

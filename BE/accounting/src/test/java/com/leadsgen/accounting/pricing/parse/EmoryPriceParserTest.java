@@ -12,7 +12,9 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import org.junit.jupiter.api.Test;
 
-/** Parser RIÊNG Emory: US theo ngày (bỏ peak-season), fan-out "WW, US State", ProActive scan-label. */
+/**
+ * Parser RIÊNG Emory: US theo ngày (bỏ peak-season), fan-out "WW, US State", ProActive scan-label.
+ */
 class EmoryPriceParserTest {
 
   private final EmoryPriceParser emory =

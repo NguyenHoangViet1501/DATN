@@ -49,7 +49,8 @@ class ProductUpdateParserTest {
   void skipsRow_whenMissingVariantIdOrSku() {
     String rows =
         ",,,Vini,VARID1,White,12x18,USGDPP12x18,USGDPP,PID,Name,CID,Decoration\n" // hợp lệ
-            + ",,,Vini,,White,12x18,USGDPP12x18,USGDPP,PID,Name,CID,Decoration\n" // thiếu variant_id
+            + ",,,Vini,,White,12x18,USGDPP12x18,USGDPP,PID,Name,CID,Decoration\n" // thiếu
+            // variant_id
             + ",,,Vini,VARID2,White,12x18,,USGDPP,PID,Name,CID,Decoration"; // thiếu sku
 
     ParsedProductSheet sheet = parse(rows);

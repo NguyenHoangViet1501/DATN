@@ -16,8 +16,8 @@ public interface ShippingZoneMemberRepository extends JpaRepository<ShippingZone
 
   /**
    * Xoá membership của 1 tag THEO NGUỒN (re-import ghi đè) — import FACTORY chỉ xoá zone FACTORY,
-   * PROMOTION chỉ xoá PROMOTION, không đụng nhau. Bulk delete (@Modifying) để DELETE chạy NGAY trước
-   * insert — tránh bẫy thứ tự flush của Hibernate (insert trước delete → trùng key).
+   * PROMOTION chỉ xoá PROMOTION, không đụng nhau. Bulk delete (@Modifying) để DELETE chạy NGAY
+   * trước insert — tránh bẫy thứ tự flush của Hibernate (insert trước delete → trùng key).
    */
   @Modifying
   @Query("delete from ShippingZoneMember m where m.tag = :tag and m.priceSource = :source")

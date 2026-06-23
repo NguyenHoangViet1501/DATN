@@ -24,14 +24,17 @@ public interface VariantShippingPriceRepository extends JpaRepository<VariantShi
   /** Soft-delete toàn bộ 1 nguồn (full-replace khi import KM). */
   @Modifying
   @Transactional
-  @Query("update VariantShippingPrice s set s.active = false where s.priceSource = :source and s.active = true")
+  @Query(
+      "update VariantShippingPrice s set s.active = false where s.priceSource = :source and s.active = true")
   int deactivateActiveBySource(PriceSource source);
 
   /** Xoá toàn bộ giá ship theo nguồn (full-replace khi import KM). */
   @Transactional
   void deleteByPriceSource(PriceSource priceSource);
 
-  /** Xoá HẲN shipping prices theo variantId (cả active lẫn lịch sử) — khi variant bị xoá vĩnh viễn. */
+  /**
+   * Xoá HẲN shipping prices theo variantId (cả active lẫn lịch sử) — khi variant bị xoá vĩnh viễn.
+   */
   @Modifying
   @Transactional
   @Query("delete from VariantShippingPrice s where s.variantId in :variantIds")

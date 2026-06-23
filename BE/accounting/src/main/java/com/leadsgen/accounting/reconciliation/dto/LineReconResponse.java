@@ -26,7 +26,10 @@ public record LineReconResponse(
     UUID factoryBatchId,
     /** batch_id giá KM đã dùng khi tính dòng (NULL nếu không có KM). */
     UUID promotionBatchId,
-    /** Tên file import của batch giá xưởng (resolve từ price_import_jobs) — hiện "phiên bản giá đã dùng". */
+    /**
+     * Tên file import của batch giá xưởng (resolve từ price_import_jobs) — hiện "phiên bản giá đã
+     * dùng".
+     */
     String factoryBatchFile,
     /** Thời điểm import của batch giá xưởng. */
     Instant factoryBatchAt,

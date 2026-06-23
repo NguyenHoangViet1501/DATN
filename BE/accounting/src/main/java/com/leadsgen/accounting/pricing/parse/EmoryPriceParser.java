@@ -31,8 +31,8 @@ import org.springframework.stereotype.Component;
  * Parser RIÊNG cho Emory (RV Prints) — file 1 khối $ với 3 điểm chuẩn không xử lý được:
  *
  * <ul>
- *   <li>Shipping Standard US theo NGÀY: "US (6.1.26)" / "US (10.2.26)" → lấy bản ≤ hôm nay mới nhất;
- *       cột "US Surcharge Peak Season … (16.10.25-19.1.26)" → BỎ (peak-season tạm thời).
+ *   <li>Shipping Standard US theo NGÀY: "US (6.1.26)" / "US (10.2.26)" → lấy bản ≤ hôm nay mới
+ *       nhất; cột "US Surcharge Peak Season … (16.10.25-19.1.26)" → BỎ (peak-season tạm thời).
  *   <li>Zone gộp "WW, US State (...)" → FAN-OUT 2 zone WW + US_STATE (cùng giá).
  *   <li>Addon "ProActive Tracking (Scan label)" → khớp startsWith.
  * </ul>
@@ -71,7 +71,8 @@ public class EmoryPriceParser {
     String[] sub2 = rows.get(3);
     int width = maxWidth(group, sub, colName, colFill, sub2);
     Map<String, ZoneDef> zoneDefs = new LinkedHashMap<>();
-    List<ColumnDef> columns = buildColumns(group, sub, colName, colFill, sub2, width, today, zoneDefs);
+    List<ColumnDef> columns =
+        buildColumns(group, sub, colName, colFill, sub2, width, today, zoneDefs);
 
     List<ParsedPriceRow> result = new ArrayList<>();
     for (int i = HEADER_ROWS; i < rows.size(); i++) {
@@ -188,7 +189,8 @@ public class EmoryPriceParser {
       }
       if ("Second side price".equalsIgnoreCase(sc)) {
         String type = normalizeFeeType(c);
-        return ColumnDef.sideFee(i, type.isEmpty() ? "FRONT_BACK" : type); // col rỗng tên → mặc định
+        return ColumnDef.sideFee(
+            i, type.isEmpty() ? "FRONT_BACK" : type); // col rỗng tên → mặc định
       }
       // ProActive Tracking (Scan label) → startsWith.
       if (sc.toLowerCase(Locale.ROOT).startsWith("proactive tracking")) {
@@ -211,7 +213,10 @@ public class EmoryPriceParser {
     return ColumnDef.of(i, Kind.IGNORE);
   }
 
-  /** Peak-season → bỏ; "update" → cao nhất; có ngày ≤ hôm nay → epochDay; tương lai → null; baseline. */
+  /**
+   * Peak-season → bỏ; "update" → cao nhất; có ngày ≤ hôm nay → epochDay; tương lai → null;
+   * baseline.
+   */
   private static Long versionRank(String header, LocalDate today) {
     String low = clean(header).toLowerCase(Locale.ROOT);
     if (low.contains("peak")) {
@@ -329,8 +334,13 @@ public class EmoryPriceParser {
     if (t.isEmpty() || t.equalsIgnoreCase(NA)) {
       return null;
     }
-    t = t.replace("$", "").replace("€", "").replace("£", "").replace("¥", "")
-        .replace(",", "").trim();
+    t =
+        t.replace("$", "")
+            .replace("€", "")
+            .replace("£", "")
+            .replace("¥", "")
+            .replace(",", "")
+            .trim();
     if (t.isEmpty()) {
       return null;
     }
@@ -510,7 +520,8 @@ public class EmoryPriceParser {
       return new ColumnDef(i, Kind.ADDON, null, null, a, adding, null, null, 0L);
     }
 
-    static ColumnDef shipping(int i, ShippingMethod m, List<String> zones, boolean adding, long rank) {
+    static ColumnDef shipping(
+        int i, ShippingMethod m, List<String> zones, boolean adding, long rank) {
       return new ColumnDef(i, Kind.SHIPPING, null, null, null, adding, m, zones, rank);
     }
   }
@@ -547,7 +558,8 @@ public class EmoryPriceParser {
       }
     }
 
-    void putShipping(ShippingMethod m, String zoneKey, boolean adding, BigDecimal value, long rank) {
+    void putShipping(
+        ShippingMethod m, String zoneKey, boolean adding, BigDecimal value, long rank) {
       String key = m + "|" + zoneKey;
       int idx = adding ? 1 : 0;
       Long best = shipRank.get(key);

@@ -16,7 +16,6 @@ public interface ProductRepository extends JpaRepository<Product, String> {
 
   List<Product> findByShortcodeIn(Collection<String> shortcodes);
 
-
   /**
    * Tìm theo tên / shortcode / SKU (q null = không lọc). skuShortcodes = shortcode có variant khớp
    * SKU (tính ở service); truyền sentinel khi rỗng để tránh IN (). Phân trang catalog.

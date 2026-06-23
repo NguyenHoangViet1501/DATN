@@ -15,8 +15,8 @@ import org.springframework.stereotype.Component;
 
 /**
  * Parse file giá tier 6 (format sạch, header 1 dòng, đọc theo TÊN cột nên không phụ thuộc thứ tự).
- * Chỉ lấy {@code S_SKU} + {@code TIER_6_PRICE} (phạm vi import: chỉ nạp giá tier 6, các tier khác lấy
- * từ file giá xưởng). Dòng thiếu SKU hoặc giá không hợp lệ → bỏ qua (đếm vào skip).
+ * Chỉ lấy {@code S_SKU} + {@code TIER_6_PRICE} (phạm vi import: chỉ nạp giá tier 6, các tier khác
+ * lấy từ file giá xưởng). Dòng thiếu SKU hoặc giá không hợp lệ → bỏ qua (đếm vào skip).
  */
 @Component
 public class Tier6SheetParser {

@@ -169,7 +169,8 @@ class VariantResolverTest {
     assertThat(stats.productsCreated()).isZero();
     assertThat(stats.variantsCreated()).isZero();
     assertThat(stats.details())
-        .anyMatch(d -> d.type() == JobDetailType.PRODUCT_NOT_CREATED && "USCB".equals(d.shortcode()));
+        .anyMatch(
+            d -> d.type() == JobDetailType.PRODUCT_NOT_CREATED && "USCB".equals(d.shortcode()));
   }
 
   @Test
@@ -190,7 +191,9 @@ class VariantResolverTest {
     assertThat(result).extracting(ProductVariant::getId).containsExactlyInAnyOrder("v3", "v4");
     verify(variantRepository, never()).save(any());
     assertThat(stats.variantsCreated()).isZero();
-  }  @Test
+  }
+
+  @Test
   void allSize_mapsToAllExistingVariants() {
     when(variantRepository.findByProductShortcodeAndLocationIdIn("USG5000", LOCS))
         .thenReturn(
@@ -203,7 +206,9 @@ class VariantResolverTest {
         resolver.resolve(row("USG5000", "All size", "All color"), LOCS, LOC, Map.of(), stats);
 
     assertThat(result).hasSize(3);
-    assertThat(result).extracting(ProductVariant::getId).containsExactlyInAnyOrder("v1", "v2", "v3");
+    assertThat(result)
+        .extracting(ProductVariant::getId)
+        .containsExactlyInAnyOrder("v1", "v2", "v3");
     verify(variantRepository, never()).save(any());
     assertThat(stats.variantsCreated()).isZero();
   }

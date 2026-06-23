@@ -16,8 +16,8 @@ import org.springframework.stereotype.Component;
  * "GB") để khớp {@code shipping_zone_members.member_code}.
  *
  * <p>Bảng {@code country_aliases} chỉ ~28 dòng nên load 1 lần vào map trong bộ nhớ (snapshot bất
- * biến), tránh query mỗi dòng đối chiếu. Gọi {@link #reload()} sau khi cập nhật alias (vd import CSV)
- * để nạp lại. Map-only nên không dùng {@code @Cacheable}/TTL.
+ * biến), tránh query mỗi dòng đối chiếu. Gọi {@link #reload()} sau khi cập nhật alias (vd import
+ * CSV) để nạp lại. Map-only nên không dùng {@code @Cacheable}/TTL.
  */
 @Component
 @RequiredArgsConstructor
@@ -45,8 +45,8 @@ public class CountryCodeResolver {
   }
 
   /**
-   * "United Kingdom" → "GB"; "FR" (sẵn 2 ký tự) → "FR"; null/blank hoặc chưa map → null (resolver tự
-   * fallback WW).
+   * "United Kingdom" → "GB"; "FR" (sẵn 2 ký tự) → "FR"; null/blank hoặc chưa map → null (resolver
+   * tự fallback WW).
    */
   public String toIso2(String country) {
     if (country == null) {

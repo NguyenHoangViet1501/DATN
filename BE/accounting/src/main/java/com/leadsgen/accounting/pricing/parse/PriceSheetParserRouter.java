@@ -15,10 +15,11 @@ import org.springframework.stereotype.Component;
 /**
  * Định tuyến file giá bán theo TAG (cột Location) tới parser phù hợp. Mặc định {@link
  * PriceSheetParser} (chuẩn 6 xưởng + CTKM); một số xưởng có format phức tạp dùng parser RIÊNG để
- * sửa file này không ảnh hưởng file kia: Snowdon (£→$, design fee). Rocky (ship theo ngày) thêm sau.
+ * sửa file này không ảnh hưởng file kia: Snowdon (£→$, design fee). Rocky (ship theo ngày) thêm
+ * sau.
  *
- * <p>Đọc nội dung 1 lần vào bộ đệm, dò tag rồi tạo {@link StringReader} mới cho parser đã chọn — mỗi
- * parser vẫn tự đọc độc lập (không phụ thuộc lẫn nhau).
+ * <p>Đọc nội dung 1 lần vào bộ đệm, dò tag rồi tạo {@link StringReader} mới cho parser đã chọn —
+ * mỗi parser vẫn tự đọc độc lập (không phụ thuộc lẫn nhau).
  */
 @Component
 public class PriceSheetParserRouter {
@@ -63,7 +64,7 @@ public class PriceSheetParserRouter {
         log.info("Import: tag '{}' → SnowdonPriceParser", tag);
         yield snowdonParser.parseSheet(new StringReader(content));
       }
-      // File Rocky chứa cả 2 tag "Rocky" và "Rocky UK" (2 location) → cùng 1 parser.
+        // File Rocky chứa cả 2 tag "Rocky" và "Rocky UK" (2 location) → cùng 1 parser.
       case "rocky", "rocky uk" -> {
         log.info("Import: tag '{}' → RockyPriceParser", tag);
         yield rockyParser.parseSheet(new StringReader(content));
@@ -84,7 +85,7 @@ public class PriceSheetParserRouter {
         log.info("Import: tag '{}' → EmoryPriceParser", tag);
         yield emoryParser.parseSheet(new StringReader(content));
       }
-      // File 2 khối tiền tệ GBP + USD → parser riêng, CHỈ lấy khối USD (giống Snowdon).
+        // File 2 khối tiền tệ GBP + USD → parser riêng, CHỈ lấy khối USD (giống Snowdon).
       case "moraine" -> {
         log.info("Import: tag '{}' → MoraineSubDimensionPriceParser", tag);
         yield moraineParser.parseSheet(new StringReader(content));

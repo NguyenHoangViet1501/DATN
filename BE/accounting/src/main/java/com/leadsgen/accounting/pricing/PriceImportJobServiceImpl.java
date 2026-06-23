@@ -84,7 +84,10 @@ public class PriceImportJobServiceImpl implements PriceImportJobService {
     List<PriceImportJobResponse> items =
         result.getContent().stream().map(PriceImportJobResponse::from).toList();
     return new PriceImportJobPageResponse(
-        items, result.getNumber(), result.getSize(), result.getTotalElements(),
+        items,
+        result.getNumber(),
+        result.getSize(),
+        result.getTotalElements(),
         result.getTotalPages());
   }
 

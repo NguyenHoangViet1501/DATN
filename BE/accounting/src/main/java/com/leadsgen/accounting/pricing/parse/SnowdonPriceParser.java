@@ -24,14 +24,15 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /**
- * Parser RIÊNG cho Snowdon (Beeful UK) — file 2 khối tiền tệ £→$. KHÔNG dùng chung với
- * {@code PriceSheetParser} (parser chuẩn 6 xưởng) để sửa Snowdon không ảnh hưởng nhánh chuẩn (và
- * ngược lại). Tự chứa toàn bộ helper.
+ * Parser RIÊNG cho Snowdon (Beeful UK) — file 2 khối tiền tệ £→$. KHÔNG dùng chung với {@code
+ * PriceSheetParser} (parser chuẩn 6 xưởng) để sửa Snowdon không ảnh hưởng nhánh chuẩn (và ngược
+ * lại). Tự chứa toàn bộ helper.
  *
  * <p>Khác parser chuẩn:
  *
  * <ul>
- *   <li>CHỈ lấy cột giá thuộc khối USD (group chứa "usd", vd "Production Service (USD)"); bỏ khối £.
+ *   <li>CHỈ lấy cột giá thuộc khối USD (group chứa "usd", vd "Production Service (USD)"); bỏ khối
+ *       £.
  *   <li>"Design fee"/"Design fee (USD)" → addon {@link AddonType#DESIGN_FEE} (1 giá trị).
  *   <li>parseDecimal bóc thêm £ € ¥ (ngoài $).
  *   <li>Nhận shipping qua group CHỨA "shipping" (để bắt "Shipping service (USD)").
@@ -170,7 +171,8 @@ public class SnowdonPriceParser {
     if (gl.startsWith("note")) {
       return ColumnDef.of(i, Kind.IGNORE);
     }
-    // CHỈ lấy cột giá khối USD; bỏ khối ngoại tệ (£). usdBlock=false (file không có "usd") → không lọc.
+    // CHỈ lấy cột giá khối USD; bỏ khối ngoại tệ (£). usdBlock=false (file không có "usd") → không
+    // lọc.
     if (usdBlock && !gl.contains("usd")) {
       return ColumnDef.of(i, Kind.IGNORE);
     }
@@ -291,8 +293,13 @@ public class SnowdonPriceParser {
     if (t.isEmpty() || t.equalsIgnoreCase(NA)) {
       return null;
     }
-    t = t.replace("$", "").replace("€", "").replace("£", "").replace("¥", "")
-        .replace(",", "").trim();
+    t =
+        t.replace("$", "")
+            .replace("€", "")
+            .replace("£", "")
+            .replace("¥", "")
+            .replace(",", "")
+            .trim();
     if (t.isEmpty()) {
       return null;
     }
@@ -374,7 +381,8 @@ public class SnowdonPriceParser {
         return new ZoneParse(ShippingZones.US, null);
       }
       if (tokens.stream().allMatch(t -> COUNTRY_CODE.matcher(t).matches())) {
-        List<String> members = tokens.stream().map(t -> t.toUpperCase(Locale.ROOT)).sorted().toList();
+        List<String> members =
+            tokens.stream().map(t -> t.toUpperCase(Locale.ROOT)).sorted().toList();
         String key = "C_" + String.join("_", members);
         return new ZoneParse(key, new ZoneDef(key, ZoneKind.COUNTRY, members));
       }

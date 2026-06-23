@@ -18,9 +18,9 @@ import lombok.Setter;
 import org.hibernate.annotations.CreationTimestamp;
 
 /**
- * Snapshot đối soát theo TỪNG DÒNG line-item của 1 job (child của job, giữ lịch sử từng lần import).
- * Hiển thị giống bảng tính kế toán: mỗi dòng có base/ship/scan/tổng tự tính riêng. Ship dòng theo
- * quy tắc per-line (1 dòng "first" của shipping group tính phí đầu, còn lại adding).
+ * Snapshot đối soát theo TỪNG DÒNG line-item của 1 job (child của job, giữ lịch sử từng lần
+ * import). Hiển thị giống bảng tính kế toán: mỗi dòng có base/ship/scan/tổng tự tính riêng. Ship
+ * dòng theo quy tắc per-line (1 dòng "first" của shipping group tính phí đầu, còn lại adding).
  */
 @Entity
 @Table(name = "order_reconciliation_line_results")
@@ -62,7 +62,9 @@ public class OrderReconciliationLineResult {
   @Column(name = "scan_self", precision = 12, scale = 2)
   private BigDecimal scanSelf;
 
-  /** Thuế tự tính dòng (EU/IOSS = rate × (base + ship) per-line). Đã gồm trong {@code lineTotal}. */
+  /**
+   * Thuế tự tính dòng (EU/IOSS = rate × (base + ship) per-line). Đã gồm trong {@code lineTotal}.
+   */
   @Column(name = "tax_self", precision = 12, scale = 2)
   private BigDecimal taxSelf;
 

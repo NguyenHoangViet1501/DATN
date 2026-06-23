@@ -22,7 +22,8 @@ import org.hibernate.annotations.UpdateTimestamp;
 /**
  * Thành viên zone ship theo TỪNG file giá (scope = tag, vd "Matterhorn"). Parse từ header lúc
  * import: mỗi mã (state/country) → zone_key. 1 tag dùng chung cho mọi location cùng tag (không nhân
- * bản). US (đất liền) và WW (catch-all) KHÔNG lưu — resolver fallback. Loose coupling: tag không FK.
+ * bản). US (đất liền) và WW (catch-all) KHÔNG lưu — resolver fallback. Loose coupling: tag không
+ * FK.
  */
 @Entity
 @Table(name = "shipping_zone_members")

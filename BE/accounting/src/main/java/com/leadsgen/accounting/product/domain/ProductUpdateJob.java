@@ -20,7 +20,10 @@ import lombok.Setter;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
-/** Job "Update sản phẩm" async — lưu trạng thái + kết quả để client poll (mirror SaleReportImportJob). */
+/**
+ * Job "Update sản phẩm" async — lưu trạng thái + kết quả để client poll (mirror
+ * SaleReportImportJob).
+ */
 @Entity
 @Table(name = "product_update_jobs")
 @Getter

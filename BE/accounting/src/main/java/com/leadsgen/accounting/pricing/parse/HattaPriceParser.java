@@ -27,11 +27,13 @@ import org.springframework.stereotype.Component;
  * Parser RIÊNG cho Hatta (Textildruck EU) — file 2 khối tiền tệ €→$. Khác Snowdon: khối USD KHÔNG
  * đánh dấu "usd" ở group (shipping USD đổi group thành "Shipping fee"; Second side USD không có dấu
  * hiệu). USD chỉ đánh dấu ở SUB của tier ("Standard Price (USD rate 1.2)"). Vì vậy dùng CẮT THEO VỊ
- * TRÍ: tìm cột đầu tiên có "usd" (group hoặc sub) → chỉ giữ cột giá TỪ ĐÓ trở đi, bỏ khối € bên trái.
+ * TRÍ: tìm cột đầu tiên có "usd" (group hoặc sub) → chỉ giữ cột giá TỪ ĐÓ trở đi, bỏ khối € bên
+ * trái.
  *
  * <p>Hệ quả: chỉ lưu phần có trong khối USD (tier USD, Front/Back USD, Standard shipping EU USD).
- * Các mục chỉ có ở khối € (Priority/Order with Label/Sleeve/Neck/Design fee, US/WW & Economy/Express)
- * KHÔNG được lưu — đúng yêu cầu "chỉ lấy giá USD". KHÔNG dùng chung {@code PriceSheetParser}.
+ * Các mục chỉ có ở khối € (Priority/Order with Label/Sleeve/Neck/Design fee, US/WW &
+ * Economy/Express) KHÔNG được lưu — đúng yêu cầu "chỉ lấy giá USD". KHÔNG dùng chung {@code
+ * PriceSheetParser}.
  */
 @Component
 public class HattaPriceParser {
@@ -52,7 +54,8 @@ public class HattaPriceParser {
     String[] sub2 = rows.get(3);
     int width = maxWidth(group, sub, colName, colFill, sub2);
     Map<String, ZoneDef> zoneDefs = new LinkedHashMap<>();
-    // Cột bắt đầu khối USD = cột đầu tiên có "usd" ở group/sub (vd sub "Standard Price (USD rate 1.2)").
+    // Cột bắt đầu khối USD = cột đầu tiên có "usd" ở group/sub (vd sub "Standard Price (USD rate
+    // 1.2)").
     // -1 = không có khối USD → không cắt (giữ nguyên). Cột giá TRƯỚC mốc này (khối €) sẽ bị bỏ.
     int usdStart = usdBlockStart(group, sub, width);
     List<ColumnDef> columns =
@@ -288,8 +291,13 @@ public class HattaPriceParser {
     if (t.isEmpty() || t.equalsIgnoreCase(NA)) {
       return null;
     }
-    t = t.replace("$", "").replace("€", "").replace("£", "").replace("¥", "")
-        .replace(",", "").trim();
+    t =
+        t.replace("$", "")
+            .replace("€", "")
+            .replace("£", "")
+            .replace("¥", "")
+            .replace(",", "")
+            .trim();
     if (t.isEmpty()) {
       return null;
     }
@@ -371,7 +379,8 @@ public class HattaPriceParser {
         return new ZoneParse(ShippingZones.US, null);
       }
       if (tokens.stream().allMatch(t -> COUNTRY_CODE.matcher(t).matches())) {
-        List<String> members = tokens.stream().map(t -> t.toUpperCase(Locale.ROOT)).sorted().toList();
+        List<String> members =
+            tokens.stream().map(t -> t.toUpperCase(Locale.ROOT)).sorted().toList();
         String key = "C_" + String.join("_", members);
         return new ZoneParse(key, new ZoneDef(key, ZoneKind.COUNTRY, members));
       }

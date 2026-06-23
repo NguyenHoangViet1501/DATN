@@ -75,11 +75,12 @@ public class PriceImportController {
 
   /**
    * POST /api/v1/price-imports/tier6 — nạp giá tier 6 (file cột S_SKU + TIER_6_PRICE). ĐỒNG BỘ: chỉ
-   * upsert bậc TIER_6 (nguồn FACTORY) theo SKU, trả thống kê ngay. Không động tới giá các tier khác.
+   * upsert bậc TIER_6 (nguồn FACTORY) theo SKU, trả thống kê ngay. Không động tới giá các tier
+   * khác.
    */
   @PostMapping(value = "/tier6", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-  public ApiResponse<Tier6ImportResultResponse> importTier6(@RequestParam("file") MultipartFile file)
-      throws IOException {
+  public ApiResponse<Tier6ImportResultResponse> importTier6(
+      @RequestParam("file") MultipartFile file) throws IOException {
     return ApiResponse.ok(tier6ImportService.importTier6(file.getBytes()));
   }
 }

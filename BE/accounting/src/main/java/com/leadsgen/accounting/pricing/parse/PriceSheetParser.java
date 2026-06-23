@@ -96,13 +96,7 @@ public class PriceSheetParser {
     for (int i = 0; i < width; i++) {
       defs.add(
           classify(
-              i,
-              at(group, i),
-              at(sub, i),
-              at(colName, i),
-              at(colFill, i),
-              at(sub2, i),
-              zoneDefs));
+              i, at(group, i), at(sub, i), at(colName, i), at(colFill, i), at(sub2, i), zoneDefs));
     }
     return defs;
   }
@@ -113,8 +107,32 @@ public class PriceSheetParser {
    */
   private ColumnDef classify(
       int i, String g, String s, String c, String cFill, String s2, Map<String, ZoneDef> zoneDefs) {
+    // Cột Note có thể nằm ở BẤT KỲ tầng header nào: group (vd Vini "Note 17.10.25"), sub (file CTKM
+    // "Note 3.6.26" ở hàng 2), hay colName. Dò cả 3 + lấy nhãn CÓ NĂM để suy năm cho "Apply from".
+    String noteLabel = noteLabelOf(g, s, c);
+    if (noteLabel != null) {
+      return ColumnDef.note(i, yearOf(noteLabel));
+    }
     ColumnDef meta = classifyMeta(i, s, c);
     return meta != null ? meta : classifyPricing(i, g, s, c, cFill, s2, zoneDefs);
+  }
+
+  /**
+   * Nhãn note (group/sub/colName) bắt đầu bằng "note"; ưu tiên nhãn CÓ năm để suy năm cho apply.
+   */
+  private static String noteLabelOf(String g, String s, String c) {
+    String withYear = null;
+    String any = null;
+    for (String label : new String[] {c, s, g}) {
+      String cl = clean(label);
+      if (cl.toLowerCase(Locale.ROOT).startsWith("note")) {
+        any = any == null ? cl : any;
+        if (LABEL_YEAR.matcher(cl).find()) {
+          withYear = cl;
+        }
+      }
+    }
+    return withYear != null ? withYear : any;
   }
 
   private ColumnDef classifyMeta(int i, String s, String c) {
@@ -134,7 +152,8 @@ public class PriceSheetParser {
     if (k != null) {
       return ColumnDef.of(i, k);
     }
-    // Cột Note → đọc để bóc cửa sổ "Apply from" (KM); năm suy từ nhãn cột (vd "Note 3.6.26" → 2026).
+    // Cột Note → đọc để bóc cửa sổ "Apply from" (KM); năm suy từ nhãn cột (vd "Note 3.6.26" →
+    // 2026).
     if (cl.startsWith("note")) {
       return ColumnDef.note(i, yearOf(c));
     }
@@ -150,7 +169,8 @@ public class PriceSheetParser {
     // Cột chú thích cuối bảng có group "Note …" (vd Vini "Note 17.10.25"). Sub của chúng bị
     // forward-fill thành method cũ ("Priority Express") nên nếu không chặn theo group sẽ bị nhận
     // nhầm thành addon PRIORITY → parseDecimal trên text ghi chú → WARN rác. Không cột giá nào
-    // có group "Note" → chặn an toàn (Grand vốn IGNORE qua sub="Shipping Group", kết quả không đổi).
+    // có group "Note" → chặn an toàn (Grand vốn IGNORE qua sub="Shipping Group", kết quả không
+    // đổi).
     if (clean(g).toLowerCase(Locale.ROOT).startsWith("note")) {
       return ColumnDef.note(i, yearOf(g));
     }
@@ -307,8 +327,14 @@ public class PriceSheetParser {
 
   // ----- Note "Apply from" → cửa sổ hiệu lực KM -----
 
-  private static final Pattern APPLY_FROM = Pattern.compile("(?i)apply\\s*from");
-  private static final Pattern DATE_TOKEN = Pattern.compile("(\\d{1,2})\\.(\\d{1,2})(?:\\.(\\d{2,4}))?");
+  private static final String DATE = "\\d{1,2}\\.\\d{1,2}(?:\\.\\d{2,4})?";
+  // CHỈ bắt ngày trong đúng mệnh đề "Apply from <từ> [to|-] <đến>". Hạn cuối chỉ nhận khi nối bởi
+  // "to"/"-" NGAY SAU ngày bắt đầu → văn bản rác phía sau (vd ". Update product cost ... 8.10.25")
+  // KHÔNG bị nhầm thành hạn cuối.
+  private static final Pattern APPLY_WINDOW =
+      Pattern.compile("(?i)apply\\s*from\\s*(" + DATE + ")(?:\\s*(?:to|-)\\s*(" + DATE + "))?");
+  private static final Pattern DATE_PARTS =
+      Pattern.compile("(\\d{1,2})\\.(\\d{1,2})(?:\\.(\\d{2,4}))?");
   private static final Pattern LABEL_YEAR = Pattern.compile("\\d{1,2}\\.\\d{1,2}\\.(\\d{2,4})");
 
   /** Năm suy từ nhãn cột note (vd "Note 3.6.26" → 2026; "Note" trần → null). */
@@ -322,40 +348,35 @@ public class PriceSheetParser {
   }
 
   /**
-   * Bóc cửa sổ "Apply from &lt;từ&gt; [to|-] &lt;đến&gt;" từ 1 note. Token ngày đầu = từ, token cuối =
-   * đến (chỉ 1 token → from, to=null). Năm thiếu (vd "11.6 to 9.7") → dùng {@code fallbackYear} (năm
-   * nhãn cột). Note không có "apply from" hoặc không có ngày ("Apply from to") → null.
+   * Bóc cửa sổ "Apply from &lt;từ&gt; [to|-] &lt;đến&gt;" từ 1 note. Token ngày đầu = từ, token
+   * cuối = đến (chỉ 1 token → from, to=null). Năm thiếu (vd "11.6 to 9.7") → dùng {@code
+   * fallbackYear} (năm nhãn cột). Note không có "apply from" hoặc không có ngày ("Apply from to") →
+   * null.
    */
   static LocalDate[] parseApplyWindow(String text, Integer fallbackYear) {
     if (text == null) {
       return null;
     }
-    Matcher am = APPLY_FROM.matcher(text);
-    if (!am.find()) {
+    Matcher m = APPLY_WINDOW.matcher(text);
+    if (!m.find()) {
       return null;
     }
-    Matcher dm = DATE_TOKEN.matcher(text.substring(am.end()));
-    LocalDate first = null;
-    LocalDate last = null;
-    int count = 0;
-    while (dm.find()) {
-      LocalDate d = toDate(dm, fallbackYear);
-      if (d != null) {
-        if (first == null) {
-          first = d;
-        }
-        last = d;
-        count++;
-      }
-    }
-    if (first == null) {
+    LocalDate from = toDate(m.group(1), fallbackYear);
+    if (from == null) {
       return null;
     }
-    return new LocalDate[] {first, count >= 2 ? last : null};
+    // group(2) chỉ có khi có "to"/"-" + ngày NGAY SAU ngày bắt đầu (mệnh đề thật) → mới là hạn
+    // cuối.
+    LocalDate to = m.group(2) != null ? toDate(m.group(2), fallbackYear) : null;
+    return new LocalDate[] {from, to};
   }
 
   /** 1 token ngày d.m[.yy] → LocalDate (d trước, m sau — định dạng VN). Năm thiếu dùng fallback. */
-  private static LocalDate toDate(Matcher m, Integer fallbackYear) {
+  private static LocalDate toDate(String token, Integer fallbackYear) {
+    Matcher m = DATE_PARTS.matcher(token);
+    if (!m.matches()) {
+      return null;
+    }
     Integer yy = m.group(3) != null ? Integer.valueOf(m.group(3)) : fallbackYear;
     if (yy == null) {
       return null;
@@ -368,7 +389,9 @@ public class PriceSheetParser {
     }
   }
 
-  /** Cửa sổ apply hiệu lực = note "Apply from" ở cột PHẢI NHẤT (mới nhất) bóc được; null = không có. */
+  /**
+   * Cửa sổ apply hiệu lực = note "Apply from" ở cột PHẢI NHẤT (mới nhất) bóc được; null = không có.
+   */
   private static LocalDate[] resolveApplyWindow(List<NoteCell> notes) {
     LocalDate[] win = null;
     for (NoteCell n : notes) {
@@ -397,8 +420,8 @@ public class PriceSheetParser {
 
   /**
    * Map tên sub → ShippingMethod. Bỏ hậu tố " Update" (vd "Standard Update") để khối giá ship mới
-   * gộp chung method với khối gốc; vì khối Update nằm bên phải, setPair giữ giá trị phải-nhất →
-   * giá ship mới nhất override giá cũ (tương tự cách Matterhorn để version trong tên cột zone).
+   * gộp chung method với khối gốc; vì khối Update nằm bên phải, setPair giữ giá trị phải-nhất → giá
+   * ship mới nhất override giá cũ (tương tự cách Matterhorn để version trong tên cột zone).
    */
   static ShippingMethod methodOf(String sub) {
     String s = clean(sub).toLowerCase(Locale.ROOT).replaceAll("\\s*update\\s*$", "").trim();
@@ -421,7 +444,10 @@ public class PriceSheetParser {
 
   private static final Pattern COUNTRY_CODE = Pattern.compile("[A-Za-z]{2}");
 
-  /** Header cột zone → key + (định nghĩa membership nếu là US_STATE/COUNTRY). null = không phải zone. */
+  /**
+   * Header cột zone → key + (định nghĩa membership nếu là US_STATE/COUNTRY). null = không phải
+   * zone.
+   */
   private static ZoneParse parseZone(String colName) {
     String txt = clean(colName);
     if (txt.isEmpty()) {
@@ -432,8 +458,7 @@ public class PriceSheetParser {
     if (low.startsWith("us state")) {
       List<String> members = extractParenCodes(base);
       return new ZoneParse(
-          ShippingZones.US_STATE,
-          new ZoneDef(ShippingZones.US_STATE, ZoneKind.US_STATE, members));
+          ShippingZones.US_STATE, new ZoneDef(ShippingZones.US_STATE, ZoneKind.US_STATE, members));
     }
     if (low.startsWith("ww")) {
       return new ZoneParse(ShippingZones.WW, null);
@@ -470,7 +495,9 @@ public class PriceSheetParser {
    */
   private static String stripVersion(String s) {
     String r = s;
-    r = r.replaceAll("(?i)\\s*-?\\s*\\(?\\s*update\\s*\\)?\\s*$", ""); // dấu gạch & ngoặc đều tùy chọn
+    r =
+        r.replaceAll(
+            "(?i)\\s*-?\\s*\\(?\\s*update\\s*\\)?\\s*$", ""); // dấu gạch & ngoặc đều tùy chọn
     r = r.replaceAll("\\s*\\([\\d.\\s]+\\)\\s*$", "");
     r = r.replaceAll("\\s*-\\s*[\\d.]+\\s*$", "");
     return r.trim();

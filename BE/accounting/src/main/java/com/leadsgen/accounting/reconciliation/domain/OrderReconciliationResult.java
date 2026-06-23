@@ -20,8 +20,8 @@ import org.hibernate.annotations.CreationTimestamp;
 
 /**
  * Snapshot kết quả đối soát doanh thu 1 order trong 1 lần import (job). Tính & ghi ngay sau khi
- * import → đóng băng kết quả (đổi giá sau này không ảnh hưởng). 1 dòng = 1 order. KHÔNG lưu chi tiết
- * line (xem live qua endpoint reconcile khi cần).
+ * import → đóng băng kết quả (đổi giá sau này không ảnh hưởng). 1 dòng = 1 order. KHÔNG lưu chi
+ * tiết line (xem live qua endpoint reconcile khi cần).
  */
 @Entity
 @Table(name = "order_reconciliation_results")
@@ -70,7 +70,10 @@ public class OrderReconciliationResult {
   @Column(name = "scan_self", precision = 12, scale = 2)
   private BigDecimal scanSelf;
 
-  /** Thuế tự tính (EU/IOSS = rate × (base + ship)); đã cộng vào {@code selfTotal}. NULL khi MISSING_PRICE. */
+  /**
+   * Thuế tự tính (EU/IOSS = rate × (base + ship)); đã cộng vào {@code selfTotal}. NULL khi
+   * MISSING_PRICE.
+   */
   @Column(name = "tax_self", precision = 12, scale = 2)
   private BigDecimal taxSelf;
 
@@ -86,7 +89,10 @@ public class OrderReconciliationResult {
   @Column(nullable = false, length = 16)
   private String status;
 
-  /** Ghi chú đối soát (mặc định "state: not processed" cho đơn seller-paid-only; sửa tay được — KHÔNG dùng làm cờ logic). */
+  /**
+   * Ghi chú đối soát (mặc định "state: not processed" cho đơn seller-paid-only; sửa tay được —
+   * KHÔNG dùng làm cờ logic).
+   */
   @Column(length = 255)
   private String note;
 

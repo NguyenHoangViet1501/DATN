@@ -33,9 +33,9 @@ import org.springframework.stereotype.Component;
  * PriceSheetParser}. Tự chứa mọi helper.
  *
  * <p>Quy tắc chọn (giống Rocky): cùng 1 key (tier-code / fee-type / method|zone) có nhiều bản → lấy
- * bản "mới nhất áp dụng tới hôm nay": baseline &lt; có-ngày(≤ hôm nay, ngày lớn thắng) &lt; "update";
- * ngày tương lai → bỏ. Khác Rocky: Nevis rank cả SIDE-FEE theo ngày (Front/Back baseline vs dated).
- * "Hôm nay" từ {@link Clock} (tiêm để test).
+ * bản "mới nhất áp dụng tới hôm nay": baseline &lt; có-ngày(≤ hôm nay, ngày lớn thắng) &lt;
+ * "update"; ngày tương lai → bỏ. Khác Rocky: Nevis rank cả SIDE-FEE theo ngày (Front/Back baseline
+ * vs dated). "Hôm nay" từ {@link Clock} (tiêm để test).
  */
 @Component
 public class NevisPriceParser {
@@ -69,7 +69,8 @@ public class NevisPriceParser {
     String[] sub2 = rows.get(3);
     int width = maxWidth(group, sub, colName, colFill, sub2);
     Map<String, ZoneDef> zoneDefs = new LinkedHashMap<>();
-    List<ColumnDef> columns = buildColumns(group, sub, colName, colFill, sub2, width, today, zoneDefs);
+    List<ColumnDef> columns =
+        buildColumns(group, sub, colName, colFill, sub2, width, today, zoneDefs);
 
     List<ParsedPriceRow> result = new ArrayList<>();
     for (int i = HEADER_ROWS; i < rows.size(); i++) {
@@ -191,7 +192,9 @@ public class NevisPriceParser {
       if ("Second side price".equalsIgnoreCase(sc)) {
         // Side-fee theo ngày: "Front/Back" + "Front/Back 27.2.26" → cùng FRONT_BACK, chọn bản mới.
         Long rank = versionRank(c, today); // ngày ở COL-NAME "Front/Back 27.2.26"
-        return rank == null ? ColumnDef.of(i, Kind.IGNORE) : ColumnDef.sideFee(i, normalizeFeeType(c), rank);
+        return rank == null
+            ? ColumnDef.of(i, Kind.IGNORE)
+            : ColumnDef.sideFee(i, normalizeFeeType(c), rank);
       }
       if (sc.toLowerCase(Locale.ROOT).startsWith("proactive tracking")) {
         return ColumnDef.addon(i, AddonType.PROACTIVE_TRACKING, isAdding(c));
@@ -271,7 +274,8 @@ public class NevisPriceParser {
       case TIER -> acc.putTier(def.tier(), parseDecimal(raw), def.rank());
       case SIDE_FEE -> acc.putSideFee(def.sideFeeType(), parseDecimal(raw), def.rank());
       case ADDON -> acc.putAddon(def.addon(), def.adding(), parseDecimal(raw));
-      case SHIPPING -> acc.putShipping(def.method(), def.zone(), def.adding(), parseDecimal(raw), def.rank());
+      case SHIPPING ->
+          acc.putShipping(def.method(), def.zone(), def.adding(), parseDecimal(raw), def.rank());
       case IGNORE -> {
         /* bỏ qua */
       }
@@ -322,8 +326,13 @@ public class NevisPriceParser {
     if (t.isEmpty() || t.equalsIgnoreCase(NA)) {
       return null;
     }
-    t = t.replace("$", "").replace("€", "").replace("£", "").replace("¥", "")
-        .replace(",", "").trim();
+    t =
+        t.replace("$", "")
+            .replace("€", "")
+            .replace("£", "")
+            .replace("¥", "")
+            .replace(",", "")
+            .trim();
     if (t.isEmpty()) {
       return null;
     }
@@ -340,7 +349,9 @@ public class NevisPriceParser {
     }
   }
 
-  /** Bóc hậu tố ngày ("Front/Back 27.2.26" / "(27.2.26)") và "Update" TRƯỚC khi chuẩn hoá fee-type. */
+  /**
+   * Bóc hậu tố ngày ("Front/Back 27.2.26" / "(27.2.26)") và "Update" TRƯỚC khi chuẩn hoá fee-type.
+   */
   static String normalizeFeeType(String colName) {
     String s = clean(colName);
     s = s.replaceAll("\\s*\\(?\\s*\\d{1,2}\\.\\d{1,2}\\.\\d{2}\\s*\\)?\\s*$", ""); // ngày đuôi
@@ -409,7 +420,8 @@ public class NevisPriceParser {
         return new ZoneParse(ShippingZones.US, null);
       }
       if (tokens.stream().allMatch(t -> COUNTRY_CODE.matcher(t).matches())) {
-        List<String> members = tokens.stream().map(t -> t.toUpperCase(Locale.ROOT)).sorted().toList();
+        List<String> members =
+            tokens.stream().map(t -> t.toUpperCase(Locale.ROOT)).sorted().toList();
         String key = "C_" + String.join("_", members);
         return new ZoneParse(key, new ZoneDef(key, ZoneKind.COUNTRY, members));
       }
@@ -563,7 +575,8 @@ public class NevisPriceParser {
       }
     }
 
-    void putShipping(ShippingMethod m, String zoneKey, boolean adding, BigDecimal value, long rank) {
+    void putShipping(
+        ShippingMethod m, String zoneKey, boolean adding, BigDecimal value, long rank) {
       String key = m + "|" + zoneKey;
       int idx = adding ? 1 : 0;
       Long best = shipRank.get(key);
