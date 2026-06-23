@@ -76,13 +76,12 @@ public interface OrderReconciliationResultRepository
 
   @Query(
       "select r.sellerId as sellerId, "
-          + " coalesce(max(rec.sellerEmail), '') as sellerEmail, "
-          + " sum(case when r.buyerPaidActual is not null then r.buyerPaidSelf else 0 end) as buyerPaidSelf, "
-          + " sum(case when r.buyerPaidActual is not null then r.sellerPaidSystem else 0 end) as sellerPaidSystem, "
+          + " (select coalesce(max(rec.sellerEmail), '') from SaleReportRecord rec where rec.importJobId = r.jobId and rec.sellerId = r.sellerId) as sellerEmail, "
+          + " sum(r.buyerPaidSelf) as buyerPaidSelf, "
+          + " sum(coalesce(r.sellerPaidSystem, 0) + coalesce(r.scanSelf, 0)) as sellerPaidSystem, "
           + " sum(r.buyerPaidActual) as buyerPaidActual "
           + " from OrderReconciliationResult r "
-          + " left join SaleReportRecord rec on r.jobId = rec.importJobId and r.orderId = rec.orderId "
-          + " where r.jobId = :jobId "
+          + " where r.jobId = :jobId and r.buyerPaidActual is not null "
           + " group by r.sellerId "
           + " order by r.sellerId asc")
   List<SellerSummaryProjection> findSellerSummaries(@Param("jobId") UUID jobId);
