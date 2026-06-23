@@ -220,6 +220,77 @@ class RevenueReconciliationServiceImplTest {
     assertThat(o.diff()).isEqualByComparingTo("0.00");
   }
 
+  /** Stub variant US STARTER: base + ship (first/adding) cho các test đối soát component-wise. */
+  private void stubStarterUsVariant(String base, String shipFirst, String shipAdding) {
+    ProductVariant v = ProductVariant.builder().id("v1").sku("S1").productShortcode("X").build();
+    when(variantRepository.findBySkuIn(any())).thenReturn(List.of(v));
+    when(tierRepository.findByVariantIdIn(any())).thenReturn(List.of(starter("v1", base)));
+    when(shippingRepository.findByVariantIdIn(any()))
+        .thenReturn(
+            List.of(
+                VariantShippingPrice.builder()
+                    .variantId("v1")
+                    .method(ShippingMethod.STANDARD)
+                    .zone("US")
+                    .firstAmount(new BigDecimal(shipFirst))
+                    .addingAmount(new BigDecimal(shipAdding))
+                    .build()));
+    when(zoneResolver.resolve(any(), anyString(), any(), any())).thenReturn("US");
+  }
+
+  @Test
+  void componentsMatch_totalOffByOneCent_mismatch() {
+    // base 5.00 + ship 4.99 khớp report (base_diff=ship_diff=0); SELLER_PAID nguồn = 10.00 lệch 0.01
+    // do nguồn CẮT CỤT tổng (vd thực tế A42677/A5237: tax round nửa-lên còn SELLER_PAID truncate).
+    // Dung sai = 0 → report lệch 1 cent với số mình tính vẫn là LỆCH.
+    SaleReportRecord r = line("O1", "S1", "10.00");
+    r.setSystemBaseCost(new BigDecimal("5.00"));
+    r.setSystemShippingFee(new BigDecimal("4.99"));
+    stubPage(List.of("O1"), List.of(r));
+    stubStarterUsVariant("5.00", "4.99", "1.50");
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.baseSystem()).isEqualByComparingTo("5.00");
+    assertThat(o.shipSystem()).isEqualByComparingTo("4.99");
+    assertThat(o.diff()).isEqualByComparingTo("-0.01");
+    assertThat(o.status()).isEqualTo("MISMATCH");
+  }
+
+  @Test
+  void componentsOffsetButTotalMatches_mismatch() {
+    // base self 5.00 vs report 6.00 (−1.00) và ship self 4.99 vs report 3.99 (+1.00) triệt tiêu nhau
+    // ở tổng (diff=0) — TRƯỚC đây bị tính KHỚP. Nay so RIÊNG từng phần → MISMATCH.
+    SaleReportRecord r = line("O1", "S1", "9.99");
+    r.setSystemBaseCost(new BigDecimal("6.00"));
+    r.setSystemShippingFee(new BigDecimal("3.99"));
+    stubPage(List.of("O1"), List.of(r));
+    stubStarterUsVariant("5.00", "4.99", "1.50");
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.diff()).isEqualByComparingTo("0.00");
+    assertThat(o.status()).isEqualTo("MISMATCH");
+  }
+
+  @Test
+  void componentBase_qtyGreaterThanOne_systemBaseMultipliedByQty_matched() {
+    // qty=2: base_self = 5.00×2 = 10.00; report BUYER_COST = 5.00 (PER-UNIT) phải ×2 = 10.00 mới
+    // khớp. Nếu KHÔNG ×qty thì base_system=5.00 → lệch sai. ship 4.99 + 1.50×1 = 6.49; tổng 16.49.
+    SaleReportRecord r = line("O1", "S1", "16.49");
+    r.setQty(2);
+    r.setSystemBaseCost(new BigDecimal("5.00")); // per-unit
+    r.setSystemShippingFee(new BigDecimal("6.49"));
+    stubPage(List.of("O1"), List.of(r));
+    stubStarterUsVariant("5.00", "4.99", "1.50");
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.baseSelf()).isEqualByComparingTo("10.00");
+    assertThat(o.baseSystem()).isEqualByComparingTo("10.00"); // 5.00 × qty(2)
+    assertThat(o.status()).isEqualTo("MATCHED");
+  }
+
   private static EuTaxRate euRate(String code, String rate) {
     return EuTaxRate.builder().code(code).rate(new BigDecimal(rate)).build();
   }
@@ -1369,6 +1440,7 @@ class RevenueReconciliationServiceImplTest {
     assertThat(content)
         .contains(
             "Mã seller,Mail seller,Tự tính,CMS,Thực tế,CL Thực tế - Tự tính,CL Tự tính - CMS");
+    // CL có dấu (net): actual−self = 95−100 = −5.00; self−cms = 100−90 = 10.00.
     assertThat(content).contains("S1,seller1@test.com,100.00,90.00,95.00,-5.00,10.00");
   }
 

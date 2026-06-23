@@ -20,6 +20,10 @@ public record OrderReconResponse(
     BigDecimal shipSelf,
     BigDecimal scanSelf,
     BigDecimal taxSelf,
+    // Tổng report cấp order theo từng phần (để so RIÊNG base/ship/tax). diff = *Self − *System.
+    BigDecimal baseSystem,
+    BigDecimal shipSystem,
+    BigDecimal taxSystem,
     BigDecimal buyerPaidSelf,
     BigDecimal buyerPaidActual,
     BigDecimal diff,

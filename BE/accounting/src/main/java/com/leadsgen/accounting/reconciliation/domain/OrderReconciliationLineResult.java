@@ -79,6 +79,23 @@ public class OrderReconciliationLineResult {
   @Column(name = "manually_edited", nullable = false)
   private boolean manuallyEdited = false;
 
+  /** Từng field đã sửa tay (để FE hiện icon ✎ đúng cột base/ship/tax/scan đã sửa). */
+  @Builder.Default
+  @Column(name = "base_edited", nullable = false)
+  private boolean baseEdited = false;
+
+  @Builder.Default
+  @Column(name = "ship_edited", nullable = false)
+  private boolean shipEdited = false;
+
+  @Builder.Default
+  @Column(name = "tax_edited", nullable = false)
+  private boolean taxEdited = false;
+
+  @Builder.Default
+  @Column(name = "scan_edited", nullable = false)
+  private boolean scanEdited = false;
+
   /** batch_id giá XƯỞNG (price_import_jobs.id) đã dùng khi tính dòng — truy ngược phiên bản giá. */
   @Column(name = "factory_batch_id")
   private UUID factoryBatchId;

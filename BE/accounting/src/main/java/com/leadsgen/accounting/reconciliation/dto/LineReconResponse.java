@@ -39,4 +39,9 @@ public record LineReconResponse(
     Instant promotionBatchAt,
     /** Dòng đã được kế toán sửa tay (import file sửa đối soát). */
     boolean manuallyEdited,
-    BigDecimal tierDiffT6T0) {}
+    BigDecimal tierDiffT6T0,
+    /** Từng field đã sửa tay — để FE hiện icon ✎ đúng cột. */
+    boolean baseEdited,
+    boolean shipEdited,
+    boolean taxEdited,
+    boolean scanEdited) {}

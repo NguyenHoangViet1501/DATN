@@ -64,8 +64,16 @@ public class OrderReconciliationResult {
   @Column(name = "base_self", precision = 12, scale = 2)
   private BigDecimal baseSelf;
 
+  /** Base hệ thống (Σ system_base_cost của các dòng) — để so từng phần: base_diff = base_self − này. */
+  @Column(name = "base_system", precision = 12, scale = 2)
+  private BigDecimal baseSystem;
+
   @Column(name = "ship_self", precision = 12, scale = 2)
   private BigDecimal shipSelf;
+
+  /** Ship hệ thống (Σ system_shipping_fee) — để so từng phần: ship_diff = ship_self − này. */
+  @Column(name = "ship_system", precision = 12, scale = 2)
+  private BigDecimal shipSystem;
 
   @Column(name = "scan_self", precision = 12, scale = 2)
   private BigDecimal scanSelf;
@@ -76,6 +84,10 @@ public class OrderReconciliationResult {
    */
   @Column(name = "tax_self", precision = 12, scale = 2)
   private BigDecimal taxSelf;
+
+  /** Tax hệ thống (Σ system_tax) — để so từng phần: tax_diff = tax_self − này. */
+  @Column(name = "tax_system", precision = 12, scale = 2)
+  private BigDecimal taxSystem;
 
   @Column(name = "buyer_paid_self", precision = 12, scale = 2)
   private BigDecimal buyerPaidSelf;

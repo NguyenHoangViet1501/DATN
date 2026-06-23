@@ -28,6 +28,10 @@ export const lineReconSchema = z
     promotion_batch_at: z.string().nullish(),
     manually_edited: z.boolean().default(false),
     tier_diff_t6_t0: z.number().nullish(),
+    base_edited: z.boolean().default(false),
+    ship_edited: z.boolean().default(false),
+    tax_edited: z.boolean().default(false),
+    scan_edited: z.boolean().default(false),
   })
   .transform((l) => ({
     orderId: l.order_id ?? null,
@@ -54,6 +58,10 @@ export const lineReconSchema = z
     promotionBatchAt: l.promotion_batch_at ?? null,
     manuallyEdited: l.manually_edited,
     tierDiffT6T0: l.tier_diff_t6_t0 ?? null,
+    baseEdited: l.base_edited,
+    shipEdited: l.ship_edited,
+    taxEdited: l.tax_edited,
+    scanEdited: l.scan_edited,
   }));
 export type LineRecon = z.infer<typeof lineReconSchema>;
 
@@ -92,6 +100,10 @@ export const orderReconSchema = z
     base_self: z.number().nullish(),
     ship_self: z.number().nullish(),
     scan_self: z.number().nullish(),
+    tax_self: z.number().nullish(),
+    base_system: z.number().nullish(),
+    ship_system: z.number().nullish(),
+    tax_system: z.number().nullish(),
     buyer_paid_self: z.number().nullish(),
     buyer_paid_actual: z.number().nullish(),
     diff: z.number().nullish(),
@@ -111,6 +123,10 @@ export const orderReconSchema = z
     baseSelf: o.base_self ?? null,
     shipSelf: o.ship_self ?? null,
     scanSelf: o.scan_self ?? null,
+    taxSelf: o.tax_self ?? null,
+    baseSystem: o.base_system ?? null,
+    shipSystem: o.ship_system ?? null,
+    taxSystem: o.tax_system ?? null,
     buyerPaidSelf: o.buyer_paid_self ?? null,
     buyerPaidActual: o.buyer_paid_actual ?? null,
     diff: o.diff ?? null,

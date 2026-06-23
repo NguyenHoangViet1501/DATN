@@ -82,28 +82,25 @@ interface PairCol {
 }
 
 const PAIR_COLUMNS: PairCol[] = [
-  { key: "base_rp", label: "Base (report)", report: true, get: (l) => fmtNum(l.systemBaseCost) },
+  // Base report (BUYER_COST) là giá PER-UNIT → ×qty để so cùng cơ sở với "Base (tính)" (đã ×qty).
+  { key: "base_rp", label: "Base (report)", report: true, get: (l) => fmtNum(baseReport(l)) },
   {
     key: "base_sf",
     label: "Base (tính)",
     report: false,
-    get: (_l, r) =>
-      r?.manuallyEdited ? (
-        <span title="Đã sửa tay (import file sửa đối soát)" className="font-medium text-sky-700">
-          ✎ {fmtNum(r?.baseLine)}
-        </span>
-      ) : (
-        fmtNum(r?.baseLine)
-      ),
+    get: (_l, r) => editedCell(r?.baseLine, r?.baseEdited),
   },
+  { key: "base_diff", label: "Lệch base", report: false, get: (l, r) => diffCell(compDiff(r?.baseLine, baseReport(l))) },
   { key: "ship_rp", label: "Ship (report)", report: true, get: (l) => fmtNum(l.systemShippingFee) },
-  { key: "ship_sf", label: "Ship (tính)", report: false, get: (_l, r) => fmtNum(r?.shipSelf) },
+  { key: "ship_sf", label: "Ship (tính)", report: false, get: (_l, r) => editedCell(r?.shipSelf, r?.shipEdited) },
+  { key: "ship_diff", label: "Lệch ship", report: false, get: (l, r) => diffCell(compDiff(r?.shipSelf, l.systemShippingFee)) },
   { key: "tax_rp", label: "Tax (report)", report: true, get: (l) => fmtNum(l.systemTax) },
-  { key: "tax_sf", label: "Tax (tính)", report: false, get: (_l, r) => fmtNum(r?.taxSelf) },
+  { key: "tax_sf", label: "Tax (tính)", report: false, get: (_l, r) => editedCell(r?.taxSelf, r?.taxEdited) },
+  { key: "tax_diff", label: "Lệch tax", report: false, get: (l, r) => diffCell(compDiff(r?.taxSelf, l.systemTax)) },
   { key: "total_rp", label: "Tổng (report)", report: true, get: (l) => fmtNum(l.sellerPaid) },
   { key: "total_sf", label: "Tổng (tính)", report: false, get: (_l, r) => fmtNum(r?.lineTotal) },
   // ProActive (scan label) KHÔNG vào tổng đối soát (seller không bị thu) — hiển thị riêng để tham khảo.
-  { key: "scan_sf", label: "ProActive (tính)", report: false, get: (_l, r) => fmtNum(r?.scanFee) },
+  { key: "scan_sf", label: "ProActive (tính)", report: false, get: (_l, r) => editedCell(r?.scanFee, r?.scanEdited) },
   // Buyer paid (tính) = tổng tự tính + ProActive (giống cột BUYER_PAID của report).
   {
     key: "buyer_sf",
@@ -227,18 +224,21 @@ export function SaleReportRecordsTable({
     if (self === null) {
       let pageSelf = 0;
       let pageActual = 0;
+      let pageDiff = 0;
       if (orders && reconByOrder) {
         for (const order of orders) {
           const orderRecon = reconByOrder.get(order.orderId);
           if (orderRecon && orderRecon.buyerPaidActual !== null) {
             pageSelf += orderRecon.buyerPaidSelf ?? 0;
             pageActual += orderRecon.buyerPaidActual ?? 0;
+            // Tổng CÓ DẤU = Σ diff (= tổng tính − tổng payment); giữ dấu để bù trừ đúng.
+            pageDiff += orderRecon.diff ?? 0;
           }
         }
       }
       self = pageSelf;
       actual = pageActual;
-      diff = pageSelf - pageActual;
+      diff = pageDiff;
     }
 
     let t6t0Diff: number | null = null;
@@ -365,7 +365,7 @@ export function SaleReportRecordsTable({
                 style={{ position: "sticky", top: 36, zIndex: 20 }}
                 className={cellCls("bg-yellow-100 font-bold text-zinc-900")}
               >
-                {fmtNum(finalTotals.diffTotal)}
+                {diffCell(finalTotals.diffTotal)}
               </td>
               <td
                 style={{ position: "sticky", top: 36, zIndex: 20 }}
@@ -426,7 +426,7 @@ export function SaleReportRecordsTable({
                       {firstLine ? fmtNum(orderRecon?.buyerPaidActual) : ""}
                     </td>
                     <td className={cellCls(bg) + " bg-emerald-50/50"}>
-                      {firstLine ? fmtNum(buyerPaidDiff(orderRecon)) : ""}
+                      {firstLine ? diffCell(orderRecon?.diff ?? null) : ""}
                     </td>
                     <td className={cellCls(bg) + " bg-emerald-50/50"}>
                       {firstLine ? (
@@ -496,11 +496,47 @@ function fmtDateTime(s: string | null): string {
     .slice(0, 19);
 }
 
-function buyerPaidDiff(orderRecon: OrderRecon | undefined): number | null {
-  if (orderRecon?.buyerPaidSelf == null || orderRecon.buyerPaidActual == null) {
+/**
+ * Ô cột Lệch: hiển thị chênh lệch CÓ DẤU (+/− theo fmtNum) để biết lệch hướng nào; tô ĐỎ khi khác 0;
+ * 0.00 (|v|<0.005) hoặc null → bình thường ("—"). Giữ dấu để tổng = tổng tính − tổng payment.
+ */
+function diffCell(v: number | null): ReactNode {
+  if (v == null) {
+    return "—";
+  }
+  const s = fmtNum(v);
+  return Math.abs(v) < 0.005 ? s : <span className="font-medium text-red-600">{s}</span>;
+}
+
+/** Ô số tự tính: nếu field đã sửa tay (import file sửa đối soát) thì kèm icon ✎ + tô xanh. */
+function editedCell(value: number | null | undefined, edited: boolean | undefined): ReactNode {
+  if (!edited) {
+    return fmtNum(value);
+  }
+  return (
+    <span title="Đã sửa tay (import file sửa đối soát)" className="font-medium text-sky-700">
+      ✎ {fmtNum(value)}
+    </span>
+  );
+}
+
+/**
+ * Base report của 1 dòng = BUYER_COST (giá PER-UNIT) × qty → cùng cơ sở với "Base (tính)" (đã ×qty).
+ * Trả null khi report không có base (hiển thị "—").
+ */
+function baseReport(l: SaleReportLine): number | null {
+  return l.systemBaseCost == null ? null : l.systemBaseCost * (l.qty ?? 1);
+}
+
+/**
+ * Chênh lệch 1 component = self − system. Trả null khi thiếu self/system (report không cung cấp) →
+ * hiển thị "—", khớp với BE (component đó không bị đối soát chặt).
+ */
+function compDiff(self: number | null | undefined, system: number | null | undefined): number | null {
+  if (self == null || system == null) {
     return null;
   }
-  return orderRecon.buyerPaidSelf - orderRecon.buyerPaidActual;
+  return self - system;
 }
 
 function displayStatus(orderRecon: OrderRecon): ReconStatus {
@@ -515,6 +551,13 @@ function displayStatus(orderRecon: OrderRecon): ReconStatus {
   return orderRecon.buyerPaidActual == null ? "NO_PAYMENT" : orderRecon.status;
 }
 
+/**
+ * Định dạng số tiền 2 chữ số (handbook §1.8). KHÔNG dùng String(n): các diff tính ở FE
+ * (vd buyerPaidSelf - buyerPaidActual) sinh nhiễu float như -0.010000000000001563 → phải làm tròn
+ * hiển thị để khớp giá trị BE đã scale2.
+ */
 function fmtNum(n: number | null | undefined): string {
-  return n == null ? "—" : String(n);
+  return n == null
+    ? "—"
+    : n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }

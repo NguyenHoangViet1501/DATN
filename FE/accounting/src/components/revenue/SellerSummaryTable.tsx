@@ -20,13 +20,8 @@ export function SellerSummaryTable({ items }: { items: readonly SellerSummary[] 
       cms += item.sellerPaidSystem ?? 0;
       actual += item.buyerPaidActual ?? 0;
     }
-    return {
-      self,
-      cms,
-      actual,
-      clActualSelf: actual - self,
-      clSelfCms: self - cms,
-    };
+    // CL có dấu (net): tổng = tổng thực tế − tổng tính (đơn payment lớn/nhỏ hơn lúc tính bù trừ nhau).
+    return { self, cms, actual, clActualSelf: actual - self, clSelfCms: self - cms };
   }, [items]);
 
   const stickyHeadStyle = { position: "sticky", top: 0, zIndex: 30 } as const;
@@ -98,16 +93,17 @@ function fmtNum(n: number | null | undefined): string {
   return n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
+/** Hiển thị chênh lệch CÓ DẤU (+/−) để biết payment lớn hơn hay nhỏ hơn lúc tính; ~0 → "—". */
 function fmtDiff(n: number): string {
-  if (n === 0) return "—";
-  const s = n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  return n > 0 ? "+" + s : s;
+  if (Math.abs(n) < 0.005) return "—";
+  const s = Math.abs(n).toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  return n > 0 ? "+" + s : "-" + s;
 }
 
+/** ~0 → xám; có lệch (≠0) → đỏ (dung sai 0, đồng bộ tab chi tiết). */
 function diffCls(n: number): string {
-  if (n === 0) return "text-zinc-500";
-  // Sai lệch đáng kể (> 0.01) thì tô đậm đỏ/xanh lá
-  const abs = Math.abs(n);
-  if (abs <= 0.01) return "text-green-700 font-medium";
-  return "text-red-600 font-semibold";
+  return Math.abs(n) < 0.005 ? "text-zinc-500" : "text-red-600 font-semibold";
 }
