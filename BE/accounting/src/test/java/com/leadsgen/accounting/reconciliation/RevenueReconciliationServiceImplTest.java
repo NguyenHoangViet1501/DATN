@@ -1371,4 +1371,45 @@ class RevenueReconciliationServiceImplTest {
             "Mã seller,Mail seller,Tự tính,CMS,Thực tế,CL Thực tế - Tự tính,CL Tự tính - CMS");
     assertThat(content).contains("S1,seller1@test.com,100.00,90.00,95.00,-5.00,10.00");
   }
+
+  @Test
+  void reconcile_calculatesTierDiffT6T0_forTier6Seller() {
+    stubPage(List.of("O1"), List.of(line("O1", "S1", "8.00")));
+
+    when(tierHistoryRepository.findBySellerIdIn(any()))
+        .thenReturn(
+            List.of(
+                com.leadsgen.accounting.seller.domain.SellerTierHistory.builder()
+                    .sellerId("A1")
+                    .tier(6)
+                    .effectiveFrom(LocalDateTime.MIN)
+                    .effectiveTo(LocalDateTime.MAX)
+                    .build()));
+    ProductVariant v = ProductVariant.builder().id("v1").sku("S1").productShortcode("X").build();
+    when(variantRepository.findBySkuIn(any())).thenReturn(List.of(v));
+
+    when(tierRepository.findByVariantIdIn(any()))
+        .thenReturn(
+            List.of(
+                VariantTierPrice.builder()
+                    .variantId("v1")
+                    .tierCode(TierCode.TIER_6)
+                    .price(new BigDecimal("8.00"))
+                    .build(),
+                VariantTierPrice.builder()
+                    .variantId("v1")
+                    .tierCode(TierCode.STARTER)
+                    .price(new BigDecimal("10.00"))
+                    .build()));
+
+    when(zoneResolver.resolve(any(), anyString(), any(), any())).thenReturn("US");
+
+    ReconciliationResponse res = service.reconcile(JOB, 0, 20);
+
+    OrderReconResponse o = res.orders().items().get(0);
+    assertThat(o.status()).isEqualTo("MATCHED");
+    assertThat(o.baseSelf()).isEqualByComparingTo("8.00");
+    assertThat(o.lines().get(0).tierDiffT6T0()).isEqualByComparingTo("2.00");
+  }
 }
+

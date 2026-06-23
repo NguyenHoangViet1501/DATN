@@ -29,35 +29,38 @@ export function SellerSummaryTable({ items }: { items: readonly SellerSummary[] 
     };
   }, [items]);
 
+  const stickyHeadStyle = { position: "sticky", top: 0, zIndex: 30 } as const;
+  const stickyTotalStyle = { position: "sticky", top: 36, zIndex: 20 } as const;
+
   return (
     <div className="max-h-[70vh] overflow-auto rounded-md border border-zinc-200">
       <table className="w-full border-separate border-spacing-0 text-xs">
         <thead>
-          <tr>
-            <th className={HEADER_TH}>Mã seller</th>
-            <th className={HEADER_TH}>Mail seller</th>
-            <th className={HEADER_TH_CALC}>Tự tính</th>
-            <th className={HEADER_TH_REPORT}>CMS</th>
-            <th className={HEADER_TH_CALC}>Thực tế</th>
-            <th className={HEADER_TH_CALC}>CL Thực tế - Tự tính</th>
-            <th className={HEADER_TH_CALC}>CL Tự tính - CMS</th>
+          <tr style={{ height: 36 }}>
+            <th style={stickyHeadStyle} className={HEADER_TH}>Mã seller</th>
+            <th style={stickyHeadStyle} className={HEADER_TH}>Mail seller</th>
+            <th style={stickyHeadStyle} className={HEADER_TH_CALC}>Tự tính</th>
+            <th style={stickyHeadStyle} className={HEADER_TH_REPORT}>CMS</th>
+            <th style={stickyHeadStyle} className={HEADER_TH_CALC}>Thực tế</th>
+            <th style={stickyHeadStyle} className={HEADER_TH_CALC}>CL Thực tế - Tự tính</th>
+            <th style={stickyHeadStyle} className={HEADER_TH_CALC}>CL Tự tính - CMS</th>
           </tr>
-        </thead>
-        <tbody>
           {/* Dòng TỔNG CỘNG */}
           <tr className="bg-yellow-100 font-bold border-b border-zinc-300 text-zinc-900">
-            <td className={cellCls("bg-yellow-100 font-bold text-zinc-900")}>TỔNG CỘNG</td>
-            <td className={cellCls("bg-yellow-100 font-bold text-zinc-900")}>{""}</td>
-            <td className={cellCls("bg-yellow-100 font-bold text-zinc-900")}>{fmtNum(totals.self)}</td>
-            <td className={cellCls("bg-yellow-100 font-bold text-zinc-900")}>{fmtNum(totals.cms)}</td>
-            <td className={cellCls("bg-yellow-100 font-bold text-zinc-900")}>{fmtNum(totals.actual)}</td>
-            <td className={cellCls("bg-yellow-100 font-bold text-zinc-900 " + diffCls(totals.clActualSelf))}>
+            <td style={stickyTotalStyle} className={cellCls("bg-yellow-100 font-bold text-zinc-900")}>TỔNG CỘNG</td>
+            <td style={stickyTotalStyle} className={cellCls("bg-yellow-100 font-bold text-zinc-900")}>{""}</td>
+            <td style={stickyTotalStyle} className={cellCls("bg-yellow-100 font-bold text-zinc-900")}>{fmtNum(totals.self)}</td>
+            <td style={stickyTotalStyle} className={cellCls("bg-yellow-100 font-bold text-zinc-900")}>{fmtNum(totals.cms)}</td>
+            <td style={stickyTotalStyle} className={cellCls("bg-yellow-100 font-bold text-zinc-900")}>{fmtNum(totals.actual)}</td>
+            <td style={stickyTotalStyle} className={cellCls("bg-yellow-100 font-bold text-zinc-900 " + diffCls(totals.clActualSelf))}>
               {fmtDiff(totals.clActualSelf)}
             </td>
-            <td className={cellCls("bg-yellow-100 font-bold text-zinc-900 " + diffCls(totals.clSelfCms))}>
+            <td style={stickyTotalStyle} className={cellCls("bg-yellow-100 font-bold text-zinc-900 " + diffCls(totals.clSelfCms))}>
               {fmtDiff(totals.clSelfCms)}
             </td>
           </tr>
+        </thead>
+        <tbody>
 
           {/* Dữ liệu từng Seller */}
           {items.map((s, idx) => {

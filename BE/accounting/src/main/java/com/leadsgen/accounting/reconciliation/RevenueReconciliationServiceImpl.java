@@ -431,6 +431,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         .factoryBatchId(l.factoryBatchId())
         .promotionBatchId(l.promotionBatchId())
         .note(l.note())
+        .tierDiffT6T0(l.tierDiffT6T0())
         .build();
   }
 
@@ -462,7 +463,8 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         fj == null ? null : fj.getCreatedAt(),
         pj == null ? null : pj.getSourceFile(),
         pj == null ? null : pj.getCreatedAt(),
-        e.isManuallyEdited());
+        e.isManuallyEdited(),
+        scale2(e.getTierDiffT6T0()));
   }
 
   @Override
@@ -904,7 +906,14 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     // nên cộng vào SHIP (xem reconcileOrder), không vào base → khớp đúng từng thành phần với
     // report.
     BigDecimal baseLine = tierPrice.add(printFee).multiply(BigDecimal.valueOf(qty)).add(priority);
-    return new LineCalc(true, tierPrice, printFee, priority, scan, baseLine, null);
+    BigDecimal tierDiffT6T0 = null;
+    if (tierCode == TierCode.TIER_6) {
+      BigDecimal starterPrice = ctx.tierPrice(variant.getId(), TierCode.STARTER, accepted);
+      if (starterPrice != null) {
+        tierDiffT6T0 = starterPrice.subtract(tierPrice).multiply(BigDecimal.valueOf(qty));
+      }
+    }
+    return new LineCalc(true, tierPrice, printFee, priority, scan, baseLine, tierDiffT6T0, null);
   }
 
   /** addon = first + adding*(qty-1) (ProActive: adding null → 0). */
@@ -1656,10 +1665,11 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       BigDecimal priorityFee,
       BigDecimal scanFee,
       BigDecimal baseLine,
+      BigDecimal tierDiffT6T0,
       String note) {
 
     static LineCalc missing(String note) {
-      return new LineCalc(false, null, null, null, null, null, note);
+      return new LineCalc(false, null, null, null, null, null, null, note);
     }
 
     LineReconResponse toResponse(
@@ -1698,7 +1708,8 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
           null,
           null,
           null,
-          false);
+          false,
+          scale2(tierDiffT6T0));
     }
   }
 

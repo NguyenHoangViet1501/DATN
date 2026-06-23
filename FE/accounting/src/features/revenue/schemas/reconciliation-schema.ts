@@ -27,6 +27,7 @@ export const lineReconSchema = z
     promotion_batch_file: z.string().nullish(),
     promotion_batch_at: z.string().nullish(),
     manually_edited: z.boolean().default(false),
+    tier_diff_t6_t0: z.number().nullish(),
   })
   .transform((l) => ({
     orderId: l.order_id ?? null,
@@ -52,6 +53,7 @@ export const lineReconSchema = z
     promotionBatchFile: l.promotion_batch_file ?? null,
     promotionBatchAt: l.promotion_batch_at ?? null,
     manuallyEdited: l.manually_edited,
+    tierDiffT6T0: l.tier_diff_t6_t0 ?? null,
   }));
 export type LineRecon = z.infer<typeof lineReconSchema>;
 

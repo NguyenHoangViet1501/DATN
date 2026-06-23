@@ -90,6 +90,9 @@ public class OrderReconciliationLineResult {
   @Column(length = 255)
   private String note;
 
+  @Column(name = "tier_diff_t6_t0", precision = 12, scale = 2)
+  private BigDecimal tierDiffT6T0;
+
   @CreationTimestamp
   @Column(updatable = false)
   private Instant createdAt;

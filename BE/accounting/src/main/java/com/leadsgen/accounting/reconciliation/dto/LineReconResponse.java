@@ -38,4 +38,5 @@ public record LineReconResponse(
     /** Thời điểm import của batch KM. */
     Instant promotionBatchAt,
     /** Dòng đã được kế toán sửa tay (import file sửa đối soát). */
-    boolean manuallyEdited) {}
+    boolean manuallyEdited,
+    BigDecimal tierDiffT6T0) {}

@@ -111,6 +111,13 @@ const PAIR_COLUMNS: PairCol[] = [
     report: false,
     get: (_l, r) => (r ? fmtNum((r.lineTotal ?? 0) + (r.scanFee ?? 0)) : "—"),
   },
+  // Chênh lệch giữa giá Tier 6 và giá Tier 0 (Starter)
+  {
+    key: "t6_t0_diff",
+    label: "Lệch T6 - T0",
+    report: false,
+    get: (_l, r) => (r?.tierDiffT6T0 != null ? fmtNum(r.tierDiffT6T0) : "—"),
+  },
   // Phiên bản giá đã dùng khi tính dòng — file + ngày import (hover xem đầy đủ). Để sau nhìn lại
   // biết "đối soát này tính bằng giá của file/lần import nào".
   { key: "price_ver", label: "Phiên bản giá", report: false, get: (_l, r) => priceVersion(r) },
@@ -213,26 +220,43 @@ export function SaleReportRecordsTable({
 
   // Tính tổng cộng hiển thị (ưu tiên grand totals từ API, fallback tính tổng của trang đang xem)
   const finalTotals = useMemo(() => {
-    if (totals && totals.buyerPaidSelfTotal !== null) {
-      return totals;
+    let self = totals?.buyerPaidSelfTotal ?? null;
+    let actual = totals?.buyerPaidActualTotal ?? null;
+    let diff = totals?.diffTotal ?? null;
+
+    if (self === null) {
+      let pageSelf = 0;
+      let pageActual = 0;
+      if (orders && reconByOrder) {
+        for (const order of orders) {
+          const orderRecon = reconByOrder.get(order.orderId);
+          if (orderRecon && orderRecon.buyerPaidActual !== null) {
+            pageSelf += orderRecon.buyerPaidSelf ?? 0;
+            pageActual += orderRecon.buyerPaidActual ?? 0;
+          }
+        }
+      }
+      self = pageSelf;
+      actual = pageActual;
+      diff = pageSelf - pageActual;
     }
-    let self = 0;
-    let actual = 0;
-    if (orders && reconByOrder) {
-      for (const order of orders) {
-        const orderRecon = reconByOrder.get(order.orderId);
-        if (orderRecon && orderRecon.buyerPaidActual !== null) {
-          self += orderRecon.buyerPaidSelf ?? 0;
-          actual += orderRecon.buyerPaidActual ?? 0;
+
+    let t6t0Diff: number | null = null;
+    if (reconByLine) {
+      for (const line of reconByLine.values()) {
+        if (line.tierDiffT6T0 !== null && line.tierDiffT6T0 !== undefined) {
+          t6t0Diff = (t6t0Diff ?? 0) + line.tierDiffT6T0;
         }
       }
     }
+
     return {
       buyerPaidSelfTotal: self,
       buyerPaidActualTotal: actual,
-      diffTotal: self - actual,
+      diffTotal: diff,
+      t6t0DiffTotal: t6t0Diff,
     };
-  }, [totals, orders, reconByOrder]);
+  }, [totals, orders, reconByOrder, reconByLine]);
 
   return (
     <div
@@ -241,7 +265,7 @@ export function SaleReportRecordsTable({
     >
       <table className="w-max border-separate border-spacing-0 text-xs">
         <thead>
-          <tr>
+          <tr style={{ height: 36 }}>
             {PINNED.map((c, i) => (
               <th key={c.key} style={pinnedHeadStyle(i)} className={HEADER_TH}>
                 {c.label}
@@ -285,14 +309,19 @@ export function SaleReportRecordsTable({
               </>
             ) : null}
           </tr>
-        </thead>
-        <tbody>
           {showRecon ? (
             <tr className="bg-yellow-100 font-bold border-b border-zinc-300 text-zinc-900">
               {PINNED.map((c, i) => (
                 <td
                   key={`total-${c.key}`}
-                  style={pinnedCellStyle(i)}
+                  style={{
+                    position: "sticky",
+                    left: PINNED_LEFT[i],
+                    top: 36,
+                    zIndex: 30,
+                    minWidth: PINNED[i]?.width,
+                    width: PINNED[i]?.width,
+                  }}
                   className={cellCls("bg-yellow-100 font-bold text-zinc-900")}
                 >
                   {i === 0 ? "TỔNG CỘNG" : ""}
@@ -301,6 +330,7 @@ export function SaleReportRecordsTable({
               {SCROLL.map((c) => (
                 <td
                   key={`total-${c.key}`}
+                  style={{ position: "sticky", top: 36, zIndex: 20 }}
                   className={cellCls("bg-yellow-100 font-bold text-zinc-900")}
                 >
                   {c.key === "buyer_paid" ? fmtNum(finalTotals.buyerPaidActualTotal) : ""}
@@ -309,24 +339,50 @@ export function SaleReportRecordsTable({
               {PAIR_COLUMNS.map((c) => (
                 <td
                   key={`total-${c.key}`}
+                  style={{ position: "sticky", top: 36, zIndex: 20 }}
                   className={cellCls("bg-yellow-100 font-bold text-zinc-900")}
                 >
-                  {c.key === "buyer_sf" ? fmtNum(finalTotals.buyerPaidSelfTotal) : ""}
+                  {c.key === "buyer_sf"
+                    ? fmtNum(finalTotals.buyerPaidSelfTotal)
+                    : c.key === "t6_t0_diff"
+                    ? fmtNum(finalTotals.t6t0DiffTotal)
+                    : ""}
                 </td>
               ))}
-              <td className={cellCls("bg-yellow-100 font-bold text-zinc-900")}>
+              <td
+                style={{ position: "sticky", top: 36, zIndex: 20 }}
+                className={cellCls("bg-yellow-100 font-bold text-zinc-900")}
+              >
                 {fmtNum(finalTotals.buyerPaidSelfTotal)}
               </td>
-              <td className={cellCls("bg-yellow-100 font-bold text-zinc-900")}>
+              <td
+                style={{ position: "sticky", top: 36, zIndex: 20 }}
+                className={cellCls("bg-yellow-100 font-bold text-zinc-900")}
+              >
                 {fmtNum(finalTotals.buyerPaidActualTotal)}
               </td>
-              <td className={cellCls("bg-yellow-100 font-bold text-zinc-900")}>
+              <td
+                style={{ position: "sticky", top: 36, zIndex: 20 }}
+                className={cellCls("bg-yellow-100 font-bold text-zinc-900")}
+              >
                 {fmtNum(finalTotals.diffTotal)}
               </td>
-              <td className={cellCls("bg-yellow-100 font-bold text-zinc-900")}>{""}</td>
-              <td className={cellCls("bg-yellow-100 font-bold text-zinc-900")}>{""}</td>
+              <td
+                style={{ position: "sticky", top: 36, zIndex: 20 }}
+                className={cellCls("bg-yellow-100 font-bold text-zinc-900")}
+              >
+                {""}
+              </td>
+              <td
+                style={{ position: "sticky", top: 36, zIndex: 20 }}
+                className={cellCls("bg-yellow-100 font-bold text-zinc-900")}
+              >
+                {""}
+              </td>
             </tr>
           ) : null}
+        </thead>
+        <tbody>
           {rows.map((r) => {
             const bg = r.orderIndex % 2 === 0 ? "bg-white" : "bg-amber-50";
             const lineRecon = reconByLine?.get(lineKey(r.order.orderId, r.line));
