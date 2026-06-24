@@ -43,3 +43,20 @@ export const sellerTierPageSchema = z
     totalPages: p.total_pages,
   }));
 export type SellerTierPage = z.infer<typeof sellerTierPageSchema>;
+
+/** Kết quả import tier seller. */
+export const sellerImportResultSchema = z
+  .object({
+    rows_total: z.number(),
+    rows_skipped: z.number(),
+    rows_updated: z.number(),
+    rows_inserted: z.number(),
+  })
+  .transform((r) => ({
+    rowsTotal: r.rows_total,
+    rowsSkipped: r.rows_skipped,
+    rowsUpdated: r.rows_updated,
+    rowsInserted: r.rows_inserted,
+  }));
+export type SellerImportResult = z.infer<typeof sellerImportResultSchema>;
+

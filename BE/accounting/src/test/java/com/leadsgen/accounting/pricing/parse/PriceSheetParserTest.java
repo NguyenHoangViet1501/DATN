@@ -365,6 +365,69 @@ class PriceSheetParserTest {
     assertThat(r.tierPrices().get(TierCode.STARTER)).isEqualByComparingTo("5.5");
   }
 
+  @Test
+  void proActiveTracking_cóTiềnTốUS_vẫnNhậnLàScanLabel() {
+    // File Sierra/Snapfox ghi nhãn sub-group là "US ProActive Tracking" (có tiền tố vùng "US ").
+    // Trước đây dùng startsWith("proactive tracking") nên trượt → cột scan label bị bỏ, đối soát mất
+    // phí ProActive. Phải nhận được giá 0.50 như nhãn "ProActive Tracking" thường.
+    String csv =
+        String.join(
+            "\n",
+            ",,,,,,Additional Service,",
+            ",,,,,,US ProActive Tracking,",
+            "Category,Product,Size name,Color,Shortcode,Location,Surcharge/Package,",
+            ",,,,,,,",
+            "Printed,T,S,All colors,USG5000,Sierra,$0.50,");
+    ParsedPriceRow row = parser.parse(new StringReader(csv)).get(0);
+    assertThat(addon(row, AddonType.PROACTIVE_TRACKING).firstAmount()).isEqualByComparingTo("0.5");
+  }
+
+  @Test
+  void tierCóKhốiUpdate_lấyGiáUpdate() {
+    // File Vini có 2 khối tier: "Standard Price" (gốc) + "Standard Price (Update)". Khối Update nằm
+    // bên phải → phải thắng (giống cơ chế ship ưu tiên "… Update").
+    String csv =
+        String.join(
+            "\n",
+            ",,,,,,,",
+            ",,,,,,Standard Price,Standard Price (Update)",
+            "Category,Product,Size name,Color,Shortcode,Location,Starter,Starter",
+            ",,,,,,,",
+            "Printed,T,S,All colors,USG5000,Vini,$6.00,$7.00");
+    ParsedPriceRow row = parser.parse(new StringReader(csv)).get(0);
+    assertThat(row.tierPrices().get(TierCode.STARTER)).isEqualByComparingTo("7.00");
+  }
+
+  @Test
+  void tierKhôngCóKhốiUpdate_lấyStandardPriceNhưCũ() {
+    // File chỉ có "Standard Price" (không có khối Update) → vẫn parse bình thường.
+    String csv =
+        String.join(
+            "\n",
+            ",,,,,,",
+            ",,,,,,Standard Price",
+            "Category,Product,Size name,Color,Shortcode,Location,Starter",
+            ",,,,,,",
+            "Printed,T,S,All colors,USG5000,Vini,$6.00");
+    ParsedPriceRow row = parser.parse(new StringReader(csv)).get(0);
+    assertThat(row.tierPrices().get(TierCode.STARTER)).isEqualByComparingTo("6.00");
+  }
+
+  @Test
+  void tierÔUpdateTrống_giữGiáKhốiGốc() {
+    // Khối Update tồn tại nhưng ô trống → fallback giữ giá khối gốc (phải-nhất non-null thắng).
+    String csv =
+        String.join(
+            "\n",
+            ",,,,,,,",
+            ",,,,,,Standard Price,Standard Price (Update)",
+            "Category,Product,Size name,Color,Shortcode,Location,Starter,Starter",
+            ",,,,,,,",
+            "Printed,T,S,All colors,USG5000,Vini,$6.00,");
+    ParsedPriceRow row = parser.parse(new StringReader(csv)).get(0);
+    assertThat(row.tierPrices().get(TierCode.STARTER)).isEqualByComparingTo("6.00");
+  }
+
   private static AddonValue addon(ParsedPriceRow r, AddonType type) {
     return r.addons().stream().filter(a -> a.type() == type).findFirst().orElseThrow();
   }

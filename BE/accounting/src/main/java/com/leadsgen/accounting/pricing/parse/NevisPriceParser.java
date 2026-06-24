@@ -196,7 +196,8 @@ public class NevisPriceParser {
             ? ColumnDef.of(i, Kind.IGNORE)
             : ColumnDef.sideFee(i, normalizeFeeType(c), rank);
       }
-      if (sc.toLowerCase(Locale.ROOT).startsWith("proactive tracking")) {
+      // contains: khớp cả "ProActive Tracking" lẫn tiền tố vùng "US ProActive Tracking".
+      if (sc.toLowerCase(Locale.ROOT).contains("proactive tracking")) {
         return ColumnDef.addon(i, AddonType.PROACTIVE_TRACKING, isAdding(c));
       }
     } else {

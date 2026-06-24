@@ -192,8 +192,9 @@ public class EmoryPriceParser {
         return ColumnDef.sideFee(
             i, type.isEmpty() ? "FRONT_BACK" : type); // col rỗng tên → mặc định
       }
-      // ProActive Tracking (Scan label) → startsWith.
-      if (sc.toLowerCase(Locale.ROOT).startsWith("proactive tracking")) {
+      // ProActive Tracking (Scan label) → contains: khớp cả "ProActive Tracking",
+      // "ProActive Tracking (Scan label)" lẫn tiền tố vùng "US ProActive Tracking".
+      if (sc.toLowerCase(Locale.ROOT).contains("proactive tracking")) {
         return ColumnDef.addon(i, AddonType.PROACTIVE_TRACKING, isAdding(c));
       }
     } else {

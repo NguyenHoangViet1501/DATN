@@ -1,6 +1,7 @@
 "use client";
 
 import { type ReactNode, useEffect, useState } from "react";
+import { ImportSellerTierDialog } from "@/components/seller/ImportSellerTierDialog";
 import { useSellers } from "@/features/seller/hooks/use-sellers";
 import type { SellerTier } from "@/features/seller/schemas/seller-schema";
 
@@ -22,6 +23,7 @@ export default function SellersPage() {
   const [search, setSearch] = useState("");
   const [appliedQ, setAppliedQ] = useState("");
   const [tier, setTier] = useState<number | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
 
   // Debounce ô tìm kiếm 300ms → đổi appliedQ + về trang đầu.
   useEffect(() => {
@@ -38,13 +40,27 @@ export default function SellersPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      <div>
-        <h1 className="text-xl font-bold text-brand-navy">Quản lý seller</h1>
-        <p className="mt-1 text-sm text-zinc-500">
-          Tier (bậc) của seller theo từng kỳ hiệu lực. Dùng để chọn giá base khi đối soát.
-          {data ? <> · {data.totalElements} kỳ tier</> : null}
-        </p>
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold text-brand-navy">Quản lý seller</h1>
+          <p className="mt-1 text-sm text-zinc-500">
+            Tier (bậc) của seller theo từng kỳ hiệu lực. Dùng để chọn giá base khi đối soát.
+            {data ? <> · {data.totalElements} kỳ tier</> : null}
+          </p>
+        </div>
+        <div className="flex shrink-0 gap-2">
+          <button
+            type="button"
+            onClick={() => setImportOpen(true)}
+            className="rounded-md bg-brand px-3 py-2 text-sm font-medium text-white hover:bg-brand/90"
+          >
+            + Import file Tier
+          </button>
+        </div>
       </div>
+
+      <ImportSellerTierDialog open={importOpen} onClose={() => setImportOpen(false)} />
+
 
       <div className="flex flex-wrap items-center gap-3">
         <input

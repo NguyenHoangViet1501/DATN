@@ -193,7 +193,8 @@ public class SnowdonPriceParser {
       if ("Second side price".equalsIgnoreCase(sc)) {
         return ColumnDef.sideFee(i, normalizeFeeType(c));
       }
-      if (sc.toLowerCase(Locale.ROOT).startsWith("proactive tracking")) {
+      // contains: khớp cả "ProActive Tracking" lẫn tiền tố vùng "US ProActive Tracking".
+      if (sc.toLowerCase(Locale.ROOT).contains("proactive tracking")) {
         return ColumnDef.addon(i, AddonType.PROACTIVE_TRACKING, isAdding(c));
       }
       // Design fee (1 cột đơn giá trị) → addon DESIGN_FEE. Khớp "Design fee" và "Design fee (USD)".

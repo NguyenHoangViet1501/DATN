@@ -6,6 +6,7 @@ import java.util.List;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -31,4 +32,14 @@ public interface SellerTierHistoryRepository extends JpaRepository<SellerTierHis
           + " and (:tier is null or s.tier = :tier)")
   Page<SellerTierHistory> search(
       @Param("q") String q, @Param("tier") Integer tier, Pageable pageable);
+
+  /** Cập nhật tier về 0 cho tất cả seller không nằm trong danh sách truyền vào. */
+  @Modifying
+  @Query("update SellerTierHistory s set s.tier = 0 where s.sellerId not in :sellerIds")
+  int resetTiersForSellersNotIn(@Param("sellerIds") Collection<String> sellerIds);
+
+  /** Cập nhật tier về 0 cho tất cả seller. */
+  @Modifying
+  @Query("update SellerTierHistory s set s.tier = 0")
+  int resetAllTiersToZero();
 }

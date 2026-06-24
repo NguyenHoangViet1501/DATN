@@ -86,6 +86,10 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
   // hiển
   // thị cho người dùng (sửa tay được) — KHÔNG dùng làm cờ logic (logic dùng cờ sellerPaidOnly).
   private static final String NOT_PROCESSED_NOTE = "state: not processed";
+  // Nhãn ghi chú MẶC ĐỊNH cho đơn refund (report có giá trị ở cột refund_amount). Đối soát giống đơn
+  // not processed (seller-paid-only: chỉ so seller_paid tổng đơn với payment, bỏ base/ship). Chỉ để
+  // hiển thị (sửa tay được) — KHÔNG dùng làm cờ logic (logic dùng cờ sellerPaidOnly).
+  private static final String REFUND_NOTE = "đơn refund";
   private static final Pattern INT_FIELD = Pattern.compile("\"(front|back|other)\"\\s*:\\s*(\\d+)");
 
   private final SaleReportRecordRepository recordRepository;
@@ -469,6 +473,26 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         && componentMatched(o.getTaxSelf(), o.getTaxSystem());
   }
 
+  /**
+   * Base report PER-LINE = BUYER_COST (giá per-unit, cột {@code systemBaseCost}) × qty → cùng cơ sở
+   * với base(tính) đã ×qty. null khi report không có base.
+   */
+  private static BigDecimal baseReport(SaleReportRecord r) {
+    if (r.getSystemBaseCost() == null) {
+      return null;
+    }
+    return scale2(
+        r.getSystemBaseCost().multiply(BigDecimal.valueOf(r.getQty() == null ? 1 : r.getQty())));
+  }
+
+  /** Lệch 1 component = self − system (đã scale2); null khi thiếu self/system (report không có). */
+  private static BigDecimal compDiff(BigDecimal self, BigDecimal system) {
+    if (self == null || system == null) {
+      return null;
+    }
+    return scale2(self.subtract(system));
+  }
+
   private static boolean differs(BigDecimal current, BigDecimal next) {
     BigDecimal a = current == null ? null : current.setScale(2, RoundingMode.HALF_UP);
     BigDecimal b = next.setScale(2, RoundingMode.HALF_UP);
@@ -629,11 +653,14 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
                 "Ship method",
                 "Base (report)",
                 "Base (tính)",
+                "Lệch base",
                 "Ship (report)",
                 "Ship (tính)",
+                "Lệch ship",
                 "Scan (tính)",
                 "Tax (report)",
                 "Tax (tính)",
+                "Lệch tax",
                 "Tổng (report)",
                 "Tổng (tính)",
                 "Buyer paid (tính)",
@@ -664,13 +691,18 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
             r.getShippingMethod(),
             r.getSystemBaseCost(),
             lr == null ? null : lr.getBaseSelf(),
+            // Lệch base = base(tính) − base(report). Base report (BUYER_COST) là giá PER-UNIT → ×qty
+            // để cùng cơ sở với base(tính) đã ×qty (khớp công thức cột "Lệch base" trên FE).
+            compDiff(lr == null ? null : lr.getBaseSelf(), baseReport(r)),
             r.getSystemShippingFee(),
             lr == null ? null : lr.getShipSelf(),
+            compDiff(lr == null ? null : lr.getShipSelf(), r.getSystemShippingFee()),
             lr == null ? null : lr.getScanSelf(),
             r.getSystemTax(),
             lr == null
                 ? null
                 : lr.getTaxSelf(), // tax tự tính per-line (EU/IOSS = rate*(base+ship))
+            compDiff(lr == null ? null : lr.getTaxSelf(), r.getSystemTax()),
             r.getSellerPaid(),
             lr == null ? null : lr.getLineTotal(),
             o == null ? null : o.getBuyerPaidSelf(),
@@ -905,8 +937,14 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     // là nhãn mặc định cho người xem (sửa tay được), KHÔNG dùng làm cờ logic.
     BigDecimal buyerPaidOrder =
         lines.stream().map(r -> nz(r.getBuyerPaid())).reduce(BigDecimal.ZERO, BigDecimal::add);
-    boolean sellerPaidOnly = isNotProcessed(head.getStatus()) && buyerPaidOrder.signum() == 0;
-    String note = sellerPaidOnly ? NOT_PROCESSED_NOTE : null;
+    boolean notProcessed = isNotProcessed(head.getStatus()) && buyerPaidOrder.signum() == 0;
+    // Đơn refund: report có giá trị ở cột refund_amount (state vẫn "accept"). Đối soát GIỐNG đơn not
+    // processed — seller-paid-only: chỉ so seller_paid tổng đơn với payment, bỏ đối soát base/ship —
+    // chỉ khác nhãn ghi chú ("đơn refund").
+    boolean refunded = lines.stream().anyMatch(RevenueReconciliationServiceImpl::hasRefund);
+    boolean sellerPaidOnly = notProcessed || refunded;
+    // Ưu tiên nhãn not processed (giữ hành vi cũ); đơn refund-only lấy nhãn "đơn refund".
+    String note = notProcessed ? NOT_PROCESSED_NOTE : (refunded ? REFUND_NOTE : null);
 
     String status;
     BigDecimal selfTotal;
@@ -1539,6 +1577,11 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
 
   private static boolean isNotProcessed(String status) {
     return status != null && NOT_PROCESSED.matcher(status.trim().replaceAll("\\s+", " ")).matches();
+  }
+
+  /** Dòng có refund (report điền cột refund_amount khác 0) → đối soát như seller-paid-only. */
+  private static boolean hasRefund(SaleReportRecord r) {
+    return r.getRefundAmount() != null && r.getRefundAmount().signum() != 0;
   }
 
   private static boolean hasAddon(String addonsJson, String key) {

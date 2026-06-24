@@ -182,7 +182,11 @@ public class PriceSheetParser {
         "Shipping service".equalsIgnoreCase(clean(g))
             || sc.toLowerCase(Locale.ROOT).contains("shipping");
     if (!shipping) {
-      if ("Standard Price".equalsIgnoreCase(sc)) {
+      // Tier: nhận CẢ "Standard Price" lẫn "Standard Price (Update)" (startsWith) → file có khối
+      // Update vẫn parse được. Khối Update nằm bên PHẢI nên ghi đè khối gốc (xem putTier: cột
+      // phải-nhất non-null thắng), nhất quán với cách ship ưu tiên hậu tố "… Update". File CHỈ có
+      // "Standard Price" (không có khối Update) → chạy y như cũ.
+      if (sc.toLowerCase(Locale.ROOT).startsWith("standard price")) {
         TierCode t = tierOf(c);
         return t == null ? ColumnDef.of(i, Kind.IGNORE) : ColumnDef.tier(i, t);
       }
@@ -200,8 +204,9 @@ public class PriceSheetParser {
         String feeType = normalizeFeeType(c);
         return ColumnDef.sideFee(i, feeType.isEmpty() ? "FRONT_BACK" : feeType);
       }
-      // ProActive Tracking (Scan label) → startsWith để khớp cả header ngắn lẫn dài.
-      if (sc.toLowerCase(Locale.ROOT).startsWith("proactive tracking")) {
+      // ProActive Tracking (Scan label) → contains để khớp mọi biến thể nhãn: "ProActive Tracking",
+      // "ProActive Tracking (Scan label)" VÀ có tiền tố vùng "US ProActive Tracking" (file Sierra).
+      if (sc.toLowerCase(Locale.ROOT).contains("proactive tracking")) {
         return ColumnDef.addon(i, AddonType.PROACTIVE_TRACKING, isAdding(c));
       }
     } else {
@@ -244,7 +249,7 @@ public class PriceSheetParser {
       case MARKUP -> acc.markupRate = parseDecimal(raw);
       case TAX -> acc.tax = emptyToNull(clean(raw));
       case SHIPPING_GROUP -> acc.putShippingGroup(emptyToNull(clean(raw)));
-      case TIER -> acc.tiers.put(def.tier(), parseDecimal(raw));
+      case TIER -> acc.putTier(def.tier(), parseDecimal(raw));
       case SIDE_FEE -> acc.sideFees.put(def.sideFeeType(), parseDecimal(raw));
       case ADDON -> acc.putAddon(def.addon(), def.adding(), parseDecimal(raw));
       case SHIPPING -> acc.putShipping(def.method(), def.zone(), def.adding(), parseDecimal(raw));
@@ -622,6 +627,16 @@ public class PriceSheetParser {
     void putShippingGroup(String v) {
       if (v != null) {
         shippingGroup = v; // giữ giá trị non-null (cột group có thể lặp)
+      }
+    }
+
+    /**
+     * Tier có thể có 2 khối ("Standard Price" + "Standard Price (Update)"). Chỉ ghi đè khi giá trị
+     * mới non-null → khối Update (bên phải) thắng; ô Update trống thì giữ giá khối gốc làm fallback.
+     */
+    void putTier(TierCode tier, BigDecimal value) {
+      if (value != null) {
+        tiers.put(tier, value);
       }
     }
 
