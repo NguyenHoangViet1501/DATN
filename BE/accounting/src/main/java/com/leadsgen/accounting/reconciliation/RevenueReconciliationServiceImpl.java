@@ -557,6 +557,12 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     // Tổng chênh lệch CÓ DẤU (net) = tổng tính − tổng payment, để tổng khớp đúng quan hệ này (đơn
     // payment lớn/nhỏ hơn lúc tính bù trừ nhau). Trị tuyệt đối sẽ phá quan hệ tổng tính − tổng payment.
     BigDecimal diffTotal = selfTotal.subtract(actualTotal);
+    // Tổng Lệch T6−T0 cả report theo bộ lọc (cấp dòng) — KHÔNG cộng theo trang.
+    BigDecimal tierDiffT6T0Total =
+        scale2(
+            nz(
+                lineResultRepository.sumTierDiffT6T0(
+                    jobId, blankToNull(partner), blankToNull(status), blankToNull(orderId))));
     return new OrderReconPageResponse(
         items,
         result.getNumber(),
@@ -565,7 +571,8 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         result.getTotalPages(),
         selfTotal,
         actualTotal,
-        diffTotal);
+        diffTotal,
+        tierDiffT6T0Total);
   }
 
   @Override
@@ -777,6 +784,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         orderIdsPage.getSize(),
         orderIdsPage.getTotalElements(),
         orderIdsPage.getTotalPages(),
+        BigDecimal.ZERO,
         BigDecimal.ZERO,
         BigDecimal.ZERO,
         BigDecimal.ZERO);

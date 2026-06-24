@@ -208,6 +208,7 @@ export function SaleReportRecordsTable({
     buyerPaidSelfTotal: number | null;
     buyerPaidActualTotal: number | null;
     diffTotal: number | null;
+    tierDiffT6T0Total: number | null;
   } | undefined;
 }) {
   const rows = orders.flatMap((order, orderIndex) =>
@@ -241,8 +242,10 @@ export function SaleReportRecordsTable({
       diff = pageDiff;
     }
 
-    let t6t0Diff: number | null = null;
-    if (reconByLine) {
+    // Lệch T6-T0: ưu tiên grand total từ API (cả report, theo bộ lọc); fallback cộng line trang hiện
+    // tại (luồng tính trực tiếp chưa có grand total).
+    let t6t0Diff: number | null = totals?.tierDiffT6T0Total ?? null;
+    if (t6t0Diff === null && reconByLine) {
       for (const line of reconByLine.values()) {
         if (line.tierDiffT6T0 !== null && line.tierDiffT6T0 !== undefined) {
           t6t0Diff = (t6t0Diff ?? 0) + line.tierDiffT6T0;

@@ -12,4 +12,6 @@ public record OrderReconPageResponse(
     int totalPages,
     BigDecimal buyerPaidSelfTotal,
     BigDecimal buyerPaidActualTotal,
-    BigDecimal diffTotal) {}
+    BigDecimal diffTotal,
+    /** Tổng Lệch T6−T0 của TOÀN bộ order khớp bộ lọc (cả report, không theo trang). */
+    BigDecimal tierDiffT6T0Total) {}

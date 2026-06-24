@@ -122,6 +122,7 @@ export default function ImportRecordsPage() {
       buyerPaidSelfTotal: reconQuery.data.buyerPaidSelfTotal,
       buyerPaidActualTotal: reconQuery.data.buyerPaidActualTotal,
       diffTotal: reconQuery.data.diffTotal,
+      tierDiffT6T0Total: reconQuery.data.tierDiffT6T0Total,
     };
   }, [reconQuery.data]);
 

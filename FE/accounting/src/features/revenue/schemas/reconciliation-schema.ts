@@ -212,6 +212,7 @@ export const orderReconResultsPageSchema = z
     buyer_paid_self_total: z.number().nullish(),
     buyer_paid_actual_total: z.number().nullish(),
     diff_total: z.number().nullish(),
+    tier_diff_t6_t0_total: z.number().nullish(),
   })
   .transform((p) => ({
     items: p.items,
@@ -222,6 +223,7 @@ export const orderReconResultsPageSchema = z
     buyerPaidSelfTotal: p.buyer_paid_self_total ?? null,
     buyerPaidActualTotal: p.buyer_paid_actual_total ?? null,
     diffTotal: p.diff_total ?? null,
+    tierDiffT6T0Total: p.tier_diff_t6_t0_total ?? null,
   }));
 export type OrderReconResultsPage = z.infer<typeof orderReconResultsPageSchema>;
 
