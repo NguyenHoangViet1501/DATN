@@ -83,13 +83,18 @@ interface PairCol {
 
 const PAIR_COLUMNS: PairCol[] = [
   // Base report (BUYER_COST) là giá PER-UNIT → ×qty để so cùng cơ sở với "Base (tính)" (đã ×qty).
-  { key: "base_rp", label: "Base (report)", report: true, get: (l) => fmtNum(baseReport(l)) },
+  // Thứ tự: base thuần → phí in → tổng base tính → base report → lệch base.
+  // Base thuần (tier×qty + priority) = tổng − phí in; phí in = FRONT_BACK + SLEEVE.
+  { key: "base_pure_sf", label: "Base (tính)", report: false, get: (_l, r) => fmtNum(basePure(r)) },
+  { key: "print_sf", label: "Phí in (tính)", report: false, get: (_l, r) => fmtNum(r?.printSelf) },
+  // "Tổng base tính" = base thuần + phí in (= base_self cũ); dùng để so "Lệch base" với report.
   {
     key: "base_sf",
-    label: "Base (tính)",
+    label: "Tổng base tính",
     report: false,
     get: (_l, r) => editedCell(r?.baseLine, r?.baseEdited),
   },
+  { key: "base_rp", label: "Base (report)", report: true, get: (l) => fmtNum(baseReport(l)) },
   { key: "base_diff", label: "Lệch base", report: false, get: (l, r) => diffCell(compDiff(r?.baseLine, baseReport(l))) },
   { key: "ship_rp", label: "Ship (report)", report: true, get: (l) => fmtNum(l.systemShippingFee) },
   { key: "ship_sf", label: "Ship (tính)", report: false, get: (_l, r) => editedCell(r?.shipSelf, r?.shipEdited) },
@@ -529,6 +534,14 @@ function editedCell(value: number | null | undefined, edited: boolean | undefine
  */
 function baseReport(l: SaleReportLine): number | null {
   return l.systemBaseCost == null ? null : l.systemBaseCost * (l.qty ?? 1);
+}
+
+/**
+ * Base THUẦN (không gồm phí in) = tổng base tính (baseLine) − phí in (printSelf). Dòng đối soát cũ
+ * (trước khi lưu print_self) → printSelf null → coi như 0 (base thuần = tổng, không vỡ hiển thị).
+ */
+function basePure(r: LineRecon | undefined): number | null {
+  return r?.baseLine == null ? null : r.baseLine - (r.printSelf ?? 0);
 }
 
 /**

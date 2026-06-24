@@ -368,7 +368,8 @@ class PriceSheetParserTest {
   @Test
   void proActiveTracking_cóTiềnTốUS_vẫnNhậnLàScanLabel() {
     // File Sierra/Snapfox ghi nhãn sub-group là "US ProActive Tracking" (có tiền tố vùng "US ").
-    // Trước đây dùng startsWith("proactive tracking") nên trượt → cột scan label bị bỏ, đối soát mất
+    // Trước đây dùng startsWith("proactive tracking") nên trượt → cột scan label bị bỏ, đối soát
+    // mất
     // phí ProActive. Phải nhận được giá 0.50 như nhãn "ProActive Tracking" thường.
     String csv =
         String.join(

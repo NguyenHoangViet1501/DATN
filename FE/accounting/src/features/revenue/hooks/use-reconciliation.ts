@@ -95,8 +95,14 @@ export function useExportReconciliationResults(jobId: string | null) {
   return useMutation({
     mutationFn: async (opts: { mismatchOnly?: boolean; partner?: string }) => {
       const blob = await exportReconciliationResultsCsv(jobId ?? "", opts);
-      const suffix = opts.mismatchOnly ? "chua-khop" : "tat-ca";
+      const mismatchOnly = opts.mismatchOnly ?? false;
+      // BE trả body rỗng khi không có order (lệch) → KHÔNG tải file, báo cho người dùng.
+      if (blob.size === 0) {
+        return { exported: false, mismatchOnly };
+      }
+      const suffix = mismatchOnly ? "chua-khop" : "tat-ca";
       triggerBlobDownload(blob, `doi-soat-${jobId ?? "export"}-${suffix}.csv`);
+      return { exported: true, mismatchOnly };
     },
   });
 }

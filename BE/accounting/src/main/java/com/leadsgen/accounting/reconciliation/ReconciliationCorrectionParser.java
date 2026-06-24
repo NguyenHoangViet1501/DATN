@@ -32,11 +32,16 @@ public class ReconciliationCorrectionParser {
   private static final String COL_PACKAGE = "Package";
   private static final String COL_SEQ = "Ship seq";
   private static final String COL_SKU = "SKU";
-  private static final String COL_BASE = "Base (tính)";
   private static final String COL_SHIP = "Ship (tính)";
   private static final String COL_TAX = "Tax (tính)";
-  private static final String COL_SCAN = "Scan (tính)";
   private static final String COL_NOTE = "Ghi chú";
+  // Base SỬA = base TỔNG (đã gồm phí in). File mới gọi "Tổng base tính"; cột "Base (tính)" trong
+  // file
+  // mới là base THUẦN (chỉ hiển thị) → KHÔNG đọc làm base sửa. File cũ chỉ có "Base (tính)" = base
+  // tổng → fallback. Lấy theo header CÓ MẶT đầu tiên (kể cả ô trống) để không nhầm sang base thuần.
+  private static final List<String> COL_BASE = List.of("Tổng base tính", "Base (tính)");
+  // Scan đổi nhãn "Scan (tính)" → "ProActive (tính)"; nhận cả 2 để tương thích file cũ.
+  private static final List<String> COL_SCAN = List.of("ProActive (tính)", "Scan (tính)");
 
   public List<LineCorrection> parse(byte[] content) {
     String text = new String(content, StandardCharsets.UTF_8).replace("﻿", "");
@@ -65,10 +70,10 @@ public class ReconciliationCorrectionParser {
                 g(rec, COL_PACKAGE),
                 g(rec, COL_SEQ),
                 g(rec, COL_SKU),
-                parseAmount(g(rec, COL_BASE)),
+                parseAmount(gByHeader(rec, COL_BASE)),
                 parseAmount(g(rec, COL_SHIP)),
                 parseAmount(g(rec, COL_TAX)),
-                parseAmount(g(rec, COL_SCAN)),
+                parseAmount(gByHeader(rec, COL_SCAN)),
                 emptyToNull(g(rec, COL_NOTE))));
       }
     } catch (IOException e) {
@@ -97,6 +102,21 @@ public class ReconciliationCorrectionParser {
     }
     String v = rec.get(name);
     return v == null ? "" : v.trim();
+  }
+
+  /**
+   * Đọc theo danh sách tên ưu tiên: lấy giá trị của HEADER CÓ MẶT đầu tiên (kể cả ô trống) — KHÔNG
+   * fallback khi ô trống, tránh đọc nhầm cột khác (vd file mới có cả "Tổng base tính" lẫn "Base
+   * (tính)": phải đọc đúng "Tổng base tính" dù trống, không rớt sang base thuần).
+   */
+  private static String gByHeader(CSVRecord rec, List<String> names) {
+    for (String name : names) {
+      if (rec.isMapped(name)) {
+        String v = rec.get(name);
+        return v == null ? "" : v.trim();
+      }
+    }
+    return "";
   }
 
   private static String emptyToNull(String s) {

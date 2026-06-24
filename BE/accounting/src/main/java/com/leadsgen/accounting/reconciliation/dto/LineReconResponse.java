@@ -18,6 +18,8 @@ public record LineReconResponse(
     BigDecimal scanFee,
     BigDecimal shipSelf,
     BigDecimal baseLine,
+    /** Phần phí in (FRONT_BACK + SLEEVE) của dòng; {@code baseLine} đã GỒM phần này. */
+    BigDecimal printSelf,
     BigDecimal taxSelf,
     BigDecimal lineTotal,
     boolean priced,

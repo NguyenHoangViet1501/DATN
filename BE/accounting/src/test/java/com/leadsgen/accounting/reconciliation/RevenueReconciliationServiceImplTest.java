@@ -19,6 +19,7 @@ import com.leadsgen.accounting.pricing.domain.ShippingMethod;
 import com.leadsgen.accounting.pricing.domain.TierCode;
 import com.leadsgen.accounting.pricing.domain.VariantAddonFee;
 import com.leadsgen.accounting.pricing.domain.VariantShippingPrice;
+import com.leadsgen.accounting.pricing.domain.VariantSideFee;
 import com.leadsgen.accounting.pricing.domain.VariantTierPrice;
 import com.leadsgen.accounting.product.ProductRepository;
 import com.leadsgen.accounting.product.ProductVariantRepository;
@@ -169,6 +170,15 @@ class RevenueReconciliationServiceImplTest {
         .build();
   }
 
+  private static VariantSideFee sideFee(String variantId, String feeType, String amount) {
+    return VariantSideFee.builder()
+        .variantId(variantId)
+        .feeType(feeType)
+        .priceSource(PriceSource.FACTORY)
+        .amount(new BigDecimal(amount))
+        .build();
+  }
+
   private void stubPage(List<String> orderIds, List<SaleReportRecord> records) {
     Page<String> page = new PageImpl<>(orderIds, PageRequest.of(0, 20), orderIds.size());
     when(recordRepository.findDistinctOrderIdsByImportJobId(any(), any(), any(), any(), any()))
@@ -239,8 +249,53 @@ class RevenueReconciliationServiceImplTest {
   }
 
   @Test
+  void componentBase_mặtOtherĂnPhíSleeve_khôngGộpVàoFrontBack() {
+    // {front:1,back:1,other:2}; FRONT_BACK=3.75, SLEEVE=3.50. Mặt front đầu đã gồm trong tier →
+    // front/back: 3.75×1; other (in tay áo): 3.50×2 = 7 → printFee 10.75. base = 5.00 + 10.75 =
+    // 15.75. (Trước đây gộp other vào FRONT_BACK: 3.75×3 = 11.25 → base 16.25, lệch 0.50.)
+    SaleReportRecord r = line("O1", "S1", "0.00");
+    r.setSide("{\"front\":1,\"back\":1,\"other\":2}");
+    stubPage(List.of("O1"), List.of(r));
+    ProductVariant v = ProductVariant.builder().id("v1").sku("S1").productShortcode("X").build();
+    when(variantRepository.findBySkuIn(any())).thenReturn(List.of(v));
+    when(tierRepository.findByVariantIdIn(any())).thenReturn(List.of(starter("v1", "5.00")));
+    when(sideFeeRepository.findByVariantIdIn(any()))
+        .thenReturn(List.of(sideFee("v1", "FRONT_BACK", "3.75"), sideFee("v1", "SLEEVE", "3.50")));
+    when(shippingRepository.findByVariantIdIn(any())).thenReturn(List.of());
+    when(zoneResolver.resolve(any(), anyString(), any(), any())).thenReturn("US");
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.baseSelf()).isEqualByComparingTo("15.75");
+    // Line tách phần phí in (10.75) khỏi tổng base (15.75) → base thuần = 5.00 (FE tự trừ).
+    assertThat(o.lines().get(0).printSelf()).isEqualByComparingTo("10.75");
+    assertThat(o.lines().get(0).baseLine()).isEqualByComparingTo("15.75");
+  }
+
+  @Test
+  void componentBase_otherNhưngVariantThiếuSleeve_fallbackFrontBack() {
+    // Variant chỉ khai FRONT_BACK (không có SLEEVE). {front:1,other:1} → front free, other fallback
+    // ăn FRONT_BACK 3.75 → printFee 3.75 → base 8.75 (không bỏ sót phí).
+    SaleReportRecord r = line("O1", "S1", "0.00");
+    r.setSide("{\"front\":1,\"back\":0,\"other\":1}");
+    stubPage(List.of("O1"), List.of(r));
+    ProductVariant v = ProductVariant.builder().id("v1").sku("S1").productShortcode("X").build();
+    when(variantRepository.findBySkuIn(any())).thenReturn(List.of(v));
+    when(tierRepository.findByVariantIdIn(any())).thenReturn(List.of(starter("v1", "5.00")));
+    when(sideFeeRepository.findByVariantIdIn(any()))
+        .thenReturn(List.of(sideFee("v1", "FRONT_BACK", "3.75")));
+    when(shippingRepository.findByVariantIdIn(any())).thenReturn(List.of());
+    when(zoneResolver.resolve(any(), anyString(), any(), any())).thenReturn("US");
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.baseSelf()).isEqualByComparingTo("8.75");
+  }
+
+  @Test
   void componentsMatch_totalOffByOneCent_mismatch() {
-    // base 5.00 + ship 4.99 khớp report (base_diff=ship_diff=0); SELLER_PAID nguồn = 10.00 lệch 0.01
+    // base 5.00 + ship 4.99 khớp report (base_diff=ship_diff=0); SELLER_PAID nguồn = 10.00 lệch
+    // 0.01
     // do nguồn CẮT CỤT tổng (vd thực tế A42677/A5237: tax round nửa-lên còn SELLER_PAID truncate).
     // Dung sai = 0 → report lệch 1 cent với số mình tính vẫn là LỆCH.
     SaleReportRecord r = line("O1", "S1", "10.00");
@@ -259,7 +314,8 @@ class RevenueReconciliationServiceImplTest {
 
   @Test
   void componentsOffsetButTotalMatches_mismatch() {
-    // base self 5.00 vs report 6.00 (−1.00) và ship self 4.99 vs report 3.99 (+1.00) triệt tiêu nhau
+    // base self 5.00 vs report 6.00 (−1.00) và ship self 4.99 vs report 3.99 (+1.00) triệt tiêu
+    // nhau
     // ở tổng (diff=0) — TRƯỚC đây bị tính KHỚP. Nay so RIÊNG từng phần → MISMATCH.
     SaleReportRecord r = line("O1", "S1", "9.99");
     r.setSystemBaseCost(new BigDecimal("6.00"));
@@ -1230,6 +1286,8 @@ class RevenueReconciliationServiceImplTest {
             .baseSelf(new BigDecimal("16.25"))
             .shipSelf(new BigDecimal("10.99"))
             .scanSelf(new BigDecimal("0.00"))
+            .buyerPaidSelf(new BigDecimal("27.24"))
+            .buyerPaidActual(new BigDecimal("27.24"))
             .diff(new BigDecimal("0.00"))
             .status("MATCHED")
             .build();
@@ -1280,7 +1338,13 @@ class RevenueReconciliationServiceImplTest {
         .contains("SKU")
         .contains("Product")
         .contains("Tổng (report)")
-        .contains("Trạng thái");
+        .contains("Đối soát")
+        // Cột mới: xuất đầy đủ như bảng FE (tách base thuần / phí in / tổng base + cột chi tiết).
+        .contains("Base (tính)")
+        .contains("Phí in (tính)")
+        .contains("Tổng base tính")
+        .contains("Side")
+        .contains("Phiên bản giá");
     assertThat(text)
         .contains("USUFCC1717-Ivory-2XL")
         .contains("United Kingdom")
@@ -1288,6 +1352,17 @@ class RevenueReconciliationServiceImplTest {
         .contains("10.99")
         .contains("27.24")
         .contains("MATCHED");
+  }
+
+  @Test
+  void exportResultsCsv_khôngCóOrderLệch_trảRỗngKhôngXuấtFile() {
+    // mismatchOnly nhưng không có đơn lệch → trả byte rỗng (FE báo "không có order lệch", KHÔNG
+    // tải).
+    when(resultRepository.findForExport(JOB, null, true)).thenReturn(List.of());
+
+    byte[] csv = service.exportResultsCsv(JOB, null, true);
+
+    assertThat(csv).isEmpty();
   }
 
   @Test
@@ -1484,4 +1559,3 @@ class RevenueReconciliationServiceImplTest {
     assertThat(o.lines().get(0).tierDiffT6T0()).isEqualByComparingTo("2.00");
   }
 }
-

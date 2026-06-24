@@ -289,6 +289,13 @@ export default function ImportRecordsPage() {
       {exportMutation.isError ? (
         <p className="text-sm text-red-600">Không xuất được file CSV. Vui lòng thử lại.</p>
       ) : null}
+      {exportMutation.isSuccess && exportMutation.data?.exported === false ? (
+        <p className="text-sm text-amber-700">
+          {exportMutation.data.mismatchOnly
+            ? "Không có order lệch — không xuất file."
+            : "Không có order để xuất."}
+        </p>
+      ) : null}
       {supplementMutation.isSuccess ? (
         <p className="text-sm text-emerald-700">
           Đã bổ sung payment cho {supplementMutation.data} đơn. Kết quả đối soát đã cập nhật.

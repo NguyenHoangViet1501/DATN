@@ -632,7 +632,8 @@ public class PriceSheetParser {
 
     /**
      * Tier có thể có 2 khối ("Standard Price" + "Standard Price (Update)"). Chỉ ghi đè khi giá trị
-     * mới non-null → khối Update (bên phải) thắng; ô Update trống thì giữ giá khối gốc làm fallback.
+     * mới non-null → khối Update (bên phải) thắng; ô Update trống thì giữ giá khối gốc làm
+     * fallback.
      */
     void putTier(TierCode tier, BigDecimal value) {
       if (value != null) {

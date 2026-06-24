@@ -56,6 +56,13 @@ public class OrderReconciliationLineResult {
   @Column(name = "base_self", precision = 12, scale = 2)
   private BigDecimal baseSelf;
 
+  /**
+   * Phần phí in (FRONT_BACK + SLEEVE) của dòng = print/đơn vị × qty. {@code baseSelf} đã GỒM phần
+   * này.
+   */
+  @Column(name = "print_self", precision = 12, scale = 2)
+  private BigDecimal printSelf;
+
   @Column(name = "ship_self", precision = 12, scale = 2)
   private BigDecimal shipSelf;
 
