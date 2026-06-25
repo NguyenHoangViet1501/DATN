@@ -36,6 +36,7 @@ public class CostReportImportController {
 
   private final CostImportJobService jobService;
   private final CostRecordService recordService;
+  private final CostReportImportService importService;
 
   @GetMapping
   public ApiResponse<CostImportJobPageResponse> list(
@@ -49,8 +50,13 @@ public class CostReportImportController {
 
   @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
   public ResponseEntity<ApiResponse<CostImportJobResponse>> submit(
-      @RequestParam("file") MultipartFile file) throws IOException {
-    CostImportJob job = jobService.submit(file.getBytes(), file.getOriginalFilename());
+      @RequestParam("file") MultipartFile file,
+      @RequestParam(value = "workshopFile", required = false) MultipartFile workshopFile)
+      throws IOException {
+    byte[] workshopContent =
+        workshopFile == null || workshopFile.isEmpty() ? null : workshopFile.getBytes();
+    CostImportJob job =
+        jobService.submit(file.getBytes(), file.getOriginalFilename(), workshopContent);
     URI statusUri =
         ServletUriComponentsBuilder.fromCurrentRequest()
             .path("/{id}")
@@ -64,6 +70,16 @@ public class CostReportImportController {
   @GetMapping("/{jobId}")
   public ApiResponse<CostImportJobResponse> status(@PathVariable UUID jobId) {
     return ApiResponse.ok(CostImportJobResponse.from(jobService.get(jobId)));
+  }
+
+  /**
+   * Bổ sung dữ liệu XƯỞNG (file template) cho 1 job đã import: khớp theo PackageID → cập nhật giá
+   * xưởng + chênh lệch. Trả số dòng được cập nhật.
+   */
+  @PostMapping(path = "/{jobId}/workshop-costs", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+  public ApiResponse<Integer> supplementWorkshopCosts(
+      @PathVariable UUID jobId, @RequestParam("file") MultipartFile file) throws IOException {
+    return ApiResponse.ok(importService.applyWorkshopCosts(jobId, file.getBytes()));
   }
 
   /** Dữ liệu giá vốn đã lưu của 1 lần import (phân trang phẳng theo line-item). */

@@ -2,9 +2,12 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { CostRecordsTable } from "@/components/cost/CostRecordsTable";
-import { useCostRecords } from "@/features/cost/hooks/use-cost-import";
+import {
+  useCostRecords,
+  useSupplementWorkshopCosts,
+} from "@/features/cost/hooks/use-cost-import";
 
 const PAGE_SIZE = 50;
 
@@ -13,8 +16,10 @@ export default function CostImportRecordsPage() {
   const jobId = params.jobId;
   const [page, setPage] = useState(0);
   const [orderId, setOrderId] = useState("");
+  const workshopInputRef = useRef<HTMLInputElement>(null);
 
   const records = useCostRecords(jobId, page, PAGE_SIZE, orderId || undefined);
+  const supplement = useSupplementWorkshopCosts(jobId);
   const data = records.data;
   const totalPages = data?.totalPages ?? 0;
 
@@ -23,23 +28,57 @@ export default function CostImportRecordsPage() {
     setPage(0);
   };
 
+  const onWorkshopFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = ""; // cho phép chọn lại cùng file
+    if (file) {
+      supplement.mutate(file);
+    }
+  };
+
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-brand-navy">Dữ liệu giá vốn đã lưu</h1>
+          <h1 className="text-xl font-bold text-brand-navy">Đối soát giá vốn</h1>
           <p className="mt-1 text-sm text-zinc-500">
-            6 cột: S_ORDER_ID, PACKAGE_ID, BURGER_SKU, SUP_SKU, SUP_COST, SUP_SHIPPING_FEE.
+            Số CMS từ report; số xưởng + chênh lệch từ file template (khớp theo PackageID).
             {data ? <> · {data.totalElements} dòng</> : null}
           </p>
         </div>
-        <Link
-          href="/dashboard/cost/import-report"
-          className="shrink-0 rounded-md border border-zinc-300 px-3 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-100"
-        >
-          ← Quay lại
-        </Link>
+        <div className="flex shrink-0 items-center gap-2">
+          <input
+            ref={workshopInputRef}
+            type="file"
+            accept=".csv,text/csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            onChange={onWorkshopFile}
+            className="hidden"
+          />
+          <button
+            type="button"
+            onClick={() => workshopInputRef.current?.click()}
+            disabled={supplement.isPending}
+            className="rounded-md border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm font-medium text-emerald-800 transition-colors hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {supplement.isPending ? "Đang import..." : "+ Import bổ sung (xưởng)"}
+          </button>
+          <Link
+            href="/dashboard/cost/import-report"
+            className="rounded-md border border-zinc-300 px-3 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-100"
+          >
+            ← Quay lại
+          </Link>
+        </div>
       </div>
+
+      {supplement.isSuccess ? (
+        <p className="text-sm text-emerald-700">
+          Đã bổ sung dữ liệu xưởng: cập nhật {supplement.data} dòng.
+        </p>
+      ) : null}
+      {supplement.isError ? (
+        <p className="text-sm text-red-600">Không import được file xưởng. Vui lòng thử lại.</p>
+      ) : null}
 
       <div className="flex flex-wrap items-end gap-3">
         <Field label="Tìm theo S_ORDER_ID">

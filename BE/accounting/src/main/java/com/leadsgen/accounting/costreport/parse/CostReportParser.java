@@ -5,7 +5,6 @@ import java.io.IOException;
 import java.io.Reader;
 import java.io.StringReader;
 import java.math.BigDecimal;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -32,8 +31,8 @@ public class CostReportParser {
 
   /** Parse toàn bộ file. Trả dòng hợp lệ + số/lý do dòng bỏ qua (thiếu khóa). */
   public ParsedCostSheet parse(byte[] content) {
-    // String(byte[], charset) thay byte hỏng bằng U+FFFD (không ném) → decode tolerant.
-    String text = new String(content, StandardCharsets.UTF_8).replace("﻿", "");
+    // Hỗ trợ cả CSV lẫn XLSX: XLSX → convert sheet đầu sang CSV; CSV → decode tolerant. Bỏ BOM.
+    String text = toCsvText(content);
     List<ParsedCostRow> rows = new ArrayList<>();
     List<String> skipReasons = new ArrayList<>();
     int skipped = 0;
@@ -71,6 +70,15 @@ public class CostReportParser {
       throw new CostReportImportException("File không có dòng hợp lệ (thiếu order_id/sku?).");
     }
     return new ParsedCostSheet(rows, skipped, skipReasons);
+  }
+
+  /** Chuẩn hoá CSV/XLSX → text CSV, bỏ BOM; lỗi đọc XLSX → lỗi nghiệp vụ thân thiện. */
+  private static String toCsvText(byte[] content) {
+    try {
+      return SpreadsheetBytes.toCsv(content).replace("﻿", "");
+    } catch (RuntimeException e) {
+      throw new CostReportImportException("Không đọc được file report (CSV/XLSX không hợp lệ).", e);
+    }
   }
 
   private ParsedCostRow toRow(CSVRecord rec, int rowNumber) {

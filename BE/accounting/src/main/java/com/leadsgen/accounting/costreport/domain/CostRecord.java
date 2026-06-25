@@ -58,6 +58,31 @@ public class CostRecord {
   @Column(name = "sup_shipping_fee", precision = 18, scale = 4)
   private BigDecimal supShippingFee;
 
+  // ----- Dữ liệu XƯỞNG (file template) — bổ sung sau, khớp theo PackageID -----
+
+  @Column(name = "partner", length = 128)
+  private String partner;
+
+  @Column(name = "base_cost", precision = 18, scale = 4)
+  private BigDecimal baseCost;
+
+  @Column(name = "shipping_fee", precision = 18, scale = 4)
+  private BigDecimal shippingFee;
+
+  @Column(name = "total_amount", precision = 18, scale = 4)
+  private BigDecimal totalAmount;
+
+  @Column(name = "invoice_no", length = 128)
+  private String invoiceNo;
+
+  /** Chênh lệch base = sup_cost (CMS) − base_cost (xưởng). */
+  @Column(name = "base_diff", precision = 18, scale = 4)
+  private BigDecimal baseDiff;
+
+  /** Chênh lệch ship = sup_shipping_fee (CMS) − shipping_fee (xưởng). */
+  @Column(name = "ship_diff", precision = 18, scale = 4)
+  private BigDecimal shipDiff;
+
   @Column(name = "import_job_id")
   private UUID importJobId;
 

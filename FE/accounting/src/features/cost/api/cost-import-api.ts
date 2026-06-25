@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { ApiError, apiFetch } from "@/lib/api/client";
 import { apiEnvelope } from "@/lib/api/envelope";
 import {
@@ -13,10 +14,19 @@ const jobEnvelope = apiEnvelope(costImportJobSchema);
 const historyEnvelope = apiEnvelope(costImportHistoryPageSchema);
 const recordPageEnvelope = apiEnvelope(costRecordPageSchema);
 
-/** POST /api/v1/cost-report-imports — upload CSV report (async) → trả job (PENDING). */
-export async function submitCostReportImport(file: File): Promise<CostImportJob> {
+/**
+ * POST /api/v1/cost-report-imports — upload CSV report (async) → trả job (PENDING). Kèm file xưởng
+ * (template) tùy chọn để áp luôn sau import.
+ */
+export async function submitCostReportImport(
+  file: File,
+  workshopFile?: File | null,
+): Promise<CostImportJob> {
   const formData = new FormData();
   formData.append("file", file);
+  if (workshopFile) {
+    formData.append("workshopFile", workshopFile);
+  }
   const res = await apiFetch("/api/v1/cost-report-imports", {
     method: "POST",
     body: formData,
@@ -26,6 +36,17 @@ export async function submitCostReportImport(file: File): Promise<CostImportJob>
     throw new ApiError(500, "Phản hồi import không có dữ liệu job");
   }
   return res.data;
+}
+
+/** POST /api/v1/cost-report-imports/{jobId}/workshop-costs — bổ sung file xưởng, trả số dòng cập nhật. */
+export async function supplementWorkshopCosts(jobId: string, file: File): Promise<number> {
+  const formData = new FormData();
+  formData.append("file", file);
+  const res = await apiFetch(
+    `/api/v1/cost-report-imports/${encodeURIComponent(jobId)}/workshop-costs`,
+    { method: "POST", body: formData, schema: apiEnvelope(z.number()) },
+  );
+  return res.data ?? 0;
 }
 
 /** GET /api/v1/cost-report-imports/{jobId} — trạng thái + kết quả job (poll). */

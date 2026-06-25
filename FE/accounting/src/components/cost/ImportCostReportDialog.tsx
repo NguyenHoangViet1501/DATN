@@ -17,6 +17,7 @@ interface Props {
 export function ImportCostReportDialog({ open, onClose }: Props) {
   const queryClient = useQueryClient();
   const [file, setFile] = useState<File | null>(null);
+  const [workshopFile, setWorkshopFile] = useState<File | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
 
   const submit = useSubmitCostReportImport();
@@ -37,6 +38,7 @@ export function ImportCostReportDialog({ open, onClose }: Props) {
 
   const reset = () => {
     setFile(null);
+    setWorkshopFile(null);
     setJobId(null);
     submit.reset();
   };
@@ -51,7 +53,7 @@ export function ImportCostReportDialog({ open, onClose }: Props) {
     if (!file) {
       return;
     }
-    submit.mutate(file, { onSuccess: (j) => setJobId(j.jobId) });
+    submit.mutate({ file, workshopFile }, { onSuccess: (j) => setJobId(j.jobId) });
   };
 
   return (
@@ -77,6 +79,12 @@ export function ImportCostReportDialog({ open, onClose }: Props) {
               PACKAGE_ID, BURGER_SKU, SUP_SKU, SUP_COST, SUP_SHIPPING_FEE.
             </p>
             <FileField id="cost-report-file" label="Tệp report" required onChange={setFile} />
+            <FileField
+              id="cost-workshop-file"
+              label="Tệp xưởng (template)"
+              hint="Tùy chọn — khớp theo PackageID"
+              onChange={setWorkshopFile}
+            />
             {submit.isError ? (
               <p className="text-sm text-red-600">{authErrorMessage(submit.error)}</p>
             ) : null}
@@ -154,11 +162,13 @@ function Stat({ label, value }: { label: string; value: number }) {
 function FileField({
   id,
   label,
+  hint,
   required,
   onChange,
 }: {
   id: string;
   label: string;
+  hint?: string;
   required?: boolean;
   onChange: (file: File | null) => void;
 }) {
@@ -167,11 +177,12 @@ function FileField({
       <label htmlFor={id} className="text-sm font-medium text-brand-navy">
         {label}
         {required ? <span className="text-red-600"> *</span> : null}
+        {hint ? <span className="ml-2 font-normal text-zinc-500">({hint})</span> : null}
       </label>
       <input
         id={id}
         type="file"
-        accept=".csv,text/csv"
+        accept=".csv,text/csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
         onChange={(e) => onChange(e.target.files?.[0] ?? null)}
         className="block w-full text-sm file:mr-3 file:rounded-md file:border-0 file:bg-brand/10 file:px-3 file:py-2 file:text-brand"
       />

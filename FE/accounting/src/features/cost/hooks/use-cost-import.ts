@@ -1,15 +1,33 @@
-import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import {
   fetchCostRecords,
   fetchCostReportImports,
   getCostReportImportJob,
   submitCostReportImport,
+  supplementWorkshopCosts,
 } from "../api/cost-import-api";
 
-/** Upload file report → trả job PENDING (component lưu jobId rồi poll). */
+/** Upload file report (kèm file xưởng tùy chọn) → trả job PENDING (component lưu jobId rồi poll). */
 export function useSubmitCostReportImport() {
   return useMutation({
-    mutationFn: (file: File) => submitCostReportImport(file),
+    mutationFn: ({ file, workshopFile }: { file: File; workshopFile?: File | null }) =>
+      submitCostReportImport(file, workshopFile),
+  });
+}
+
+/** Bổ sung file xưởng cho 1 job đã import → refetch dữ liệu sau khi xong. */
+export function useSupplementWorkshopCosts(jobId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (file: File) => supplementWorkshopCosts(jobId, file),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["cost-records", jobId] });
+    },
   });
 }
 

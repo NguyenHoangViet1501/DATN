@@ -39,6 +39,15 @@ public class CostReportImportWorker {
       jobService.markFailed(event.jobId(), ErrorCode.INTERNAL_ERROR.defaultMessage());
       return;
     }
+    // Áp file xưởng (nếu có) ngay sau import report — lỗi áp xưởng KHÔNG làm hỏng import (vẫn
+    // SUCCEEDED, bổ sung lại sau qua endpoint riêng).
+    if (event.workshopContent() != null) {
+      try {
+        importService.applyWorkshopCosts(event.jobId(), event.workshopContent());
+      } catch (RuntimeException e) {
+        log.error("Áp dữ liệu xưởng thất bại cho job {} (import report vẫn OK)", event.jobId(), e);
+      }
+    }
     jobService.markSucceeded(event.jobId(), summary);
   }
 }

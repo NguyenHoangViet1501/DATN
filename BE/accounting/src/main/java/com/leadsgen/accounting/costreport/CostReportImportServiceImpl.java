@@ -5,14 +5,19 @@ import com.leadsgen.accounting.costreport.dto.CostImportSummary;
 import com.leadsgen.accounting.costreport.parse.CostReportParser;
 import com.leadsgen.accounting.costreport.parse.ParsedCostRow;
 import com.leadsgen.accounting.costreport.parse.ParsedCostSheet;
+import com.leadsgen.accounting.costreport.parse.ParsedWorkshopRow;
+import com.leadsgen.accounting.costreport.parse.WorkshopCostParser;
 import jakarta.persistence.EntityManager;
+import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -28,6 +33,7 @@ public class CostReportImportServiceImpl implements CostReportImportService {
   private static final int CHUNK_SIZE = 200;
 
   private final CostReportParser parser;
+  private final WorkshopCostParser workshopParser;
   private final CostRecordRepository recordRepository;
   private final EntityManager entityManager;
   private final PlatformTransactionManager transactionManager;
@@ -81,5 +87,46 @@ public class CostReportImportServiceImpl implements CostReportImportService {
     record.setImportJobId(jobId);
     record.setSourceFile(sourceFile);
     recordRepository.save(record);
+  }
+
+  @Override
+  @Transactional
+  public int applyWorkshopCosts(UUID jobId, byte[] workshopContent) {
+    Map<String, ParsedWorkshopRow> byPackage = workshopParser.parse(workshopContent);
+    if (byPackage.isEmpty()) {
+      return 0;
+    }
+    List<CostRecord> records = recordRepository.findByImportJobId(jobId);
+    int updated = 0;
+    for (CostRecord record : records) {
+      ParsedWorkshopRow ws = byPackage.get(record.getPackageId());
+      if (ws == null) {
+        continue; // package này không có trong file xưởng → giữ nguyên
+      }
+      record.setPartner(ws.partner());
+      record.setBaseCost(ws.baseCost());
+      record.setShippingFee(ws.shippingFee());
+      record.setTotalAmount(ws.totalAmount());
+      record.setInvoiceNo(ws.invoiceNo());
+      // Chênh lệch = số CMS (report) − số xưởng. null khi thiếu để FE hiện "_".
+      record.setBaseDiff(diffOrNull(record.getSupCost(), ws.baseCost()));
+      record.setShipDiff(diffOrNull(record.getSupShippingFee(), ws.shippingFee()));
+      updated++;
+    }
+    recordRepository.saveAll(records);
+    log.info("Bổ sung dữ liệu xưởng cho job {}: cập nhật {}/{} dòng", jobId, updated, records.size());
+    return updated;
+  }
+
+  /** Chênh lệch CMS − xưởng; null nếu cả hai đều thiếu (để FE hiện "_"). */
+  private static BigDecimal diffOrNull(BigDecimal cms, BigDecimal workshop) {
+    if (cms == null && workshop == null) {
+      return null;
+    }
+    return nz(cms).subtract(nz(workshop));
+  }
+
+  private static BigDecimal nz(BigDecimal v) {
+    return v == null ? BigDecimal.ZERO : v;
   }
 }

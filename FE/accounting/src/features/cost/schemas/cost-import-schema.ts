@@ -50,23 +50,40 @@ export const costImportHistoryPageSchema = z
   }));
 export type CostImportHistoryPage = z.infer<typeof costImportHistoryPageSchema>;
 
-/** 1 dòng giá vốn đã lưu (6 cột). */
+/**
+ * 1 dòng đối soát giá vốn đã lưu. supCost/supShippingFee = số CMS (từ report); baseCost/shippingFee =
+ * số xưởng (file template), kèm chênh lệch base/ship.
+ */
 const costRecordSchema = z
   .object({
     order_id: z.string().nullish(),
     package_id: z.string().nullish(),
     burger_sku: z.string().nullish(),
     sup_sku: z.string().nullish(),
+    partner: z.string().nullish(),
     sup_cost: z.number().nullish(),
     sup_shipping_fee: z.number().nullish(),
+    base_cost: z.number().nullish(),
+    shipping_fee: z.number().nullish(),
+    total_amount: z.number().nullish(),
+    base_diff: z.number().nullish(),
+    ship_diff: z.number().nullish(),
+    invoice_no: z.string().nullish(),
   })
   .transform((r) => ({
     orderId: r.order_id ?? null,
     packageId: r.package_id ?? null,
     burgerSku: r.burger_sku ?? null,
     supSku: r.sup_sku ?? null,
+    partner: r.partner ?? null,
     supCost: r.sup_cost ?? null,
     supShippingFee: r.sup_shipping_fee ?? null,
+    baseCost: r.base_cost ?? null,
+    shippingFee: r.shipping_fee ?? null,
+    totalAmount: r.total_amount ?? null,
+    baseDiff: r.base_diff ?? null,
+    shipDiff: r.ship_diff ?? null,
+    invoiceNo: r.invoice_no ?? null,
   }));
 export type CostRecord = z.infer<typeof costRecordSchema>;
 

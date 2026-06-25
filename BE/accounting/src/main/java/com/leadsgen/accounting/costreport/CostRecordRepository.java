@@ -1,6 +1,7 @@
 package com.leadsgen.accounting.costreport;
 
 import com.leadsgen.accounting.costreport.domain.CostRecord;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
@@ -18,6 +19,9 @@ public interface CostRecordRepository extends JpaRepository<CostRecord, Long> {
    */
   Optional<CostRecord> findByImportJobIdAndOrderIdAndPackageIdAndBurgerSkuAndSupSku(
       UUID importJobId, String orderId, String packageId, String burgerSku, String supSku);
+
+  /** Toàn bộ dòng của 1 job — để bổ sung dữ liệu xưởng (khớp theo PackageID). */
+  List<CostRecord> findByImportJobId(UUID importJobId);
 
   /** Dòng giá vốn của 1 job (phân trang phẳng), sắp ổn định để hiển thị. */
   @Query(
