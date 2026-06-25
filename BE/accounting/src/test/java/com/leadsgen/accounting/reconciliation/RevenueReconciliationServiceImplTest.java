@@ -1480,6 +1480,58 @@ class RevenueReconciliationServiceImplTest {
   }
 
   @Test
+  void storedSellerSummaries_mergesTierDiffT6T0BySeller() {
+    UUID jobId = UUID.randomUUID();
+    OrderReconciliationResultRepository.SellerSummaryProjection p1 =
+        new OrderReconciliationResultRepository.SellerSummaryProjection() {
+          @Override
+          public String getSellerId() {
+            return "S1";
+          }
+
+          @Override
+          public String getSellerEmail() {
+            return "seller1@test.com";
+          }
+
+          @Override
+          public BigDecimal getBuyerPaidSelf() {
+            return new BigDecimal("100.00");
+          }
+
+          @Override
+          public BigDecimal getSellerPaidSystem() {
+            return new BigDecimal("90.00");
+          }
+
+          @Override
+          public BigDecimal getBuyerPaidActual() {
+            return new BigDecimal("100.00");
+          }
+        };
+    OrderReconciliationLineResultRepository.SellerTierDiffProjection d1 =
+        new OrderReconciliationLineResultRepository.SellerTierDiffProjection() {
+          @Override
+          public String getSellerId() {
+            return "S1";
+          }
+
+          @Override
+          public BigDecimal getTierDiffT6T0() {
+            return new BigDecimal("12.50");
+          }
+        };
+    when(resultRepository.findSellerSummaries(jobId, null, null)).thenReturn(List.of(p1));
+    when(lineResultRepository.findSellerTierDiffT6T0(jobId, null, null)).thenReturn(List.of(d1));
+
+    List<com.leadsgen.accounting.reconciliation.dto.SellerSummaryResponse> res =
+        service.storedSellerSummaries(jobId, null, null);
+
+    assertThat(res).hasSize(1);
+    assertThat(res.get(0).tierDiffT6T0()).isEqualByComparingTo("12.50");
+  }
+
+  @Test
   void exportSellerSummariesCsv_generatesCorrectCsv() {
     UUID jobId = UUID.randomUUID();
     OrderReconciliationResultRepository.SellerSummaryProjection p1 =

@@ -2,6 +2,7 @@ package com.leadsgen.accounting.reconciliation;
 
 import com.leadsgen.accounting.reconciliation.domain.OrderReconciliationLineResult;
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
@@ -35,6 +36,32 @@ public interface OrderReconciliationLineResultRepository
       @Param("partner") String partner,
       @Param("status") String status,
       @Param("orderId") String orderId);
+
+  /**
+   * Tổng Lệch T6−T0 GOM THEO seller cho báo cáo theo seller. tier_diff_t6_t0 ở cấp dòng nên join với
+   * order (cùng job + order_id) để lấy seller_id và áp đúng bộ lọc của báo cáo seller: chỉ đơn ĐÃ có
+   * payment ({@code buyerPaidActual} != null) và trong khoảng payment_date ({@code from}/{@code to} =
+   * null thì bỏ điều kiện; {@code to} là mốc loại trừ). Mỗi order chỉ có 1 dòng order tương ứng nên
+   * line không bị nhân bản khi join.
+   */
+  @Query(
+      "select r.sellerId as sellerId, coalesce(sum(l.tierDiffT6T0), 0) as tierDiffT6T0"
+          + " from OrderReconciliationLineResult l, OrderReconciliationResult r"
+          + " where l.jobId = :jobId and r.jobId = :jobId and l.orderId = r.orderId"
+          + " and r.buyerPaidActual is not null"
+          + " and (:from is null or r.paymentDate >= :from)"
+          + " and (:to is null or r.paymentDate < :to)"
+          + " group by r.sellerId")
+  List<SellerTierDiffProjection> findSellerTierDiffT6T0(
+      @Param("jobId") UUID jobId,
+      @Param("from") LocalDateTime from,
+      @Param("to") LocalDateTime to);
+
+  interface SellerTierDiffProjection {
+    String getSellerId();
+
+    BigDecimal getTierDiffT6T0();
+  }
 
   /** Xoá snapshot dòng cũ của job trước khi ghi lại (idempotent). */
   @Transactional

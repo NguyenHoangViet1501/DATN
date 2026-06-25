@@ -22,13 +22,15 @@ export function SellerSummaryTable({
     let self = 0;
     let cms = 0;
     let actual = 0;
+    let tierDiffT6T0 = 0;
     for (const item of items) {
       self += item.buyerPaidSelf ?? 0;
       cms += item.sellerPaidSystem ?? 0;
       actual += item.buyerPaidActual ?? 0;
+      tierDiffT6T0 += item.tierDiffT6T0 ?? 0;
     }
     // CL có dấu (net): tổng = tổng thực tế − tổng tính (đơn payment lớn/nhỏ hơn lúc tính bù trừ nhau).
-    return { self, cms, actual, clActualSelf: actual - self, clSelfCms: self - cms };
+    return { self, cms, actual, tierDiffT6T0, clActualSelf: actual - self, clSelfCms: self - cms };
   }, [items]);
 
   const stickyHeadStyle = { position: "sticky", top: 0, zIndex: 30 } as const;
@@ -46,6 +48,7 @@ export function SellerSummaryTable({
             <th style={stickyHeadStyle} className={HEADER_TH_CALC}>Thực tế</th>
             <th style={stickyHeadStyle} className={HEADER_TH_CALC}>CL Thực tế - Tự tính</th>
             <th style={stickyHeadStyle} className={HEADER_TH_CALC}>CL Tự tính - CMS</th>
+            <th style={stickyHeadStyle} className={HEADER_TH_CALC}>Lệch T6 - T0</th>
             <th style={stickyHeadStyle} className={HEADER_TH + " w-[260px]"}>Ghi chú</th>
           </tr>
           {/* Dòng TỔNG CỘNG */}
@@ -61,6 +64,7 @@ export function SellerSummaryTable({
             <td style={stickyTotalStyle} className={cellCls("bg-yellow-100 font-bold text-zinc-900 " + diffCls(totals.clSelfCms))}>
               {fmtDiff(totals.clSelfCms)}
             </td>
+            <td style={stickyTotalStyle} className={cellCls("bg-yellow-100 font-bold text-zinc-900")}>{fmtNum(totals.tierDiffT6T0)}</td>
             <td style={stickyTotalStyle} className={cellCls("bg-yellow-100 font-bold text-zinc-900")}>{""}</td>
           </tr>
         </thead>
@@ -74,6 +78,7 @@ export function SellerSummaryTable({
             const actual = s.buyerPaidActual ?? 0;
             const clActualSelf = actual - self;
             const clSelfCms = self - cms;
+            const tierDiff = s.tierDiffT6T0 ?? 0;
 
             return (
               <tr key={s.sellerId ?? idx} className="hover:bg-zinc-50/70">
@@ -84,6 +89,7 @@ export function SellerSummaryTable({
                 <td className={cellCls(bg)}>{fmtNum(actual)}</td>
                 <td className={cellCls(bg) + " " + diffCls(clActualSelf)}>{fmtDiff(clActualSelf)}</td>
                 <td className={cellCls(bg) + " " + diffCls(clSelfCms)}>{fmtDiff(clSelfCms)}</td>
+                <td className={cellCls(bg) + (Math.abs(tierDiff) >= 0.005 ? " font-bold text-zinc-900" : "")}>{fmtNum(tierDiff)}</td>
                 <td className={noteCellCls(bg)}>
                   <NoteCell
                     sellerId={s.sellerId}

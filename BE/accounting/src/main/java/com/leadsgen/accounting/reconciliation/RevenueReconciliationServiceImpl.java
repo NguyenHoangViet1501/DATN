@@ -1134,7 +1134,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     if (variant == null) {
       return LineCalc.missing("không tìm thấy variant theo SKU");
     }
-    LocalDateTime accepted = r.getAcceptedDate(); // gate cửa sổ KM theo D_ACCEPTED
+    LocalDateTime accepted = r.getPaymentDate(); // gate cửa sổ KM theo PAYMENT_DATE
     BigDecimal tierPrice = ctx.tierPrice(variant.getId(), tierCode, accepted);
     if (tierPrice == null) {
       return LineCalc.missing("chưa có giá tier cho variant");
@@ -1233,8 +1233,8 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
                 locationId,
                 r.getCountry(),
                 r.getAddState(),
-                ctx.sourceOf(variant.getId(), r.getAcceptedDate()));
-        BigDecimal[] pair = ctx.shipping(variant.getId(), method, zone, r.getAcceptedDate());
+                ctx.sourceOf(variant.getId(), r.getPaymentDate()));
+        BigDecimal[] pair = ctx.shipping(variant.getId(), method, zone, r.getPaymentDate());
         // Zone nhóm country (vd C_GB) khai báo ở cấp tag (cả price sheet) nhưng giá ship theo TỪNG
         // variant — variant có thể không điền giá cho zone đó → fallback WW (catch-all quốc tế đã
         // có
@@ -1243,7 +1243,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
             && !ShippingZones.US.equals(zone)
             && !ShippingZones.US_STATE.equals(zone)
             && !ShippingZones.WW.equals(zone)) {
-          pair = ctx.shipping(variant.getId(), method, ShippingZones.WW, r.getAcceptedDate());
+          pair = ctx.shipping(variant.getId(), method, ShippingZones.WW, r.getPaymentDate());
         }
         if (pair == null) {
           continue;
@@ -1296,7 +1296,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       if (!hasLabel && !isOrderWithLabelProduct) {
         continue;
       }
-      BigDecimal[] pair = ctx.addon(v.getId(), AddonType.ORDER_WITH_LABEL, r.getAcceptedDate());
+      BigDecimal[] pair = ctx.addon(v.getId(), AddonType.ORDER_WITH_LABEL, r.getPaymentDate());
       if (pair == null) {
         continue;
       }
@@ -1346,7 +1346,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       if (v == null) {
         continue;
       }
-      BigDecimal[] pair = ctx.addon(v.getId(), AddonType.PROACTIVE_TRACKING, r.getAcceptedDate());
+      BigDecimal[] pair = ctx.addon(v.getId(), AddonType.PROACTIVE_TRACKING, r.getPaymentDate());
       if (pair == null) {
         continue;
       }
@@ -1821,31 +1821,39 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     }
 
     /**
-     * Có dùng giá KM cho variant này với đơn nhận ngày {@code accepted} không? KM chỉ áp khi:
-     * variant có KM VÀ (không có cửa sổ ngày HOẶC D_ACCEPTED nằm trong [apply_from, apply_to]).
-     * Ngoài cửa sổ → dùng giá xưởng. accepted null (đơn not-processed) → giá xưởng (moot vì đơn đó
-     * đối soát riêng).
+     * Có dùng giá KM cho variant này với đơn thanh toán ngày {@code paymentDate} không? KM chỉ áp
+     * khi: variant CÓ giá KM VÀ (không có cửa sổ ngày HOẶC payment_date NẰM TRONG cửa sổ). Cửa sổ
+     * gate theo PAYMENT_DATE (không dùng d_accepted nữa): cần {@code payment_date > apply_from} VÀ
+     * {@code payment_date < apply_to}; nếu chỉ có apply_from (không có apply_to) thì chỉ cần {@code
+     * payment_date > apply_from}. Ngoài cửa sổ / thiếu payment_date → dùng giá xưởng. So sánh ở mức
+     * NGÀY và LOẠI TRỪ 2 mốc (đúng ngày apply_from/apply_to không tính là trong cửa sổ).
      */
-    boolean usePromo(String variantId, LocalDateTime accepted) {
-      // TẠM BỎ gate theo D_ACCEPTED: cứ variant CÓ giá KM thì dùng KM, không thì xưởng (như cũ).
-      // apply_from/apply_to VẪN được lưu khi import + hiển thị ở tab KM — chỉ KHÔNG dùng để quyết
-      // định đối soát nữa. Muốn bật lại gate theo ngày: bỏ comment khối bên dưới (dùng promoWindow
-      // +
-      // accepted) thay cho dòng return này.
+    boolean usePromo(String variantId, LocalDateTime paymentDate) {
+      // TẠM BỎ gate theo ngày: cứ variant CÓ giá KM thì dùng KM, không thì xưởng (như cũ).
+      // Lý do tắt: note apply_from/apply_to trong file CTKM CHƯA thống nhất (KM đã kết thúc nhưng
+      // report vẫn còn dùng) → gate theo ngày gây lệch nhiều. KHI note chuẩn lại: BỎ COMMENT khối
+      // bên dưới (gate theo PAYMENT_DATE) thay cho dòng return này. Call site đã truyền payment_date
+      // sẵn nên bật lại là chạy đúng ngay.
       return effectiveSource.getOrDefault(variantId, PriceSource.FACTORY) == PriceSource.PROMOTION;
       /*
+      if (effectiveSource.getOrDefault(variantId, PriceSource.FACTORY) != PriceSource.PROMOTION) {
+        return false; // variant không có giá KM → luôn dùng giá xưởng
+      }
       LocalDate[] w = promoWindow.get(variantId);
       if (w == null) {
-        return true; // KM không giới hạn ngày
+        return true; // KM không giới hạn ngày → luôn áp
       }
-      if (accepted == null) {
-        return false;
+      if (paymentDate == null) {
+        return false; // không có payment_date để đối chiếu cửa sổ → giá xưởng
       }
-      LocalDate d = accepted.toLocalDate();
-      if (w[0] != null && d.isBefore(w[0])) {
-        return false;
+      LocalDate d = paymentDate.toLocalDate();
+      if (w[0] != null && !d.isAfter(w[0])) {
+        return false; // cần payment_date > apply_from (đúng ngày apply_from không tính)
       }
-      return w[1] == null || !d.isAfter(w[1]);
+      if (w[1] != null && !d.isBefore(w[1])) {
+        return false; // cần payment_date < apply_to (đúng ngày apply_to không tính)
+      }
+      return true;
       */
     }
 
@@ -2025,6 +2033,15 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
                     SellerSummaryNote::getSellerId,
                     n -> n.getNote() == null ? "" : n.getNote(),
                     (a, b) -> a));
+    // Lệch T6−T0 ở cấp dòng → gom theo seller cùng bộ lọc payment_date, ghép theo seller_id.
+    Map<String, BigDecimal> tierDiffs =
+        lineResultRepository.findSellerTierDiffT6T0(jobId, fromDt, toDt).stream()
+            .filter(p -> p.getSellerId() != null)
+            .collect(
+                Collectors.toMap(
+                    OrderReconciliationLineResultRepository.SellerTierDiffProjection::getSellerId,
+                    p -> nz(p.getTierDiffT6T0()),
+                    (a, b) -> a));
     List<OrderReconciliationResultRepository.SellerSummaryProjection> list =
         resultRepository.findSellerSummaries(jobId, fromDt, toDt);
     return list.stream()
@@ -2036,6 +2053,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
                     scale2(p.getBuyerPaidSelf()),
                     scale2(p.getSellerPaidSystem()),
                     scale2(p.getBuyerPaidActual()),
+                    scale2(tierDiffs.getOrDefault(p.getSellerId(), BigDecimal.ZERO)),
                     notes.getOrDefault(p.getSellerId(), "")))
         .toList();
   }
@@ -2070,6 +2088,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
                 "Thực tế",
                 "CL Thực tế - Tự tính",
                 "CL Tự tính - CMS",
+                "Lệch T6 - T0",
                 "Ghi chú")
             .build();
     try (CSVPrinter csv = new CSVPrinter(sw, fmt)) {
@@ -2089,6 +2108,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
             scale2(actual),
             scale2(clActualSelf),
             scale2(clSelfCms),
+            scale2(s.tierDiffT6T0() == null ? BigDecimal.ZERO : s.tierDiffT6T0()),
             s.note() == null ? "" : s.note());
       }
     } catch (IOException e) {
