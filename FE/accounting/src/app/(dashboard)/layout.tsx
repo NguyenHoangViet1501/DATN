@@ -11,14 +11,17 @@ import { useAuthStore } from "@/stores/auth-store";
 export default function DashboardLayout({ children }: { children: ReactNode }) {
   const router = useRouter();
   const user = useAuthStore((s) => s.user);
+  const hydrated = useAuthStore((s) => s.hydrated);
 
   useEffect(() => {
-    if (!user) {
+    // Chỉ điều hướng sau khi đã rehydrate xong (F5: tránh đẩy về /login khi user chưa kịp đọc từ
+    // localStorage → giữ nguyên route đang xem).
+    if (hydrated && !user) {
       router.replace("/login");
     }
-  }, [user, router]);
+  }, [hydrated, user, router]);
 
-  if (!user) {
+  if (!hydrated || !user) {
     return <div className="grid h-screen place-items-center text-zinc-500">Đang tải...</div>;
   }
 

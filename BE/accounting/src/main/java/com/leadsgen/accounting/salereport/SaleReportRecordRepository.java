@@ -23,14 +23,19 @@ public interface SaleReportRecordRepository extends JpaRepository<SaleReportReco
 
   /**
    * Danh sách order_id (distinct) của 1 job — phân trang theo ORDER để gom hiển thị. Lọc theo
-   * partner_name khi {@code partner} != null (null = mọi partner). Lọc theo trạng thái đối soát khi
-   * {@code status} != null (MATCHED/MISMATCH/MISSING_PRICE) qua snapshot
-   * order_reconciliation_results.
+   * partner khi {@code partner} != null (null = mọi partner): khớp theo partner CẤP ĐƠN trong
+   * snapshot order_reconciliation_results (KHÔNG theo từng line của SaleReportRecord) — để đồng nhất
+   * với cột giá (cũng lọc theo {@code OrderReconciliationResult.partnerName}). Tránh đơn nhiều
+   * partner (vd 1 line Beeful + 3 line Swift POD) bị kéo ra khi lọc partner phụ rồi mất hết giá. Lọc
+   * theo trạng thái đối soát khi {@code status} != null (MATCHED/MISMATCH/MISSING_PRICE) qua cùng
+   * snapshot.
    */
   @Query(
       "select distinct r.orderId from SaleReportRecord r where r.importJobId = :jobId"
-          + " and (:partner is null or r.partnerName = :partner)"
           + " and (:orderId is null or lower(r.orderId) like lower(concat('%', :orderId, '%')))"
+          + " and (:partner is null or exists ("
+          + "   select 1 from OrderReconciliationResult op"
+          + "   where op.jobId = r.importJobId and op.orderId = r.orderId and op.partnerName = :partner))"
           + " and (:status is null or exists ("
           + "   select 1 from OrderReconciliationResult o"
           + "   where o.jobId = r.importJobId and o.orderId = r.orderId and o.status = :status))")
