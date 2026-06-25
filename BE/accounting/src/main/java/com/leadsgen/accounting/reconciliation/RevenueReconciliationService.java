@@ -5,6 +5,7 @@ import com.leadsgen.accounting.reconciliation.dto.LineReconResponse;
 import com.leadsgen.accounting.reconciliation.dto.OrderReconPageResponse;
 import com.leadsgen.accounting.reconciliation.dto.ReconciliationResponse;
 import com.leadsgen.accounting.reconciliation.dto.SellerSummaryResponse;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
@@ -65,9 +66,15 @@ public interface RevenueReconciliationService {
    */
   LineCorrectionSummary importLineCorrections(UUID jobId, byte[] content);
 
-  /** Đọc báo cáo theo từng Seller của job. */
-  List<SellerSummaryResponse> storedSellerSummaries(UUID jobId);
+  /**
+   * Đọc báo cáo theo từng Seller của job, kèm note kế toán. Lọc theo payment_date khi {@code from}/
+   * {@code to} != null (đơn không có payment_date bị loại khi có áp khoảng).
+   */
+  List<SellerSummaryResponse> storedSellerSummaries(UUID jobId, LocalDate from, LocalDate to);
 
-  /** Xuất CSV báo cáo Seller của job. */
-  byte[] exportSellerSummariesCsv(UUID jobId);
+  /** Lưu (upsert) ghi chú cho 1 seller trong báo cáo Seller của job. */
+  void saveSellerNote(UUID jobId, String sellerId, String note);
+
+  /** Xuất CSV báo cáo Seller của job (lọc theo payment_date như {@link #storedSellerSummaries}). */
+  byte[] exportSellerSummariesCsv(UUID jobId, LocalDate from, LocalDate to);
 }

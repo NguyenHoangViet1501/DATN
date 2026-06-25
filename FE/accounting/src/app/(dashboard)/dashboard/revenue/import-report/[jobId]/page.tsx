@@ -12,6 +12,7 @@ import {
   useReconciliationResults,
   useSupplementPaymentHistory,
   useSellerSummaries,
+  useSaveSellerNote,
   useExportSellerSummaries,
 } from "@/features/revenue/hooks/use-reconciliation";
 import {
@@ -34,6 +35,13 @@ export default function ImportRecordsPage() {
   const [orderId, setOrderId] = useState("");
   // Tab hiện tại: đối soát order hoặc báo cáo seller
   const [activeTab, setActiveTab] = useState<"orders" | "sellers">("orders");
+  // Lọc báo cáo Seller theo payment_date (YYYY-MM-DD, rỗng = không lọc).
+  const [sellerFrom, setSellerFrom] = useState("");
+  const [sellerTo, setSellerTo] = useState("");
+  const sellerRange = useMemo(
+    () => ({ from: sellerFrom || undefined, to: sellerTo || undefined }),
+    [sellerFrom, sellerTo],
+  );
 
   const partnersQuery = useSaleReportPartners(jobId);
 
@@ -102,9 +110,10 @@ export default function ImportRecordsPage() {
     return map;
   }, [reconQuery.data]);
 
-  // Hook lấy báo cáo Seller
-  const sellerSummaryQuery = useSellerSummaries(jobId);
+  // Hook lấy báo cáo Seller (lọc theo payment_date)
+  const sellerSummaryQuery = useSellerSummaries(jobId, sellerRange);
   const exportSellerMutation = useExportSellerSummaries(jobId);
+  const saveSellerNoteMutation = useSaveSellerNote(jobId);
 
   // Đối soát PER-LINE (base/ship/tổng tự tính từng dòng) — ghép theo order|package|seq|sku.
   const lineQuery = useReconciliationLineResults(jobId, page, PAGE_SIZE, partner, status, orderId);
@@ -274,10 +283,44 @@ export default function ImportRecordsPage() {
           </div>
         </div>
       ) : (
-        <div className="flex justify-end gap-2">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="flex flex-col gap-1 text-xs font-medium text-zinc-600">
+              Từ ngày (Payment date)
+              <input
+                type="date"
+                value={sellerFrom}
+                max={sellerTo || undefined}
+                onChange={(e) => setSellerFrom(e.target.value)}
+                className="rounded-md border border-zinc-300 px-2.5 py-1.5 text-sm text-zinc-800"
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-xs font-medium text-zinc-600">
+              Đến ngày (Payment date)
+              <input
+                type="date"
+                value={sellerTo}
+                min={sellerFrom || undefined}
+                onChange={(e) => setSellerTo(e.target.value)}
+                className="rounded-md border border-zinc-300 px-2.5 py-1.5 text-sm text-zinc-800"
+              />
+            </label>
+            {sellerFrom || sellerTo ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setSellerFrom("");
+                  setSellerTo("");
+                }}
+                className="rounded-md border border-zinc-300 px-3 py-1.5 text-sm font-medium text-zinc-600 transition-colors hover:bg-zinc-100"
+              >
+                Xoá lọc ngày
+              </button>
+            ) : null}
+          </div>
           <button
             type="button"
-            onClick={() => exportSellerMutation.mutate()}
+            onClick={() => exportSellerMutation.mutate(sellerRange)}
             disabled={exportSellerMutation.isPending}
             className="rounded-md border border-brand-navy bg-brand/5 px-3.5 py-2 text-sm font-medium text-brand-navy transition-colors hover:bg-brand/10 disabled:cursor-not-allowed disabled:opacity-50"
           >
@@ -366,7 +409,10 @@ export default function ImportRecordsPage() {
       ) : sellerSummaryQuery.isError ? (
         <p className="text-sm text-red-600">Không tải được báo cáo Seller. Vui lòng thử lại.</p>
       ) : (
-        <SellerSummaryTable items={sellerSummaryQuery.data ?? []} />
+        <SellerSummaryTable
+          items={sellerSummaryQuery.data ?? []}
+          onSaveNote={(sellerId, note) => saveSellerNoteMutation.mutate({ sellerId, note })}
+        />
       )}
     </div>
   );

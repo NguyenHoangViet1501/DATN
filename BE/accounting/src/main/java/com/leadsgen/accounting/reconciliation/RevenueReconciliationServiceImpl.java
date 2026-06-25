@@ -22,6 +22,7 @@ import com.leadsgen.accounting.product.ProductVariantRepository;
 import com.leadsgen.accounting.product.domain.ProductVariant;
 import com.leadsgen.accounting.reconciliation.domain.OrderReconciliationLineResult;
 import com.leadsgen.accounting.reconciliation.domain.OrderReconciliationResult;
+import com.leadsgen.accounting.reconciliation.domain.SellerSummaryNote;
 import com.leadsgen.accounting.reconciliation.dto.LineCorrection;
 import com.leadsgen.accounting.reconciliation.dto.LineCorrectionSummary;
 import com.leadsgen.accounting.reconciliation.dto.LineReconResponse;
@@ -106,6 +107,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
   private final ShippingZoneResolver zoneResolver;
   private final OrderReconciliationResultRepository resultRepository;
   private final OrderReconciliationLineResultRepository lineResultRepository;
+  private final SellerSummaryNoteRepository sellerNoteRepository;
   private final PaymentHistoryParser paymentHistoryParser;
   private final EuTaxRateRepository euTaxRateRepository;
   private final CountryCodeResolver countryCodeResolver;
@@ -2012,9 +2014,19 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
 
   @Override
   @Transactional(readOnly = true)
-  public List<SellerSummaryResponse> storedSellerSummaries(UUID jobId) {
+  public List<SellerSummaryResponse> storedSellerSummaries(UUID jobId, LocalDate from, LocalDate to) {
+    // payment_date là LocalDateTime → from = đầu ngày, to = đầu ngày kế tiếp (mốc loại trừ).
+    LocalDateTime fromDt = from == null ? null : from.atStartOfDay();
+    LocalDateTime toDt = to == null ? null : to.plusDays(1).atStartOfDay();
+    Map<String, String> notes =
+        sellerNoteRepository.findByJobId(jobId).stream()
+            .collect(
+                Collectors.toMap(
+                    SellerSummaryNote::getSellerId,
+                    n -> n.getNote() == null ? "" : n.getNote(),
+                    (a, b) -> a));
     List<OrderReconciliationResultRepository.SellerSummaryProjection> list =
-        resultRepository.findSellerSummaries(jobId);
+        resultRepository.findSellerSummaries(jobId, fromDt, toDt);
     return list.stream()
         .map(
             p ->
@@ -2023,14 +2035,28 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
                     p.getSellerEmail(),
                     scale2(p.getBuyerPaidSelf()),
                     scale2(p.getSellerPaidSystem()),
-                    scale2(p.getBuyerPaidActual())))
+                    scale2(p.getBuyerPaidActual()),
+                    notes.getOrDefault(p.getSellerId(), "")))
         .toList();
   }
 
   @Override
+  @Transactional
+  public void saveSellerNote(UUID jobId, String sellerId, String note) {
+    String trimmed = note == null ? null : note.strip();
+    SellerSummaryNote entity =
+        sellerNoteRepository
+            .findByJobIdAndSellerId(jobId, sellerId)
+            .orElseGet(
+                () -> SellerSummaryNote.builder().jobId(jobId).sellerId(sellerId).build());
+    entity.setNote(trimmed);
+    sellerNoteRepository.save(entity);
+  }
+
+  @Override
   @Transactional(readOnly = true)
-  public byte[] exportSellerSummariesCsv(UUID jobId) {
-    List<SellerSummaryResponse> list = storedSellerSummaries(jobId);
+  public byte[] exportSellerSummariesCsv(UUID jobId, LocalDate from, LocalDate to) {
+    List<SellerSummaryResponse> list = storedSellerSummaries(jobId, from, to);
     StringWriter sw = new StringWriter();
     sw.write('﻿'); // BOM UTF-8
     CSVFormat fmt =
@@ -2043,7 +2069,8 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
                 "CMS",
                 "Thực tế",
                 "CL Thực tế - Tự tính",
-                "CL Tự tính - CMS")
+                "CL Tự tính - CMS",
+                "Ghi chú")
             .build();
     try (CSVPrinter csv = new CSVPrinter(sw, fmt)) {
       for (SellerSummaryResponse s : list) {
@@ -2061,7 +2088,8 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
             scale2(cms),
             scale2(actual),
             scale2(clActualSelf),
-            scale2(clSelfCms));
+            scale2(clSelfCms),
+            s.note() == null ? "" : s.note());
       }
     } catch (IOException e) {
       throw new IllegalStateException("Không tạo được CSV báo cáo Seller cho job " + jobId, e);

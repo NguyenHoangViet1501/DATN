@@ -237,6 +237,7 @@ export const sellerSummarySchema = z
     buyer_paid_self: z.number().nullish(),
     seller_paid_system: z.number().nullish(),
     buyer_paid_actual: z.number().nullish(),
+    note: z.string().nullish(),
   })
   .transform((s) => ({
     sellerId: s.seller_id ?? null,
@@ -244,6 +245,7 @@ export const sellerSummarySchema = z
     buyerPaidSelf: s.buyer_paid_self ?? null,
     sellerPaidSystem: s.seller_paid_system ?? null,
     buyerPaidActual: s.buyer_paid_actual ?? null,
+    note: s.note ?? "",
   }));
 export type SellerSummary = z.infer<typeof sellerSummarySchema>;
 

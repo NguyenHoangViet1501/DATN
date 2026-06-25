@@ -7,8 +7,11 @@ import {
   importLineCorrections,
   supplementPaymentHistory,
   fetchSellerSummaries,
+  saveSellerNote,
   exportSellerSummariesCsv,
+  type SellerDateRange,
 } from "../api/reconciliation-api";
+import type { SellerSummaryList } from "../schemas/reconciliation-schema";
 
 /**
  * BỔ SUNG payment_history cho 1 job (độc lập): upload file → cập nhật buyer_paid_actual + status cho
@@ -132,20 +135,59 @@ export function useReconciliationLineResults(
   });
 }
 
-/** Hook lấy báo cáo Seller cho job. */
-export function useSellerSummaries(jobId: string | null) {
+/**
+ * Hook lấy báo cáo Seller cho job. Lọc theo payment_date khi {@code range.from}/{@code range.to} có
+ * giá trị (YYYY-MM-DD). keepPreviousData để đổi khoảng ngày không nháy bảng trống.
+ */
+export function useSellerSummaries(jobId: string | null, range: SellerDateRange = {}) {
   return useQuery({
-    queryKey: ["sale-report-seller-summaries", jobId],
-    queryFn: () => fetchSellerSummaries(jobId ?? ""),
+    queryKey: ["sale-report-seller-summaries", jobId, range.from ?? "", range.to ?? ""],
+    queryFn: () => fetchSellerSummaries(jobId ?? "", range),
     enabled: jobId !== null,
+    placeholderData: keepPreviousData,
   });
 }
 
-/** Hook xuất báo cáo Seller của job ra CSV. */
+/**
+ * Lưu ghi chú (note) cho 1 seller với optimistic update: ghi ngay vào cache để ô không bị nháy về
+ * rỗng trong lúc chờ server, lỗi thì rollback. Xong thì refetch để đồng bộ với server.
+ */
+export function useSaveSellerNote(jobId: string | null) {
+  const queryClient = useQueryClient();
+  const filter = { queryKey: ["sale-report-seller-summaries", jobId] as const };
+  return useMutation({
+    mutationFn: (vars: { sellerId: string; note: string }) =>
+      saveSellerNote(jobId ?? "", vars.sellerId, vars.note),
+    onMutate: async (vars: { sellerId: string; note: string }) => {
+      // Dừng refetch đang chạy để không ghi đè bản optimistic.
+      await queryClient.cancelQueries(filter);
+      const snapshots = queryClient.getQueriesData<SellerSummaryList>(filter);
+      for (const [key, data] of snapshots) {
+        if (!data) continue;
+        queryClient.setQueryData<SellerSummaryList>(
+          key,
+          data.map((s) => (s.sellerId === vars.sellerId ? { ...s, note: vars.note } : s)),
+        );
+      }
+      return { snapshots };
+    },
+    onError: (_err, _vars, context) => {
+      // Rollback toàn bộ cache đã sửa nếu lưu thất bại.
+      for (const [key, data] of context?.snapshots ?? []) {
+        queryClient.setQueryData(key, data);
+      }
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries(filter);
+    },
+  });
+}
+
+/** Hook xuất báo cáo Seller của job ra CSV (theo cùng khoảng payment_date đang lọc). */
 export function useExportSellerSummaries(jobId: string | null) {
   return useMutation({
-    mutationFn: async () => {
-      const blob = await exportSellerSummariesCsv(jobId ?? "");
+    mutationFn: async (range: SellerDateRange = {}) => {
+      const blob = await exportSellerSummariesCsv(jobId ?? "", range);
       triggerBlobDownload(blob, `bao-cao-seller-${jobId ?? "export"}.csv`);
     },
   });

@@ -6,12 +6,14 @@ import com.leadsgen.accounting.reconciliation.dto.LineCorrectionSummary;
 import com.leadsgen.accounting.reconciliation.dto.LineReconResponse;
 import com.leadsgen.accounting.reconciliation.dto.OrderReconPageResponse;
 import com.leadsgen.accounting.reconciliation.dto.ReconciliationResponse;
+import com.leadsgen.accounting.reconciliation.dto.SellerNoteRequest;
 import com.leadsgen.accounting.reconciliation.dto.SellerSummaryResponse;
 import com.leadsgen.accounting.salereport.domain.SaleReportImportJob;
 import com.leadsgen.accounting.salereport.dto.SaleReportImportJobPageResponse;
 import com.leadsgen.accounting.salereport.dto.SaleReportImportJobResponse;
 import com.leadsgen.accounting.salereport.dto.SaleReportOrderPageResponse;
 import com.leadsgen.accounting.shared.web.ApiResponse;
+import jakarta.validation.Valid;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -26,6 +28,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -207,16 +211,32 @@ public class SaleReportImportController {
     return ApiResponse.ok(reconciliationService.importLineCorrections(jobId, file.getBytes()));
   }
 
-  /** Đọc báo cáo Seller của job. */
+  /** Đọc báo cáo Seller của job. Lọc theo payment_date khi {@code from}/{@code to} != null. */
   @GetMapping("/{jobId}/seller-summaries")
-  public ApiResponse<List<SellerSummaryResponse>> sellerSummaries(@PathVariable UUID jobId) {
-    return ApiResponse.ok(reconciliationService.storedSellerSummaries(jobId));
+  public ApiResponse<List<SellerSummaryResponse>> sellerSummaries(
+      @PathVariable UUID jobId,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+    return ApiResponse.ok(reconciliationService.storedSellerSummaries(jobId, from, to));
   }
 
-  /** Xuất CSV báo cáo Seller của job. */
+  /** Lưu ghi chú (note) cho 1 seller trong báo cáo Seller của job. */
+  @PutMapping("/{jobId}/seller-summaries/{sellerId}/note")
+  public ApiResponse<Void> saveSellerNote(
+      @PathVariable UUID jobId,
+      @PathVariable String sellerId,
+      @Valid @RequestBody SellerNoteRequest request) {
+    reconciliationService.saveSellerNote(jobId, sellerId, request.note());
+    return ApiResponse.ok(null);
+  }
+
+  /** Xuất CSV báo cáo Seller của job (lọc theo payment_date như endpoint đọc). */
   @GetMapping("/{jobId}/seller-summaries/export")
-  public ResponseEntity<byte[]> exportSellerSummaries(@PathVariable UUID jobId) {
-    byte[] csv = reconciliationService.exportSellerSummariesCsv(jobId);
+  public ResponseEntity<byte[]> exportSellerSummaries(
+      @PathVariable UUID jobId,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+    byte[] csv = reconciliationService.exportSellerSummariesCsv(jobId, from, to);
     String filename = "bao-cao-seller-" + jobId + ".csv";
     return ResponseEntity.ok()
         .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")

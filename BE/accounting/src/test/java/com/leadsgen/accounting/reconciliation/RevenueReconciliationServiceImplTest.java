@@ -73,6 +73,7 @@ class RevenueReconciliationServiceImplTest {
   @Mock private CountryCodeResolver countryCodeResolver;
   @Mock private ProductRepository productRepository;
   @Mock private VariantPriceSheetRepository priceSheetRepository;
+  @Mock private SellerSummaryNoteRepository sellerNoteRepository;
   @InjectMocks private RevenueReconciliationServiceImpl service;
 
   private SaleReportRecord line(String orderId, String sku, String sellerPaid) {
@@ -1466,10 +1467,10 @@ class RevenueReconciliationServiceImplTest {
             return new BigDecimal("100.00");
           }
         };
-    when(resultRepository.findSellerSummaries(jobId)).thenReturn(List.of(p1));
+    when(resultRepository.findSellerSummaries(jobId, null, null)).thenReturn(List.of(p1));
 
     List<com.leadsgen.accounting.reconciliation.dto.SellerSummaryResponse> res =
-        service.storedSellerSummaries(jobId);
+        service.storedSellerSummaries(jobId, null, null);
     assertThat(res).hasSize(1);
     assertThat(res.get(0).sellerId()).isEqualTo("S1");
     assertThat(res.get(0).sellerEmail()).isEqualTo("seller1@test.com");
@@ -1508,9 +1509,9 @@ class RevenueReconciliationServiceImplTest {
             return new BigDecimal("95.00");
           }
         };
-    when(resultRepository.findSellerSummaries(jobId)).thenReturn(List.of(p1));
+    when(resultRepository.findSellerSummaries(jobId, null, null)).thenReturn(List.of(p1));
 
-    byte[] csv = service.exportSellerSummariesCsv(jobId);
+    byte[] csv = service.exportSellerSummariesCsv(jobId, null, null);
     String content = new String(csv, java.nio.charset.StandardCharsets.UTF_8);
     assertThat(content)
         .contains(

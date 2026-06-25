@@ -2,6 +2,7 @@ package com.leadsgen.accounting.reconciliation;
 
 import com.leadsgen.accounting.reconciliation.domain.OrderReconciliationResult;
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
@@ -74,6 +75,11 @@ public interface OrderReconciliationResultRepository
     BigDecimal getDiffTotal();
   }
 
+  /**
+   * Báo cáo tổng hợp theo seller. Lọc theo payment_date khi {@code from}/{@code to} != null (đơn
+   * không có payment_date bị loại khi có áp khoảng vì không thoả điều kiện so sánh). {@code to} là
+   * mốc loại trừ (thường truyền đầu ngày kế tiếp).
+   */
   @Query(
       "select r.sellerId as sellerId, "
           + " (select coalesce(max(rec.sellerEmail), '') from SaleReportRecord rec where rec.importJobId = r.jobId and rec.sellerId = r.sellerId) as sellerEmail, "
@@ -82,9 +88,14 @@ public interface OrderReconciliationResultRepository
           + " sum(r.buyerPaidActual) as buyerPaidActual "
           + " from OrderReconciliationResult r "
           + " where r.jobId = :jobId and r.buyerPaidActual is not null "
+          + " and (:from is null or r.paymentDate >= :from) "
+          + " and (:to is null or r.paymentDate < :to) "
           + " group by r.sellerId "
           + " order by r.sellerId asc")
-  List<SellerSummaryProjection> findSellerSummaries(@Param("jobId") UUID jobId);
+  List<SellerSummaryProjection> findSellerSummaries(
+      @Param("jobId") UUID jobId,
+      @Param("from") LocalDateTime from,
+      @Param("to") LocalDateTime to);
 
   interface SellerSummaryProjection {
     String getSellerId();

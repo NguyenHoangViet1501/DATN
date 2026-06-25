@@ -155,18 +155,66 @@ export async function exportReconciliationResultsCsv(
   );
 }
 
-/** GET /api/v1/sale-report-imports/{jobId}/seller-summaries — Báo cáo seller. */
-export async function fetchSellerSummaries(jobId: string): Promise<SellerSummaryList> {
+/** Khoảng lọc theo payment_date (YYYY-MM-DD). Rỗng = không lọc. */
+export type SellerDateRange = { from?: string | undefined; to?: string | undefined };
+
+function sellerDateQuery(range: SellerDateRange): string {
+  const params = new URLSearchParams();
+  if (range.from) {
+    params.set("from", range.from);
+  }
+  if (range.to) {
+    params.set("to", range.to);
+  }
+  const qs = params.toString();
+  return qs ? `?${qs}` : "";
+}
+
+/**
+ * GET /api/v1/sale-report-imports/{jobId}/seller-summaries — Báo cáo seller. Lọc theo payment_date
+ * khi {@code range.from}/{@code range.to} có giá trị.
+ */
+export async function fetchSellerSummaries(
+  jobId: string,
+  range: SellerDateRange = {},
+): Promise<SellerSummaryList> {
   const res = await apiFetch(
-    `/api/v1/sale-report-imports/${encodeURIComponent(jobId)}/seller-summaries`,
+    `/api/v1/sale-report-imports/${encodeURIComponent(jobId)}/seller-summaries${sellerDateQuery(
+      range,
+    )}`,
     { schema: sellerSummaryEnvelope },
   );
   return res.data ?? [];
 }
 
+/**
+ * PUT /api/v1/sale-report-imports/{jobId}/seller-summaries/{sellerId}/note — Lưu ghi chú cho seller.
+ */
+export async function saveSellerNote(
+  jobId: string,
+  sellerId: string,
+  note: string,
+): Promise<void> {
+  await apiFetch(
+    `/api/v1/sale-report-imports/${encodeURIComponent(jobId)}/seller-summaries/${encodeURIComponent(
+      sellerId,
+    )}/note`,
+    {
+      method: "PUT",
+      body: { note },
+      schema: apiEnvelope(z.unknown()),
+    },
+  );
+}
+
 /** GET /api/v1/sale-report-imports/{jobId}/seller-summaries/export — Tải CSV báo cáo seller. */
-export async function exportSellerSummariesCsv(jobId: string): Promise<Blob> {
+export async function exportSellerSummariesCsv(
+  jobId: string,
+  range: SellerDateRange = {},
+): Promise<Blob> {
   return apiDownload(
-    `/api/v1/sale-report-imports/${encodeURIComponent(jobId)}/seller-summaries/export`,
+    `/api/v1/sale-report-imports/${encodeURIComponent(jobId)}/seller-summaries/export${sellerDateQuery(
+      range,
+    )}`,
   );
 }

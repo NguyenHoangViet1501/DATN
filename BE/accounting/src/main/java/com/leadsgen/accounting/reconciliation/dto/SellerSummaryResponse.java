@@ -8,4 +8,5 @@ public record SellerSummaryResponse(
     String sellerEmail,
     BigDecimal buyerPaidSelf,
     BigDecimal sellerPaidSystem,
-    BigDecimal buyerPaidActual) {}
+    BigDecimal buyerPaidActual,
+    String note) {}
