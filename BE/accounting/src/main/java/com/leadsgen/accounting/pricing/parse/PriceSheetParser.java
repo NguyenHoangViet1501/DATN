@@ -59,9 +59,12 @@ public class PriceSheetParser {
     Map<String, ZoneDef> zoneDefs = new LinkedHashMap<>();
     List<ColumnDef> columns = buildColumns(group, sub, colName, colFill, sub2, width, zoneDefs);
 
+    // Năm của NGÀY IMPORT — fallback cuối cho cửa sổ "Apply from" khi ngày thiếu năm VÀ nhãn cột note
+    // cũng không có năm (vd note thường của Yose: "Apply from 18.6 to 16.7").
+    int importYear = LocalDate.now().getYear();
     List<ParsedPriceRow> result = new ArrayList<>();
     for (int i = HEADER_ROWS; i < rows.size(); i++) {
-      ParsedPriceRow row = parseRow(rows.get(i), columns, i + 1);
+      ParsedPriceRow row = parseRow(rows.get(i), columns, i + 1, importYear);
       if (row != null) {
         result.add(row);
       }
@@ -226,7 +229,8 @@ public class PriceSheetParser {
 
   // ----- Data row → ParsedPriceRow -----
 
-  private ParsedPriceRow parseRow(String[] rec, List<ColumnDef> columns, int rowNumber) {
+  private ParsedPriceRow parseRow(
+      String[] rec, List<ColumnDef> columns, int rowNumber, int importYear) {
     RowAccumulator acc = new RowAccumulator();
     for (ColumnDef def : columns) {
       apply(def, at(rec, def.index()), acc);
@@ -234,7 +238,7 @@ public class PriceSheetParser {
     if (clean(acc.shortcode).isEmpty() || acc.sizeNames().isEmpty()) {
       return null; // dòng trống / không có shortcode hoặc size → bỏ
     }
-    return acc.toRow(rowNumber);
+    return acc.toRow(rowNumber, importYear);
   }
 
   private void apply(ColumnDef def, String raw, RowAccumulator acc) {
@@ -359,6 +363,15 @@ public class PriceSheetParser {
    * null.
    */
   static LocalDate[] parseApplyWindow(String text, Integer fallbackYear) {
+    return parseApplyWindow(text, fallbackYear, null);
+  }
+
+  /**
+   * Như {@link #parseApplyWindow(String, Integer)} nhưng có thêm {@code importYear} = năm ngày
+   * import, dùng làm fallback CUỐI khi ngày thiếu năm VÀ {@code fallbackYear} (năm nhãn cột) cũng
+   * null. Không đổi rule cũ: vẫn ưu tiên năm trong ngày → năm nhãn cột → mới tới năm import.
+   */
+  static LocalDate[] parseApplyWindow(String text, Integer fallbackYear, Integer importYear) {
     if (text == null) {
       return null;
     }
@@ -366,23 +379,29 @@ public class PriceSheetParser {
     if (!m.find()) {
       return null;
     }
-    LocalDate from = toDate(m.group(1), fallbackYear);
+    LocalDate from = toDate(m.group(1), fallbackYear, importYear);
     if (from == null) {
       return null;
     }
     // group(2) chỉ có khi có "to"/"-" + ngày NGAY SAU ngày bắt đầu (mệnh đề thật) → mới là hạn
     // cuối.
-    LocalDate to = m.group(2) != null ? toDate(m.group(2), fallbackYear) : null;
+    LocalDate to = m.group(2) != null ? toDate(m.group(2), fallbackYear, importYear) : null;
     return new LocalDate[] {from, to};
   }
 
-  /** 1 token ngày d.m[.yy] → LocalDate (d trước, m sau — định dạng VN). Năm thiếu dùng fallback. */
-  private static LocalDate toDate(String token, Integer fallbackYear) {
+  /**
+   * 1 token ngày d.m[.yy] → LocalDate (d trước, m sau — định dạng VN). Năm thiếu: dùng {@code
+   * fallbackYear} (năm nhãn cột), nếu vẫn null thì dùng {@code importYear} (năm ngày import).
+   */
+  private static LocalDate toDate(String token, Integer fallbackYear, Integer importYear) {
     Matcher m = DATE_PARTS.matcher(token);
     if (!m.matches()) {
       return null;
     }
     Integer yy = m.group(3) != null ? Integer.valueOf(m.group(3)) : fallbackYear;
+    if (yy == null) {
+      yy = importYear;
+    }
     if (yy == null) {
       return null;
     }
@@ -397,10 +416,10 @@ public class PriceSheetParser {
   /**
    * Cửa sổ apply hiệu lực = note "Apply from" ở cột PHẢI NHẤT (mới nhất) bóc được; null = không có.
    */
-  private static LocalDate[] resolveApplyWindow(List<NoteCell> notes) {
+  private static LocalDate[] resolveApplyWindow(List<NoteCell> notes, Integer importYear) {
     LocalDate[] win = null;
     for (NoteCell n : notes) {
-      LocalDate[] w = parseApplyWindow(n.text(), n.year());
+      LocalDate[] w = parseApplyWindow(n.text(), n.year(), importYear);
       if (w != null) {
         win = w; // cột sau (bên phải) đè cột trước → giữ cái cuối cùng tìm được
       }
@@ -672,7 +691,7 @@ public class PriceSheetParser {
       return out;
     }
 
-    ParsedPriceRow toRow(int rowNumber) {
+    ParsedPriceRow toRow(int rowNumber, Integer importYear) {
       List<AddonValue> addonList = new ArrayList<>();
       addons.forEach(
           (type, p) -> {
@@ -688,7 +707,7 @@ public class PriceSheetParser {
               shipList.add(new ShippingValue(ShippingMethod.valueOf(mz[0]), mz[1], p[0], p[1]));
             }
           });
-      LocalDate[] win = resolveApplyWindow(notes);
+      LocalDate[] win = resolveApplyWindow(notes, importYear);
       return new ParsedPriceRow(
           rowNumber,
           category,

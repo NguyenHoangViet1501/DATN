@@ -49,6 +49,15 @@ class PriceSheetParserTest {
     // THIẾU NĂM → dùng năm nhãn cột (2026)
     assertThat(PriceSheetParser.parseApplyWindow("Apply from 11.6 to 9.7", 2026))
         .containsExactly(LocalDate.of(2026, 6, 11), LocalDate.of(2026, 7, 9));
+    // THIẾU NĂM + nhãn cột cũng KHÔNG có năm → fallback năm ngày import (vd note thường Yose)
+    assertThat(PriceSheetParser.parseApplyWindow("Apply from 18.6 to 16.7", null, 2026))
+        .containsExactly(LocalDate.of(2026, 6, 18), LocalDate.of(2026, 7, 16));
+    // Ưu tiên rule cũ: ngày CÓ năm → bỏ qua importYear
+    assertThat(PriceSheetParser.parseApplyWindow("Apply from 1.9.25-30.9.25", null, 2030))
+        .containsExactly(LocalDate.of(2025, 9, 1), LocalDate.of(2025, 9, 30));
+    // Thiếu năm + nhãn cột có năm → vẫn dùng năm nhãn cột, KHÔNG dùng importYear
+    assertThat(PriceSheetParser.parseApplyWindow("Apply from 11.6 to 9.7", 2026, 2030))
+        .containsExactly(LocalDate.of(2026, 6, 11), LocalDate.of(2026, 7, 9));
     // "Apply from to" rỗng + note không phải apply → null
     assertThat(PriceSheetParser.parseApplyWindow("Apply from to ", 2026)).isNull();
     assertThat(PriceSheetParser.parseApplyWindow("Update shipping fee 20.1.26", 2026)).isNull();
