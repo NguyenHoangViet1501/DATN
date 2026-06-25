@@ -117,6 +117,14 @@ public class OrderReconciliationResult {
   @Column(name = "seller_paid_only", nullable = false)
   private boolean sellerPaidOnly = false;
 
+  /**
+   * Rule tier6: tổng chênh T6→T0 (Σ (giá tier0 − giá tier6) × qty) của order. Dùng để đối soát "khớp
+   * khi chênh tier0 đúng bằng cashback tier6" và trừ khỏi tổng lệch toàn report. NULL nếu order không
+   * phải seller tier6 (hoặc không tính được giá tier0).
+   */
+  @Column(name = "tier_diff_t6_t0", precision = 12, scale = 2)
+  private BigDecimal tierDiffT6T0;
+
   @CreationTimestamp
   @Column(updatable = false)
   private Instant createdAt;

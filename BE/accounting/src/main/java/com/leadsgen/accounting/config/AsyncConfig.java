@@ -30,6 +30,11 @@ public class AsyncConfig {
     return importExecutor("product-update-");
   }
 
+  @Bean(name = "costReportImportExecutor")
+  public Executor costReportImportExecutor() {
+    return importExecutor("cost-report-import-");
+  }
+
   /** Pool nhỏ cho tác vụ import I/O-bound (DB); cấu hình rõ core/max/queue/rejection (§1.13). */
   private Executor importExecutor(String threadPrefix) {
     ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();

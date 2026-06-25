@@ -48,6 +48,9 @@ export const NAV_ITEMS: readonly NavItem[] = [
       { label: "Thuế US", href: "/dashboard/tax/us" },
     ],
   },
-  { label: "Đối soát giá vốn", href: "/dashboard/cost" },
+  {
+    label: "Đối soát giá vốn",
+    children: [{ label: "Import report", href: "/dashboard/cost/import-report" }],
+  },
   { label: "Đối soát giá ship (Gori)", href: "/dashboard/shipping" },
 ];

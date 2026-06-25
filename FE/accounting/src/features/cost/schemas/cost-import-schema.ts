@@ -1,0 +1,89 @@
+import { z } from "zod";
+
+/** Trạng thái job import giá vốn (khớp CostImportStatus ở BE). */
+export type CostImportStatus = "PENDING" | "RUNNING" | "SUCCEEDED" | "FAILED";
+
+export const costImportJobSchema = z
+  .object({
+    job_id: z.string().nullish(),
+    status: z.string(),
+    source_file: z.string().nullish(),
+    rows_total: z.number(),
+    rows_imported: z.number(),
+    rows_skipped: z.number(),
+    error_message: z.string().nullish(),
+    skipped_reasons: z.string().nullish(),
+    created_at: z.string().nullish(),
+    started_at: z.string().nullish(),
+    finished_at: z.string().nullish(),
+  })
+  .transform((j) => ({
+    jobId: j.job_id ?? null,
+    status: j.status as CostImportStatus,
+    sourceFile: j.source_file ?? null,
+    rowsTotal: j.rows_total,
+    rowsImported: j.rows_imported,
+    rowsSkipped: j.rows_skipped,
+    errorMessage: j.error_message ?? null,
+    skippedReasons: j.skipped_reasons ?? null,
+    createdAt: j.created_at ?? null,
+    startedAt: j.started_at ?? null,
+    finishedAt: j.finished_at ?? null,
+  }));
+export type CostImportJob = z.infer<typeof costImportJobSchema>;
+
+/** Trang lịch sử import giá vốn (mỗi item = 1 job). */
+export const costImportHistoryPageSchema = z
+  .object({
+    items: z.array(costImportJobSchema),
+    page: z.number(),
+    size: z.number(),
+    total_elements: z.number(),
+    total_pages: z.number(),
+  })
+  .transform((p) => ({
+    items: p.items,
+    page: p.page,
+    size: p.size,
+    totalElements: p.total_elements,
+    totalPages: p.total_pages,
+  }));
+export type CostImportHistoryPage = z.infer<typeof costImportHistoryPageSchema>;
+
+/** 1 dòng giá vốn đã lưu (6 cột). */
+const costRecordSchema = z
+  .object({
+    order_id: z.string().nullish(),
+    package_id: z.string().nullish(),
+    burger_sku: z.string().nullish(),
+    sup_sku: z.string().nullish(),
+    sup_cost: z.number().nullish(),
+    sup_shipping_fee: z.number().nullish(),
+  })
+  .transform((r) => ({
+    orderId: r.order_id ?? null,
+    packageId: r.package_id ?? null,
+    burgerSku: r.burger_sku ?? null,
+    supSku: r.sup_sku ?? null,
+    supCost: r.sup_cost ?? null,
+    supShippingFee: r.sup_shipping_fee ?? null,
+  }));
+export type CostRecord = z.infer<typeof costRecordSchema>;
+
+/** Trang dữ liệu giá vốn của 1 lần import. */
+export const costRecordPageSchema = z
+  .object({
+    items: z.array(costRecordSchema),
+    page: z.number(),
+    size: z.number(),
+    total_elements: z.number(),
+    total_pages: z.number(),
+  })
+  .transform((p) => ({
+    items: p.items,
+    page: p.page,
+    size: p.size,
+    totalElements: p.total_elements,
+    totalPages: p.total_pages,
+  }));
+export type CostRecordPage = z.infer<typeof costRecordPageSchema>;

@@ -22,6 +22,10 @@ public enum ErrorCode {
   SALE_REPORT_IMPORT_JOB_NOT_FOUND(HttpStatus.NOT_FOUND, "Không tìm thấy job import Sale report"),
   RECONCILIATION_CORRECTION_FAILED(HttpStatus.UNPROCESSABLE_ENTITY, "Import sửa đối soát thất bại"),
 
+  // Đối soát giá vốn
+  COST_REPORT_IMPORT_FAILED(HttpStatus.UNPROCESSABLE_ENTITY, "Import file giá vốn thất bại"),
+  COST_IMPORT_JOB_NOT_FOUND(HttpStatus.NOT_FOUND, "Không tìm thấy job import giá vốn"),
+
   // Update sản phẩm (đồng bộ master từ data server)
   PRODUCT_UPDATE_FAILED(HttpStatus.UNPROCESSABLE_ENTITY, "Cập nhật sản phẩm thất bại"),
   PRODUCT_UPDATE_JOB_NOT_FOUND(HttpStatus.NOT_FOUND, "Không tìm thấy job cập nhật sản phẩm"),

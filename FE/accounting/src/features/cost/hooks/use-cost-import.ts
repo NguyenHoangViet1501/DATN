@@ -1,0 +1,45 @@
+import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
+import {
+  fetchCostRecords,
+  fetchCostReportImports,
+  getCostReportImportJob,
+  submitCostReportImport,
+} from "../api/cost-import-api";
+
+/** Upload file report → trả job PENDING (component lưu jobId rồi poll). */
+export function useSubmitCostReportImport() {
+  return useMutation({
+    mutationFn: (file: File) => submitCostReportImport(file),
+  });
+}
+
+/** Poll trạng thái job: 1.5s/lần khi PENDING/RUNNING, dừng khi SUCCEEDED/FAILED. */
+export function useCostReportImportJob(jobId: string | null) {
+  return useQuery({
+    queryKey: ["cost-import-job", jobId],
+    queryFn: () => getCostReportImportJob(jobId ?? ""),
+    enabled: jobId !== null,
+    refetchInterval: (query) => {
+      const status = query.state.data?.status;
+      return status === "PENDING" || status === "RUNNING" ? 1500 : false;
+    },
+  });
+}
+
+/** Lịch sử import giá vốn phân trang + lọc khoảng ngày. */
+export function useCostImportHistory(page: number, size: number, from: string, to: string) {
+  return useQuery({
+    queryKey: ["cost-import-history", page, size, from, to],
+    queryFn: () => fetchCostReportImports(page, size, from, to),
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** Dữ liệu giá vốn của 1 lần import (phân trang phẳng). Lọc theo orderId khi truyền. */
+export function useCostRecords(jobId: string, page: number, size: number, orderId?: string) {
+  return useQuery({
+    queryKey: ["cost-records", jobId, page, size, orderId ?? ""],
+    queryFn: () => fetchCostRecords(jobId, page, size, orderId),
+    placeholderData: keepPreviousData,
+  });
+}

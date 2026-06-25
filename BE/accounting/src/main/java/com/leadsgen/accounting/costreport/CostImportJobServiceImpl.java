@@ -1,0 +1,120 @@
+package com.leadsgen.accounting.costreport;
+
+import com.leadsgen.accounting.costreport.domain.CostImportJob;
+import com.leadsgen.accounting.costreport.domain.CostImportStatus;
+import com.leadsgen.accounting.costreport.dto.CostImportJobPageResponse;
+import com.leadsgen.accounting.costreport.dto.CostImportJobResponse;
+import com.leadsgen.accounting.costreport.dto.CostImportSummary;
+import com.leadsgen.accounting.costreport.exception.CostImportJobNotFoundException;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.List;
+import java.util.UUID;
+import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Vòng đời job import giá vốn. {@code submit} lưu job PENDING (commit ngay) rồi phát event để worker
+ * \@Async xử lý nền. Các mark* chạy transaction riêng để trạng thái luôn được ghi kể cả khi
+ * transaction import chính rollback.
+ */
+@Service
+@RequiredArgsConstructor
+public class CostImportJobServiceImpl implements CostImportJobService {
+
+  private static final int MAX_ERROR = 1000;
+  private static final int MAX_TEXT = 4000;
+  private static final ZoneId VN_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
+  private static final LocalDate MIN_DATE = LocalDate.of(1970, 1, 1);
+  private static final LocalDate MAX_DATE = LocalDate.of(9999, 12, 31);
+
+  private final CostImportJobRepository jobRepository;
+  private final ApplicationEventPublisher eventPublisher;
+
+  @Override
+  public CostImportJob submit(byte[] content, String sourceFile) {
+    CostImportJob job =
+        jobRepository.save(
+            CostImportJob.builder()
+                .sourceFile(sourceFile)
+                .status(CostImportStatus.PENDING)
+                .build());
+    eventPublisher.publishEvent(
+        new CostReportImportSubmittedEvent(job.getId(), content, sourceFile));
+    return job;
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public CostImportJob get(UUID id) {
+    return jobRepository
+        .findById(id)
+        .orElseThrow(() -> new CostImportJobNotFoundException("Job không tồn tại: " + id));
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public CostImportJobPageResponse listJobs(int page, int size, LocalDate from, LocalDate to) {
+    Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"));
+    Instant fromInstant = (from == null ? MIN_DATE : from).atStartOfDay(VN_ZONE).toInstant();
+    Instant toExclusive =
+        (to == null ? MAX_DATE : to).plusDays(1).atStartOfDay(VN_ZONE).toInstant();
+    Page<CostImportJob> result =
+        jobRepository.findByCreatedAtGreaterThanEqualAndCreatedAtLessThan(
+            fromInstant, toExclusive, pageable);
+    List<CostImportJobResponse> items =
+        result.getContent().stream().map(CostImportJobResponse::from).toList();
+    return new CostImportJobPageResponse(
+        items,
+        result.getNumber(),
+        result.getSize(),
+        result.getTotalElements(),
+        result.getTotalPages());
+  }
+
+  @Override
+  @Transactional
+  public void markRunning(UUID id) {
+    CostImportJob job = get(id);
+    job.setStatus(CostImportStatus.RUNNING);
+    job.setStartedAt(Instant.now());
+    jobRepository.save(job);
+  }
+
+  @Override
+  @Transactional
+  public void markSucceeded(UUID id, CostImportSummary summary) {
+    CostImportJob job = get(id);
+    job.setStatus(CostImportStatus.SUCCEEDED);
+    job.setRowsTotal(summary.rowsTotal());
+    job.setRowsImported(summary.rowsImported());
+    job.setRowsSkipped(summary.rowsSkipped());
+    job.setSkippedReasons(cap(String.join("\n", summary.skipReasons()), MAX_TEXT));
+    job.setFinishedAt(Instant.now());
+    jobRepository.save(job);
+  }
+
+  @Override
+  @Transactional
+  public void markFailed(UUID id, String errorMessage) {
+    CostImportJob job = get(id);
+    job.setStatus(CostImportStatus.FAILED);
+    job.setErrorMessage(cap(errorMessage, MAX_ERROR));
+    job.setFinishedAt(Instant.now());
+    jobRepository.save(job);
+  }
+
+  private static String cap(String s, int max) {
+    if (s == null) {
+      return null;
+    }
+    return s.length() <= max ? s : s.substring(0, max);
+  }
+}

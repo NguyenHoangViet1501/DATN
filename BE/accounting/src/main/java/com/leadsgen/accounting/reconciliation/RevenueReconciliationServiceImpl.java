@@ -95,6 +95,9 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
   // not processed (seller-paid-only: chỉ so seller_paid tổng đơn với payment, bỏ base/ship). Chỉ để
   // hiển thị (sửa tay được) — KHÔNG dùng làm cờ logic (logic dùng cờ sellerPaidOnly).
   private static final String REFUND_NOTE = "đơn refund";
+  // Nhãn ghi chú khi đơn tier6 KHỚP theo rule (chênh tier0 đúng bằng cashback tier6). Chỉ để hiển
+  // thị (sửa tay được) — KHÔNG dùng làm cờ logic.
+  private static final String TIER6_CASHBACK_NOTE = "cashback tier 6";
   private static final Pattern INT_FIELD = Pattern.compile("\"(front|back|other)\"\\s*:\\s*(\\d+)");
 
   private final SaleReportRecordRepository recordRepository;
@@ -170,6 +173,19 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       }
       BigDecimal diff = scale2(nz(result.getBuyerPaidSelf()).subtract(scale2(actual)));
       result.setDiff(diff);
+      // Rule tier6: buyer_paid tính theo tier0 nên diff = chênh tier0 (hiện nguyên ở dòng). Khớp khi
+      // phần dư sau khi trừ cashback (Lệch T6→T0) trong dung sai; phần dư mới là lệch thật.
+      if (isTier6Rule(result)) {
+        BigDecimal residual = scale2(diff.subtract(scale2(result.getTierDiffT6T0())));
+        if (residual.abs().compareTo(TOLERANCE) <= 0) {
+          result.setStatus("MATCHED");
+          result.setNote(TIER6_CASHBACK_NOTE);
+        } else {
+          result.setStatus("MISMATCH");
+          result.setNote("lệch: " + residual.toPlainString());
+        }
+        continue;
+      }
       // Khớp khi base/ship/tax đều khớp report (diff=0) VÀ tổng (buyer paid) trong dung sai.
       result.setStatus(
           componentsMatched(result) && diff.abs().compareTo(TOLERANCE) <= 0
@@ -475,6 +491,14 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     return system == null || scale2(nz(self)).compareTo(scale2(system)) == 0;
   }
 
+  /**
+   * Đơn áp rule tier6: seller tier = 6 và đã tính được tổng chênh T6→T0 (giá tier0 có sẵn). Khi đó
+   * base/buyer_paid lưu theo tier0, đối soát theo phần dư sau khi trừ cashback (Lệch T6→T0).
+   */
+  private static boolean isTier6Rule(OrderReconciliationResult o) {
+    return o.getSellerTier() != null && o.getSellerTier() == 6 && o.getTierDiffT6T0() != null;
+  }
+
   /** Đối soát component-wise (§2.1): base/ship/tax mỗi phần phải khớp report (diff = 0). */
   private static boolean componentsMatched(OrderReconciliationResult o) {
     return componentMatched(o.getBaseSelf(), o.getBaseSystem())
@@ -592,7 +616,12 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     // Tổng chênh lệch CÓ DẤU (net) = tổng tính − tổng payment, để tổng khớp đúng quan hệ này (đơn
     // payment lớn/nhỏ hơn lúc tính bù trừ nhau). Trị tuyệt đối sẽ phá quan hệ tổng tính − tổng
     // payment.
-    BigDecimal diffTotal = selfTotal.subtract(actualTotal);
+    // Rule tier6: base/buyer_paid tính theo tier0 nên tổng tính bị "phồng" thêm đúng phần cashback
+    // (Lệch T6→T0) của các đơn đã có payment → trừ ra để đơn tier6 KHỚP không bị tính vào chênh lệch
+    // (chỉ phần dư của đơn chưa khớp mới còn lại).
+    BigDecimal tierDiffWithPayment =
+        summary != null ? scale2(summary.getTierDiffWithPaymentTotal()) : BigDecimal.ZERO;
+    BigDecimal diffTotal = selfTotal.subtract(actualTotal).subtract(tierDiffWithPayment);
     // Tổng Lệch T6−T0 cả report theo bộ lọc (cấp dòng) — KHÔNG cộng theo trang.
     BigDecimal tierDiffT6T0Total =
         scale2(
@@ -827,13 +856,29 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     return nzs(orderId) + "|" + nzs(packageId) + "|" + nzs(shippingSeq) + "|" + nzs(sku);
   }
 
+  // Nhóm "BGP-SG-<số>-<xưởng>": phần "-<xưởng>" ở cuối CHỈ là xưởng giao, KHÔNG tạo shipping group
+  // mới. Bỏ đuôi này để các dòng cùng số gom chung 1 shipment khi đối soát ship/label.
+  private static final Pattern SHIPPING_GROUP_WORKSHOP =
+      Pattern.compile("^(BGP-SG-[A-Za-z0-9]+)-.+$", Pattern.CASE_INSENSITIVE);
+
   /**
-   * Khóa 1 shipment = shipping_group + đơn giao (package, fallback order) — dùng chung cho ship &
-   * label.
+   * Chuẩn hoá shipping_group: bỏ phần "-&lt;xưởng&gt;" ở cuối để gom chung 1 shipping group. VD
+   * "BGP-SG-201-240Express" và "BGP-SG-201-Snapfox" → đều thành "BGP-SG-201". Giá trị không khớp mẫu
+   * BGP-SG-&lt;số&gt;-&lt;xưởng&gt; giữ nguyên (vd "BGP-SG-201" hay nhóm khác hệ).
+   */
+  static String normalizeShippingGroup(String raw) {
+    String s = nzs(raw).trim();
+    Matcher m = SHIPPING_GROUP_WORKSHOP.matcher(s);
+    return m.matches() ? m.group(1) : s;
+  }
+
+  /**
+   * Khóa 1 shipment = shipping_group (đã chuẩn hoá bỏ đuôi xưởng) + đơn giao (package, fallback
+   * order) — dùng chung cho ship & label.
    */
   private static String shipmentKey(SaleReportRecord r) {
     String delivery = nzs(r.getPackageId()).isBlank() ? nzs(r.getOrderId()) : nzs(r.getPackageId());
-    return nzs(r.getShippingGroup()) + "|" + delivery;
+    return normalizeShippingGroup(r.getShippingGroup()) + "|" + delivery;
   }
 
   private static OrderReconciliationResult toEntity(UUID jobId, OrderReconResponse o) {
@@ -859,6 +904,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         .status(o.status())
         .note(o.note())
         .sellerPaidOnly(o.sellerPaidOnly())
+        .tierDiffT6T0(o.tierDiffT6T0())
         .build();
   }
 
@@ -885,6 +931,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         e.getStatus(),
         e.getNote(),
         e.isSellerPaidOnly(),
+        e.getTierDiffT6T0(),
         List.of());
   }
 
@@ -961,6 +1008,8 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     BigDecimal scan = BigDecimal.ZERO;
     BigDecimal tax = BigDecimal.ZERO;
     BigDecimal sellerPaid = BigDecimal.ZERO;
+    // Rule tier6: tổng chênh T6→T0 toàn order (Σ line tierDiff). Chỉ != 0 với seller tier6 có giá tier0.
+    BigDecimal tierDiffTotal = BigDecimal.ZERO;
     boolean missing = false;
     List<LineReconResponse> lineResults = new ArrayList<>(lines.size());
 
@@ -1005,6 +1054,9 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       } else {
         base = base.add(c.baseLine);
         scan = scan.add(scanFee);
+        if (c.tierDiffT6T0() != null) {
+          tierDiffTotal = tierDiffTotal.add(c.tierDiffT6T0());
+        }
         // RULE (tạm): CHỈ tính tax cho dòng mà report CÓ giá tax (systemTax > 0) — tránh tự thêm
         // tax
         // vào đơn report vốn không có (vd đơn EU TAX=0 → trước đây bị tính dư thành lệch). Chờ xác
@@ -1058,6 +1110,8 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     BigDecimal diff;
     BigDecimal buyerPaidSelf;
     BigDecimal taxSelf;
+    // Tổng chênh T6→T0 lưu cấp order (chỉ set cho đơn tier6 tính được giá tier0). null = không phải tier6.
+    BigDecimal orderTierDiff = null;
     if (sellerPaidOnly) {
       status = "MATCHED";
       selfTotal = scale2(sellerPaid);
@@ -1080,14 +1134,30 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       selfTotal = scale2(base.add(ship).add(tax));
       buyerPaidSelf = scale2(selfTotal.add(scale2(scan)));
       diff = scale2(selfTotal.subtract(scale2(sellerPaid)));
-      // Component-wise (§2.1): base/ship/tax mỗi phần phải khớp report (diff = 0) THÌ mới xét tổng.
-      // Tránh TH base lệch +x / ship lệch −x triệt tiêu nhau ở tổng → tổng khớp nhưng thực chất
-      // sai.
-      boolean componentsOk =
-          componentMatched(scale2(base), baseSystem)
-              && componentMatched(scale2(ship), shipSystem)
-              && componentMatched(taxSelf, taxSystem);
-      status = componentsOk && diff.abs().compareTo(TOLERANCE) <= 0 ? "MATCHED" : "MISMATCH";
+      boolean tier6Rule = tier == 6 && tierDiffTotal.signum() != 0;
+      if (tier6Rule) {
+        // Rule tier6: base/buyer_paid đã tính theo tier0 → diff (cấp order) cũng theo tier0 và HIỆN
+        // nguyên ở dòng. Phần chênh đúng bằng Lệch T6→T0 là cashback (khớp); chỉ phần dư mới là lệch
+        // thật. Lưu tierDiff cấp order để tổng toàn report trừ ra (xem storedResults).
+        orderTierDiff = scale2(tierDiffTotal);
+        BigDecimal residual = scale2(diff.subtract(orderTierDiff));
+        if (residual.abs().compareTo(TOLERANCE) <= 0) {
+          status = "MATCHED";
+          note = TIER6_CASHBACK_NOTE;
+        } else {
+          status = "MISMATCH";
+          note = "lệch: " + residual.toPlainString();
+        }
+      } else {
+        // Component-wise (§2.1): base/ship/tax mỗi phần phải khớp report (diff = 0) THÌ mới xét tổng.
+        // Tránh TH base lệch +x / ship lệch −x triệt tiêu nhau ở tổng → tổng khớp nhưng thực chất
+        // sai.
+        boolean componentsOk =
+            componentMatched(scale2(base), baseSystem)
+                && componentMatched(scale2(ship), shipSystem)
+                && componentMatched(taxSelf, taxSystem);
+        status = componentsOk && diff.abs().compareTo(TOLERANCE) <= 0 ? "MATCHED" : "MISMATCH";
+      }
     }
     return new OrderReconResponse(
         orderId,
@@ -1110,6 +1180,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         status,
         note,
         sellerPaidOnly,
+        orderTierDiff,
         lineResults);
   }
 
@@ -1163,15 +1234,20 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     // base KHÔNG gồm "Order with Label": phí label của SP US-Label được report tính ở cột SHIPPING,
     // nên cộng vào SHIP (xem reconcileOrder), không vào base → khớp đúng từng thành phần với
     // report.
-    BigDecimal baseLine = tierPrice.add(printFee).multiply(BigDecimal.valueOf(qty)).add(priority);
+    // Rule tier6: base tính theo GIÁ TIER0 (Starter), không phải giá tier6 → để hiện chênh base so
+    // report. Chênh T6→T0 = (giá tier0 − giá tier6) × qty (vẫn tính như cũ). Thiếu giá tier0 → giữ
+    // nguyên giá tier6 (phòng thủ).
+    BigDecimal basePrice = tierPrice;
     BigDecimal tierDiffT6T0 = null;
     if (tierCode == TierCode.TIER_6) {
       BigDecimal starterPrice = ctx.tierPrice(variant.getId(), TierCode.STARTER, accepted);
       if (starterPrice != null) {
         tierDiffT6T0 = starterPrice.subtract(tierPrice).multiply(BigDecimal.valueOf(qty));
+        basePrice = starterPrice;
       }
     }
-    return new LineCalc(true, tierPrice, printFee, priority, scan, baseLine, tierDiffT6T0, null);
+    BigDecimal baseLine = basePrice.add(printFee).multiply(BigDecimal.valueOf(qty)).add(priority);
+    return new LineCalc(true, basePrice, printFee, priority, scan, baseLine, tierDiffT6T0, null);
   }
 
   /** addon = first + adding*(qty-1) (ProActive: adding null → 0). */

@@ -1120,6 +1120,51 @@ class RevenueReconciliationServiceImplTest {
   }
 
   @Test
+  void applyPaymentHistory_tier6_matchedWhenGapEqualsCashback() {
+    // buyer_paid_self theo tier0 = 10.00; cashback (Lệch T6→T0) = 2.00; thực tế trả 8.00 (giá tier6)
+    // → diff(tier0) = 2.00, dư = 2.00 − 2.00 = 0 → KHỚP, note "cashback tier 6".
+    OrderReconciliationResult order =
+        OrderReconciliationResult.builder()
+            .jobId(JOB)
+            .orderId("O1")
+            .sellerTier(6)
+            .tierDiffT6T0(new BigDecimal("2.00"))
+            .buyerPaidSelf(new BigDecimal("10.00"))
+            .status("MISMATCH")
+            .build();
+    when(paymentHistoryParser.parse(any())).thenReturn(Map.of("O1", new BigDecimal("8.00")));
+    when(resultRepository.findByJobId(JOB)).thenReturn(List.of(order));
+
+    service.applyPaymentHistory(JOB, "csv".getBytes(StandardCharsets.UTF_8));
+
+    assertThat(order.getDiff()).isEqualByComparingTo("2.00");
+    assertThat(order.getStatus()).isEqualTo("MATCHED");
+    assertThat(order.getNote()).isEqualTo("cashback tier 6");
+  }
+
+  @Test
+  void applyPaymentHistory_tier6_mismatchKeepsResidualNote() {
+    // Thực tế trả 7.00 → diff(tier0) = 3.00, dư = 3.00 − 2.00 = 1.00 ≠ 0 → MISMATCH, note "lệch: 1.00".
+    OrderReconciliationResult order =
+        OrderReconciliationResult.builder()
+            .jobId(JOB)
+            .orderId("O1")
+            .sellerTier(6)
+            .tierDiffT6T0(new BigDecimal("2.00"))
+            .buyerPaidSelf(new BigDecimal("10.00"))
+            .status("MATCHED")
+            .build();
+    when(paymentHistoryParser.parse(any())).thenReturn(Map.of("O1", new BigDecimal("7.00")));
+    when(resultRepository.findByJobId(JOB)).thenReturn(List.of(order));
+
+    service.applyPaymentHistory(JOB, "csv".getBytes(StandardCharsets.UTF_8));
+
+    assertThat(order.getDiff()).isEqualByComparingTo("3.00");
+    assertThat(order.getStatus()).isEqualTo("MISMATCH");
+    assertThat(order.getNote()).isEqualTo("lệch: 1.00");
+  }
+
+  @Test
   void applyPaymentHistory_noPaymentWhenOrderMissingFromPaymentFile() {
     OrderReconciliationResult order =
         OrderReconciliationResult.builder()
@@ -1532,6 +1577,22 @@ class RevenueReconciliationServiceImplTest {
   }
 
   @Test
+  void normalizeShippingGroup_dropsWorkshopSuffix() {
+    // Cùng số 201 nhưng khác xưởng → gom chung "BGP-SG-201".
+    assertThat(RevenueReconciliationServiceImpl.normalizeShippingGroup("BGP-SG-201-240Express"))
+        .isEqualTo("BGP-SG-201");
+    assertThat(RevenueReconciliationServiceImpl.normalizeShippingGroup("BGP-SG-201-Snapfox"))
+        .isEqualTo("BGP-SG-201");
+    // Không có đuôi xưởng → giữ nguyên.
+    assertThat(RevenueReconciliationServiceImpl.normalizeShippingGroup("BGP-SG-201"))
+        .isEqualTo("BGP-SG-201");
+    // Nhóm khác hệ / null → giữ nguyên (null → rỗng).
+    assertThat(RevenueReconciliationServiceImpl.normalizeShippingGroup("OTHER-GROUP-1"))
+        .isEqualTo("OTHER-GROUP-1");
+    assertThat(RevenueReconciliationServiceImpl.normalizeShippingGroup(null)).isEmpty();
+  }
+
+  @Test
   void exportSellerSummariesCsv_generatesCorrectCsv() {
     UUID jobId = UUID.randomUUID();
     OrderReconciliationResultRepository.SellerSummaryProjection p1 =
@@ -1607,8 +1668,52 @@ class RevenueReconciliationServiceImplTest {
     ReconciliationResponse res = service.reconcile(JOB, 0, 20);
 
     OrderReconResponse o = res.orders().items().get(0);
+    // Rule tier6: base tính theo tier0 (10.00), không phải tier6 (8.00). seller_paid=8.00 → diff (theo
+    // tier0) = 2.00 đúng bằng Lệch T6→T0 → KHỚP (cashback), note "cashback tier 6".
     assertThat(o.status()).isEqualTo("MATCHED");
-    assertThat(o.baseSelf()).isEqualByComparingTo("8.00");
+    assertThat(o.baseSelf()).isEqualByComparingTo("10.00");
+    assertThat(o.diff()).isEqualByComparingTo("2.00");
+    assertThat(o.tierDiffT6T0()).isEqualByComparingTo("2.00");
+    assertThat(o.note()).isEqualTo("cashback tier 6");
     assertThat(o.lines().get(0).tierDiffT6T0()).isEqualByComparingTo("2.00");
+  }
+
+  @Test
+  void reconcile_tier6Mismatch_whenGapExceedsCashback() {
+    // tier6 8.00, tier0 10.00 → cashback 2.00. seller_paid=7.00 → diff(tier0)=3.00, dư = 3−2 = 1.00
+    // ≠ 0 → MISMATCH, note "lệch: 1.00".
+    stubPage(List.of("O1"), List.of(line("O1", "S1", "7.00")));
+    when(tierHistoryRepository.findBySellerIdIn(any()))
+        .thenReturn(
+            List.of(
+                com.leadsgen.accounting.seller.domain.SellerTierHistory.builder()
+                    .sellerId("A1")
+                    .tier(6)
+                    .effectiveFrom(LocalDateTime.MIN)
+                    .effectiveTo(LocalDateTime.MAX)
+                    .build()));
+    ProductVariant v = ProductVariant.builder().id("v1").sku("S1").productShortcode("X").build();
+    when(variantRepository.findBySkuIn(any())).thenReturn(List.of(v));
+    when(tierRepository.findByVariantIdIn(any()))
+        .thenReturn(
+            List.of(
+                VariantTierPrice.builder()
+                    .variantId("v1")
+                    .tierCode(TierCode.TIER_6)
+                    .price(new BigDecimal("8.00"))
+                    .build(),
+                VariantTierPrice.builder()
+                    .variantId("v1")
+                    .tierCode(TierCode.STARTER)
+                    .price(new BigDecimal("10.00"))
+                    .build()));
+    when(zoneResolver.resolve(any(), anyString(), any(), any())).thenReturn("US");
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.status()).isEqualTo("MISMATCH");
+    assertThat(o.diff()).isEqualByComparingTo("3.00");
+    assertThat(o.tierDiffT6T0()).isEqualByComparingTo("2.00");
+    assertThat(o.note()).isEqualTo("lệch: 1.00");
   }
 }

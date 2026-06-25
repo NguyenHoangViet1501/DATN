@@ -1,5 +1,6 @@
-import { ComingSoon } from "@/components/dashboard/ComingSoon";
+import { redirect } from "next/navigation";
 
+/** "Đối soát giá vốn" giờ là nhóm — vào thẳng thẻ con "Import report". */
 export default function CostPage() {
-  return <ComingSoon title="Đối soát giá vốn" />;
+  redirect("/dashboard/cost/import-report");
 }
