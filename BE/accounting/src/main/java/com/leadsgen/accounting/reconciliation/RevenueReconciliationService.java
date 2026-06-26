@@ -1,5 +1,6 @@
 package com.leadsgen.accounting.reconciliation;
 
+import com.leadsgen.accounting.reconciliation.dto.FactorySummaryResponse;
 import com.leadsgen.accounting.reconciliation.dto.LineCorrectionSummary;
 import com.leadsgen.accounting.reconciliation.dto.LineReconResponse;
 import com.leadsgen.accounting.reconciliation.dto.OrderReconPageResponse;
@@ -77,4 +78,7 @@ public interface RevenueReconciliationService {
 
   /** Xuất CSV báo cáo Seller của job (lọc theo payment_date như {@link #storedSellerSummaries}). */
   byte[] exportSellerSummariesCsv(UUID jobId, LocalDate from, LocalDate to);
+
+  /** Báo cáo tổng hợp theo xưởng: số lượng và doanh thu tự tính của từng xưởng trong job. */
+  List<FactorySummaryResponse> getFactorySummaries(UUID jobId);
 }

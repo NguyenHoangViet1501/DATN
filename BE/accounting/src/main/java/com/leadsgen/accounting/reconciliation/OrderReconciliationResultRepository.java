@@ -115,4 +115,14 @@ public interface OrderReconciliationResultRepository
 
     BigDecimal getBuyerPaidActual();
   }
+
+  @Query("select r.partnerName as partnerName, sum(r.buyerPaidSelf) as totalRevenue "
+      + "from OrderReconciliationResult r where r.jobId = :jobId "
+      + "group by r.partnerName")
+  List<PartnerRevenueProjection> findPartnerRevenues(@Param("jobId") UUID jobId);
+
+  interface PartnerRevenueProjection {
+    String getPartnerName();
+    BigDecimal getTotalRevenue();
+  }
 }

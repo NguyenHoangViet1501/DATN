@@ -14,7 +14,9 @@ import {
   useSellerSummaries,
   useSaveSellerNote,
   useExportSellerSummaries,
+  useFactorySummaries,
 } from "@/features/revenue/hooks/use-reconciliation";
+import { FactorySummaryTable } from "@/components/revenue/FactorySummaryTable";
 import {
   useSaleReportOrders,
   useSaleReportPartners,
@@ -33,8 +35,8 @@ export default function ImportRecordsPage() {
   const [status, setStatus] = useState("");
   // Tìm theo order_id (chứa). Đổi → về trang đầu.
   const [orderId, setOrderId] = useState("");
-  // Tab hiện tại: đối soát order hoặc báo cáo seller
-  const [activeTab, setActiveTab] = useState<"orders" | "sellers">("orders");
+  // Tab hiện tại: đối soát order hoặc báo cáo seller hoặc báo cáo nhóm xưởng
+  const [activeTab, setActiveTab] = useState<"orders" | "sellers" | "factories">("orders");
   // Lọc báo cáo Seller theo payment_date (YYYY-MM-DD, rỗng = không lọc).
   const [sellerFrom, setSellerFrom] = useState("");
   const [sellerTo, setSellerTo] = useState("");
@@ -110,10 +112,10 @@ export default function ImportRecordsPage() {
     return map;
   }, [reconQuery.data]);
 
-  // Hook lấy báo cáo Seller (lọc theo payment_date)
   const sellerSummaryQuery = useSellerSummaries(jobId, sellerRange);
   const exportSellerMutation = useExportSellerSummaries(jobId);
   const saveSellerNoteMutation = useSaveSellerNote(jobId);
+  const factorySummaryQuery = useFactorySummaries(jobId);
 
   // Đối soát PER-LINE (base/ship/tổng tự tính từng dòng) — ghép theo order|package|seq|sku.
   const lineQuery = useReconciliationLineResults(jobId, page, PAGE_SIZE, partner, status, orderId);
@@ -180,6 +182,17 @@ export default function ImportRecordsPage() {
           }`}
         >
           Báo cáo theo Seller
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab("factories")}
+          className={`px-4 py-2 font-semibold border-b-2 transition-colors ${
+            activeTab === "factories"
+              ? "border-brand-navy text-brand-navy border-b-2"
+              : "border-transparent text-zinc-500 hover:text-zinc-700"
+          }`}
+        >
+          Báo cáo doanh thu nhóm xưởng
         </button>
       </div>
 
@@ -282,7 +295,7 @@ export default function ImportRecordsPage() {
             </button>
           </div>
         </div>
-      ) : (
+      ) : activeTab === "sellers" ? (
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div className="flex flex-wrap items-end gap-3">
             <label className="flex flex-col gap-1 text-xs font-medium text-zinc-600">
@@ -327,7 +340,7 @@ export default function ImportRecordsPage() {
             {exportSellerMutation.isPending ? "Đang xuất báo cáo..." : "Xuất báo cáo Seller (CSV)"}
           </button>
         </div>
-      )}
+      ) : null}
 
       {exportMutation.isError ? (
         <p className="text-sm text-red-600">Không xuất được file CSV. Vui lòng thử lại.</p>
@@ -404,15 +417,23 @@ export default function ImportRecordsPage() {
             </div>
           </>
         )
-      ) : sellerSummaryQuery.isLoading ? (
-        <p className="text-sm text-zinc-500">Đang tải báo cáo Seller...</p>
-      ) : sellerSummaryQuery.isError ? (
-        <p className="text-sm text-red-600">Không tải được báo cáo Seller. Vui lòng thử lại.</p>
+      ) : activeTab === "sellers" ? (
+        sellerSummaryQuery.isLoading ? (
+          <p className="text-sm text-zinc-500">Đang tải báo cáo Seller...</p>
+        ) : sellerSummaryQuery.isError ? (
+          <p className="text-sm text-red-600">Không tải được báo cáo Seller. Vui lòng thử lại.</p>
+        ) : (
+          <SellerSummaryTable
+            items={sellerSummaryQuery.data ?? []}
+            onSaveNote={(sellerId, note) => saveSellerNoteMutation.mutate({ sellerId, note })}
+          />
+        )
+      ) : factorySummaryQuery.isLoading ? (
+        <p className="text-sm text-zinc-500">Đang tải báo cáo nhóm xưởng...</p>
+      ) : factorySummaryQuery.isError ? (
+        <p className="text-sm text-red-600">Không tải được báo cáo nhóm xưởng. Vui lòng thử lại.</p>
       ) : (
-        <SellerSummaryTable
-          items={sellerSummaryQuery.data ?? []}
-          onSaveNote={(sellerId, note) => saveSellerNoteMutation.mutate({ sellerId, note })}
-        />
+        <FactorySummaryTable items={factorySummaryQuery.data ?? []} />
       )}
     </div>
   );

@@ -1,6 +1,7 @@
 package com.leadsgen.accounting.salereport;
 
 import com.leadsgen.accounting.reconciliation.RevenueReconciliationService;
+import com.leadsgen.accounting.reconciliation.dto.FactorySummaryResponse;
 import com.leadsgen.accounting.reconciliation.dto.ImportReconcileResponse;
 import com.leadsgen.accounting.reconciliation.dto.LineCorrectionSummary;
 import com.leadsgen.accounting.reconciliation.dto.LineReconResponse;
@@ -218,6 +219,12 @@ public class SaleReportImportController {
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
     return ApiResponse.ok(reconciliationService.storedSellerSummaries(jobId, from, to));
+  }
+
+  /** Đọc báo cáo xưởng của job: số lượng và doanh thu tự tính của từng xưởng. */
+  @GetMapping("/{jobId}/factory-summaries")
+  public ApiResponse<List<FactorySummaryResponse>> factorySummaries(@PathVariable UUID jobId) {
+    return ApiResponse.ok(reconciliationService.getFactorySummaries(jobId));
   }
 
   /** Lưu ghi chú (note) cho 1 seller trong báo cáo Seller của job. */

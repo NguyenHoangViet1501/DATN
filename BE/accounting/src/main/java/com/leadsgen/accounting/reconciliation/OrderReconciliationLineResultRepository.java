@@ -66,4 +66,15 @@ public interface OrderReconciliationLineResultRepository
   /** Xoá snapshot dòng cũ của job trước khi ghi lại (idempotent). */
   @Transactional
   void deleteByJobId(UUID jobId);
+
+  @Query("select r.partnerName as partnerName, sum(l.qty) as totalQuantity "
+      + "from OrderReconciliationLineResult l, OrderReconciliationResult r "
+      + "where l.jobId = :jobId and r.jobId = :jobId and l.orderId = r.orderId "
+      + "group by r.partnerName")
+  List<PartnerQuantityProjection> findPartnerQuantities(@Param("jobId") UUID jobId);
+
+  interface PartnerQuantityProjection {
+    String getPartnerName();
+    Long getTotalQuantity();
+  }
 }

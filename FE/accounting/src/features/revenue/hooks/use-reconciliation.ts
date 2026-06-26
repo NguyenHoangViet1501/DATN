@@ -9,6 +9,7 @@ import {
   fetchSellerSummaries,
   saveSellerNote,
   exportSellerSummariesCsv,
+  fetchFactorySummaries,
   type SellerDateRange,
 } from "../api/reconciliation-api";
 import type { SellerSummaryList } from "../schemas/reconciliation-schema";
@@ -190,5 +191,14 @@ export function useExportSellerSummaries(jobId: string | null) {
       const blob = await exportSellerSummariesCsv(jobId ?? "", range);
       triggerBlobDownload(blob, `bao-cao-seller-${jobId ?? "export"}.csv`);
     },
+  });
+}
+
+/** Hook lấy báo cáo xưởng của job. */
+export function useFactorySummaries(jobId: string | null) {
+  return useQuery({
+    queryKey: ["sale-report-factory-summaries", jobId],
+    queryFn: () => fetchFactorySummaries(jobId ?? ""),
+    enabled: jobId !== null,
   });
 }

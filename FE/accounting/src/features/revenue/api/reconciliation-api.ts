@@ -7,11 +7,13 @@ import {
   lineReconListSchema,
   orderReconResultsPageSchema,
   sellerSummaryListSchema,
+  factorySummaryListSchema,
   type ImportReconcile,
   type LineCorrectionSummary,
   type LineReconList,
   type OrderReconResultsPage,
   type SellerSummaryList,
+  type FactorySummaryList,
 } from "../schemas/reconciliation-schema";
 
 const envelope = apiEnvelope(importReconcileSchema);
@@ -20,6 +22,7 @@ const lineResultsEnvelope = apiEnvelope(lineReconListSchema);
 const countEnvelope = apiEnvelope(z.number());
 const correctionEnvelope = apiEnvelope(lineCorrectionSummarySchema);
 const sellerSummaryEnvelope = apiEnvelope(sellerSummaryListSchema);
+const factorySummaryEnvelope = apiEnvelope(factorySummaryListSchema);
 
 /**
  * POST /api/v1/sale-report-imports/{jobId}/payment-history — BỔ SUNG payment_history cho job đã đối
@@ -217,4 +220,13 @@ export async function exportSellerSummariesCsv(
       range,
     )}`,
   );
+}
+
+/** GET /api/v1/sale-report-imports/{jobId}/factory-summaries — Báo cáo xưởng. */
+export async function fetchFactorySummaries(jobId: string): Promise<FactorySummaryList> {
+  const res = await apiFetch(
+    `/api/v1/sale-report-imports/${encodeURIComponent(jobId)}/factory-summaries`,
+    { schema: factorySummaryEnvelope },
+  );
+  return res.data ?? [];
 }

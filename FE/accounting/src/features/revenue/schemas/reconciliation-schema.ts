@@ -253,3 +253,19 @@ export type SellerSummary = z.infer<typeof sellerSummarySchema>;
 
 export const sellerSummaryListSchema = z.array(sellerSummarySchema);
 export type SellerSummaryList = z.infer<typeof sellerSummaryListSchema>;
+
+export const factorySummarySchema = z
+  .object({
+    partner_name: z.string().nullish(),
+    total_quantity: z.number().nullish(),
+    total_revenue: z.number().nullish(),
+  })
+  .transform((f) => ({
+    partnerName: f.partner_name ?? null,
+    totalQuantity: f.total_quantity ?? 0,
+    totalRevenue: f.total_revenue ?? 0,
+  }));
+export type FactorySummary = z.infer<typeof factorySummarySchema>;
+
+export const factorySummaryListSchema = z.array(factorySummarySchema);
+export type FactorySummaryList = z.infer<typeof factorySummaryListSchema>;

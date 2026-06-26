@@ -23,6 +23,7 @@ import com.leadsgen.accounting.product.domain.ProductVariant;
 import com.leadsgen.accounting.reconciliation.domain.OrderReconciliationLineResult;
 import com.leadsgen.accounting.reconciliation.domain.OrderReconciliationResult;
 import com.leadsgen.accounting.reconciliation.domain.SellerSummaryNote;
+import com.leadsgen.accounting.reconciliation.dto.FactorySummaryResponse;
 import com.leadsgen.accounting.reconciliation.dto.LineCorrection;
 import com.leadsgen.accounting.reconciliation.dto.LineCorrectionSummary;
 import com.leadsgen.accounting.reconciliation.dto.LineReconResponse;
@@ -2191,5 +2192,45 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       throw new IllegalStateException("Không tạo được CSV báo cáo Seller cho job " + jobId, e);
     }
     return sw.toString().getBytes(StandardCharsets.UTF_8);
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public List<FactorySummaryResponse> getFactorySummaries(UUID jobId) {
+    List<OrderReconciliationResultRepository.PartnerRevenueProjection> revenues =
+        resultRepository.findPartnerRevenues(jobId);
+    List<OrderReconciliationLineResultRepository.PartnerQuantityProjection> quantities =
+        lineResultRepository.findPartnerQuantities(jobId);
+
+    Map<String, BigDecimal> revenueMap = new HashMap<>();
+    for (OrderReconciliationResultRepository.PartnerRevenueProjection r : revenues) {
+      String partner = r.getPartnerName() == null ? "" : r.getPartnerName().trim();
+      BigDecimal rev = r.getTotalRevenue() == null ? BigDecimal.ZERO : r.getTotalRevenue();
+      revenueMap.put(partner, revenueMap.getOrDefault(partner, BigDecimal.ZERO).add(rev));
+    }
+
+    Map<String, Integer> quantityMap = new HashMap<>();
+    for (OrderReconciliationLineResultRepository.PartnerQuantityProjection q : quantities) {
+      String partner = q.getPartnerName() == null ? "" : q.getPartnerName().trim();
+      Long qtyVal = q.getTotalQuantity();
+      int qty = qtyVal == null ? 0 : qtyVal.intValue();
+      quantityMap.put(partner, quantityMap.getOrDefault(partner, 0) + qty);
+    }
+
+    java.util.Set<String> partners = new java.util.HashSet<>();
+    partners.addAll(revenueMap.keySet());
+    partners.addAll(quantityMap.keySet());
+
+    List<FactorySummaryResponse> summaries = new ArrayList<>();
+    for (String partner : partners) {
+      BigDecimal rev = revenueMap.getOrDefault(partner, BigDecimal.ZERO);
+      Integer qty = quantityMap.getOrDefault(partner, 0);
+      summaries.add(new FactorySummaryResponse(partner.isEmpty() ? null : partner, qty, scale2(rev)));
+    }
+
+    summaries.sort(Comparator.comparing(
+        FactorySummaryResponse::partnerName,
+        Comparator.nullsLast(String::compareToIgnoreCase)));
+    return summaries;
   }
 }
