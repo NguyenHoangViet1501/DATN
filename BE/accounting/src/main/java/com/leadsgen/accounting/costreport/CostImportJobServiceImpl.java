@@ -5,6 +5,7 @@ import com.leadsgen.accounting.costreport.domain.CostImportStatus;
 import com.leadsgen.accounting.costreport.dto.CostImportJobPageResponse;
 import com.leadsgen.accounting.costreport.dto.CostImportJobResponse;
 import com.leadsgen.accounting.costreport.dto.CostImportSummary;
+import com.leadsgen.accounting.costreport.dto.WorkshopApplyResult;
 import com.leadsgen.accounting.costreport.exception.CostImportJobNotFoundException;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -90,6 +91,20 @@ public class CostImportJobServiceImpl implements CostImportJobService {
     CostImportJob job = get(id);
     job.setStatus(CostImportStatus.RUNNING);
     job.setStartedAt(Instant.now());
+    jobRepository.save(job);
+  }
+
+  @Override
+  @Transactional
+  public void recordWorkshopResult(UUID id, WorkshopApplyResult result) {
+    CostImportJob job = get(id);
+    job.setWorkshopTotal(result.total());
+    job.setWorkshopMatched(result.matched());
+    job.setWorkshopUnmatched(result.unmatched());
+    job.setWorkshopConflicts(
+        result.conflicts().isEmpty()
+            ? null
+            : cap(String.join("\n", result.conflicts()), MAX_TEXT));
     jobRepository.save(job);
   }
 

@@ -72,12 +72,20 @@ const HEADER_TH_REPORT =
   "border-r border-b border-amber-300 bg-amber-100 px-2 py-2 text-left font-semibold whitespace-nowrap";
 const HEADER_TH_CALC =
   "border-r border-b border-emerald-300 bg-emerald-100 px-2 py-2 text-left font-semibold whitespace-nowrap";
+const HEADER_TH_DIFF =
+  "border-r border-b border-red-300 bg-red-100 px-2 py-2 text-left font-semibold whitespace-nowrap";
+const HEADER_TH_BLUE =
+  "border-r border-b border-sky-300 bg-sky-100 px-2 py-2 text-left font-semibold whitespace-nowrap";
 
 /** 1 thành phần đối chiếu PER-LINE: report (CSV, theo dòng) ⟷ số mình tự tính (theo dòng). */
 interface PairCol {
   key: string;
   label: string;
   report: boolean;
+  /** Cột chênh lệch (tô nền đỏ). */
+  diff?: boolean;
+  /** Cột tổng/buyer paid (tô nền xanh nước biển). */
+  blue?: boolean;
   get: (l: SaleReportLine, lr: LineRecon | undefined) => ReactNode;
 }
 
@@ -95,15 +103,15 @@ const PAIR_COLUMNS: PairCol[] = [
     get: (_l, r) => editedCell(r?.baseLine, r?.baseEdited),
   },
   { key: "base_rp", label: "Base (report)", report: true, get: (l) => fmtNum(baseReport(l)) },
-  { key: "base_diff", label: "Lệch base", report: false, get: (l, r) => diffCell(compDiff(r?.baseLine, baseReport(l))) },
-  { key: "ship_rp", label: "Ship (report)", report: true, get: (l) => fmtNum(l.systemShippingFee) },
+  { key: "base_diff", label: "Lệch base", report: false, diff: true, get: (l, r) => diffCell(compDiff(r?.baseLine, baseReport(l))) },
   { key: "ship_sf", label: "Ship (tính)", report: false, get: (_l, r) => editedCell(r?.shipSelf, r?.shipEdited) },
-  { key: "ship_diff", label: "Lệch ship", report: false, get: (l, r) => diffCell(compDiff(r?.shipSelf, l.systemShippingFee)) },
-  { key: "tax_rp", label: "Tax (report)", report: true, get: (l) => fmtNum(l.systemTax) },
+  { key: "ship_rp", label: "Ship (report)", report: true, get: (l) => fmtNum(l.systemShippingFee) },
+  { key: "ship_diff", label: "Lệch ship", report: false, diff: true, get: (l, r) => diffCell(compDiff(r?.shipSelf, l.systemShippingFee)) },
   { key: "tax_sf", label: "Tax (tính)", report: false, get: (_l, r) => editedCell(r?.taxSelf, r?.taxEdited) },
-  { key: "tax_diff", label: "Lệch tax", report: false, get: (l, r) => diffCell(compDiff(r?.taxSelf, l.systemTax)) },
-  { key: "total_rp", label: "Tổng (report)", report: true, get: (l) => fmtNum(l.sellerPaid) },
-  { key: "total_sf", label: "Tổng (tính)", report: false, get: (_l, r) => fmtNum(r?.lineTotal) },
+  { key: "tax_rp", label: "Tax (report)", report: true, get: (l) => fmtNum(l.systemTax) },
+  { key: "tax_diff", label: "Lệch tax", report: false, diff: true, get: (l, r) => diffCell(compDiff(r?.taxSelf, l.systemTax)) },
+  { key: "total_sf", label: "Tổng (tính)", report: false, blue: true, get: (_l, r) => fmtNum(r?.lineTotal) },
+  { key: "total_rp", label: "Tổng (report)", report: true, blue: true, get: (l) => fmtNum(l.sellerPaid) },
   // ProActive (scan label) KHÔNG vào tổng đối soát (seller không bị thu) — hiển thị riêng để tham khảo.
   { key: "scan_sf", label: "ProActive (tính)", report: false, get: (_l, r) => editedCell(r?.scanFee, r?.scanEdited) },
   // Buyer paid (tính) = tổng tự tính + ProActive (giống cột BUYER_PAID của report).
@@ -111,6 +119,7 @@ const PAIR_COLUMNS: PairCol[] = [
     key: "buyer_sf",
     label: "Buyer paid (tính)",
     report: false,
+    blue: true,
     get: (_l, r) => (r ? fmtNum((r.lineTotal ?? 0) + (r.scanFee ?? 0)) : "—"),
   },
   // Chênh lệch giữa giá Tier 6 và giá Tier 0 (Starter)
@@ -294,18 +303,26 @@ export function SaleReportRecordsTable({
                   <th
                     key={c.key}
                     style={{ position: "sticky", top: 0, zIndex: 20 }}
-                    className={c.report ? HEADER_TH_REPORT : HEADER_TH_CALC}
+                    className={
+                      c.diff
+                        ? HEADER_TH_DIFF
+                        : c.blue
+                        ? HEADER_TH_BLUE
+                        : c.report
+                        ? HEADER_TH_REPORT
+                        : HEADER_TH_CALC
+                    }
                   >
                     {c.label}
                   </th>
                 ))}
-                <th style={{ position: "sticky", top: 0, zIndex: 20 }} className={HEADER_TH_CALC}>
+                <th style={{ position: "sticky", top: 0, zIndex: 20 }} className={HEADER_TH_BLUE}>
                   Tổng Buyer Paid (tính)
                 </th>
-                <th style={{ position: "sticky", top: 0, zIndex: 20 }} className={HEADER_TH_CALC}>
+                <th style={{ position: "sticky", top: 0, zIndex: 20 }} className={HEADER_TH_BLUE}>
                   Buyer Paid thực tế
                 </th>
-                <th style={{ position: "sticky", top: 0, zIndex: 20 }} className={HEADER_TH_CALC}>
+                <th style={{ position: "sticky", top: 0, zIndex: 20 }} className={HEADER_TH_DIFF}>
                   Chênh lệch
                 </th>
                 <th style={{ position: "sticky", top: 0, zIndex: 20 }} className={HEADER_TH_CALC}>
@@ -421,19 +438,23 @@ export function SaleReportRecordsTable({
                       <td
                         key={c.key}
                         className={
-                          cellCls(bg) + (c.report ? " bg-amber-50/50" : " bg-emerald-50/50")
+                          c.diff
+                            ? cellCls("bg-red-100")
+                            : c.blue
+                            ? cellCls("bg-sky-100")
+                            : cellCls(bg) + (c.report ? " bg-amber-50/50" : " bg-emerald-50/50")
                         }
                       >
                         {c.get(r.line, lineRecon)}
                       </td>
                     ))}
-                    <td className={cellCls(bg) + " bg-emerald-50/50"}>
+                    <td className={cellCls("bg-sky-100")}>
                       {firstLine ? fmtNum(orderRecon?.buyerPaidSelf) : ""}
                     </td>
-                    <td className={cellCls(bg) + " bg-emerald-50/50"}>
+                    <td className={cellCls("bg-sky-100")}>
                       {firstLine ? fmtNum(orderRecon?.buyerPaidActual) : ""}
                     </td>
-                    <td className={cellCls(bg) + " bg-emerald-50/50"}>
+                    <td className={cellCls("bg-red-100")}>
                       {firstLine ? diffCell(orderRecon?.diff ?? null) : ""}
                     </td>
                     <td className={cellCls(bg) + " bg-emerald-50/50"}>

@@ -13,6 +13,11 @@ public record CostImportJobResponse(
     int rowsSkipped,
     String errorMessage,
     String skippedReasons,
+    // Kết quả áp file xưởng khi import kèm cùng lúc (null = không kèm file xưởng).
+    Integer workshopTotal,
+    Integer workshopMatched,
+    Integer workshopUnmatched,
+    String workshopConflicts,
     Instant createdAt,
     Instant startedAt,
     Instant finishedAt) {
@@ -27,6 +32,10 @@ public record CostImportJobResponse(
         job.getRowsSkipped(),
         job.getErrorMessage(),
         job.getSkippedReasons(),
+        job.getWorkshopTotal(),
+        job.getWorkshopMatched(),
+        job.getWorkshopUnmatched(),
+        job.getWorkshopConflicts(),
         job.getCreatedAt(),
         job.getStartedAt(),
         job.getFinishedAt());

@@ -24,7 +24,7 @@ class WorkshopCostParserTest {
         "PackageID,SUP SKU,Base cost,Shipping fee,Label fee,Tax,Total amount,Invoice no.,Partner\n"
             + "PKG1,001-004-005,6.65,1.20,0,0,7.85,TSC w22-26,TSC\n";
 
-    Map<String, ParsedWorkshopRow> out = parser.parse(csv.getBytes(StandardCharsets.UTF_8));
+    Map<String, ParsedWorkshopRow> out = parser.parse(csv.getBytes(StandardCharsets.UTF_8)).byPackage();
 
     assertThat(out).containsOnlyKeys("PKG1");
     ParsedWorkshopRow row = out.get("PKG1");
@@ -43,10 +43,27 @@ class WorkshopCostParserTest {
             + ",9.99,GM\n"
             + "PKG1,7.00,GM\n";
 
-    Map<String, ParsedWorkshopRow> out = parser.parse(csv.getBytes(StandardCharsets.UTF_8));
+    Map<String, ParsedWorkshopRow> out = parser.parse(csv.getBytes(StandardCharsets.UTF_8)).byPackage();
 
     assertThat(out).containsOnlyKeys("PKG1");
     assertThat(out.get("PKG1").baseCost()).isEqualByComparingTo("5.00");
+  }
+
+  @Test
+  void parse_flagsSamePackageWithDifferentInvoice() {
+    String csv =
+        "PackageID,Base cost,Invoice no.\n"
+            + "PKG1,5.00,INV-A\n"
+            + "PKG1,5.00,INV-B\n"
+            + "PKG2,3.00,INV-C\n";
+
+    ParsedWorkshopSheet sheet = parser.parse(csv.getBytes(StandardCharsets.UTF_8));
+
+    // PKG1 có 2 invoice khác nhau → conflict; PKG2 không.
+    assertThat(sheet.conflictInvoices()).containsOnlyKeys("PKG1");
+    assertThat(sheet.conflictInvoices().get("PKG1")).containsExactly("INV-A", "INV-B");
+    // Vẫn giữ dòng đầu để áp giá.
+    assertThat(sheet.byPackage().get("PKG1").invoiceNo()).isEqualTo("INV-A");
   }
 
   @Test
@@ -57,7 +74,7 @@ class WorkshopCostParserTest {
                 "Invoice no.", "Partner"},
             new String[] {"PKG1", "001-004-005", "6.65", "1.20", "7.85", "TSC w22-26", "TSC"});
 
-    Map<String, ParsedWorkshopRow> out = parser.parse(xlsx);
+    Map<String, ParsedWorkshopRow> out = parser.parse(xlsx).byPackage();
 
     ParsedWorkshopRow row = out.get("PKG1");
     assertThat(row).isNotNull();

@@ -60,6 +60,21 @@ public class CostImportJob {
   @Column(name = "skipped_reasons", length = 4000)
   private String skippedReasons;
 
+  // ----- Kết quả áp file XƯỞNG khi import kèm cùng lúc (null = không kèm file xưởng) -----
+
+  @Column(name = "workshop_total")
+  private Integer workshopTotal;
+
+  @Column(name = "workshop_matched")
+  private Integer workshopMatched;
+
+  @Column(name = "workshop_unmatched")
+  private Integer workshopUnmatched;
+
+  /** Cảnh báo "PackageID đã đối soát với invoice khác", mỗi dòng 1 cảnh báo (newline). null = không. */
+  @Column(name = "workshop_conflicts", length = 4000)
+  private String workshopConflicts;
+
   @Version private Long version;
 
   @CreationTimestamp

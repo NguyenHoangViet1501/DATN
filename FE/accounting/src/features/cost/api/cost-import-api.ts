@@ -1,13 +1,14 @@
-import { z } from "zod";
 import { ApiError, apiFetch } from "@/lib/api/client";
 import { apiEnvelope } from "@/lib/api/envelope";
 import {
   costImportHistoryPageSchema,
   costImportJobSchema,
   costRecordPageSchema,
+  workshopApplyResultSchema,
   type CostImportHistoryPage,
   type CostImportJob,
   type CostRecordPage,
+  type WorkshopApplyResult,
 } from "../schemas/cost-import-schema";
 
 const jobEnvelope = apiEnvelope(costImportJobSchema);
@@ -38,15 +39,21 @@ export async function submitCostReportImport(
   return res.data;
 }
 
-/** POST /api/v1/cost-report-imports/{jobId}/workshop-costs — bổ sung file xưởng, trả số dòng cập nhật. */
-export async function supplementWorkshopCosts(jobId: string, file: File): Promise<number> {
+/** POST /api/v1/cost-report-imports/{jobId}/workshop-costs — bổ sung file xưởng, trả số khớp/không khớp. */
+export async function supplementWorkshopCosts(
+  jobId: string,
+  file: File,
+): Promise<WorkshopApplyResult> {
   const formData = new FormData();
   formData.append("file", file);
   const res = await apiFetch(
     `/api/v1/cost-report-imports/${encodeURIComponent(jobId)}/workshop-costs`,
-    { method: "POST", body: formData, schema: apiEnvelope(z.number()) },
+    { method: "POST", body: formData, schema: apiEnvelope(workshopApplyResultSchema) },
   );
-  return res.data ?? 0;
+  if (!res.data) {
+    throw new ApiError(500, "Phản hồi bổ sung xưởng không có dữ liệu");
+  }
+  return res.data;
 }
 
 /** GET /api/v1/cost-report-imports/{jobId} — trạng thái + kết quả job (poll). */

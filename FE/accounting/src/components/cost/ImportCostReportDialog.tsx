@@ -134,6 +134,31 @@ function ResultSummary({
         <Stat label="Dòng đã lưu" value={job.rowsImported} />
         <Stat label="Dòng bỏ qua" value={job.rowsSkipped} />
       </dl>
+      {job.workshopMatched != null ? (
+        job.workshopMatched === 0 ? (
+          <div className="rounded-md bg-amber-50 p-3 text-sm text-amber-700">
+            File xưởng không khớp PackageID nào ({job.workshopUnmatched ?? 0}/
+            {job.workshopTotal ?? 0} dòng không khớp). Kiểm tra lại đúng file chưa.
+          </div>
+        ) : (
+          <div className="rounded-md bg-emerald-50 p-3 text-sm text-emerald-700">
+            File xưởng: khớp {job.workshopMatched}/{job.workshopTotal ?? 0} dòng (không khớp{" "}
+            {job.workshopUnmatched ?? 0}).
+          </div>
+        )
+      ) : null}
+      {job.workshopConflicts ? (
+        <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-800">
+          <p className="font-semibold">
+            ⚠ PackageID đã được đối soát với 1 invoice khác trước đó ({job.workshopConflicts.split("\n").length} dòng):
+          </p>
+          <ul className="mt-1 max-h-40 list-disc overflow-y-auto pl-5">
+            {job.workshopConflicts.split("\n").map((line, i) => (
+              <li key={i}>{line}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
       {job.skippedReasons ? (
         <details className="rounded-md border border-zinc-200 text-xs">
           <summary className="cursor-pointer px-3 py-2 text-zinc-600">Chi tiết dòng bỏ qua</summary>

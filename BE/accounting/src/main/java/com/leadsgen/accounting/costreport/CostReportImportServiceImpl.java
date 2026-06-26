@@ -2,15 +2,20 @@ package com.leadsgen.accounting.costreport;
 
 import com.leadsgen.accounting.costreport.domain.CostRecord;
 import com.leadsgen.accounting.costreport.dto.CostImportSummary;
+import com.leadsgen.accounting.costreport.dto.WorkshopApplyResult;
 import com.leadsgen.accounting.costreport.parse.CostReportParser;
 import com.leadsgen.accounting.costreport.parse.ParsedCostRow;
 import com.leadsgen.accounting.costreport.parse.ParsedCostSheet;
 import com.leadsgen.accounting.costreport.parse.ParsedWorkshopRow;
+import com.leadsgen.accounting.costreport.parse.ParsedWorkshopSheet;
 import com.leadsgen.accounting.costreport.parse.WorkshopCostParser;
 import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
@@ -91,31 +96,50 @@ public class CostReportImportServiceImpl implements CostReportImportService {
 
   @Override
   @Transactional
-  public int applyWorkshopCosts(UUID jobId, byte[] workshopContent) {
-    Map<String, ParsedWorkshopRow> byPackage = workshopParser.parse(workshopContent);
-    if (byPackage.isEmpty()) {
-      return 0;
-    }
+  public WorkshopApplyResult applyWorkshopCosts(UUID jobId, byte[] workshopContent) {
+    ParsedWorkshopSheet sheet = workshopParser.parse(workshopContent);
+    Map<String, ParsedWorkshopRow> byPackage = sheet.byPackage();
+    Map<String, List<String>> conflictInvoices = sheet.conflictInvoices();
     List<CostRecord> records = recordRepository.findByImportJobId(jobId);
-    int updated = 0;
+    int matched = 0;
+    // Cảnh báo PackageID đã đối soát với invoice khác — dedup theo (order, package) để không lặp dòng.
+    Set<String> seenConflictKey = new LinkedHashSet<>();
+    List<String> conflicts = new ArrayList<>();
     for (CostRecord record : records) {
       ParsedWorkshopRow ws = byPackage.get(record.getPackageId());
       if (ws == null) {
         continue; // package này không có trong file xưởng → giữ nguyên
       }
+      // Vẫn áp giá theo invoice ĐẦU (dòng "đã đối soát"); chỉ cảnh báo nếu package có invoice khác.
       record.setPartner(ws.partner());
       record.setBaseCost(ws.baseCost());
       record.setShippingFee(ws.shippingFee());
       record.setTotalAmount(ws.totalAmount());
       record.setInvoiceNo(ws.invoiceNo());
-      // Chênh lệch = số CMS (report) − số xưởng. null khi thiếu để FE hiện "_".
+      // Chênh lệch = số CMS (report) − số xưởng. null khi thiếu để FE hiện "—".
       record.setBaseDiff(diffOrNull(record.getSupCost(), ws.baseCost()));
       record.setShipDiff(diffOrNull(record.getSupShippingFee(), ws.shippingFee()));
-      updated++;
+      matched++;
+
+      List<String> invoices = conflictInvoices.get(record.getPackageId());
+      if (invoices != null && seenConflictKey.add(record.getOrderId() + "|" + record.getPackageId())) {
+        conflicts.add(
+            "%s / %s — PackageID đã đối soát với invoice khác: %s"
+                .formatted(record.getOrderId(), record.getPackageId(), String.join(", ", invoices)));
+      }
     }
-    recordRepository.saveAll(records);
-    log.info("Bổ sung dữ liệu xưởng cho job {}: cập nhật {}/{} dòng", jobId, updated, records.size());
-    return updated;
+    if (matched > 0) {
+      recordRepository.saveAll(records);
+    }
+    int total = records.size();
+    log.info(
+        "Bổ sung dữ liệu xưởng cho job {}: khớp {}/{} dòng (không khớp {}, cảnh báo trùng invoice {})",
+        jobId,
+        matched,
+        total,
+        total - matched,
+        conflicts.size());
+    return new WorkshopApplyResult(total, matched, total - matched, conflicts);
   }
 
   /** Chênh lệch CMS − xưởng; null nếu cả hai đều thiếu (để FE hiện "_"). */

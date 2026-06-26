@@ -72,9 +72,30 @@ export default function CostImportRecordsPage() {
       </div>
 
       {supplement.isSuccess ? (
-        <p className="text-sm text-emerald-700">
-          Đã bổ sung dữ liệu xưởng: cập nhật {supplement.data} dòng.
-        </p>
+        supplement.data.matched === 0 ? (
+          <p className="text-sm text-amber-700">
+            File xưởng không khớp PackageID nào ({supplement.data.unmatched}/{supplement.data.total}{" "}
+            dòng không khớp). Kiểm tra lại đúng file/đúng job chưa.
+          </p>
+        ) : (
+          <p className="text-sm text-emerald-700">
+            Đã bổ sung dữ liệu xưởng: khớp {supplement.data.matched}/{supplement.data.total} dòng
+            (không khớp {supplement.data.unmatched}).
+          </p>
+        )
+      ) : null}
+      {supplement.isSuccess && supplement.data.conflicts.length > 0 ? (
+        <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-800">
+          <p className="font-semibold">
+            ⚠ PackageID đã được đối soát với 1 invoice khác trước đó (
+            {supplement.data.conflicts.length} dòng):
+          </p>
+          <ul className="mt-1 max-h-48 list-disc overflow-y-auto pl-5">
+            {supplement.data.conflicts.map((line, i) => (
+              <li key={i}>{line}</li>
+            ))}
+          </ul>
+        </div>
       ) : null}
       {supplement.isError ? (
         <p className="text-sm text-red-600">Không import được file xưởng. Vui lòng thử lại.</p>

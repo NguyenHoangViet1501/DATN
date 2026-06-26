@@ -4,6 +4,7 @@ import com.leadsgen.accounting.costreport.domain.CostImportJob;
 import com.leadsgen.accounting.costreport.dto.CostImportJobPageResponse;
 import com.leadsgen.accounting.costreport.dto.CostImportJobResponse;
 import com.leadsgen.accounting.costreport.dto.CostRecordPageResponse;
+import com.leadsgen.accounting.costreport.dto.WorkshopApplyResult;
 import com.leadsgen.accounting.shared.web.ApiResponse;
 import java.io.IOException;
 import java.net.URI;
@@ -77,7 +78,7 @@ public class CostReportImportController {
    * xưởng + chênh lệch. Trả số dòng được cập nhật.
    */
   @PostMapping(path = "/{jobId}/workshop-costs", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-  public ApiResponse<Integer> supplementWorkshopCosts(
+  public ApiResponse<WorkshopApplyResult> supplementWorkshopCosts(
       @PathVariable UUID jobId, @RequestParam("file") MultipartFile file) throws IOException {
     return ApiResponse.ok(importService.applyWorkshopCosts(jobId, file.getBytes()));
   }

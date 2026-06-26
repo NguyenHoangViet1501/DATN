@@ -5,9 +5,13 @@ import java.io.IOException;
 import java.io.Reader;
 import java.io.StringReader;
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVParser;
 import org.apache.commons.csv.CSVRecord;
@@ -26,10 +30,15 @@ public class WorkshopCostParser {
   private static final Logger log = LoggerFactory.getLogger(WorkshopCostParser.class);
   private static final String NA = "na";
 
-  /** Parse file xưởng → map PackageID → dòng. Thiếu cột PackageID → ném lỗi thân thiện. */
-  public Map<String, ParsedWorkshopRow> parse(byte[] content) {
+  /**
+   * Parse file xưởng → {@link ParsedWorkshopSheet}: map PackageID → dòng (giữ dòng đầu khi trùng) +
+   * danh sách PackageID trùng có ≥2 Invoice no. khác nhau. Thiếu cột PackageID → ném lỗi thân thiện.
+   */
+  public ParsedWorkshopSheet parse(byte[] content) {
     String text = toCsvText(content);
     Map<String, ParsedWorkshopRow> out = new LinkedHashMap<>();
+    // PackageID → các invoice phân biệt (theo thứ tự xuất hiện) để phát hiện 1 package nhiều invoice.
+    Map<String, Set<String>> invoicesByPackage = new LinkedHashMap<>();
     CSVFormat fmt =
         CSVFormat.DEFAULT
             .builder()
@@ -48,6 +57,7 @@ public class WorkshopCostParser {
         if (packageId.isEmpty()) {
           continue; // không có khóa → bỏ qua
         }
+        String invoiceNo = nullIfEmpty(g(rec, "Invoice no."));
         out.putIfAbsent(
             packageId,
             new ParsedWorkshopRow(
@@ -56,12 +66,23 @@ public class WorkshopCostParser {
                 parseDecimal(g(rec, "Base cost")),
                 parseDecimal(g(rec, "Shipping fee")),
                 parseDecimal(g(rec, "Total amount")),
-                nullIfEmpty(g(rec, "Invoice no."))));
+                invoiceNo));
+        if (invoiceNo != null) {
+          invoicesByPackage.computeIfAbsent(packageId, k -> new LinkedHashSet<>()).add(invoiceNo);
+        }
       }
     } catch (IOException e) {
       throw new CostReportImportException("Không đọc được file xưởng (template).", e);
     }
-    return out;
+    // Conflict = package có ≥2 invoice khác nhau trong cùng file (đã đối soát với invoice khác).
+    Map<String, List<String>> conflictInvoices = new LinkedHashMap<>();
+    invoicesByPackage.forEach(
+        (pkg, invoices) -> {
+          if (invoices.size() > 1) {
+            conflictInvoices.put(pkg, new ArrayList<>(invoices));
+          }
+        });
+    return new ParsedWorkshopSheet(out, conflictInvoices);
   }
 
   /** Chuẩn hoá CSV/XLSX → text CSV, bỏ BOM; lỗi đọc XLSX → lỗi nghiệp vụ thân thiện. */

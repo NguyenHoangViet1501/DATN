@@ -1,6 +1,7 @@
 package com.leadsgen.accounting.costreport;
 
 import com.leadsgen.accounting.costreport.dto.CostImportSummary;
+import com.leadsgen.accounting.costreport.dto.WorkshopApplyResult;
 import com.leadsgen.accounting.shared.error.ErrorCode;
 import com.leadsgen.accounting.shared.exception.BusinessException;
 import lombok.RequiredArgsConstructor;
@@ -43,7 +44,15 @@ public class CostReportImportWorker {
     // SUCCEEDED, bổ sung lại sau qua endpoint riêng).
     if (event.workshopContent() != null) {
       try {
-        importService.applyWorkshopCosts(event.jobId(), event.workshopContent());
+        WorkshopApplyResult ws =
+            importService.applyWorkshopCosts(event.jobId(), event.workshopContent());
+        jobService.recordWorkshopResult(event.jobId(), ws);
+        log.info(
+            "Áp dữ liệu xưởng cho job {}: khớp {}/{} dòng (không khớp {})",
+            event.jobId(),
+            ws.matched(),
+            ws.total(),
+            ws.unmatched());
       } catch (RuntimeException e) {
         log.error("Áp dữ liệu xưởng thất bại cho job {} (import report vẫn OK)", event.jobId(), e);
       }

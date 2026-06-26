@@ -13,6 +13,10 @@ export const costImportJobSchema = z
     rows_skipped: z.number(),
     error_message: z.string().nullish(),
     skipped_reasons: z.string().nullish(),
+    workshop_total: z.number().nullish(),
+    workshop_matched: z.number().nullish(),
+    workshop_unmatched: z.number().nullish(),
+    workshop_conflicts: z.string().nullish(),
     created_at: z.string().nullish(),
     started_at: z.string().nullish(),
     finished_at: z.string().nullish(),
@@ -26,6 +30,10 @@ export const costImportJobSchema = z
     rowsSkipped: j.rows_skipped,
     errorMessage: j.error_message ?? null,
     skippedReasons: j.skipped_reasons ?? null,
+    workshopTotal: j.workshop_total ?? null,
+    workshopMatched: j.workshop_matched ?? null,
+    workshopUnmatched: j.workshop_unmatched ?? null,
+    workshopConflicts: j.workshop_conflicts ?? null,
     createdAt: j.created_at ?? null,
     startedAt: j.started_at ?? null,
     finishedAt: j.finished_at ?? null,
@@ -86,6 +94,22 @@ const costRecordSchema = z
     invoiceNo: r.invoice_no ?? null,
   }));
 export type CostRecord = z.infer<typeof costRecordSchema>;
+
+/** Kết quả áp file xưởng: tổng dòng job, số khớp/không khớp, và danh sách cảnh báo trùng invoice. */
+export const workshopApplyResultSchema = z
+  .object({
+    total: z.number(),
+    matched: z.number(),
+    unmatched: z.number(),
+    conflicts: z.array(z.string()).nullish(),
+  })
+  .transform((r) => ({
+    total: r.total,
+    matched: r.matched,
+    unmatched: r.unmatched,
+    conflicts: r.conflicts ?? [],
+  }));
+export type WorkshopApplyResult = z.infer<typeof workshopApplyResultSchema>;
 
 /** Trang dữ liệu giá vốn của 1 lần import. */
 export const costRecordPageSchema = z

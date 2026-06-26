@@ -3,6 +3,7 @@ package com.leadsgen.accounting.costreport;
 import com.leadsgen.accounting.costreport.domain.CostImportJob;
 import com.leadsgen.accounting.costreport.dto.CostImportJobPageResponse;
 import com.leadsgen.accounting.costreport.dto.CostImportSummary;
+import com.leadsgen.accounting.costreport.dto.WorkshopApplyResult;
 import java.time.LocalDate;
 import java.util.UUID;
 
@@ -19,6 +20,9 @@ public interface CostImportJobService {
   CostImportJobPageResponse listJobs(int page, int size, LocalDate from, LocalDate to);
 
   void markRunning(UUID id);
+
+  /** Lưu kết quả áp file xưởng (import kèm cùng lúc) để dialog hiển thị số khớp/không khớp. */
+  void recordWorkshopResult(UUID id, WorkshopApplyResult result);
 
   void markSucceeded(UUID id, CostImportSummary summary);
 
