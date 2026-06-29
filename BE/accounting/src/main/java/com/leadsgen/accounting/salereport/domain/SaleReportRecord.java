@@ -134,6 +134,10 @@ public class SaleReportRecord {
   @Column(name = "buyer_paid", precision = 18, scale = 4)
   private BigDecimal buyerPaid;
 
+  /** Giảm giá theo dòng (cột DISCOUNT). Tổng discount của order trừ vào buyer paid tính. */
+  @Column(name = "discount", precision = 18, scale = 4)
+  private BigDecimal discount;
+
   // ----- ngày -----
   @Column(name = "payment_date")
   private LocalDateTime paymentDate;

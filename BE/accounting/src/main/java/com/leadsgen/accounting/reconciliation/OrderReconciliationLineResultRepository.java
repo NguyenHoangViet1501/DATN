@@ -70,8 +70,13 @@ public interface OrderReconciliationLineResultRepository
   @Query("select r.partnerName as partnerName, sum(l.qty) as totalQuantity "
       + "from OrderReconciliationLineResult l, OrderReconciliationResult r "
       + "where l.jobId = :jobId and r.jobId = :jobId and l.orderId = r.orderId "
+      + "and (:from is null or r.paymentDate >= :from) "
+      + "and (:to is null or r.paymentDate < :to) "
       + "group by r.partnerName")
-  List<PartnerQuantityProjection> findPartnerQuantities(@Param("jobId") UUID jobId);
+  List<PartnerQuantityProjection> findPartnerQuantities(
+      @Param("jobId") UUID jobId,
+      @Param("from") LocalDateTime from,
+      @Param("to") LocalDateTime to);
 
   interface PartnerQuantityProjection {
     String getPartnerName();

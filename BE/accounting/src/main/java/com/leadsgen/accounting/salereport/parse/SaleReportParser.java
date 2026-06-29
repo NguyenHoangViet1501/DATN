@@ -137,6 +137,7 @@ public class SaleReportParser {
         parseDecimal(g(rec, "BUYER_SHIPPING_FEE")),
         parseDecimal(g(rec, "TAX")),
         parseDecimal(g(rec, "BUYER_PAID")),
+        parseDecimal(g(rec, "DISCOUNT")),
         parseDateTime(g(rec, "PAYMENT_DATE")),
         parseDateTime(g(rec, "D_ORDER")),
         parseDateTime(g(rec, "D_ACCEPTED")),

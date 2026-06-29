@@ -131,6 +131,7 @@ public class SaleReportImportServiceImpl implements SaleReportImportService {
     record.setSystemShippingFee(row.systemShippingFee());
     record.setSystemTax(row.systemTax());
     record.setBuyerPaid(row.buyerPaid());
+    record.setDiscount(row.discount());
     record.setPaymentDate(row.paymentDate());
     record.setOrderDate(row.orderDate());
     record.setAcceptedDate(row.acceptedDate());

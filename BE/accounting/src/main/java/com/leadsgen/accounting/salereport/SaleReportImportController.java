@@ -221,10 +221,13 @@ public class SaleReportImportController {
     return ApiResponse.ok(reconciliationService.storedSellerSummaries(jobId, from, to));
   }
 
-  /** Đọc báo cáo xưởng của job: số lượng và doanh thu tự tính của từng xưởng. */
+  /** Đọc báo cáo xưởng của job: số lượng và doanh thu tự tính của từng xưởng. Lọc theo payment_date khi {@code from}/{@code to} != null. */
   @GetMapping("/{jobId}/factory-summaries")
-  public ApiResponse<List<FactorySummaryResponse>> factorySummaries(@PathVariable UUID jobId) {
-    return ApiResponse.ok(reconciliationService.getFactorySummaries(jobId));
+  public ApiResponse<List<FactorySummaryResponse>> factorySummaries(
+      @PathVariable UUID jobId,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+    return ApiResponse.ok(reconciliationService.getFactorySummaries(jobId, from, to));
   }
 
   /** Lưu ghi chú (note) cho 1 seller trong báo cáo Seller của job. */

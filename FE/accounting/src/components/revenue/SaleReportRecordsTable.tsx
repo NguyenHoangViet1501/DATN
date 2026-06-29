@@ -317,6 +317,9 @@ export function SaleReportRecordsTable({
                   </th>
                 ))}
                 <th style={{ position: "sticky", top: 0, zIndex: 20 }} className={HEADER_TH_BLUE}>
+                  Discount
+                </th>
+                <th style={{ position: "sticky", top: 0, zIndex: 20 }} className={HEADER_TH_BLUE}>
                   Tổng Buyer Paid (tính)
                 </th>
                 <th style={{ position: "sticky", top: 0, zIndex: 20 }} className={HEADER_TH_BLUE}>
@@ -374,6 +377,12 @@ export function SaleReportRecordsTable({
                     : ""}
                 </td>
               ))}
+              <td
+                style={{ position: "sticky", top: 36, zIndex: 20 }}
+                className={cellCls("bg-yellow-100 font-bold text-zinc-900")}
+              >
+                {""}
+              </td>
               <td
                 style={{ position: "sticky", top: 36, zIndex: 20 }}
                 className={cellCls("bg-yellow-100 font-bold text-zinc-900")}
@@ -448,6 +457,9 @@ export function SaleReportRecordsTable({
                         {c.get(r.line, lineRecon)}
                       </td>
                     ))}
+                    <td className={cellCls("bg-sky-100")}>
+                      {firstLine ? fmtNum(orderRecon?.discount) : ""}
+                    </td>
                     <td className={cellCls("bg-sky-100")}>
                       {firstLine ? fmtNum(orderRecon?.buyerPaidSelf) : ""}
                     </td>

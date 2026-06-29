@@ -89,6 +89,11 @@ public class OrderReconciliationResult {
   @Column(name = "tax_system", precision = 12, scale = 2)
   private BigDecimal taxSystem;
 
+  /** Tổng discount (Σ DISCOUNT các dòng) của order — đã trừ vào {@code buyerPaidSelf}. */
+  @Column(name = "discount", precision = 12, scale = 2)
+  private BigDecimal discount;
+
+  /** Buyer paid tính CUỐI CÙNG = base+ship+tax+scan − discount. */
   @Column(name = "buyer_paid_self", precision = 12, scale = 2)
   private BigDecimal buyerPaidSelf;
 

@@ -24,6 +24,8 @@ public record OrderReconResponse(
     BigDecimal baseSystem,
     BigDecimal shipSystem,
     BigDecimal taxSystem,
+    // Tổng discount của order (Σ DISCOUNT các dòng) — đã trừ vào buyerPaidSelf.
+    BigDecimal discount,
     BigDecimal buyerPaidSelf,
     BigDecimal buyerPaidActual,
     BigDecimal diff,

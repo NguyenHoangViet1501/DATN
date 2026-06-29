@@ -1165,6 +1165,47 @@ class RevenueReconciliationServiceImplTest {
   }
 
   @Test
+  void applyPaymentHistory_nullContentSetsAllNoPayment() {
+    // Bug 1: import mỗi report (không file payment) → mọi order về "Chưa TT" (NO_PAYMENT), KHÔNG giữ
+    // trạng thái so seller_paid. Content null → KHÔNG parse (không cần mock parser).
+    OrderReconciliationResult order =
+        OrderReconciliationResult.builder()
+            .jobId(JOB)
+            .orderId("O1")
+            .buyerPaidSelf(new BigDecimal("10.00"))
+            .status("MATCHED")
+            .build();
+    when(resultRepository.findByJobId(JOB)).thenReturn(List.of(order));
+
+    service.applyPaymentHistory(JOB, null);
+
+    assertThat(order.getBuyerPaidActual()).isNull();
+    assertThat(order.getStatus()).isEqualTo("NO_PAYMENT");
+    assertThat(order.getDiff()).isNull();
+  }
+
+  @Test
+  void supplementPaymentHistory_tier6_matchedWhenGapEqualsCashback() {
+    // Bug 2: nút bổ sung cũng phải áp rule tier6 như import chung — chênh = cashback → KHỚP.
+    OrderReconciliationResult order =
+        OrderReconciliationResult.builder()
+            .jobId(JOB)
+            .orderId("O1")
+            .sellerTier(6)
+            .tierDiffT6T0(new BigDecimal("2.00"))
+            .buyerPaidSelf(new BigDecimal("10.00"))
+            .status("NO_PAYMENT")
+            .build();
+    when(paymentHistoryParser.parse(any())).thenReturn(Map.of("O1", new BigDecimal("8.00")));
+    when(resultRepository.findByJobId(JOB)).thenReturn(List.of(order));
+
+    service.supplementPaymentHistory(JOB, "csv".getBytes(StandardCharsets.UTF_8));
+
+    assertThat(order.getStatus()).isEqualTo("MATCHED");
+    assertThat(order.getNote()).isEqualTo("cashback tier 6");
+  }
+
+  @Test
   void applyPaymentHistory_noPaymentWhenOrderMissingFromPaymentFile() {
     OrderReconciliationResult order =
         OrderReconciliationResult.builder()
@@ -1715,5 +1756,40 @@ class RevenueReconciliationServiceImplTest {
     assertThat(o.diff()).isEqualByComparingTo("3.00");
     assertThat(o.tierDiffT6T0()).isEqualByComparingTo("2.00");
     assertThat(o.note()).isEqualTo("lệch: 1.00");
+  }
+
+  @Test
+  void reconcile_discountSubtractedFromBuyerPaid() {
+    // base 10 (tier0), scan 0, discount 2.00 → buyer paid CUỐI = 10 + 0 − 2 = 8.00. selfTotal vẫn 10.
+    SaleReportRecord rec =
+        SaleReportRecord.builder()
+            .orderId("O1")
+            .packageId("P1")
+            .shippingSeq("1")
+            .sku("S1")
+            .qty(1)
+            .side("{\"front\":1,\"back\":0,\"other\":0}")
+            .addons("{\"PRIORITY\":false,\"SCAN_LABEL\":false}")
+            .shippingMethod("standard")
+            .shippingGroup("G-O1")
+            .country("United States")
+            .sellerId("A1")
+            .paymentDate(LocalDateTime.of(2026, 6, 5, 0, 0, 0))
+            .sellerPaid(new BigDecimal("10.00"))
+            .discount(new BigDecimal("2.00"))
+            .build();
+    stubPage(List.of("O1"), List.of(rec));
+    ProductVariant v = ProductVariant.builder().id("v1").sku("S1").productShortcode("X").build();
+    when(variantRepository.findBySkuIn(any())).thenReturn(List.of(v));
+    when(tierRepository.findByVariantIdIn(any()))
+        .thenReturn(List.of(starter("v1", "10.00")));
+    when(zoneResolver.resolve(any(), anyString(), any(), any())).thenReturn("US");
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.selfTotal()).isEqualByComparingTo("10.00");
+    assertThat(o.discount()).isEqualByComparingTo("2.00");
+    assertThat(o.buyerPaidSelf()).isEqualByComparingTo("8.00");
+    assertThat(o.status()).isEqualTo("MATCHED");
   }
 }

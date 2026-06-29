@@ -222,10 +222,15 @@ export async function exportSellerSummariesCsv(
   );
 }
 
-/** GET /api/v1/sale-report-imports/{jobId}/factory-summaries — Báo cáo xưởng. */
-export async function fetchFactorySummaries(jobId: string): Promise<FactorySummaryList> {
+/** GET /api/v1/sale-report-imports/{jobId}/factory-summaries — Báo cáo xưởng. Lọc theo payment_date. */
+export async function fetchFactorySummaries(
+  jobId: string,
+  range: SellerDateRange = {},
+): Promise<FactorySummaryList> {
   const res = await apiFetch(
-    `/api/v1/sale-report-imports/${encodeURIComponent(jobId)}/factory-summaries`,
+    `/api/v1/sale-report-imports/${encodeURIComponent(jobId)}/factory-summaries${sellerDateQuery(
+      range,
+    )}`,
     { schema: factorySummaryEnvelope },
   );
   return res.data ?? [];

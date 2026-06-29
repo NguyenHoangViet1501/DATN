@@ -41,6 +41,7 @@ public record ParsedSaleRow(
     BigDecimal systemShippingFee,
     BigDecimal systemTax,
     BigDecimal buyerPaid,
+    BigDecimal discount,
     // ngày
     LocalDateTime paymentDate,
     LocalDateTime orderDate,

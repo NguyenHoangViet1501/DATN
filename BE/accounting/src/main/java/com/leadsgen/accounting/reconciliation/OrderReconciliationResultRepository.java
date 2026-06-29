@@ -118,8 +118,13 @@ public interface OrderReconciliationResultRepository
 
   @Query("select r.partnerName as partnerName, sum(r.buyerPaidSelf) as totalRevenue "
       + "from OrderReconciliationResult r where r.jobId = :jobId "
+      + "and (:from is null or r.paymentDate >= :from) "
+      + "and (:to is null or r.paymentDate < :to) "
       + "group by r.partnerName")
-  List<PartnerRevenueProjection> findPartnerRevenues(@Param("jobId") UUID jobId);
+  List<PartnerRevenueProjection> findPartnerRevenues(
+      @Param("jobId") UUID jobId,
+      @Param("from") LocalDateTime from,
+      @Param("to") LocalDateTime to);
 
   interface PartnerRevenueProjection {
     String getPartnerName();

@@ -194,11 +194,12 @@ export function useExportSellerSummaries(jobId: string | null) {
   });
 }
 
-/** Hook lấy báo cáo xưởng của job. */
-export function useFactorySummaries(jobId: string | null) {
+/** Hook lấy báo cáo xưởng của job. Lọc theo payment_date như báo cáo Seller. */
+export function useFactorySummaries(jobId: string | null, range: SellerDateRange = {}) {
   return useQuery({
-    queryKey: ["sale-report-factory-summaries", jobId],
-    queryFn: () => fetchFactorySummaries(jobId ?? ""),
+    queryKey: ["sale-report-factory-summaries", jobId, range.from ?? "", range.to ?? ""],
+    queryFn: () => fetchFactorySummaries(jobId ?? "", range),
     enabled: jobId !== null,
+    placeholderData: keepPreviousData,
   });
 }

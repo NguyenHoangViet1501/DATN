@@ -52,9 +52,9 @@ public class SaleReportImportWorker {
     // mới fill. Lỗi đối soát KHÔNG làm hỏng import (đã OK) → chỉ log, có thể tính lại sau.
     try {
       reconciliationService.reconcileAndPersist(event.jobId());
-      if (event.paymentContent() != null) {
-        reconciliationService.applyPaymentHistory(event.jobId(), event.paymentContent());
-      }
+      // LUÔN apply (kể cả không có file payment): content null → mọi order về "Chưa TT" (NO_PAYMENT),
+      // tránh để nguyên trạng thái so seller_paid (Khớp/Lệch) khi chưa có thanh toán thực tế.
+      reconciliationService.applyPaymentHistory(event.jobId(), event.paymentContent());
     } catch (RuntimeException e) {
       log.error(
           "Đối soát/apply payment_history thất bại cho job {} (import vẫn OK)", event.jobId(), e);

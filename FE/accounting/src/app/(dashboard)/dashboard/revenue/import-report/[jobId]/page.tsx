@@ -44,6 +44,13 @@ export default function ImportRecordsPage() {
     () => ({ from: sellerFrom || undefined, to: sellerTo || undefined }),
     [sellerFrom, sellerTo],
   );
+  // Lọc báo cáo nhóm xưởng theo payment_date (YYYY-MM-DD, rỗng = không lọc).
+  const [factoryFrom, setFactoryFrom] = useState("");
+  const [factoryTo, setFactoryTo] = useState("");
+  const factoryRange = useMemo(
+    () => ({ from: factoryFrom || undefined, to: factoryTo || undefined }),
+    [factoryFrom, factoryTo],
+  );
 
   const partnersQuery = useSaleReportPartners(jobId);
 
@@ -115,7 +122,7 @@ export default function ImportRecordsPage() {
   const sellerSummaryQuery = useSellerSummaries(jobId, sellerRange);
   const exportSellerMutation = useExportSellerSummaries(jobId);
   const saveSellerNoteMutation = useSaveSellerNote(jobId);
-  const factorySummaryQuery = useFactorySummaries(jobId);
+  const factorySummaryQuery = useFactorySummaries(jobId, factoryRange);
 
   // Đối soát PER-LINE (base/ship/tổng tự tính từng dòng) — ghép theo order|package|seq|sku.
   const lineQuery = useReconciliationLineResults(jobId, page, PAGE_SIZE, partner, status, orderId);
@@ -339,6 +346,41 @@ export default function ImportRecordsPage() {
           >
             {exportSellerMutation.isPending ? "Đang xuất báo cáo..." : "Xuất báo cáo Seller (CSV)"}
           </button>
+        </div>
+      ) : activeTab === "factories" ? (
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="flex flex-col gap-1 text-xs font-medium text-zinc-600">
+            Từ ngày (Payment date)
+            <input
+              type="date"
+              value={factoryFrom}
+              max={factoryTo || undefined}
+              onChange={(e) => setFactoryFrom(e.target.value)}
+              className="rounded-md border border-zinc-300 px-2.5 py-1.5 text-sm text-zinc-800"
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-xs font-medium text-zinc-600">
+            Đến ngày (Payment date)
+            <input
+              type="date"
+              value={factoryTo}
+              min={factoryFrom || undefined}
+              onChange={(e) => setFactoryTo(e.target.value)}
+              className="rounded-md border border-zinc-300 px-2.5 py-1.5 text-sm text-zinc-800"
+            />
+          </label>
+          {factoryFrom || factoryTo ? (
+            <button
+              type="button"
+              onClick={() => {
+                setFactoryFrom("");
+                setFactoryTo("");
+              }}
+              className="rounded-md border border-zinc-300 px-3 py-1.5 text-sm font-medium text-zinc-600 transition-colors hover:bg-zinc-100"
+            >
+              Xoá lọc ngày
+            </button>
+          ) : null}
         </div>
       ) : null}
 

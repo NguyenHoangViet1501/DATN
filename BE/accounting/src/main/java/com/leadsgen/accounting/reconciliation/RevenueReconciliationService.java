@@ -80,5 +80,5 @@ public interface RevenueReconciliationService {
   byte[] exportSellerSummariesCsv(UUID jobId, LocalDate from, LocalDate to);
 
   /** Báo cáo tổng hợp theo xưởng: số lượng và doanh thu tự tính của từng xưởng trong job. */
-  List<FactorySummaryResponse> getFactorySummaries(UUID jobId);
+  List<FactorySummaryResponse> getFactorySummaries(UUID jobId, LocalDate from, LocalDate to);
 }
