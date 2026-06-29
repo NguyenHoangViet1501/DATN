@@ -26,9 +26,9 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Parse file giá vốn ngoài transaction, rồi upsert theo LÔ ({@link #CHUNK_SIZE} dòng = 1 transaction,
- * §1.11/§1.21) để không giữ connection lâu. Upsert theo khóa (import_job_id, order_id, package_id,
- * burger_sku, sup_sku) → re-import idempotent trong cùng job.
+ * Parse file giá vốn ngoài transaction, rồi upsert theo LÔ ({@link #CHUNK_SIZE} dòng = 1
+ * transaction, §1.11/§1.21) để không giữ connection lâu. Upsert theo khóa (import_job_id, order_id,
+ * package_id, burger_sku, sup_sku) → re-import idempotent trong cùng job.
  */
 @Service
 @RequiredArgsConstructor
@@ -62,7 +62,11 @@ public class CostReportImportServiceImpl implements CostReportImportService {
         sheet.skipped(),
         System.currentTimeMillis() - startedAt);
     return new CostImportSummary(
-        sourceFile, rows.size() + sheet.skipped(), imported[0], sheet.skipped(), sheet.skipReasons());
+        sourceFile,
+        rows.size() + sheet.skipped(),
+        imported[0],
+        sheet.skipped(),
+        sheet.skipReasons());
   }
 
   /** flush+clear mỗi dòng để giữ persistence context nhỏ (O(n)). */
@@ -102,7 +106,8 @@ public class CostReportImportServiceImpl implements CostReportImportService {
     Map<String, List<String>> conflictInvoices = sheet.conflictInvoices();
     List<CostRecord> records = recordRepository.findByImportJobId(jobId);
     int matched = 0;
-    // Cảnh báo PackageID đã đối soát với invoice khác — dedup theo (order, package) để không lặp dòng.
+    // Cảnh báo PackageID đã đối soát với invoice khác — dedup theo (order, package) để không lặp
+    // dòng.
     Set<String> seenConflictKey = new LinkedHashSet<>();
     List<String> conflicts = new ArrayList<>();
     for (CostRecord record : records) {
@@ -122,10 +127,12 @@ public class CostReportImportServiceImpl implements CostReportImportService {
       matched++;
 
       List<String> invoices = conflictInvoices.get(record.getPackageId());
-      if (invoices != null && seenConflictKey.add(record.getOrderId() + "|" + record.getPackageId())) {
+      if (invoices != null
+          && seenConflictKey.add(record.getOrderId() + "|" + record.getPackageId())) {
         conflicts.add(
             "%s / %s — PackageID đã đối soát với invoice khác: %s"
-                .formatted(record.getOrderId(), record.getPackageId(), String.join(", ", invoices)));
+                .formatted(
+                    record.getOrderId(), record.getPackageId(), String.join(", ", invoices)));
       }
     }
     if (matched > 0) {

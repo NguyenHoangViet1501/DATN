@@ -59,7 +59,8 @@ public class PriceSheetParser {
     Map<String, ZoneDef> zoneDefs = new LinkedHashMap<>();
     List<ColumnDef> columns = buildColumns(group, sub, colName, colFill, sub2, width, zoneDefs);
 
-    // Năm của NGÀY IMPORT — fallback cuối cho cửa sổ "Apply from" khi ngày thiếu năm VÀ nhãn cột note
+    // Năm của NGÀY IMPORT — fallback cuối cho cửa sổ "Apply from" khi ngày thiếu năm VÀ nhãn cột
+    // note
     // cũng không có năm (vd note thường của Yose: "Apply from 18.6 to 16.7").
     int importYear = LocalDate.now().getYear();
     List<ParsedPriceRow> result = new ArrayList<>();

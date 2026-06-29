@@ -1121,7 +1121,8 @@ class RevenueReconciliationServiceImplTest {
 
   @Test
   void applyPaymentHistory_tier6_matchedWhenGapEqualsCashback() {
-    // buyer_paid_self theo tier0 = 10.00; cashback (Lệch T6→T0) = 2.00; thực tế trả 8.00 (giá tier6)
+    // buyer_paid_self theo tier0 = 10.00; cashback (Lệch T6→T0) = 2.00; thực tế trả 8.00 (giá
+    // tier6)
     // → diff(tier0) = 2.00, dư = 2.00 − 2.00 = 0 → KHỚP, note "cashback tier 6".
     OrderReconciliationResult order =
         OrderReconciliationResult.builder()
@@ -1144,7 +1145,8 @@ class RevenueReconciliationServiceImplTest {
 
   @Test
   void applyPaymentHistory_tier6_mismatchKeepsResidualNote() {
-    // Thực tế trả 7.00 → diff(tier0) = 3.00, dư = 3.00 − 2.00 = 1.00 ≠ 0 → MISMATCH, note "lệch: 1.00".
+    // Thực tế trả 7.00 → diff(tier0) = 3.00, dư = 3.00 − 2.00 = 1.00 ≠ 0 → MISMATCH, note "lệch:
+    // 1.00".
     OrderReconciliationResult order =
         OrderReconciliationResult.builder()
             .jobId(JOB)
@@ -1166,7 +1168,8 @@ class RevenueReconciliationServiceImplTest {
 
   @Test
   void applyPaymentHistory_nullContentSetsAllNoPayment() {
-    // Bug 1: import mỗi report (không file payment) → mọi order về "Chưa TT" (NO_PAYMENT), KHÔNG giữ
+    // Bug 1: import mỗi report (không file payment) → mọi order về "Chưa TT" (NO_PAYMENT), KHÔNG
+    // giữ
     // trạng thái so seller_paid. Content null → KHÔNG parse (không cần mock parser).
     OrderReconciliationResult order =
         OrderReconciliationResult.builder()
@@ -1709,7 +1712,8 @@ class RevenueReconciliationServiceImplTest {
     ReconciliationResponse res = service.reconcile(JOB, 0, 20);
 
     OrderReconResponse o = res.orders().items().get(0);
-    // Rule tier6: base tính theo tier0 (10.00), không phải tier6 (8.00). seller_paid=8.00 → diff (theo
+    // Rule tier6: base tính theo tier0 (10.00), không phải tier6 (8.00). seller_paid=8.00 → diff
+    // (theo
     // tier0) = 2.00 đúng bằng Lệch T6→T0 → KHỚP (cashback), note "cashback tier 6".
     assertThat(o.status()).isEqualTo("MATCHED");
     assertThat(o.baseSelf()).isEqualByComparingTo("10.00");
@@ -1760,7 +1764,8 @@ class RevenueReconciliationServiceImplTest {
 
   @Test
   void reconcile_discountSubtractedFromBuyerPaid() {
-    // base 10 (tier0), scan 0, discount 2.00 → buyer paid CUỐI = 10 + 0 − 2 = 8.00. selfTotal vẫn 10.
+    // base 10 (tier0), scan 0, discount 2.00 → buyer paid CUỐI = 10 + 0 − 2 = 8.00. selfTotal vẫn
+    // 10.
     SaleReportRecord rec =
         SaleReportRecord.builder()
             .orderId("O1")
@@ -1781,8 +1786,7 @@ class RevenueReconciliationServiceImplTest {
     stubPage(List.of("O1"), List.of(rec));
     ProductVariant v = ProductVariant.builder().id("v1").sku("S1").productShortcode("X").build();
     when(variantRepository.findBySkuIn(any())).thenReturn(List.of(v));
-    when(tierRepository.findByVariantIdIn(any()))
-        .thenReturn(List.of(starter("v1", "10.00")));
+    when(tierRepository.findByVariantIdIn(any())).thenReturn(List.of(starter("v1", "10.00")));
     when(zoneResolver.resolve(any(), anyString(), any(), any())).thenReturn("US");
 
     OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);

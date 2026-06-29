@@ -76,8 +76,8 @@ public interface OrderReconciliationResultRepository
     BigDecimal getDiffTotal();
 
     /**
-     * Tổng cashback tier6 (Lệch T6→T0) của các đơn ĐÃ có payment — trừ khỏi tổng lệch toàn report để
-     * đơn tier6 khớp (chênh tier0 đúng bằng cashback) không bị tính vào chênh lệch.
+     * Tổng cashback tier6 (Lệch T6→T0) của các đơn ĐÃ có payment — trừ khỏi tổng lệch toàn report
+     * để đơn tier6 khớp (chênh tier0 đúng bằng cashback) không bị tính vào chênh lệch.
      */
     BigDecimal getTierDiffWithPaymentTotal();
   }
@@ -100,9 +100,7 @@ public interface OrderReconciliationResultRepository
           + " group by r.sellerId "
           + " order by r.sellerId asc")
   List<SellerSummaryProjection> findSellerSummaries(
-      @Param("jobId") UUID jobId,
-      @Param("from") LocalDateTime from,
-      @Param("to") LocalDateTime to);
+      @Param("jobId") UUID jobId, @Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
 
   interface SellerSummaryProjection {
     String getSellerId();
@@ -116,18 +114,18 @@ public interface OrderReconciliationResultRepository
     BigDecimal getBuyerPaidActual();
   }
 
-  @Query("select r.partnerName as partnerName, sum(r.buyerPaidSelf) as totalRevenue "
-      + "from OrderReconciliationResult r where r.jobId = :jobId "
-      + "and (:from is null or r.paymentDate >= :from) "
-      + "and (:to is null or r.paymentDate < :to) "
-      + "group by r.partnerName")
+  @Query(
+      "select r.partnerName as partnerName, sum(r.buyerPaidSelf) as totalRevenue "
+          + "from OrderReconciliationResult r where r.jobId = :jobId "
+          + "and (:from is null or r.paymentDate >= :from) "
+          + "and (:to is null or r.paymentDate < :to) "
+          + "group by r.partnerName")
   List<PartnerRevenueProjection> findPartnerRevenues(
-      @Param("jobId") UUID jobId,
-      @Param("from") LocalDateTime from,
-      @Param("to") LocalDateTime to);
+      @Param("jobId") UUID jobId, @Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
 
   interface PartnerRevenueProjection {
     String getPartnerName();
+
     BigDecimal getTotalRevenue();
   }
 }

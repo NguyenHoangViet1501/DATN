@@ -28,6 +28,12 @@ interface PinnedCol extends Col {
 
 /** Cột ghim cứng bên trái (định danh cần thấy khi cuộn ngang). */
 const PINNED: PinnedCol[] = [
+  {
+    key: "payment_date",
+    label: "Payment date",
+    width: 130,
+    get: (_o, l) => fmtDateTime(l.paymentDate),
+  },
   { key: "order_id", label: "Order ID", width: 165, mono: true, get: (o) => o.orderId },
   { key: "package_id", label: "Package", width: 110, get: (_o, l) => l.packageId },
   { key: "seller_id", label: "Seller ID", width: 90, get: (o) => o.sellerId },
@@ -61,7 +67,6 @@ const SCROLL: Col[] = [
   { key: "zip_code", label: "Zip", get: (_o, l) => l.zipCode },
   { key: "buyer_paid", label: "Buyer paid", get: (_o, l) => fmtNum(l.buyerPaid) },
   { key: "refund_amount", label: "Refund", get: (_o, l) => fmtNum(l.refundAmount) },
-  { key: "payment_date", label: "Payment date", get: (_o, l) => fmtDateTime(l.paymentDate) },
   { key: "order_date", label: "Order date", get: (_o, l) => fmtDateTime(l.orderDate) },
   { key: "tracking_code", label: "Tracking", mono: true, get: (_o, l) => l.trackingCode },
 ];
@@ -103,17 +108,62 @@ const PAIR_COLUMNS: PairCol[] = [
     get: (_l, r) => editedCell(r?.baseLine, r?.baseEdited),
   },
   { key: "base_rp", label: "Base (report)", report: true, get: (l) => fmtNum(baseReport(l)) },
-  { key: "base_diff", label: "Lệch base", report: false, diff: true, get: (l, r) => diffCell(compDiff(r?.baseLine, baseReport(l))) },
-  { key: "ship_sf", label: "Ship (tính)", report: false, get: (_l, r) => editedCell(r?.shipSelf, r?.shipEdited) },
+  {
+    key: "base_diff",
+    label: "Lệch base",
+    report: false,
+    diff: true,
+    get: (l, r) => diffCell(compDiff(r?.baseLine, baseReport(l))),
+  },
+  {
+    key: "ship_sf",
+    label: "Ship (tính)",
+    report: false,
+    get: (_l, r) => editedCell(r?.shipSelf, r?.shipEdited),
+  },
   { key: "ship_rp", label: "Ship (report)", report: true, get: (l) => fmtNum(l.systemShippingFee) },
-  { key: "ship_diff", label: "Lệch ship", report: false, diff: true, get: (l, r) => diffCell(compDiff(r?.shipSelf, l.systemShippingFee)) },
-  { key: "tax_sf", label: "Tax (tính)", report: false, get: (_l, r) => editedCell(r?.taxSelf, r?.taxEdited) },
+  {
+    key: "ship_diff",
+    label: "Lệch ship",
+    report: false,
+    diff: true,
+    get: (l, r) => diffCell(compDiff(r?.shipSelf, l.systemShippingFee)),
+  },
+  {
+    key: "tax_sf",
+    label: "Tax (tính)",
+    report: false,
+    get: (_l, r) => editedCell(r?.taxSelf, r?.taxEdited),
+  },
   { key: "tax_rp", label: "Tax (report)", report: true, get: (l) => fmtNum(l.systemTax) },
-  { key: "tax_diff", label: "Lệch tax", report: false, diff: true, get: (l, r) => diffCell(compDiff(r?.taxSelf, l.systemTax)) },
-  { key: "total_sf", label: "Tổng (tính)", report: false, blue: true, get: (_l, r) => fmtNum(r?.lineTotal) },
-  { key: "total_rp", label: "Tổng (report)", report: true, blue: true, get: (l) => fmtNum(l.sellerPaid) },
+  {
+    key: "tax_diff",
+    label: "Lệch tax",
+    report: false,
+    diff: true,
+    get: (l, r) => diffCell(compDiff(r?.taxSelf, l.systemTax)),
+  },
+  {
+    key: "total_sf",
+    label: "Tổng (tính)",
+    report: false,
+    blue: true,
+    get: (_l, r) => fmtNum(r?.lineTotal),
+  },
+  {
+    key: "total_rp",
+    label: "Tổng (report)",
+    report: true,
+    blue: true,
+    get: (l) => fmtNum(l.sellerPaid),
+  },
   // ProActive (scan label) KHÔNG vào tổng đối soát (seller không bị thu) — hiển thị riêng để tham khảo.
-  { key: "scan_sf", label: "ProActive (tính)", report: false, get: (_l, r) => editedCell(r?.scanFee, r?.scanEdited) },
+  {
+    key: "scan_sf",
+    label: "ProActive (tính)",
+    report: false,
+    get: (_l, r) => editedCell(r?.scanFee, r?.scanEdited),
+  },
   // Buyer paid (tính) = tổng tự tính + ProActive (giống cột BUYER_PAID của report).
   {
     key: "buyer_sf",
@@ -218,12 +268,14 @@ export function SaleReportRecordsTable({
   /** Vùng cuộn của bảng — để trang cha reset về đầu khi đổi trang (Trước/Sau). */
   scrollRef?: RefObject<HTMLDivElement | null>;
   /** Tổng cộng (đối soát toàn bộ job) từ API. */
-  totals?: {
-    buyerPaidSelfTotal: number | null;
-    buyerPaidActualTotal: number | null;
-    diffTotal: number | null;
-    tierDiffT6T0Total: number | null;
-  } | undefined;
+  totals?:
+    | {
+        buyerPaidSelfTotal: number | null;
+        buyerPaidActualTotal: number | null;
+        diffTotal: number | null;
+        tierDiffT6T0Total: number | null;
+      }
+    | undefined;
 }) {
   const rows = orders.flatMap((order, orderIndex) =>
     order.lineItems.map((line, lineIndex) => ({ order, line, orderIndex, lineIndex })),
@@ -276,10 +328,7 @@ export function SaleReportRecordsTable({
   }, [totals, orders, reconByOrder, reconByLine]);
 
   return (
-    <div
-      ref={scrollRef}
-      className="max-h-[70vh] overflow-auto rounded-md border border-zinc-200"
-    >
+    <div ref={scrollRef} className="max-h-[70vh] overflow-auto rounded-md border border-zinc-200">
       <table className="w-max border-separate border-spacing-0 text-xs">
         <thead>
           <tr style={{ height: 36 }}>
@@ -307,10 +356,10 @@ export function SaleReportRecordsTable({
                       c.diff
                         ? HEADER_TH_DIFF
                         : c.blue
-                        ? HEADER_TH_BLUE
-                        : c.report
-                        ? HEADER_TH_REPORT
-                        : HEADER_TH_CALC
+                          ? HEADER_TH_BLUE
+                          : c.report
+                            ? HEADER_TH_REPORT
+                            : HEADER_TH_CALC
                     }
                   >
                     {c.label}
@@ -373,8 +422,8 @@ export function SaleReportRecordsTable({
                   {c.key === "buyer_sf"
                     ? fmtNum(finalTotals.buyerPaidSelfTotal)
                     : c.key === "t6_t0_diff"
-                    ? fmtNum(finalTotals.t6t0DiffTotal)
-                    : ""}
+                      ? fmtNum(finalTotals.t6t0DiffTotal)
+                      : ""}
                 </td>
               ))}
               <td
@@ -450,8 +499,8 @@ export function SaleReportRecordsTable({
                           c.diff
                             ? cellCls("bg-red-100")
                             : c.blue
-                            ? cellCls("bg-sky-100")
-                            : cellCls(bg) + (c.report ? " bg-amber-50/50" : " bg-emerald-50/50")
+                              ? cellCls("bg-sky-100")
+                              : cellCls(bg) + (c.report ? " bg-amber-50/50" : " bg-emerald-50/50")
                         }
                       >
                         {c.get(r.line, lineRecon)}
@@ -581,7 +630,10 @@ function basePure(r: LineRecon | undefined): number | null {
  * Chênh lệch 1 component = self − system. Trả null khi thiếu self/system (report không cung cấp) →
  * hiển thị "—", khớp với BE (component đó không bị đối soát chặt).
  */
-function compDiff(self: number | null | undefined, system: number | null | undefined): number | null {
+function compDiff(
+  self: number | null | undefined,
+  system: number | null | undefined,
+): number | null {
   if (self == null || system == null) {
     return null;
   }

@@ -1,0 +1,48 @@
+import { ApiError, apiFetch } from "@/lib/api/client";
+import { apiEnvelope } from "@/lib/api/envelope";
+import { productUpdateJobSchema, type ProductUpdateJob } from "../schemas/product-update-schema";
+import {
+  oracleProductPreviewSchema,
+  type OracleProductPreview,
+} from "../schemas/product-oracle-schema";
+
+const previewEnvelope = apiEnvelope(oracleProductPreviewSchema);
+const jobEnvelope = apiEnvelope(productUpdateJobSchema);
+
+/** Tham số "Tự động cập nhật": shortcode (nhập tay) + tag xưởng (dropdown). */
+export interface OracleUpdateParams {
+  shortcode: string;
+  tag: string;
+}
+
+/** POST /api/v1/product-updates/oracle/preview — query Oracle xem trước (đồng bộ). */
+export async function previewOracleProductUpdate(
+  params: OracleUpdateParams,
+): Promise<OracleProductPreview> {
+  const res = await apiFetch("/api/v1/product-updates/oracle/preview", {
+    method: "POST",
+    body: params,
+    schema: previewEnvelope,
+    // Query Oracle join vài bảng → nới timeout hơn mặc định 10s.
+    timeoutMs: 20_000,
+  });
+  if (!res.data) {
+    throw new ApiError(500, "Không xem trước được dữ liệu Oracle");
+  }
+  return res.data;
+}
+
+/** POST /api/v1/product-updates/oracle — xác nhận: tạo job async (BE query lại Oracle). */
+export async function submitOracleProductUpdate(
+  params: OracleUpdateParams,
+): Promise<ProductUpdateJob> {
+  const res = await apiFetch("/api/v1/product-updates/oracle", {
+    method: "POST",
+    body: params,
+    schema: jobEnvelope,
+  });
+  if (!res.data) {
+    throw new ApiError(500, "Phản hồi tạo job tự động cập nhật không có dữ liệu");
+  }
+  return res.data;
+}

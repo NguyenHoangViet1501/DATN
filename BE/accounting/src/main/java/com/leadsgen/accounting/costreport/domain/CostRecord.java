@@ -20,9 +20,9 @@ import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
 /**
- * Dòng giá vốn (line-item) từ file Sale report — chỉ giữ 6 cột phục vụ đối soát giá vốn. Upsert theo
- * khóa nghiệp vụ (import_job_id, order_id, package_id, burger_sku, sup_sku) → re-import idempotent
- * trong cùng job.
+ * Dòng giá vốn (line-item) từ file Sale report — chỉ giữ 6 cột phục vụ đối soát giá vốn. Upsert
+ * theo khóa nghiệp vụ (import_job_id, order_id, package_id, burger_sku, sup_sku) → re-import
+ * idempotent trong cùng job.
  */
 @Entity
 @Table(name = "cost_records")

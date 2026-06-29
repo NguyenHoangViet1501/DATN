@@ -17,10 +17,10 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /**
- * Parse file Sale report cho đối soát giá vốn — đọc theo TÊN cột (không phụ thuộc thứ tự), CHỈ giữ 6
- * cột: S_ORDER_ID, PACKAGE_ID, BURGER_SKU, SUP_SKU, SUP_COST, SUP_SHIPPING_FEE. Decode tolerant
- * (file có byte non-UTF8 ở cột khác không ảnh hưởng). Số rỗng/"Na" → null. Dòng thiếu order_id/sku →
- * bỏ qua.
+ * Parse file Sale report cho đối soát giá vốn — đọc theo TÊN cột (không phụ thuộc thứ tự), CHỈ giữ
+ * 6 cột: S_ORDER_ID, PACKAGE_ID, BURGER_SKU, SUP_SKU, SUP_COST, SUP_SHIPPING_FEE. Decode tolerant
+ * (file có byte non-UTF8 ở cột khác không ảnh hưởng). Số rỗng/"Na" → null. Dòng thiếu order_id/sku
+ * → bỏ qua.
  */
 @Component
 public class CostReportParser {
@@ -98,8 +98,8 @@ public class CostReportParser {
   }
 
   /**
-   * Kiểm tra file có đúng định dạng Sale report không: phải có cột khóa {@code S_ORDER_ID} +
-   * {@code BURGER_SKU}. Thiếu → ném lỗi thân thiện (FE hiện message này thay vì raw exception).
+   * Kiểm tra file có đúng định dạng Sale report không: phải có cột khóa {@code S_ORDER_ID} + {@code
+   * BURGER_SKU}. Thiếu → ném lỗi thân thiện (FE hiện message này thay vì raw exception).
    */
   private static void validateHeaders(CSVParser parser) {
     Map<String, Integer> headers = parser.getHeaderMap();

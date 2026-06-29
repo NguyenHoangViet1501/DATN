@@ -89,7 +89,8 @@ public class SaleReportImportJobServiceImpl implements SaleReportImportJobServic
           summary.rowsSkipped(),
           recon);
     } catch (BusinessException e) {
-      // Lỗi nghiệp vụ → message thân thiện cho job; rethrow để GlobalExceptionHandler trả ApiResponse.
+      // Lỗi nghiệp vụ → message thân thiện cho job; rethrow để GlobalExceptionHandler trả
+      // ApiResponse.
       markFailed(job.getId(), e.getMessage());
       throw e;
     } catch (RuntimeException e) {

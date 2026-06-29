@@ -179,7 +179,8 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       }
       BigDecimal diff = scale2(nz(result.getBuyerPaidSelf()).subtract(scale2(actual)));
       result.setDiff(diff);
-      // Rule tier6: buyer_paid tính theo tier0 nên diff = chênh tier0 (hiện nguyên ở dòng). Khớp khi
+      // Rule tier6: buyer_paid tính theo tier0 nên diff = chênh tier0 (hiện nguyên ở dòng). Khớp
+      // khi
       // phần dư sau khi trừ cashback (Lệch T6→T0) trong dung sai; phần dư mới là lệch thật.
       if (isTier6Rule(result)) {
         BigDecimal residual = scale2(diff.subtract(scale2(result.getTierDiffT6T0())));
@@ -636,7 +637,8 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     // payment lớn/nhỏ hơn lúc tính bù trừ nhau). Trị tuyệt đối sẽ phá quan hệ tổng tính − tổng
     // payment.
     // Rule tier6: base/buyer_paid tính theo tier0 nên tổng tính bị "phồng" thêm đúng phần cashback
-    // (Lệch T6→T0) của các đơn đã có payment → trừ ra để đơn tier6 KHỚP không bị tính vào chênh lệch
+    // (Lệch T6→T0) của các đơn đã có payment → trừ ra để đơn tier6 KHỚP không bị tính vào chênh
+    // lệch
     // (chỉ phần dư của đơn chưa khớp mới còn lại).
     BigDecimal tierDiffWithPayment =
         summary != null ? scale2(summary.getTierDiffWithPaymentTotal()) : BigDecimal.ZERO;
@@ -882,8 +884,8 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
 
   /**
    * Chuẩn hoá shipping_group: bỏ phần "-&lt;xưởng&gt;" ở cuối để gom chung 1 shipping group. VD
-   * "BGP-SG-201-240Express" và "BGP-SG-201-Snapfox" → đều thành "BGP-SG-201". Giá trị không khớp mẫu
-   * BGP-SG-&lt;số&gt;-&lt;xưởng&gt; giữ nguyên (vd "BGP-SG-201" hay nhóm khác hệ).
+   * "BGP-SG-201-240Express" và "BGP-SG-201-Snapfox" → đều thành "BGP-SG-201". Giá trị không khớp
+   * mẫu BGP-SG-&lt;số&gt;-&lt;xưởng&gt; giữ nguyên (vd "BGP-SG-201" hay nhóm khác hệ).
    */
   static String normalizeShippingGroup(String raw) {
     String s = nzs(raw).trim();
@@ -1031,7 +1033,8 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     BigDecimal sellerPaid = BigDecimal.ZERO;
     // Tổng discount của order (Σ DISCOUNT các dòng) — trừ vào buyer paid tính để ra số cuối cùng.
     BigDecimal discount = BigDecimal.ZERO;
-    // Rule tier6: tổng chênh T6→T0 toàn order (Σ line tierDiff). Chỉ != 0 với seller tier6 có giá tier0.
+    // Rule tier6: tổng chênh T6→T0 toàn order (Σ line tierDiff). Chỉ != 0 với seller tier6 có giá
+    // tier0.
     BigDecimal tierDiffTotal = BigDecimal.ZERO;
     boolean missing = false;
     List<LineReconResponse> lineResults = new ArrayList<>(lines.size());
@@ -1134,7 +1137,8 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     BigDecimal diff;
     BigDecimal buyerPaidSelf;
     BigDecimal taxSelf;
-    // Tổng chênh T6→T0 lưu cấp order (chỉ set cho đơn tier6 tính được giá tier0). null = không phải tier6.
+    // Tổng chênh T6→T0 lưu cấp order (chỉ set cho đơn tier6 tính được giá tier0). null = không phải
+    // tier6.
     BigDecimal orderTierDiff = null;
     if (sellerPaidOnly) {
       status = "MATCHED";
@@ -1162,7 +1166,8 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       boolean tier6Rule = tier == 6 && tierDiffTotal.signum() != 0;
       if (tier6Rule) {
         // Rule tier6: base/buyer_paid đã tính theo tier0 → diff (cấp order) cũng theo tier0 và HIỆN
-        // nguyên ở dòng. Phần chênh đúng bằng Lệch T6→T0 là cashback (khớp); chỉ phần dư mới là lệch
+        // nguyên ở dòng. Phần chênh đúng bằng Lệch T6→T0 là cashback (khớp); chỉ phần dư mới là
+        // lệch
         // thật. Lưu tierDiff cấp order để tổng toàn report trừ ra (xem storedResults).
         orderTierDiff = scale2(tierDiffTotal);
         BigDecimal residual = scale2(diff.subtract(orderTierDiff));
@@ -1174,7 +1179,8 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
           note = "lệch: " + residual.toPlainString();
         }
       } else {
-        // Component-wise (§2.1): base/ship/tax mỗi phần phải khớp report (diff = 0) THÌ mới xét tổng.
+        // Component-wise (§2.1): base/ship/tax mỗi phần phải khớp report (diff = 0) THÌ mới xét
+        // tổng.
         // Tránh TH base lệch +x / ship lệch −x triệt tiêu nhau ở tổng → tổng khớp nhưng thực chất
         // sai.
         boolean componentsOk =
@@ -1934,7 +1940,8 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       // TẠM BỎ gate theo ngày: cứ variant CÓ giá KM thì dùng KM, không thì xưởng (như cũ).
       // Lý do tắt: note apply_from/apply_to trong file CTKM CHƯA thống nhất (KM đã kết thúc nhưng
       // report vẫn còn dùng) → gate theo ngày gây lệch nhiều. KHI note chuẩn lại: BỎ COMMENT khối
-      // bên dưới (gate theo PAYMENT_DATE) thay cho dòng return này. Call site đã truyền payment_date
+      // bên dưới (gate theo PAYMENT_DATE) thay cho dòng return này. Call site đã truyền
+      // payment_date
       // sẵn nên bật lại là chạy đúng ngay.
       return effectiveSource.getOrDefault(variantId, PriceSource.FACTORY) == PriceSource.PROMOTION;
       /*
@@ -2124,7 +2131,8 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
 
   @Override
   @Transactional(readOnly = true)
-  public List<SellerSummaryResponse> storedSellerSummaries(UUID jobId, LocalDate from, LocalDate to) {
+  public List<SellerSummaryResponse> storedSellerSummaries(
+      UUID jobId, LocalDate from, LocalDate to) {
     // payment_date là LocalDateTime → from = đầu ngày, to = đầu ngày kế tiếp (mốc loại trừ).
     LocalDateTime fromDt = from == null ? null : from.atStartOfDay();
     LocalDateTime toDt = to == null ? null : to.plusDays(1).atStartOfDay();
@@ -2167,8 +2175,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     SellerSummaryNote entity =
         sellerNoteRepository
             .findByJobIdAndSellerId(jobId, sellerId)
-            .orElseGet(
-                () -> SellerSummaryNote.builder().jobId(jobId).sellerId(sellerId).build());
+            .orElseGet(() -> SellerSummaryNote.builder().jobId(jobId).sellerId(sellerId).build());
     entity.setNote(trimmed);
     sellerNoteRepository.save(entity);
   }
@@ -2221,7 +2228,8 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
 
   @Override
   @Transactional(readOnly = true)
-  public List<FactorySummaryResponse> getFactorySummaries(UUID jobId, LocalDate from, LocalDate to) {
+  public List<FactorySummaryResponse> getFactorySummaries(
+      UUID jobId, LocalDate from, LocalDate to) {
     // payment_date là LocalDateTime → from = đầu ngày, to = đầu ngày kế tiếp (mốc loại trừ). Giống
     // báo cáo Seller.
     LocalDateTime fromDt = from == null ? null : from.atStartOfDay();
@@ -2254,12 +2262,14 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     for (String partner : partners) {
       BigDecimal rev = revenueMap.getOrDefault(partner, BigDecimal.ZERO);
       Integer qty = quantityMap.getOrDefault(partner, 0);
-      summaries.add(new FactorySummaryResponse(partner.isEmpty() ? null : partner, qty, scale2(rev)));
+      summaries.add(
+          new FactorySummaryResponse(partner.isEmpty() ? null : partner, qty, scale2(rev)));
     }
 
-    summaries.sort(Comparator.comparing(
-        FactorySummaryResponse::partnerName,
-        Comparator.nullsLast(String::compareToIgnoreCase)));
+    summaries.sort(
+        Comparator.comparing(
+            FactorySummaryResponse::partnerName,
+            Comparator.nullsLast(String::compareToIgnoreCase)));
     return summaries;
   }
 }

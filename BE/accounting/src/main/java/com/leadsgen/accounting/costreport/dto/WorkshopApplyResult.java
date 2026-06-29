@@ -7,5 +7,4 @@ import java.util.List;
  * nhật giá xưởng), số dòng KHÔNG khớp (giữ nguyên), và {@code conflicts} = danh sách (đã định dạng)
  * các dòng có PackageID đã đối soát với 1 invoice KHÁC. JSON key → snake_case.
  */
-public record WorkshopApplyResult(
-    int total, int matched, int unmatched, List<String> conflicts) {}
+public record WorkshopApplyResult(int total, int matched, int unmatched, List<String> conflicts) {}

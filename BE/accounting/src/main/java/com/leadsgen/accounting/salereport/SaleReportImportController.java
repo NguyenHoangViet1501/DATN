@@ -221,7 +221,10 @@ public class SaleReportImportController {
     return ApiResponse.ok(reconciliationService.storedSellerSummaries(jobId, from, to));
   }
 
-  /** Đọc báo cáo xưởng của job: số lượng và doanh thu tự tính của từng xưởng. Lọc theo payment_date khi {@code from}/{@code to} != null. */
+  /**
+   * Đọc báo cáo xưởng của job: số lượng và doanh thu tự tính của từng xưởng. Lọc theo payment_date
+   * khi {@code from}/{@code to} != null.
+   */
   @GetMapping("/{jobId}/factory-summaries")
   public ApiResponse<List<FactorySummaryResponse>> factorySummaries(
       @PathVariable UUID jobId,

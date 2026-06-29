@@ -56,7 +56,8 @@ class SellerServiceImplTest {
     when(parser.parse(content)).thenReturn(sheet);
 
     // Mock existing records in database:
-    // A1 has two records with the same date but different times (simulating duplicates from previous bug)
+    // A1 has two records with the same date but different times (simulating duplicates from
+    // previous bug)
     SellerTierHistory existingA1_1 =
         SellerTierHistory.builder()
             .id(100L)
@@ -80,7 +81,8 @@ class SellerServiceImplTest {
     SellerImportResultResponse result = service.importSellers(content);
 
     // Verify statistics (rowsTotal = 3 rows in sheet + 1 skipped in sheet = 4 total)
-    // uniqueRows = 2 unique keys -> unique parsed = 2 -> total duplicates skipped = 1 -> skipped = 1 + 1 = 2
+    // uniqueRows = 2 unique keys -> unique parsed = 2 -> total duplicates skipped = 1 -> skipped =
+    // 1 + 1 = 2
     assertThat(result.rowsTotal()).isEqualTo(4);
     assertThat(result.rowsSkipped()).isEqualTo(2);
     assertThat(result.rowsUpdated()).isEqualTo(1); // A1 updated

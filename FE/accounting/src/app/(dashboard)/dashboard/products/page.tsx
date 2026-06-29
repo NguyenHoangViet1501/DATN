@@ -1,6 +1,7 @@
 "use client";
 
 import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { AutoProductUpdateDialog } from "@/components/product/AutoProductUpdateDialog";
 import { ImportPriceSheetDialog } from "@/components/product/ImportPriceSheetDialog";
 import { ImportProductUpdateDialog } from "@/components/product/ImportProductUpdateDialog";
 import { ImportTier6Dialog } from "@/components/product/ImportTier6Dialog";
@@ -24,6 +25,7 @@ export default function ProductsPage() {
   const [importOpen, setImportOpen] = useState(false);
   const [tier6Open, setTier6Open] = useState(false);
   const [updateOpen, setUpdateOpen] = useState(false);
+  const [autoUpdateOpen, setAutoUpdateOpen] = useState(false);
 
   // Debounce ô tìm kiếm 300ms → đổi appliedQ + về trang đầu.
   useEffect(() => {
@@ -102,6 +104,13 @@ export default function ProductsPage() {
           >
             + Update sản phẩm
           </button>
+          <button
+            type="button"
+            onClick={() => setAutoUpdateOpen(true)}
+            className="rounded-md bg-brand-navy px-3 py-2 text-sm font-medium text-white hover:bg-brand-navy/90"
+          >
+            ⚡ Tự động cập nhật
+          </button>
         </div>
       </div>
 
@@ -110,6 +119,7 @@ export default function ProductsPage() {
       <ImportPriceSheetDialog open={importOpen} onClose={() => setImportOpen(false)} />
       <ImportTier6Dialog open={tier6Open} onClose={() => setTier6Open(false)} />
       <ImportProductUpdateDialog open={updateOpen} onClose={() => setUpdateOpen(false)} />
+      <AutoProductUpdateDialog open={autoUpdateOpen} onClose={() => setAutoUpdateOpen(false)} />
 
       <div className="flex flex-wrap items-center gap-3">
         <input

@@ -24,7 +24,8 @@ class WorkshopCostParserTest {
         "PackageID,SUP SKU,Base cost,Shipping fee,Label fee,Tax,Total amount,Invoice no.,Partner\n"
             + "PKG1,001-004-005,6.65,1.20,0,0,7.85,TSC w22-26,TSC\n";
 
-    Map<String, ParsedWorkshopRow> out = parser.parse(csv.getBytes(StandardCharsets.UTF_8)).byPackage();
+    Map<String, ParsedWorkshopRow> out =
+        parser.parse(csv.getBytes(StandardCharsets.UTF_8)).byPackage();
 
     assertThat(out).containsOnlyKeys("PKG1");
     ParsedWorkshopRow row = out.get("PKG1");
@@ -38,12 +39,10 @@ class WorkshopCostParserTest {
   @Test
   void parse_skipsRowsMissingPackageIdAndDedupsKeepingFirst() {
     String csv =
-        "PackageID,Base cost,Partner\n"
-            + "PKG1,5.00,TSC\n"
-            + ",9.99,GM\n"
-            + "PKG1,7.00,GM\n";
+        "PackageID,Base cost,Partner\n" + "PKG1,5.00,TSC\n" + ",9.99,GM\n" + "PKG1,7.00,GM\n";
 
-    Map<String, ParsedWorkshopRow> out = parser.parse(csv.getBytes(StandardCharsets.UTF_8)).byPackage();
+    Map<String, ParsedWorkshopRow> out =
+        parser.parse(csv.getBytes(StandardCharsets.UTF_8)).byPackage();
 
     assertThat(out).containsOnlyKeys("PKG1");
     assertThat(out.get("PKG1").baseCost()).isEqualByComparingTo("5.00");
@@ -70,8 +69,15 @@ class WorkshopCostParserTest {
   void parse_readsXlsxSameAsCsv() throws IOException {
     byte[] xlsx =
         xlsx(
-            new String[] {"PackageID", "SUP SKU", "Base cost", "Shipping fee", "Total amount",
-                "Invoice no.", "Partner"},
+            new String[] {
+              "PackageID",
+              "SUP SKU",
+              "Base cost",
+              "Shipping fee",
+              "Total amount",
+              "Invoice no.",
+              "Partner"
+            },
             new String[] {"PKG1", "001-004-005", "6.65", "1.20", "7.85", "TSC w22-26", "TSC"});
 
     Map<String, ParsedWorkshopRow> out = parser.parse(xlsx).byPackage();

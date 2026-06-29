@@ -15,7 +15,8 @@ class SaleReportImportServiceImplTest {
   @Test
   void partnerFromShippingGroup_matchesConcatenatedSuffixToLocationName() {
     // Đuôi "TSCTTS" viết liền vẫn khớp location "TSC TTS" (normalize bỏ dấu cách).
-    assertThat(SaleReportImportServiceImpl.partnerFromShippingGroup("BGP-SG-77-TSCTTS", partnerIndex))
+    assertThat(
+            SaleReportImportServiceImpl.partnerFromShippingGroup("BGP-SG-77-TSCTTS", partnerIndex))
         .isEqualTo("TSC TTS");
     assertThat(
             SaleReportImportServiceImpl.partnerFromShippingGroup(

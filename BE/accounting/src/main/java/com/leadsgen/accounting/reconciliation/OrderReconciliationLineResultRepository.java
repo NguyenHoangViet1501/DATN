@@ -38,11 +38,11 @@ public interface OrderReconciliationLineResultRepository
       @Param("orderId") String orderId);
 
   /**
-   * Tổng Lệch T6−T0 GOM THEO seller cho báo cáo theo seller. tier_diff_t6_t0 ở cấp dòng nên join với
-   * order (cùng job + order_id) để lấy seller_id và áp đúng bộ lọc của báo cáo seller: chỉ đơn ĐÃ có
-   * payment ({@code buyerPaidActual} != null) và trong khoảng payment_date ({@code from}/{@code to} =
-   * null thì bỏ điều kiện; {@code to} là mốc loại trừ). Mỗi order chỉ có 1 dòng order tương ứng nên
-   * line không bị nhân bản khi join.
+   * Tổng Lệch T6−T0 GOM THEO seller cho báo cáo theo seller. tier_diff_t6_t0 ở cấp dòng nên join
+   * với order (cùng job + order_id) để lấy seller_id và áp đúng bộ lọc của báo cáo seller: chỉ đơn
+   * ĐÃ có payment ({@code buyerPaidActual} != null) và trong khoảng payment_date ({@code
+   * from}/{@code to} = null thì bỏ điều kiện; {@code to} là mốc loại trừ). Mỗi order chỉ có 1 dòng
+   * order tương ứng nên line không bị nhân bản khi join.
    */
   @Query(
       "select r.sellerId as sellerId, coalesce(sum(l.tierDiffT6T0), 0) as tierDiffT6T0"
@@ -53,9 +53,7 @@ public interface OrderReconciliationLineResultRepository
           + " and (:to is null or r.paymentDate < :to)"
           + " group by r.sellerId")
   List<SellerTierDiffProjection> findSellerTierDiffT6T0(
-      @Param("jobId") UUID jobId,
-      @Param("from") LocalDateTime from,
-      @Param("to") LocalDateTime to);
+      @Param("jobId") UUID jobId, @Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
 
   interface SellerTierDiffProjection {
     String getSellerId();
@@ -67,19 +65,19 @@ public interface OrderReconciliationLineResultRepository
   @Transactional
   void deleteByJobId(UUID jobId);
 
-  @Query("select r.partnerName as partnerName, sum(l.qty) as totalQuantity "
-      + "from OrderReconciliationLineResult l, OrderReconciliationResult r "
-      + "where l.jobId = :jobId and r.jobId = :jobId and l.orderId = r.orderId "
-      + "and (:from is null or r.paymentDate >= :from) "
-      + "and (:to is null or r.paymentDate < :to) "
-      + "group by r.partnerName")
+  @Query(
+      "select r.partnerName as partnerName, sum(l.qty) as totalQuantity "
+          + "from OrderReconciliationLineResult l, OrderReconciliationResult r "
+          + "where l.jobId = :jobId and r.jobId = :jobId and l.orderId = r.orderId "
+          + "and (:from is null or r.paymentDate >= :from) "
+          + "and (:to is null or r.paymentDate < :to) "
+          + "group by r.partnerName")
   List<PartnerQuantityProjection> findPartnerQuantities(
-      @Param("jobId") UUID jobId,
-      @Param("from") LocalDateTime from,
-      @Param("to") LocalDateTime to);
+      @Param("jobId") UUID jobId, @Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
 
   interface PartnerQuantityProjection {
     String getPartnerName();
+
     Long getTotalQuantity();
   }
 }

@@ -71,7 +71,8 @@ public class SaleReportParser {
             .setHeader()
             .setSkipHeaderRecord(true)
             // File thực tế có thể kèm cột thừa/cột rỗng (vd file thao tác tay): cho phép cột không
-            // tên để Commons CSV KHÔNG ném "A header name is missing" → tự kiểm tra cột bắt buộc bên
+            // tên để Commons CSV KHÔNG ném "A header name is missing" → tự kiểm tra cột bắt buộc
+            // bên
             // dưới rồi báo lỗi thân thiện ("sai định dạng") thay vì lộ raw exception ra FE.
             .setAllowMissingColumnNames(true)
             .setIgnoreSurroundingSpaces(true)
@@ -174,9 +175,9 @@ public class SaleReportParser {
   // ----- helpers -----
 
   /**
-   * Kiểm tra file có đúng định dạng Sale report không: phải có cột khóa {@code S_ORDER_ID} +
-   * {@code BURGER_SKU}. Thiếu → ném lỗi thân thiện (FE hiện message này thay vì raw exception). Bắt
-   * sớm tại đây để không nhầm file (vd file thao tác tay/báo cáo) với file export hệ thống.
+   * Kiểm tra file có đúng định dạng Sale report không: phải có cột khóa {@code S_ORDER_ID} + {@code
+   * BURGER_SKU}. Thiếu → ném lỗi thân thiện (FE hiện message này thay vì raw exception). Bắt sớm
+   * tại đây để không nhầm file (vd file thao tác tay/báo cáo) với file export hệ thống.
    */
   private static void validateHeaders(CSVParser parser) {
     Map<String, Integer> headers = parser.getHeaderMap();

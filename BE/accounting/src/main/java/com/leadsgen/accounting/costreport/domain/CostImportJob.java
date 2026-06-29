@@ -71,7 +71,9 @@ public class CostImportJob {
   @Column(name = "workshop_unmatched")
   private Integer workshopUnmatched;
 
-  /** Cảnh báo "PackageID đã đối soát với invoice khác", mỗi dòng 1 cảnh báo (newline). null = không. */
+  /**
+   * Cảnh báo "PackageID đã đối soát với invoice khác", mỗi dòng 1 cảnh báo (newline). null = không.
+   */
   @Column(name = "workshop_conflicts", length = 4000)
   private String workshopConflicts;
 

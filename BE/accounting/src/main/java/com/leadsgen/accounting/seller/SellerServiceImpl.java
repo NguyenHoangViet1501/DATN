@@ -23,9 +23,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
-/**
- * Service implementation for managing seller tiers.
- */
+/** Service implementation for managing seller tiers. */
 @Service
 @RequiredArgsConstructor
 public class SellerServiceImpl implements SellerService {
@@ -55,21 +53,21 @@ public class SellerServiceImpl implements SellerService {
   @Override
   public SellerImportResultResponse importSellers(byte[] content) {
     ParsedSellerSheet parsed = parser.parse(content);
-    
+
     // Gom nhóm theo (sellerId, effectiveFrom) để tránh trùng khóa tự sinh / trùng trong lô
     Map<String, SellerTierRow> uniqueRows = new LinkedHashMap<>();
     for (SellerTierRow row : parsed.rows()) {
       String key = makeKey(row.sellerId(), row.effectiveFrom());
       uniqueRows.put(key, row);
     }
-    
+
     List<SellerTierRow> rows = new ArrayList<>(uniqueRows.values());
     int total = parsed.rows().size() + parsed.skipped();
     int updated = 0;
     int inserted = 0;
-    int skipped = parsed.skipped() 
-        + (parsed.rows().size() - rows.size()); // tính cả trùng lặp trong file
-    
+    int skipped =
+        parsed.skipped() + (parsed.rows().size() - rows.size()); // tính cả trùng lặp trong file
+
     TransactionTemplate tx = new TransactionTemplate(transactionManager);
     for (int from = 0; from < rows.size(); from += CHUNK_SIZE) {
       List<SellerTierRow> chunk = rows.subList(from, Math.min(from + CHUNK_SIZE, rows.size()));
@@ -81,32 +79,33 @@ public class SellerServiceImpl implements SellerService {
     }
 
     List<String> importedSellerIds = rows.stream().map(SellerTierRow::sellerId).distinct().toList();
-    tx.executeWithoutResult(status -> {
-      if (importedSellerIds.isEmpty()) {
-        repository.resetAllTiersToZero();
-      } else {
-        repository.resetTiersForSellersNotIn(importedSellerIds);
-      }
-    });
-    
+    tx.executeWithoutResult(
+        status -> {
+          if (importedSellerIds.isEmpty()) {
+            repository.resetAllTiersToZero();
+          } else {
+            repository.resetTiersForSellersNotIn(importedSellerIds);
+          }
+        });
+
     return new SellerImportResultResponse(total, skipped, updated, inserted);
   }
 
   private int[] upsertChunk(List<SellerTierRow> chunk) {
     List<String> sellerIds = chunk.stream().map(SellerTierRow::sellerId).distinct().toList();
     List<SellerTierHistory> existingEntities = repository.findBySellerIdIn(sellerIds);
-    
+
     Map<String, List<SellerTierHistory>> existingMap = new HashMap<>();
     for (SellerTierHistory h : existingEntities) {
       String key = makeKey(h.getSellerId(), h.getEffectiveFrom());
       existingMap.computeIfAbsent(key, k -> new ArrayList<>()).add(h);
     }
-    
+
     List<SellerTierHistory> toSave = new ArrayList<>();
     List<SellerTierHistory> toDelete = new ArrayList<>();
     int updated = 0;
     int inserted = 0;
-    
+
     for (SellerTierRow row : chunk) {
       String key = makeKey(row.sellerId(), row.effectiveFrom());
       List<SellerTierHistory> entities = existingMap.get(key);
@@ -123,14 +122,15 @@ public class SellerServiceImpl implements SellerService {
           toDelete.addAll(entities.subList(1, entities.size()));
         }
       } else {
-        entity = SellerTierHistory.builder()
-            .sellerId(row.sellerId())
-            .sellerName(row.sellerName())
-            .sellerEmail(row.sellerEmail())
-            .tier(row.tier())
-            .effectiveFrom(row.effectiveFrom())
-            .effectiveTo(row.effectiveTo())
-            .build();
+        entity =
+            SellerTierHistory.builder()
+                .sellerId(row.sellerId())
+                .sellerName(row.sellerName())
+                .sellerEmail(row.sellerEmail())
+                .tier(row.tier())
+                .effectiveFrom(row.effectiveFrom())
+                .effectiveTo(row.effectiveTo())
+                .build();
         inserted++;
       }
       toSave.add(entity);

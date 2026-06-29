@@ -32,12 +32,14 @@ public class WorkshopCostParser {
 
   /**
    * Parse file xưởng → {@link ParsedWorkshopSheet}: map PackageID → dòng (giữ dòng đầu khi trùng) +
-   * danh sách PackageID trùng có ≥2 Invoice no. khác nhau. Thiếu cột PackageID → ném lỗi thân thiện.
+   * danh sách PackageID trùng có ≥2 Invoice no. khác nhau. Thiếu cột PackageID → ném lỗi thân
+   * thiện.
    */
   public ParsedWorkshopSheet parse(byte[] content) {
     String text = toCsvText(content);
     Map<String, ParsedWorkshopRow> out = new LinkedHashMap<>();
-    // PackageID → các invoice phân biệt (theo thứ tự xuất hiện) để phát hiện 1 package nhiều invoice.
+    // PackageID → các invoice phân biệt (theo thứ tự xuất hiện) để phát hiện 1 package nhiều
+    // invoice.
     Map<String, Set<String>> invoicesByPackage = new LinkedHashMap<>();
     CSVFormat fmt =
         CSVFormat.DEFAULT

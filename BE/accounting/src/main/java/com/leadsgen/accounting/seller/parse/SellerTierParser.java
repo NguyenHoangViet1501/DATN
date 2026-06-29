@@ -21,8 +21,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /**
- * Parse file CSV user_tier.csv (S_ID, S_NAME, S_EMAIL, N_TIER, D_CREATE, D_UPDATE).
- * Dòng thiếu S_ID hoặc N_TIER không hợp lệ -> bỏ qua (skipped).
+ * Parse file CSV user_tier.csv (S_ID, S_NAME, S_EMAIL, N_TIER, D_CREATE, D_UPDATE). Dòng thiếu S_ID
+ * hoặc N_TIER không hợp lệ -> bỏ qua (skipped).
  */
 @Component
 public class SellerTierParser {

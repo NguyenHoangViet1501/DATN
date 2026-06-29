@@ -110,7 +110,8 @@ class SaleReportParserTest {
 
   @Test
   void parsesEvenWhenHeaderHasBlankAndExtraColumns() {
-    // Header kèm cột rỗng + cột thừa (",," và "EXTRA") không được làm crash parse (trước đây Commons
+    // Header kèm cột rỗng + cột thừa (",," và "EXTRA") không được làm crash parse (trước đây
+    // Commons
     // CSV ném "A header name is missing"). Vẫn đọc đúng dòng theo TÊN cột.
     String header =
         "S_ORDER_ID,PACKAGE_ID,SHIPPING_SEQ,BURGER_SKU,BGP_FF_SKU,PRODUCT,QUANTITY,"
@@ -121,8 +122,7 @@ class SaleReportParserTest {
         "A1-CT-1,P1,1,SKU-A,SKU-A,Tee,1,1,0,0,standard,,,"
             + "A1,TSC,05-06-2026 00:00:15,04-JUN-26,6.85,6.35,0.50,0.00,,junk";
 
-    ParsedSaleSheet sheet =
-        parser.parse((header + "\n" + row).getBytes(StandardCharsets.UTF_8));
+    ParsedSaleSheet sheet = parser.parse((header + "\n" + row).getBytes(StandardCharsets.UTF_8));
 
     assertThat(sheet.rows()).hasSize(1);
     assertThat(sheet.rows().get(0).orderId()).isEqualTo("A1-CT-1");

@@ -9,6 +9,9 @@ public record SellerSummaryResponse(
     BigDecimal buyerPaidSelf,
     BigDecimal sellerPaidSystem,
     BigDecimal buyerPaidActual,
-    /** Σ Lệch T6−T0 (giá T0 − giá T6 × qty) các dòng của seller — seller tier6 đang rẻ hơn T0 bao nhiêu. */
+    /**
+     * Σ Lệch T6−T0 (giá T0 − giá T6 × qty) các dòng của seller — seller tier6 đang rẻ hơn T0 bao
+     * nhiêu.
+     */
     BigDecimal tierDiffT6T0,
     String note) {}

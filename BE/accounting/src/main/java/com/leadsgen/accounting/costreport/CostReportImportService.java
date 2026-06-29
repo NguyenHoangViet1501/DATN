@@ -10,9 +10,9 @@ public interface CostReportImportService {
   CostImportSummary importCostReport(byte[] content, String sourceFile, UUID jobId);
 
   /**
-   * Bổ sung dữ liệu XƯỞNG (file template) vào snapshot đã có của job: khớp theo PackageID → cập nhật
-   * base_cost/shipping_fee/total_amount/partner/invoice_no + tính chênh lệch base/ship. Trả số dòng
-   * khớp / không khớp / tổng.
+   * Bổ sung dữ liệu XƯỞNG (file template) vào snapshot đã có của job: khớp theo PackageID → cập
+   * nhật base_cost/shipping_fee/total_amount/partner/invoice_no + tính chênh lệch base/ship. Trả số
+   * dòng khớp / không khớp / tổng.
    */
   WorkshopApplyResult applyWorkshopCosts(UUID jobId, byte[] workshopContent);
 }

@@ -22,8 +22,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Vòng đời job import giá vốn. {@code submit} lưu job PENDING (commit ngay) rồi phát event để worker
- * \@Async xử lý nền. Các mark* chạy transaction riêng để trạng thái luôn được ghi kể cả khi
+ * Vòng đời job import giá vốn. {@code submit} lưu job PENDING (commit ngay) rồi phát event để
+ * worker \@Async xử lý nền. Các mark* chạy transaction riêng để trạng thái luôn được ghi kể cả khi
  * transaction import chính rollback.
  */
 @Service
@@ -102,9 +102,7 @@ public class CostImportJobServiceImpl implements CostImportJobService {
     job.setWorkshopMatched(result.matched());
     job.setWorkshopUnmatched(result.unmatched());
     job.setWorkshopConflicts(
-        result.conflicts().isEmpty()
-            ? null
-            : cap(String.join("\n", result.conflicts()), MAX_TEXT));
+        result.conflicts().isEmpty() ? null : cap(String.join("\n", result.conflicts()), MAX_TEXT));
     jobRepository.save(job);
   }
 

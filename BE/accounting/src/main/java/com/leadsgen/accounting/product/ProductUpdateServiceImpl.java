@@ -65,9 +65,15 @@ public class ProductUpdateServiceImpl implements ProductUpdateService {
 
   @Override
   public ProductUpdateSummary importProductUpdate(byte[] content, String sourceFile, UUID jobId) {
-    ParsedProductSheet sheet = parser.parse(content);
+    return importParsedSheet(parser.parse(content), sourceFile, jobId);
+  }
+
+  @Override
+  public ProductUpdateSummary importParsedSheet(
+      ParsedProductSheet sheet, String sourceFile, UUID jobId) {
     List<ParsedProductRow> rows = sheet.rows();
-    log.info("Bắt đầu cập nhật {} dòng sản phẩm (file {}, job {})", rows.size(), sourceFile, jobId);
+    log.info(
+        "Bắt đầu cập nhật {} dòng sản phẩm (nguồn {}, job {})", rows.size(), sourceFile, jobId);
 
     Counters counters = new Counters();
     List<String> skipReasons = new ArrayList<>(sheet.skipReasons());

@@ -32,6 +32,7 @@ public record OrderReconResponse(
     String status,
     String note,
     boolean sellerPaidOnly,
-    // Rule tier6: tổng chênh T6→T0 của order (Σ (giá tier0 − giá tier6) × qty). null nếu không phải tier6.
+    // Rule tier6: tổng chênh T6→T0 của order (Σ (giá tier0 − giá tier6) × qty). null nếu không phải
+    // tier6.
     BigDecimal tierDiffT6T0,
     List<LineReconResponse> lines) {}

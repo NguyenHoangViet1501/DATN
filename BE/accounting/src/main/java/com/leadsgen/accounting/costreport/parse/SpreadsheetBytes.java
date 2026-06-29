@@ -14,10 +14,11 @@ import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.ss.usermodel.WorkbookFactory;
 
 /**
- * Chuẩn hoá file bảng tính đầu vào của đối soát giá vốn về VĂN BẢN CSV để parser (đọc theo CSVFormat)
- * dùng chung cho cả CSV lẫn XLSX. File XLSX (magic ZIP "PK\03\04") → đọc sheet đầu bằng Apache POI
- * rồi in lại CSV (escape chuẩn qua CSVPrinter); file CSV → decode UTF-8 tolerant (byte hỏng → U+FFFD,
- * không ném). Thuộc riêng module costreport — KHÔNG dùng chung với đối soát doanh thu.
+ * Chuẩn hoá file bảng tính đầu vào của đối soát giá vốn về VĂN BẢN CSV để parser (đọc theo
+ * CSVFormat) dùng chung cho cả CSV lẫn XLSX. File XLSX (magic ZIP "PK\03\04") → đọc sheet đầu bằng
+ * Apache POI rồi in lại CSV (escape chuẩn qua CSVPrinter); file CSV → decode UTF-8 tolerant (byte
+ * hỏng → U+FFFD, không ném). Thuộc riêng module costreport — KHÔNG dùng chung với đối soát doanh
+ * thu.
  */
 public final class SpreadsheetBytes {
 
