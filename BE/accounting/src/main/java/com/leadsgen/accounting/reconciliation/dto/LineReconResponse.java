@@ -1,0 +1,49 @@
+package com.leadsgen.accounting.reconciliation.dto;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.UUID;
+
+/** Chi tiết đối soát 1 line-item (giá tự tính từ data, per-line). JSON key → snake_case. */
+public record LineReconResponse(
+    String orderId,
+    String packageId,
+    String shippingSeq,
+    String sku,
+    String ffSku,
+    Integer qty,
+    BigDecimal tierPrice,
+    BigDecimal printFee,
+    BigDecimal priorityFee,
+    BigDecimal scanFee,
+    BigDecimal shipSelf,
+    BigDecimal baseLine,
+    /** Phần phí in (FRONT_BACK + SLEEVE) của dòng; {@code baseLine} đã GỒM phần này. */
+    BigDecimal printSelf,
+    BigDecimal taxSelf,
+    BigDecimal lineTotal,
+    boolean priced,
+    String note,
+    /** batch_id giá xưởng đã dùng khi tính dòng (truy ngược phiên bản giá). */
+    UUID factoryBatchId,
+    /** batch_id giá KM đã dùng khi tính dòng (NULL nếu không có KM). */
+    UUID promotionBatchId,
+    /**
+     * Tên file import của batch giá xưởng (resolve từ price_import_jobs) — hiện "phiên bản giá đã
+     * dùng".
+     */
+    String factoryBatchFile,
+    /** Thời điểm import của batch giá xưởng. */
+    Instant factoryBatchAt,
+    /** Tên file import của batch KM (NULL nếu không có KM). */
+    String promotionBatchFile,
+    /** Thời điểm import của batch KM. */
+    Instant promotionBatchAt,
+    /** Dòng đã được kế toán sửa tay (import file sửa đối soát). */
+    boolean manuallyEdited,
+    BigDecimal tierDiffT6T0,
+    /** Từng field đã sửa tay — để FE hiện icon ✎ đúng cột. */
+    boolean baseEdited,
+    boolean shipEdited,
+    boolean taxEdited,
+    boolean scanEdited) {}

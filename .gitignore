@@ -1,0 +1,15 @@
+# ============================================================
+#  Monorepo root .gitignore — accounting / costmatch
+#  Chỉ push BE/ và FE/. Ignore các thư mục tài liệu/dữ liệu ở root:
+# ============================================================
+/codingrequirements_and_systemdesign/
+/doc/
+/excel_data_examples/
+/ux/
+
+# OS
+.DS_Store
+Thumbs.db
+.claude
+CLAUDE.md
+coding_requirement

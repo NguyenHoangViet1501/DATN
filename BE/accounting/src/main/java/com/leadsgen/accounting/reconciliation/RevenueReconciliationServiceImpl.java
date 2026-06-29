@@ -1,0 +1,2265 @@
+package com.leadsgen.accounting.reconciliation;
+
+import com.leadsgen.accounting.pricing.CountryCodeResolver;
+import com.leadsgen.accounting.pricing.PriceImportJobRepository;
+import com.leadsgen.accounting.pricing.ShippingZoneResolver;
+import com.leadsgen.accounting.pricing.VariantAddonFeeRepository;
+import com.leadsgen.accounting.pricing.VariantPriceSheetRepository;
+import com.leadsgen.accounting.pricing.VariantShippingPriceRepository;
+import com.leadsgen.accounting.pricing.VariantSideFeeRepository;
+import com.leadsgen.accounting.pricing.VariantTierPriceRepository;
+import com.leadsgen.accounting.pricing.domain.AddonType;
+import com.leadsgen.accounting.pricing.domain.PriceImportJob;
+import com.leadsgen.accounting.pricing.domain.PriceSource;
+import com.leadsgen.accounting.pricing.domain.ShippingMethod;
+import com.leadsgen.accounting.pricing.domain.ShippingZones;
+import com.leadsgen.accounting.pricing.domain.TierCode;
+import com.leadsgen.accounting.pricing.domain.VariantAddonFee;
+import com.leadsgen.accounting.pricing.domain.VariantShippingPrice;
+import com.leadsgen.accounting.pricing.domain.VariantTierPrice;
+import com.leadsgen.accounting.product.ProductRepository;
+import com.leadsgen.accounting.product.ProductVariantRepository;
+import com.leadsgen.accounting.product.domain.ProductVariant;
+import com.leadsgen.accounting.reconciliation.domain.OrderReconciliationLineResult;
+import com.leadsgen.accounting.reconciliation.domain.OrderReconciliationResult;
+import com.leadsgen.accounting.reconciliation.domain.SellerSummaryNote;
+import com.leadsgen.accounting.reconciliation.dto.FactorySummaryResponse;
+import com.leadsgen.accounting.reconciliation.dto.LineCorrection;
+import com.leadsgen.accounting.reconciliation.dto.LineCorrectionSummary;
+import com.leadsgen.accounting.reconciliation.dto.LineReconResponse;
+import com.leadsgen.accounting.reconciliation.dto.OrderReconPageResponse;
+import com.leadsgen.accounting.reconciliation.dto.OrderReconResponse;
+import com.leadsgen.accounting.reconciliation.dto.ReconciliationResponse;
+import com.leadsgen.accounting.reconciliation.dto.RevenueSummaryResponse;
+import com.leadsgen.accounting.reconciliation.dto.SellerSummaryResponse;
+import com.leadsgen.accounting.reconciliation.exception.ReconciliationException;
+import com.leadsgen.accounting.salereport.SaleReportRecordRepository;
+import com.leadsgen.accounting.salereport.domain.SaleReportRecord;
+import com.leadsgen.accounting.salereport.parse.PaymentHistoryParser;
+import com.leadsgen.accounting.seller.SellerTierHistoryRepository;
+import com.leadsgen.accounting.seller.domain.SellerTierHistory;
+import com.leadsgen.accounting.tax.eu.EuTaxRateRepository;
+import com.leadsgen.accounting.tax.eu.domain.EuTaxRate;
+import java.io.IOException;
+import java.io.StringWriter;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
+import org.apache.commons.csv.CSVFormat;
+import org.apache.commons.csv.CSVPrinter;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Đối soát doanh thu B1: tổng đối chiếu = base + ship (tax = 0 chưa tính; scan KHÔNG cộng vì seller
+ * không bị thu phí scan) so với seller_paid. scan tính riêng (scanSelf) để hiển thị + "buyer paid".
+ * Batch load giá theo lô order (tránh N+1). Thiếu variant/tier price → order MISSING_PRICE (vẫn
+ * trả).
+ */
+@Service
+@RequiredArgsConstructor
+public class RevenueReconciliationServiceImpl implements RevenueReconciliationService {
+
+  // Dung sai = 0 (khớp TUYỆT ĐỐI): base/ship/tax VÀ tổng/payment đều phải khớp đúng từng cent. Đơn
+  // có 3 phần khớp nhưng tổng lệch 1 cent (do nguồn làm tròn cột TAX nửa-lên còn SELLER_PAID cắt
+  // cụt)
+  // vẫn tính LỆCH — vì report thật sự lệch với số mình tính (theo yêu cầu: "có lệch là báo").
+  private static final BigDecimal TOLERANCE = new BigDecimal("0.00");
+  private static final String SIDE_FEE_TYPE = "FRONT_BACK";
+  // Mặt in "other" (vd in tay áo) tính theo phí SLEEVE, KHÔNG gộp vào FRONT_BACK.
+  private static final String SLEEVE_FEE_TYPE = "SLEEVE";
+  // Nhãn ghi chú MẶC ĐỊNH cho đơn seller-paid-only (state=not processed & buyer_paid=0). Chỉ để
+  // hiển
+  // thị cho người dùng (sửa tay được) — KHÔNG dùng làm cờ logic (logic dùng cờ sellerPaidOnly).
+  private static final String NOT_PROCESSED_NOTE = "state: not processed";
+  // Nhãn ghi chú MẶC ĐỊNH cho đơn refund (report có giá trị ở cột refund_amount). Đối soát giống
+  // đơn
+  // not processed (seller-paid-only: chỉ so seller_paid tổng đơn với payment, bỏ base/ship). Chỉ để
+  // hiển thị (sửa tay được) — KHÔNG dùng làm cờ logic (logic dùng cờ sellerPaidOnly).
+  private static final String REFUND_NOTE = "đơn refund";
+  // Nhãn ghi chú khi đơn tier6 KHỚP theo rule (chênh tier0 đúng bằng cashback tier6). Chỉ để hiển
+  // thị (sửa tay được) — KHÔNG dùng làm cờ logic.
+  private static final String TIER6_CASHBACK_NOTE = "cashback tier 6";
+  private static final Pattern INT_FIELD = Pattern.compile("\"(front|back|other)\"\\s*:\\s*(\\d+)");
+
+  private final SaleReportRecordRepository recordRepository;
+  private final ProductVariantRepository variantRepository;
+  private final VariantTierPriceRepository tierRepository;
+  private final VariantSideFeeRepository sideFeeRepository;
+  private final VariantAddonFeeRepository addonRepository;
+  private final VariantShippingPriceRepository shippingRepository;
+  private final SellerTierHistoryRepository tierHistoryRepository;
+  private final ShippingZoneResolver zoneResolver;
+  private final OrderReconciliationResultRepository resultRepository;
+  private final OrderReconciliationLineResultRepository lineResultRepository;
+  private final SellerSummaryNoteRepository sellerNoteRepository;
+  private final PaymentHistoryParser paymentHistoryParser;
+  private final EuTaxRateRepository euTaxRateRepository;
+  private final CountryCodeResolver countryCodeResolver;
+  private final ProductRepository productRepository;
+  private final PriceImportJobRepository priceImportJobRepository;
+  private final VariantPriceSheetRepository priceSheetRepository;
+  private final ReconciliationCorrectionParser correctionParser;
+
+  private static final int PERSIST_CHUNK = 200;
+
+  @Override
+  @Transactional(readOnly = true)
+  public ReconciliationResponse reconcile(UUID jobId, int page, int size) {
+    return new ReconciliationResponse(buildRevenue(jobId), buildOrders(jobId, page, size));
+  }
+
+  @Override
+  public void reconcileAndPersist(UUID jobId) {
+    resultRepository.deleteByJobId(jobId);
+    lineResultRepository.deleteByJobId(jobId);
+    List<String> orderIds = recordRepository.findDistinctOrderIds(jobId);
+    for (int from = 0; from < orderIds.size(); from += PERSIST_CHUNK) {
+      List<String> chunk = orderIds.subList(from, Math.min(from + PERSIST_CHUNK, orderIds.size()));
+      List<OrderReconResponse> recon = computeOrders(jobId, chunk);
+      resultRepository.saveAll(recon.stream().map(o -> toEntity(jobId, o)).toList());
+      List<OrderReconciliationLineResult> lineRows =
+          recon.stream().flatMap(o -> o.lines().stream()).map(l -> toLineEntity(jobId, l)).toList();
+      lineResultRepository.saveAll(lineRows);
+    }
+  }
+
+  @Override
+  @Transactional
+  public void applyPaymentHistory(UUID jobId, byte[] paymentContent) {
+    // Không có file payment (import mỗi report) → map rỗng → mọi order về "Chưa TT" (NO_PAYMENT),
+    // KHÔNG để nguyên trạng thái so seller_paid (MATCHED/MISMATCH) của bước reconcile.
+    Map<String, BigDecimal> paid =
+        (paymentContent == null || paymentContent.length == 0)
+            ? Map.of()
+            : paymentHistoryParser.parse(paymentContent);
+    List<OrderReconciliationResult> results = resultRepository.findByJobId(jobId);
+    for (OrderReconciliationResult result : results) {
+      BigDecimal actual = paid.get(result.getOrderId());
+      result.setBuyerPaidActual(actual == null ? null : scale2(actual));
+      // Đơn seller-paid-only (state=not processed & buyer_paid=0): chỉ so buyer_paid tự tính với
+      // amount payment (theo order_id), KHÔNG đối soát base/ship (kể cả khi đang MISSING_PRICE).
+      if (result.isSellerPaidOnly()) {
+        if (actual == null) {
+          result.setStatus("NO_PAYMENT");
+          result.setDiff(null);
+        } else {
+          BigDecimal diff = scale2(nz(result.getBuyerPaidSelf()).subtract(scale2(actual)));
+          result.setDiff(diff);
+          result.setStatus(diff.abs().compareTo(TOLERANCE) <= 0 ? "MATCHED" : "MISMATCH");
+        }
+        continue;
+      }
+      if ("MISSING_PRICE".equals(result.getStatus())) {
+        continue;
+      }
+      if (actual == null) {
+        result.setStatus("NO_PAYMENT");
+        result.setDiff(null);
+        continue;
+      }
+      BigDecimal diff = scale2(nz(result.getBuyerPaidSelf()).subtract(scale2(actual)));
+      result.setDiff(diff);
+      // Rule tier6: buyer_paid tính theo tier0 nên diff = chênh tier0 (hiện nguyên ở dòng). Khớp khi
+      // phần dư sau khi trừ cashback (Lệch T6→T0) trong dung sai; phần dư mới là lệch thật.
+      if (isTier6Rule(result)) {
+        BigDecimal residual = scale2(diff.subtract(scale2(result.getTierDiffT6T0())));
+        if (residual.abs().compareTo(TOLERANCE) <= 0) {
+          result.setStatus("MATCHED");
+          result.setNote(TIER6_CASHBACK_NOTE);
+        } else {
+          result.setStatus("MISMATCH");
+          result.setNote("lệch: " + residual.toPlainString());
+        }
+        continue;
+      }
+      // Khớp khi base/ship/tax đều khớp report (diff=0) VÀ tổng (buyer paid) trong dung sai.
+      result.setStatus(
+          componentsMatched(result) && diff.abs().compareTo(TOLERANCE) <= 0
+              ? "MATCHED"
+              : "MISMATCH");
+    }
+    resultRepository.saveAll(results);
+  }
+
+  @Override
+  @Transactional
+  public int supplementPaymentHistory(UUID jobId, byte[] paymentContent) {
+    Map<String, BigDecimal> paid = paymentHistoryParser.parse(paymentContent);
+    if (paid.isEmpty()) {
+      return 0;
+    }
+    List<OrderReconciliationResult> results = resultRepository.findByJobId(jobId);
+    int updated = 0;
+    for (OrderReconciliationResult result : results) {
+      BigDecimal actual = paid.get(result.getOrderId());
+      if (actual == null) {
+        // Không có trong file bổ sung này:
+        //  - đã có buyer payment từ lần bổ sung TRƯỚC → GIỮ NGUYÊN (không reset, cho phép bổ sung
+        //    nhiều file).
+        //  - CHƯA từng có buyer payment (vẫn mang trạng thái đối soát seller_paid ban đầu là
+        //    MATCHED/MISMATCH) → đánh dấu "Chưa TT" để lọc NO_PAYMENT đúng (không lẫn vào "Khớp").
+        if (result.getBuyerPaidActual() == null && !"MISSING_PRICE".equals(result.getStatus())) {
+          result.setStatus("NO_PAYMENT");
+          result.setDiff(null);
+        }
+        continue;
+      }
+      result.setBuyerPaidActual(scale2(actual));
+      if (result.isSellerPaidOnly()) {
+        // Đơn seller-paid-only: chỉ so buyer_paid tự tính với amount payment.
+        BigDecimal diff = scale2(nz(result.getBuyerPaidSelf()).subtract(scale2(actual)));
+        result.setDiff(diff);
+        result.setStatus(diff.abs().compareTo(TOLERANCE) <= 0 ? "MATCHED" : "MISMATCH");
+      } else if (!"MISSING_PRICE".equals(result.getStatus())) {
+        BigDecimal diff = scale2(nz(result.getBuyerPaidSelf()).subtract(scale2(actual)));
+        result.setDiff(diff);
+        // Rule tier6 (giống applyPaymentHistory): chênh đúng bằng cashback (Lệch T6→T0) là khớp;
+        // chỉ phần dư mới là lệch thật. Thiếu rule này → tier6 lệch hết khi bổ sung payment.
+        if (isTier6Rule(result)) {
+          BigDecimal residual = scale2(diff.subtract(scale2(result.getTierDiffT6T0())));
+          if (residual.abs().compareTo(TOLERANCE) <= 0) {
+            result.setStatus("MATCHED");
+            result.setNote(TIER6_CASHBACK_NOTE);
+          } else {
+            result.setStatus("MISMATCH");
+            result.setNote("lệch: " + residual.toPlainString());
+          }
+        } else {
+          result.setStatus(
+              componentsMatched(result) && diff.abs().compareTo(TOLERANCE) <= 0
+                  ? "MATCHED"
+                  : "MISMATCH");
+        }
+      }
+      updated++;
+    }
+    resultRepository.saveAll(results);
+    return updated;
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public List<LineReconResponse> storedLineResults(
+      UUID jobId, int page, int size, String partner, String status, String orderId) {
+    Page<OrderReconciliationResult> orderPage =
+        resultRepository.findByJobIdAndPartner(
+            jobId,
+            blankToNull(partner),
+            blankToNull(status),
+            blankToNull(orderId),
+            PageRequest.of(page, size));
+    List<String> orderIds =
+        orderPage.getContent().stream().map(OrderReconciliationResult::getOrderId).toList();
+    if (orderIds.isEmpty()) {
+      return List.of();
+    }
+    List<OrderReconciliationLineResult> lines =
+        lineResultRepository.findByJobIdAndOrderIdInOrderByOrderIdAscPackageIdAscShippingSeqAsc(
+            jobId, orderIds);
+    // Resolve batch_id → job import (file + thời điểm) để FE hiện "phiên bản giá đã dùng" mỗi dòng.
+    Map<UUID, PriceImportJob> batchJobs = loadBatchJobs(lines);
+    return lines.stream().map(e -> toLineResponse(e, batchJobs)).toList();
+  }
+
+  /** Gom batch_id (xưởng + KM) của các dòng rồi nạp price_import_jobs 1 lượt (tránh N+1). */
+  private Map<UUID, PriceImportJob> loadBatchJobs(List<OrderReconciliationLineResult> lines) {
+    java.util.Set<UUID> ids = new java.util.HashSet<>();
+    for (OrderReconciliationLineResult e : lines) {
+      if (e.getFactoryBatchId() != null) {
+        ids.add(e.getFactoryBatchId());
+      }
+      if (e.getPromotionBatchId() != null) {
+        ids.add(e.getPromotionBatchId());
+      }
+    }
+    if (ids.isEmpty()) {
+      return Map.of();
+    }
+    return priceImportJobRepository.findAllById(ids).stream()
+        .collect(Collectors.toMap(PriceImportJob::getId, j -> j));
+  }
+
+  // ----- Import file sửa đối soát (override từng dòng) -----
+
+  @Override
+  @Transactional
+  public LineCorrectionSummary importLineCorrections(UUID jobId, byte[] content) {
+    List<LineCorrection> corrections = correctionParser.parse(content);
+    if (corrections.isEmpty()) {
+      throw new ReconciliationException("File không có dòng nào để sửa.");
+    }
+    Set<String> fileOrderIds =
+        corrections.stream().map(LineCorrection::orderId).collect(Collectors.toSet());
+    List<OrderReconciliationLineResult> lines =
+        lineResultRepository.findByJobIdAndOrderIdInOrderByOrderIdAscPackageIdAscShippingSeqAsc(
+            jobId, fileOrderIds);
+    Map<String, List<OrderReconciliationLineResult>> byKey = new HashMap<>();
+    for (OrderReconciliationLineResult l : lines) {
+      byKey
+          .computeIfAbsent(
+              lineKey(l.getOrderId(), l.getPackageId(), l.getShippingSeq(), l.getSku()),
+              k -> new ArrayList<>())
+          .add(l);
+    }
+
+    int editedLines = 0;
+    Set<String> touchedOrders = new HashSet<>();
+    for (LineCorrection c : corrections) {
+      String key = lineKey(c.orderId(), c.packageId(), c.shippingSeq(), c.sku());
+      for (OrderReconciliationLineResult l : byKey.getOrDefault(key, List.of())) {
+        if (applyCorrection(l, c)) {
+          editedLines++;
+          touchedOrders.add(l.getOrderId());
+        }
+      }
+    }
+    if (editedLines == 0) {
+      return new LineCorrectionSummary(corrections.size(), 0, 0, 0);
+    }
+    lineResultRepository.saveAll(lines);
+    int matched = recomputeTouchedOrders(jobId, touchedOrders);
+    return new LineCorrectionSummary(
+        corrections.size(), editedLines, touchedOrders.size(), matched);
+  }
+
+  /** Ghi đè các ô có giá trị KHÁC số đang lưu; trả true nếu dòng thực sự đổi. */
+  private boolean applyCorrection(OrderReconciliationLineResult l, LineCorrection c) {
+    boolean changed = false;
+    if (c.baseSelf() != null && differs(l.getBaseSelf(), c.baseSelf())) {
+      l.setBaseSelf(scale2(c.baseSelf()));
+      l.setBaseEdited(true);
+      changed = true;
+    }
+    if (c.shipSelf() != null && differs(l.getShipSelf(), c.shipSelf())) {
+      l.setShipSelf(scale2(c.shipSelf()));
+      l.setShipEdited(true);
+      changed = true;
+    }
+    if (c.taxSelf() != null && differs(l.getTaxSelf(), c.taxSelf())) {
+      l.setTaxSelf(scale2(c.taxSelf()));
+      l.setTaxEdited(true);
+      changed = true;
+    }
+    if (c.scanSelf() != null && differs(l.getScanSelf(), c.scanSelf())) {
+      l.setScanSelf(scale2(c.scanSelf()));
+      l.setScanEdited(true);
+      changed = true;
+    }
+    if (!changed) {
+      return false;
+    }
+    // lineTotal = base + ship + tax (KHÔNG gồm scan) — khớp công thức lúc tính tự động.
+    l.setLineTotal(scale2(nz(l.getBaseSelf()).add(nz(l.getShipSelf())).add(nz(l.getTaxSelf()))));
+    l.setPriced(l.getBaseSelf() != null);
+    l.setManuallyEdited(true);
+    l.setNote(appendNote(l.getNote(), c.note() != null ? c.note() : "đã sửa tay"));
+    return true;
+  }
+
+  /** Tính lại trạng thái các order bị sửa từ TOÀN BỘ dòng của order (gồm cả dòng không sửa). */
+  private int recomputeTouchedOrders(UUID jobId, Set<String> orderIds) {
+    List<OrderReconciliationResult> orders =
+        resultRepository.findByJobId(jobId).stream()
+            .filter(o -> orderIds.contains(o.getOrderId()))
+            .toList();
+    Map<String, List<OrderReconciliationLineResult>> linesByOrder = new HashMap<>();
+    for (OrderReconciliationLineResult l :
+        lineResultRepository.findByJobIdAndOrderIdInOrderByOrderIdAscPackageIdAscShippingSeqAsc(
+            jobId, orderIds)) {
+      linesByOrder.computeIfAbsent(l.getOrderId(), k -> new ArrayList<>()).add(l);
+    }
+    int matched = 0;
+    for (OrderReconciliationResult o : orders) {
+      recomputeOrder(o, linesByOrder.getOrDefault(o.getOrderId(), List.of()));
+      if ("MATCHED".equals(o.getStatus())) {
+        matched++;
+      }
+    }
+    resultRepository.saveAll(orders);
+    return matched;
+  }
+
+  private void recomputeOrder(
+      OrderReconciliationResult o, List<OrderReconciliationLineResult> lines) {
+    if (o.isSellerPaidOnly() || lines.isEmpty()) {
+      return; // đơn seller-paid-only: đối soát theo seller_paid, không suy từ line
+    }
+    // Ghi chú cấp order = gom note các dòng đã sửa tay (để cột "Ghi chú" hiện rõ đơn này đã sửa).
+    String editNote =
+        lines.stream()
+            .filter(OrderReconciliationLineResult::isManuallyEdited)
+            .map(OrderReconciliationLineResult::getNote)
+            .filter(n -> n != null && !n.isBlank())
+            .distinct()
+            .collect(Collectors.joining(" | "));
+    if (!editNote.isBlank()) {
+      o.setNote(editNote.length() <= 255 ? editNote : editNote.substring(0, 255));
+    }
+    boolean missing = lines.stream().anyMatch(l -> !l.isPriced() || l.getBaseSelf() == null);
+    if (missing) {
+      o.setStatus("MISSING_PRICE");
+      o.setSelfTotal(null);
+      o.setBuyerPaidSelf(null);
+      o.setTaxSelf(null);
+      o.setDiff(null);
+      return;
+    }
+    BigDecimal base = sumLines(lines, OrderReconciliationLineResult::getBaseSelf);
+    BigDecimal ship = sumLines(lines, OrderReconciliationLineResult::getShipSelf);
+    BigDecimal tax = sumLines(lines, OrderReconciliationLineResult::getTaxSelf);
+    BigDecimal scan = sumLines(lines, OrderReconciliationLineResult::getScanSelf);
+    BigDecimal selfTotal = scale2(base.add(ship).add(tax));
+    BigDecimal buyerPaidSelf = scale2(selfTotal.add(scan));
+    o.setBaseSelf(scale2(base));
+    o.setShipSelf(scale2(ship));
+    o.setScanSelf(scale2(scan));
+    o.setTaxSelf(scale2(tax));
+    o.setSelfTotal(selfTotal);
+    o.setBuyerPaidSelf(buyerPaidSelf);
+    // Có Buyer Paid thực tế (đã áp payment) → so buyerPaidSelf vs thực tế. Chưa có & đang
+    // NO_PAYMENT
+    // → giữ NO_PAYMENT (chỉ cập nhật số). Chưa có & job mới reconcile → so selfTotal vs
+    // seller_paid.
+    if (o.getBuyerPaidActual() != null) {
+      BigDecimal diff = scale2(buyerPaidSelf.subtract(o.getBuyerPaidActual()));
+      o.setDiff(diff);
+      o.setStatus(
+          componentsMatched(o) && diff.abs().compareTo(TOLERANCE) <= 0 ? "MATCHED" : "MISMATCH");
+    } else if ("NO_PAYMENT".equals(o.getStatus())) {
+      o.setDiff(null);
+    } else {
+      BigDecimal diff = scale2(selfTotal.subtract(nz(o.getSellerPaidSystem())));
+      o.setDiff(diff);
+      o.setStatus(
+          componentsMatched(o) && diff.abs().compareTo(TOLERANCE) <= 0 ? "MATCHED" : "MISMATCH");
+    }
+  }
+
+  private static BigDecimal sumLines(
+      List<OrderReconciliationLineResult> lines,
+      java.util.function.Function<OrderReconciliationLineResult, BigDecimal> getter) {
+    return lines.stream()
+        .map(getter)
+        .map(RevenueReconciliationServiceImpl::nz)
+        .reduce(BigDecimal.ZERO, BigDecimal::add);
+  }
+
+  /**
+   * Tổng 1 cột giá trị hệ thống (report) của các dòng order, làm tròn 2 chữ số. Trả {@code null}
+   * khi KHÔNG dòng nào cung cấp giá trị (report không có cột đó) → component đó không bị đối soát
+   * chặt.
+   */
+  private static BigDecimal sumSystem(
+      List<SaleReportRecord> lines,
+      java.util.function.Function<SaleReportRecord, BigDecimal> getter) {
+    if (lines.stream().map(getter).noneMatch(v -> v != null)) {
+      return null;
+    }
+    return scale2(
+        lines.stream()
+            .map(getter)
+            .map(RevenueReconciliationServiceImpl::nz)
+            .reduce(BigDecimal.ZERO, BigDecimal::add));
+  }
+
+  /**
+   * Tổng BASE report cấp order = Σ(system_base_cost × qty) — BUYER_COST là giá per-unit nên nhân
+   * qty để so với base_self (đã ×qty). Trả null khi report không có cột base (đơn cũ/thiếu dữ
+   * liệu).
+   */
+  private static BigDecimal sumSystemBase(List<SaleReportRecord> lines) {
+    if (lines.stream().map(SaleReportRecord::getSystemBaseCost).noneMatch(v -> v != null)) {
+      return null;
+    }
+    return scale2(
+        lines.stream()
+            .map(
+                r ->
+                    nz(r.getSystemBaseCost())
+                        .multiply(BigDecimal.valueOf(r.getQty() == null ? 1 : r.getQty())))
+            .reduce(BigDecimal.ZERO, BigDecimal::add));
+  }
+
+  /**
+   * 1 component khớp report khi chênh lệch self − system = 0 (đã scale2, so chính xác không float).
+   * {@code system == null}: report KHÔNG cung cấp phần này → không chặn (đối soát rơi về so tổng).
+   * Báo cáo thực tế luôn có base/ship (cột V/X) → nhánh này chỉ là phòng thủ cho dữ liệu thiếu/đơn
+   * cũ.
+   */
+  private static boolean componentMatched(BigDecimal self, BigDecimal system) {
+    return system == null || scale2(nz(self)).compareTo(scale2(system)) == 0;
+  }
+
+  /**
+   * Đơn áp rule tier6: seller tier = 6 và đã tính được tổng chênh T6→T0 (giá tier0 có sẵn). Khi đó
+   * base/buyer_paid lưu theo tier0, đối soát theo phần dư sau khi trừ cashback (Lệch T6→T0).
+   */
+  private static boolean isTier6Rule(OrderReconciliationResult o) {
+    return o.getSellerTier() != null && o.getSellerTier() == 6 && o.getTierDiffT6T0() != null;
+  }
+
+  /** Đối soát component-wise (§2.1): base/ship/tax mỗi phần phải khớp report (diff = 0). */
+  private static boolean componentsMatched(OrderReconciliationResult o) {
+    return componentMatched(o.getBaseSelf(), o.getBaseSystem())
+        && componentMatched(o.getShipSelf(), o.getShipSystem())
+        && componentMatched(o.getTaxSelf(), o.getTaxSystem());
+  }
+
+  /**
+   * Base report PER-LINE = BUYER_COST (giá per-unit, cột {@code systemBaseCost}) × qty → cùng cơ sở
+   * với base(tính) đã ×qty. null khi report không có base.
+   */
+  private static BigDecimal baseReport(SaleReportRecord r) {
+    if (r.getSystemBaseCost() == null) {
+      return null;
+    }
+    return scale2(
+        r.getSystemBaseCost().multiply(BigDecimal.valueOf(r.getQty() == null ? 1 : r.getQty())));
+  }
+
+  /** Lệch 1 component = self − system (đã scale2); null khi thiếu self/system (report không có). */
+  private static BigDecimal compDiff(BigDecimal self, BigDecimal system) {
+    if (self == null || system == null) {
+      return null;
+    }
+    return scale2(self.subtract(system));
+  }
+
+  private static boolean differs(BigDecimal current, BigDecimal next) {
+    BigDecimal a = current == null ? null : current.setScale(2, RoundingMode.HALF_UP);
+    BigDecimal b = next.setScale(2, RoundingMode.HALF_UP);
+    return a == null || a.compareTo(b) != 0;
+  }
+
+  private static String appendNote(String existing, String add) {
+    String text = (existing == null || existing.isBlank()) ? add : existing + " | " + add;
+    return text.length() <= 255 ? text : text.substring(0, 255);
+  }
+
+  private static OrderReconciliationLineResult toLineEntity(UUID jobId, LineReconResponse l) {
+    return OrderReconciliationLineResult.builder()
+        .jobId(jobId)
+        .orderId(l.orderId())
+        .packageId(l.packageId() == null ? "" : l.packageId())
+        .shippingSeq(l.shippingSeq() == null ? "" : l.shippingSeq())
+        .sku(l.sku())
+        .qty(l.qty())
+        .baseSelf(l.baseLine())
+        .printSelf(l.printSelf())
+        .shipSelf(l.shipSelf())
+        .scanSelf(l.scanFee())
+        .taxSelf(l.taxSelf())
+        .lineTotal(l.lineTotal())
+        .priced(l.priced())
+        .factoryBatchId(l.factoryBatchId())
+        .promotionBatchId(l.promotionBatchId())
+        .note(l.note())
+        .tierDiffT6T0(l.tierDiffT6T0())
+        .build();
+  }
+
+  private static LineReconResponse toLineResponse(
+      OrderReconciliationLineResult e, Map<UUID, PriceImportJob> batchJobs) {
+    PriceImportJob fj = e.getFactoryBatchId() == null ? null : batchJobs.get(e.getFactoryBatchId());
+    PriceImportJob pj =
+        e.getPromotionBatchId() == null ? null : batchJobs.get(e.getPromotionBatchId());
+    return new LineReconResponse(
+        e.getOrderId(),
+        e.getPackageId(),
+        e.getShippingSeq(),
+        e.getSku(),
+        null,
+        e.getQty(),
+        null,
+        null,
+        null,
+        e.getScanSelf(),
+        e.getShipSelf(),
+        e.getBaseSelf(),
+        e.getPrintSelf(),
+        e.getTaxSelf(),
+        e.getLineTotal(),
+        e.isPriced(),
+        e.getNote(),
+        e.getFactoryBatchId(),
+        e.getPromotionBatchId(),
+        fj == null ? null : fj.getSourceFile(),
+        fj == null ? null : fj.getCreatedAt(),
+        pj == null ? null : pj.getSourceFile(),
+        pj == null ? null : pj.getCreatedAt(),
+        e.isManuallyEdited(),
+        scale2(e.getTierDiffT6T0()),
+        e.isBaseEdited(),
+        e.isShipEdited(),
+        e.isTaxEdited(),
+        e.isScanEdited());
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public OrderReconPageResponse storedResults(
+      UUID jobId, int page, int size, String partner, String status, String orderId) {
+    Pageable pageable = PageRequest.of(page, size);
+    Page<OrderReconciliationResult> result =
+        resultRepository.findByJobIdAndPartner(
+            jobId, blankToNull(partner), blankToNull(status), blankToNull(orderId), pageable);
+    List<OrderReconResponse> items =
+        result.getContent().stream().map(RevenueReconciliationServiceImpl::toResponse).toList();
+    OrderReconciliationResultRepository.ReconciliationSummaryProjection summary =
+        resultRepository.sumReconciliationResults(
+            jobId, blankToNull(partner), blankToNull(status), blankToNull(orderId));
+    BigDecimal selfTotal =
+        summary != null ? scale2(summary.getBuyerPaidSelfTotal()) : BigDecimal.ZERO;
+    BigDecimal actualTotal =
+        summary != null ? scale2(summary.getBuyerPaidActualTotal()) : BigDecimal.ZERO;
+    // Tổng chênh lệch CÓ DẤU (net) = tổng tính − tổng payment, để tổng khớp đúng quan hệ này (đơn
+    // payment lớn/nhỏ hơn lúc tính bù trừ nhau). Trị tuyệt đối sẽ phá quan hệ tổng tính − tổng
+    // payment.
+    // Rule tier6: base/buyer_paid tính theo tier0 nên tổng tính bị "phồng" thêm đúng phần cashback
+    // (Lệch T6→T0) của các đơn đã có payment → trừ ra để đơn tier6 KHỚP không bị tính vào chênh lệch
+    // (chỉ phần dư của đơn chưa khớp mới còn lại).
+    BigDecimal tierDiffWithPayment =
+        summary != null ? scale2(summary.getTierDiffWithPaymentTotal()) : BigDecimal.ZERO;
+    BigDecimal diffTotal = selfTotal.subtract(actualTotal).subtract(tierDiffWithPayment);
+    // Tổng Lệch T6−T0 cả report theo bộ lọc (cấp dòng) — KHÔNG cộng theo trang.
+    BigDecimal tierDiffT6T0Total =
+        scale2(
+            nz(
+                lineResultRepository.sumTierDiffT6T0(
+                    jobId, blankToNull(partner), blankToNull(status), blankToNull(orderId))));
+    return new OrderReconPageResponse(
+        items,
+        result.getNumber(),
+        result.getSize(),
+        result.getTotalElements(),
+        result.getTotalPages(),
+        selfTotal,
+        actualTotal,
+        diffTotal,
+        tierDiffT6T0Total);
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public byte[] exportResultsCsv(UUID jobId, String partner, boolean mismatchOnly) {
+    // Xuất CHI TIẾT theo từng dòng (giống bảng FE): ghép report (sale_report_records) ⟷ số tự tính
+    // (line snapshot) + chênh lệch/trạng thái cấp order. Lọc theo order đã đối soát (partner +
+    // mismatchOnly).
+    List<OrderReconciliationResult> orders =
+        resultRepository.findForExport(jobId, blankToNull(partner), mismatchOnly);
+    // Không có order khớp bộ lọc (mismatchOnly = không có đơn lệch) → trả RỖNG để FE báo và KHÔNG
+    // tải file (tránh xuất file chỉ có dòng header).
+    if (orders.isEmpty()) {
+      return new byte[0];
+    }
+    List<String> orderIds = orders.stream().map(OrderReconciliationResult::getOrderId).toList();
+    Map<String, OrderReconciliationResult> orderById =
+        orders.stream()
+            .collect(Collectors.toMap(OrderReconciliationResult::getOrderId, o -> o, (a, b) -> a));
+    List<SaleReportRecord> records =
+        orderIds.isEmpty()
+            ? List.of()
+            : recordRepository
+                .findByImportJobIdAndOrderIdInOrderByOrderIdAscPackageIdAscShippingSeqAsc(
+                    jobId, orderIds);
+    List<OrderReconciliationLineResult> lineList =
+        orderIds.isEmpty()
+            ? List.of()
+            : lineResultRepository
+                .findByJobIdAndOrderIdInOrderByOrderIdAscPackageIdAscShippingSeqAsc(
+                    jobId, orderIds);
+    Map<String, OrderReconciliationLineResult> lineByKey =
+        lineList.stream()
+            .collect(
+                Collectors.toMap(
+                    l -> lineKey(l.getOrderId(), l.getPackageId(), l.getShippingSeq(), l.getSku()),
+                    l -> l,
+                    (a, b) -> a));
+    // Resolve batch_id → file/ngày import để xuất cột "Phiên bản giá" (giống bảng FE).
+    Map<UUID, PriceImportJob> batchJobs = loadBatchJobs(lineList);
+
+    StringWriter sw = new StringWriter();
+    sw.write('﻿'); // BOM UTF-8 để Excel mở file tiếng Việt đúng encoding
+    // Xuất ĐẦY ĐỦ cột như bảng "Chi tiết đối soát" trên FE (PINNED + SCROLL + đối soát +
+    // order-level).
+    CSVFormat fmt =
+        CSVFormat.DEFAULT
+            .builder()
+            .setHeader(
+                "Order ID",
+                "Package",
+                "Seller ID",
+                "Seller tier",
+                "Product",
+                "SKU",
+                "Partner",
+                "Ship seq",
+                "FF SKU",
+                "Qty",
+                "Side",
+                "Addons",
+                "Production",
+                "Ship method",
+                "Ship group",
+                "Status",
+                "Country",
+                "State",
+                "Zip",
+                "Buyer paid",
+                "Refund",
+                "Payment date",
+                "Order date",
+                "Tracking",
+                "Base (tính)",
+                "Phí in (tính)",
+                "Tổng base tính",
+                "Base (report)",
+                "Lệch base",
+                "Ship (report)",
+                "Ship (tính)",
+                "Lệch ship",
+                "Tax (report)",
+                "Tax (tính)",
+                "Lệch tax",
+                "Tổng (report)",
+                "Tổng (tính)",
+                "ProActive (tính)",
+                "Buyer paid (tính)",
+                "Lệch T6 - T0",
+                "Phiên bản giá",
+                "Tổng Buyer Paid (tính)",
+                "Buyer Paid thực tế",
+                "Chênh lệch",
+                "Đối soát",
+                "Ghi chú")
+            .build();
+    try (CSVPrinter csv = new CSVPrinter(sw, fmt)) {
+      for (SaleReportRecord r : records) {
+        OrderReconciliationResult o = orderById.get(r.getOrderId());
+        OrderReconciliationLineResult lr =
+            lineByKey.get(
+                lineKey(r.getOrderId(), r.getPackageId(), r.getShippingSeq(), r.getSku()));
+        csv.printRecord(
+            r.getOrderId(),
+            r.getPackageId(),
+            r.getSellerId(),
+            o == null ? null : o.getSellerTier(),
+            r.getProductName(),
+            r.getSku(),
+            r.getPartnerName(),
+            r.getShippingSeq(),
+            r.getFfSku(),
+            r.getQty(),
+            r.getSide(),
+            r.getAddons(),
+            r.getProductionMethod(),
+            r.getShippingMethod(),
+            r.getShippingGroup(),
+            r.getStatus(),
+            r.getCountry(),
+            r.getAddState(),
+            r.getZipCode(),
+            r.getBuyerPaid(),
+            r.getRefundAmount(),
+            r.getPaymentDate(),
+            r.getOrderDate(),
+            r.getTrackingCode(),
+            // Base (tính) THUẦN = tổng base − phí in; Phí in tách riêng; Tổng base tính =
+            // base_self.
+            basePure(lr),
+            lr == null ? null : lr.getPrintSelf(),
+            lr == null ? null : lr.getBaseSelf(),
+            // Base report (BUYER_COST) là giá PER-UNIT → ×qty để cùng cơ sở với base(tính) đã ×qty.
+            baseReport(r),
+            compDiff(lr == null ? null : lr.getBaseSelf(), baseReport(r)),
+            r.getSystemShippingFee(),
+            lr == null ? null : lr.getShipSelf(),
+            compDiff(lr == null ? null : lr.getShipSelf(), r.getSystemShippingFee()),
+            r.getSystemTax(),
+            lr == null
+                ? null
+                : lr.getTaxSelf(), // tax tự tính per-line (EU/IOSS = rate*(base+ship))
+            compDiff(lr == null ? null : lr.getTaxSelf(), r.getSystemTax()),
+            r.getSellerPaid(),
+            lr == null ? null : lr.getLineTotal(),
+            lr == null ? null : lr.getScanSelf(),
+            // Buyer paid (tính) PER-LINE = tổng dòng + ProActive (giống cột buyer_sf trên FE).
+            lr == null ? null : nz(lr.getLineTotal()).add(nz(lr.getScanSelf())),
+            lr == null ? null : lr.getTierDiffT6T0(),
+            priceVersionText(lr, batchJobs),
+            o == null ? null : o.getBuyerPaidSelf(),
+            o == null ? null : o.getBuyerPaidActual(),
+            o == null ? null : o.getDiff(),
+            displayStatusText(o),
+            lr == null ? null : lr.getNote());
+      }
+    } catch (IOException e) {
+      // StringWriter không ném IOException — wrap fail-fast (không nuốt lỗi) nếu bất ngờ xảy ra.
+      throw new IllegalStateException("Không tạo được CSV đối soát cho job " + jobId, e);
+    }
+    return sw.toString().getBytes(StandardCharsets.UTF_8);
+  }
+
+  /** Base THUẦN (không gồm phí in) = tổng base (base_self) − phí in (print_self). */
+  private static BigDecimal basePure(OrderReconciliationLineResult lr) {
+    return (lr == null || lr.getBaseSelf() == null)
+        ? null
+        : lr.getBaseSelf().subtract(nz(lr.getPrintSelf()));
+  }
+
+  /** Trạng thái đối soát hiển thị (khớp displayStatus của FE): NO_PAYMENT khi chưa có payment. */
+  private static String displayStatusText(OrderReconciliationResult o) {
+    if (o == null) {
+      return null;
+    }
+    String status = o.getStatus();
+    if ("MISSING_PRICE".equals(status) || o.isSellerPaidOnly()) {
+      return status;
+    }
+    return o.getBuyerPaidActual() == null ? "NO_PAYMENT" : status;
+  }
+
+  /**
+   * "Phiên bản giá" = file/ngày import batch xưởng (GX) + KM (giống cột trên FE); null nếu không
+   * có.
+   */
+  private static String priceVersionText(
+      OrderReconciliationLineResult lr, Map<UUID, PriceImportJob> jobs) {
+    if (lr == null) {
+      return null;
+    }
+    PriceImportJob fx = lr.getFactoryBatchId() == null ? null : jobs.get(lr.getFactoryBatchId());
+    PriceImportJob km =
+        lr.getPromotionBatchId() == null ? null : jobs.get(lr.getPromotionBatchId());
+    StringBuilder sb = new StringBuilder();
+    if (fx != null) {
+      sb.append("GX: ").append(batchLabel(fx));
+    }
+    if (km != null) {
+      if (sb.length() > 0) {
+        sb.append(" | ");
+      }
+      sb.append("KM: ").append(batchLabel(km));
+    }
+    return sb.length() == 0 ? null : sb.toString();
+  }
+
+  private static String batchLabel(PriceImportJob j) {
+    return j.getCreatedAt() == null
+        ? nzs(j.getSourceFile())
+        : nzs(j.getSourceFile()) + " (" + j.getCreatedAt() + ")";
+  }
+
+  /** Khóa ghép dòng report ⟷ line snapshot: order|package|seq|sku (khớp cách FE ghép). */
+  private static String lineKey(String orderId, String packageId, String shippingSeq, String sku) {
+    return nzs(orderId) + "|" + nzs(packageId) + "|" + nzs(shippingSeq) + "|" + nzs(sku);
+  }
+
+  // Nhóm "BGP-SG-<số>-<xưởng>": phần "-<xưởng>" ở cuối CHỈ là xưởng giao, KHÔNG tạo shipping group
+  // mới. Bỏ đuôi này để các dòng cùng số gom chung 1 shipment khi đối soát ship/label.
+  private static final Pattern SHIPPING_GROUP_WORKSHOP =
+      Pattern.compile("^(BGP-SG-[A-Za-z0-9]+)-.+$", Pattern.CASE_INSENSITIVE);
+
+  /**
+   * Chuẩn hoá shipping_group: bỏ phần "-&lt;xưởng&gt;" ở cuối để gom chung 1 shipping group. VD
+   * "BGP-SG-201-240Express" và "BGP-SG-201-Snapfox" → đều thành "BGP-SG-201". Giá trị không khớp mẫu
+   * BGP-SG-&lt;số&gt;-&lt;xưởng&gt; giữ nguyên (vd "BGP-SG-201" hay nhóm khác hệ).
+   */
+  static String normalizeShippingGroup(String raw) {
+    String s = nzs(raw).trim();
+    Matcher m = SHIPPING_GROUP_WORKSHOP.matcher(s);
+    return m.matches() ? m.group(1) : s;
+  }
+
+  /**
+   * Khóa 1 shipment = shipping_group (đã chuẩn hoá bỏ đuôi xưởng) + đơn giao (package, fallback
+   * order) — dùng chung cho ship & label.
+   */
+  private static String shipmentKey(SaleReportRecord r) {
+    String delivery = nzs(r.getPackageId()).isBlank() ? nzs(r.getOrderId()) : nzs(r.getPackageId());
+    return normalizeShippingGroup(r.getShippingGroup()) + "|" + delivery;
+  }
+
+  private static OrderReconciliationResult toEntity(UUID jobId, OrderReconResponse o) {
+    return OrderReconciliationResult.builder()
+        .jobId(jobId)
+        .orderId(o.orderId())
+        .sellerId(o.sellerId())
+        .sellerTier(o.sellerTier())
+        .partnerName(o.partnerName())
+        .paymentDate(o.paymentDate())
+        .sellerPaidSystem(o.sellerPaidSystem())
+        .selfTotal(o.selfTotal())
+        .baseSelf(o.baseSelf())
+        .shipSelf(o.shipSelf())
+        .scanSelf(o.scanSelf())
+        .taxSelf(o.taxSelf())
+        .baseSystem(o.baseSystem())
+        .shipSystem(o.shipSystem())
+        .taxSystem(o.taxSystem())
+        .discount(o.discount())
+        .buyerPaidSelf(o.buyerPaidSelf())
+        .buyerPaidActual(o.buyerPaidActual())
+        .diff(o.diff())
+        .status(o.status())
+        .note(o.note())
+        .sellerPaidOnly(o.sellerPaidOnly())
+        .tierDiffT6T0(o.tierDiffT6T0())
+        .build();
+  }
+
+  /** Snapshot → DTO (KHÔNG kèm line: trang chi tiết chỉ hiện tổng order-level). */
+  private static OrderReconResponse toResponse(OrderReconciliationResult e) {
+    return new OrderReconResponse(
+        e.getOrderId(),
+        e.getSellerId(),
+        e.getSellerTier(),
+        e.getPartnerName(),
+        e.getPaymentDate(),
+        e.getSellerPaidSystem(),
+        e.getSelfTotal(),
+        e.getBaseSelf(),
+        e.getShipSelf(),
+        e.getScanSelf(),
+        e.getTaxSelf(),
+        e.getBaseSystem(),
+        e.getShipSystem(),
+        e.getTaxSystem(),
+        e.getDiscount(),
+        e.getBuyerPaidSelf(),
+        e.getBuyerPaidActual(),
+        e.getDiff(),
+        e.getStatus(),
+        e.getNote(),
+        e.isSellerPaidOnly(),
+        e.getTierDiffT6T0(),
+        List.of());
+  }
+
+  // ----- Doanh thu (toàn import) -----
+
+  private RevenueSummaryResponse buildRevenue(UUID jobId) {
+    List<RevenueSummaryResponse.ByDay> byDay =
+        recordRepository.revenueByDay(jobId).stream()
+            .map(
+                v ->
+                    new RevenueSummaryResponse.ByDay(
+                        v.getDay(), v.getOrderCount(), scale2(v.getSellerPaidTotal())))
+            .toList();
+    BigDecimal grand =
+        byDay.stream()
+            .map(RevenueSummaryResponse.ByDay::sellerPaidTotal)
+            .reduce(BigDecimal.ZERO, BigDecimal::add);
+    return new RevenueSummaryResponse(byDay, scale2(grand));
+  }
+
+  // ----- Đối soát order (phân trang) -----
+
+  private OrderReconPageResponse buildOrders(UUID jobId, int page, int size) {
+    Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.ASC, "orderId"));
+    Page<String> orderIdsPage =
+        recordRepository.findDistinctOrderIdsByImportJobId(jobId, null, null, null, pageable);
+    List<String> orderIds = orderIdsPage.getContent();
+    List<OrderReconResponse> items =
+        orderIds.isEmpty() ? List.of() : computeOrders(jobId, orderIds);
+    return new OrderReconPageResponse(
+        items,
+        orderIdsPage.getNumber(),
+        orderIdsPage.getSize(),
+        orderIdsPage.getTotalElements(),
+        orderIdsPage.getTotalPages(),
+        BigDecimal.ZERO,
+        BigDecimal.ZERO,
+        BigDecimal.ZERO,
+        BigDecimal.ZERO);
+  }
+
+  private List<OrderReconResponse> computeOrders(UUID jobId, List<String> orderIds) {
+    List<SaleReportRecord> records =
+        recordRepository.findByImportJobIdAndOrderIdInOrderByOrderIdAscPackageIdAscShippingSeqAsc(
+            jobId, orderIds);
+    PriceCtx ctx = loadPrices(records);
+    Map<String, BigDecimal> euTaxRates = loadEuTaxRates();
+    Map<String, List<SaleReportRecord>> byOrder = new LinkedHashMap<>();
+    orderIds.forEach(id -> byOrder.put(id, new ArrayList<>()));
+    records.forEach(r -> byOrder.get(r.getOrderId()).add(r));
+    List<OrderReconResponse> out = new ArrayList<>(byOrder.size());
+    byOrder.forEach((orderId, lines) -> out.add(reconcileOrder(orderId, lines, ctx, euTaxRates)));
+    return out;
+  }
+
+  /**
+   * Bảng thuế suất EU (ISO-2 → rate phân số). Bảng tham chiếu nhỏ (~28 dòng) → nạp toàn bộ 1 lần.
+   */
+  private Map<String, BigDecimal> loadEuTaxRates() {
+    return euTaxRateRepository.findAll().stream()
+        .collect(Collectors.toMap(EuTaxRate::getCode, EuTaxRate::getRate));
+  }
+
+  private OrderReconResponse reconcileOrder(
+      String orderId,
+      List<SaleReportRecord> lines,
+      PriceCtx ctx,
+      Map<String, BigDecimal> euTaxRates) {
+    SaleReportRecord head = lines.get(0);
+    int tier = resolveTier(head.getSellerId(), head.getPaymentDate(), ctx);
+    TierCode tierCode = tierCodeOf(tier);
+
+    BigDecimal base = BigDecimal.ZERO;
+    BigDecimal scan = BigDecimal.ZERO;
+    BigDecimal tax = BigDecimal.ZERO;
+    BigDecimal sellerPaid = BigDecimal.ZERO;
+    // Tổng discount của order (Σ DISCOUNT các dòng) — trừ vào buyer paid tính để ra số cuối cùng.
+    BigDecimal discount = BigDecimal.ZERO;
+    // Rule tier6: tổng chênh T6→T0 toàn order (Σ line tierDiff). Chỉ != 0 với seller tier6 có giá tier0.
+    BigDecimal tierDiffTotal = BigDecimal.ZERO;
+    boolean missing = false;
+    List<LineReconResponse> lineResults = new ArrayList<>(lines.size());
+
+    // Thuế suất EU theo nước của order (cùng nước cho mọi dòng). null = non-EU / không có thuế suất
+    // (vd US — report hiện chưa phát sinh thuế) → tax 0.
+    BigDecimal taxRate = euRate(head.getCountry(), euTaxRates);
+
+    // Ship tính theo TỪNG DÒNG (mỗi shipping group: 1 dòng "first" = first+adding*(qty-1), còn lại
+    // adding*qty) → hiển thị per-line như bảng tính kế toán; tổng = order ship.
+    Map<SaleReportRecord, BigDecimal> lineShip = perLineShip(lines, ctx);
+
+    // Phí "Order with Label" = phụ phí SHIP theo report (cột shipping), KHÔNG vào base. Thu 1 LẦN
+    // cho
+    // mỗi PRODUCT (gom theo product_shortcode + location, bỏ qua size/color): cùng product → first
+    // +
+    // adding*(n-1); product KHÁC nhau (dù cùng đơn) → mỗi product 1 phí. Cộng vào ship per-line.
+    perLineLabel(lines, ctx)
+        .forEach(
+            (r, label) -> {
+              if (label.signum() != 0) {
+                lineShip.merge(r, label, BigDecimal::add);
+              }
+            });
+
+    // Scan label (ProActive) thu 1 LẦN cho mỗi PRODUCT (gom product_shortcode + location, bỏ
+    // size/color):
+    // 2 item cùng product → 1 phí 0.5, không phải mỗi item 0.5; product khác nhau → mỗi product 1
+    // phí.
+    Map<SaleReportRecord, BigDecimal> lineScan = perLineScan(lines, ctx);
+
+    for (SaleReportRecord r : lines) {
+      sellerPaid = sellerPaid.add(nz(r.getSellerPaid()));
+      discount = discount.add(nz(r.getDiscount()));
+      ProductVariant variant = ctx.variantOf(r.getSku(), r.getFfSku(), r.getLocationId());
+      LineCalc c = computeLine(r, variant, tierCode, ctx);
+      BigDecimal scanFee = lineScan.getOrDefault(r, BigDecimal.ZERO);
+      BigDecimal shipLine = lineShip.getOrDefault(r, BigDecimal.ZERO);
+      // Tax PER-LINE = rate × (base dòng + ship dòng), làm tròn như report (TAX report là theo
+      // dòng).
+      BigDecimal taxLine = BigDecimal.ZERO;
+      if (!c.priced) {
+        missing = true;
+      } else {
+        base = base.add(c.baseLine);
+        scan = scan.add(scanFee);
+        if (c.tierDiffT6T0() != null) {
+          tierDiffTotal = tierDiffTotal.add(c.tierDiffT6T0());
+        }
+        // RULE (tạm): CHỈ tính tax cho dòng mà report CÓ giá tax (systemTax > 0) — tránh tự thêm
+        // tax
+        // vào đơn report vốn không có (vd đơn EU TAX=0 → trước đây bị tính dư thành lệch). Chờ xác
+        // nhận kế toán điều kiện đầy đủ (theo country/PLF...) rồi mở rộng.
+        boolean hasReportTax = r.getSystemTax() != null && r.getSystemTax().signum() != 0;
+        taxLine =
+            (taxRate == null || !hasReportTax)
+                ? BigDecimal.ZERO
+                : scale2(taxRate.multiply(c.baseLine.add(shipLine)));
+        tax = tax.add(taxLine);
+      }
+      String vid = variant == null ? null : variant.getId();
+      lineResults.add(
+          c.toResponse(
+              r, shipLine, scanFee, taxLine, ctx.factoryBatchOf(vid), ctx.promotionBatchOf(vid)));
+    }
+
+    BigDecimal ship =
+        missing
+            ? BigDecimal.ZERO
+            : lineShip.values().stream().reduce(BigDecimal.ZERO, BigDecimal::add);
+
+    // Tổng report cấp order theo từng phần (để đối soát RIÊNG base/ship/tax, không chỉ so tổng).
+    // BASE report (BUYER_COST cột V) là giá PER-UNIT → phải ×qty mới so được với base_self (đã
+    // ×qty).
+    // SHIP/TAX report (cột X/Z) đã là tổng theo dòng → cộng thẳng.
+    BigDecimal baseSystem = sumSystemBase(lines);
+    BigDecimal shipSystem = sumSystem(lines, SaleReportRecord::getSystemShippingFee);
+    BigDecimal taxSystem = sumSystem(lines, SaleReportRecord::getSystemTax);
+
+    // Đơn có state(report)=not processed & buyer_paid toàn đơn = 0: KHÔNG đối soát base/ship — chỉ
+    // so
+    // seller_paid tổng đơn với amount payment_history (xác định từ REPORT lúc ghi snapshot). note
+    // chỉ
+    // là nhãn mặc định cho người xem (sửa tay được), KHÔNG dùng làm cờ logic.
+    BigDecimal buyerPaidOrder =
+        lines.stream().map(r -> nz(r.getBuyerPaid())).reduce(BigDecimal.ZERO, BigDecimal::add);
+    boolean notProcessed = isNotProcessed(head.getStatus()) && buyerPaidOrder.signum() == 0;
+    // Đơn refund: report có giá trị ở cột refund_amount (state vẫn "accept"). Đối soát GIỐNG đơn
+    // not
+    // processed — seller-paid-only: chỉ so seller_paid tổng đơn với payment, bỏ đối soát base/ship
+    // —
+    // chỉ khác nhãn ghi chú ("đơn refund").
+    boolean refunded = lines.stream().anyMatch(RevenueReconciliationServiceImpl::hasRefund);
+    boolean sellerPaidOnly = notProcessed || refunded;
+    // Ưu tiên nhãn not processed (giữ hành vi cũ); đơn refund-only lấy nhãn "đơn refund".
+    String note = notProcessed ? NOT_PROCESSED_NOTE : (refunded ? REFUND_NOTE : null);
+
+    String status;
+    BigDecimal selfTotal;
+    BigDecimal diff;
+    BigDecimal buyerPaidSelf;
+    BigDecimal taxSelf;
+    // Tổng chênh T6→T0 lưu cấp order (chỉ set cho đơn tier6 tính được giá tier0). null = không phải tier6.
+    BigDecimal orderTierDiff = null;
+    if (sellerPaidOnly) {
+      status = "MATCHED";
+      selfTotal = scale2(sellerPaid);
+      buyerPaidSelf = scale2(sellerPaid.add(scale2(scan)));
+      diff = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+      taxSelf = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+    } else if (missing) {
+      status = "MISSING_PRICE";
+      selfTotal = null;
+      diff = null;
+      buyerPaidSelf = null;
+      taxSelf = null;
+    } else {
+      // Tổng đối soát doanh thu = base + ship + tax — KHÔNG gồm scan label: thực tế seller KHÔNG bị
+      // thu phí scan (đối chiếu chỉ so với seller_paid = buyer_cost + ship + tax). scan vẫn được
+      // tính
+      // ở scanSelf để hiển thị + cấu thành "buyer paid" (FE = selfTotal + scan). tax = tổng tax
+      // dòng.
+      taxSelf = scale2(tax);
+      selfTotal = scale2(base.add(ship).add(tax));
+      // Buyer paid CUỐI CÙNG = base+ship+tax+scan − discount (discount toàn order, theo từng item).
+      buyerPaidSelf = scale2(selfTotal.add(scale2(scan)).subtract(scale2(discount)));
+      diff = scale2(selfTotal.subtract(scale2(sellerPaid)));
+      boolean tier6Rule = tier == 6 && tierDiffTotal.signum() != 0;
+      if (tier6Rule) {
+        // Rule tier6: base/buyer_paid đã tính theo tier0 → diff (cấp order) cũng theo tier0 và HIỆN
+        // nguyên ở dòng. Phần chênh đúng bằng Lệch T6→T0 là cashback (khớp); chỉ phần dư mới là lệch
+        // thật. Lưu tierDiff cấp order để tổng toàn report trừ ra (xem storedResults).
+        orderTierDiff = scale2(tierDiffTotal);
+        BigDecimal residual = scale2(diff.subtract(orderTierDiff));
+        if (residual.abs().compareTo(TOLERANCE) <= 0) {
+          status = "MATCHED";
+          note = TIER6_CASHBACK_NOTE;
+        } else {
+          status = "MISMATCH";
+          note = "lệch: " + residual.toPlainString();
+        }
+      } else {
+        // Component-wise (§2.1): base/ship/tax mỗi phần phải khớp report (diff = 0) THÌ mới xét tổng.
+        // Tránh TH base lệch +x / ship lệch −x triệt tiêu nhau ở tổng → tổng khớp nhưng thực chất
+        // sai.
+        boolean componentsOk =
+            componentMatched(scale2(base), baseSystem)
+                && componentMatched(scale2(ship), shipSystem)
+                && componentMatched(taxSelf, taxSystem);
+        status = componentsOk && diff.abs().compareTo(TOLERANCE) <= 0 ? "MATCHED" : "MISMATCH";
+      }
+    }
+    return new OrderReconResponse(
+        orderId,
+        head.getSellerId(),
+        tier,
+        head.getPartnerName(),
+        head.getPaymentDate(),
+        scale2(sellerPaid),
+        selfTotal,
+        missing ? null : scale2(base),
+        missing ? null : scale2(ship),
+        missing ? null : scale2(scan),
+        taxSelf,
+        baseSystem,
+        shipSystem,
+        taxSystem,
+        missing ? null : scale2(discount),
+        buyerPaidSelf,
+        null,
+        diff,
+        status,
+        note,
+        sellerPaidOnly,
+        orderTierDiff,
+        lineResults);
+  }
+
+  // ----- Tax tự tính (EU/IOSS) -----
+
+  /**
+   * Thuế suất EU/IOSS theo nước của order: chuẩn hoá country → ISO-2 ({@link CountryCodeResolver})
+   * rồi tra {@code euTaxRates}. null nếu non-EU / chưa có thuế suất (vd US — report hiện chưa phát
+   * sinh thuế) → caller tính tax 0. Tax dòng = {@code rate × (base + ship)} (IOSS Drop, khớp report
+   * dropship→EU), làm tròn HALF_UP 2 chữ số như report.
+   */
+  private BigDecimal euRate(String country, Map<String, BigDecimal> euTaxRates) {
+    String iso2 = countryCodeResolver.toIso2(country);
+    return iso2 == null ? null : euTaxRates.get(iso2);
+  }
+
+  // ----- Tính 1 line (base + print + priority + scan) -----
+
+  private LineCalc computeLine(
+      SaleReportRecord r, ProductVariant variant, TierCode tierCode, PriceCtx ctx) {
+    int qty = r.getQty() == null ? 1 : r.getQty();
+    if (variant == null) {
+      return LineCalc.missing("không tìm thấy variant theo SKU");
+    }
+    LocalDateTime accepted = r.getPaymentDate(); // gate cửa sổ KM theo PAYMENT_DATE
+    BigDecimal tierPrice = ctx.tierPrice(variant.getId(), tierCode, accepted);
+    if (tierPrice == null) {
+      return LineCalc.missing("chưa có giá tier cho variant");
+    }
+    SideCount sides = sideCount(r.getSide());
+    BigDecimal frontBackFee = nz(ctx.sideFee(variant.getId(), SIDE_FEE_TYPE, accepted));
+    // Mặt front đầu tiên đã gồm trong giá tier → chỉ tính phí FRONT_BACK từ mặt front/back thứ 2.
+    // Mặt "other" (in tay áo…) ăn phí SLEEVE; variant chưa khai SLEEVE → fallback FRONT_BACK để
+    // không bỏ sót phí (giữ hành vi cũ cho variant chỉ có 1 loại phí mặt).
+    BigDecimal sleeveFee = ctx.sideFee(variant.getId(), SLEEVE_FEE_TYPE, accepted);
+    if (sleeveFee == null) {
+      sleeveFee = frontBackFee;
+    }
+    BigDecimal printFee =
+        frontBackFee
+            .multiply(BigDecimal.valueOf(Math.max(sides.frontBack() - 1, 0)))
+            .add(sleeveFee.multiply(BigDecimal.valueOf(sides.other())));
+    BigDecimal priority =
+        hasAddon(r.getAddons(), "PRIORITY")
+            ? addonTotal(ctx, variant.getId(), AddonType.PRIORITY, qty, accepted)
+            : BigDecimal.ZERO;
+    BigDecimal scan =
+        hasAddon(r.getAddons(), "SCAN_LABEL")
+            ? addonTotal(ctx, variant.getId(), AddonType.PROACTIVE_TRACKING, qty, accepted)
+            : BigDecimal.ZERO;
+    // base KHÔNG gồm "Order with Label": phí label của SP US-Label được report tính ở cột SHIPPING,
+    // nên cộng vào SHIP (xem reconcileOrder), không vào base → khớp đúng từng thành phần với
+    // report.
+    // Rule tier6: base tính theo GIÁ TIER0 (Starter), không phải giá tier6 → để hiện chênh base so
+    // report. Chênh T6→T0 = (giá tier0 − giá tier6) × qty (vẫn tính như cũ). Thiếu giá tier0 → giữ
+    // nguyên giá tier6 (phòng thủ).
+    BigDecimal basePrice = tierPrice;
+    BigDecimal tierDiffT6T0 = null;
+    if (tierCode == TierCode.TIER_6) {
+      BigDecimal starterPrice = ctx.tierPrice(variant.getId(), TierCode.STARTER, accepted);
+      if (starterPrice != null) {
+        tierDiffT6T0 = starterPrice.subtract(tierPrice).multiply(BigDecimal.valueOf(qty));
+        basePrice = starterPrice;
+      }
+    }
+    BigDecimal baseLine = basePrice.add(printFee).multiply(BigDecimal.valueOf(qty)).add(priority);
+    return new LineCalc(true, basePrice, printFee, priority, scan, baseLine, tierDiffT6T0, null);
+  }
+
+  /** addon = first + adding*(qty-1) (ProActive: adding null → 0). */
+  private static BigDecimal addonTotal(
+      PriceCtx ctx, String variantId, AddonType type, int qty, LocalDateTime accepted) {
+    BigDecimal[] pair = ctx.addon(variantId, type, accepted);
+    if (pair == null) {
+      return BigDecimal.ZERO;
+    }
+    BigDecimal first = nz(pair[0]);
+    BigDecimal adding = nz(pair[1]);
+    return first.add(adding.multiply(BigDecimal.valueOf(Math.max(qty - 1, 0))));
+  }
+
+  // ----- Ship PER-LINE theo shipping_group: 1 dòng "first" (first+adding*(qty-1)), còn lại
+  // adding*qty -----
+
+  /**
+   * Ship tính RIÊNG cho TỪNG dòng theo quy trình B1 (TSC - Quy trình đối soát doanh thu.csv) + công
+   * thức cột L (Tổng hợp.csv):
+   *
+   * <p>"Sắp xếp sao cho với 1 đơn hàng cùng SHIPPING GROUP, tổng giá ship đạt CAO NHẤT. Mỗi
+   * shipping group: Shipping fee = Fee 1st + adding*(n-1)". Gom theo (SHIPPING GROUP + package
+   * giao) — mỗi shipment trong group tính phí first 1 lần ở dòng MAXIMIZE (max(first−adding)) để
+   * tổng ship lớn nhất; các dòng còn lại adding×qty. Dòng first = `first + adding*(qty-1)`.
+   *
+   * <p>Dòng không tra được giá ship → bỏ qua (0).
+   */
+  private Map<SaleReportRecord, BigDecimal> perLineShip(
+      List<SaleReportRecord> lines, PriceCtx ctx) {
+    Map<SaleReportRecord, BigDecimal> out = new HashMap<>();
+    // Khóa gom = shipping group + đơn giao (package, fallback order) — 1 shipment trong 1 group.
+    Map<String, List<SaleReportRecord>> shipments =
+        lines.stream()
+            .collect(Collectors.groupingBy(RevenueReconciliationServiceImpl::shipmentKey));
+    for (List<SaleReportRecord> shipment : shipments.values()) {
+      // Tra giá ship [first, adding] từng dòng (giữ thứ tự để chọn first ổn định).
+      Map<SaleReportRecord, BigDecimal[]> priced = new LinkedHashMap<>();
+      for (SaleReportRecord r : shipment) {
+        ProductVariant variant = ctx.variantOf(r.getSku(), r.getFfSku(), r.getLocationId());
+        if (variant == null) {
+          continue;
+        }
+        ShippingMethod method = methodOf(r.getShippingMethod());
+        if (method == null) {
+          continue;
+        }
+        // location của record resolve từ partner_name lúc import — đơn thiếu/không khớp partner sẽ
+        // null → tag null → zone WW → mất giá ship. Fallback sang location của VARIANT (tra theo
+        // SKU,
+        // chính là location đã định giá ship/zone) để vẫn resolve đúng zone.
+        String locationId =
+            r.getLocationId() != null && !r.getLocationId().isBlank()
+                ? r.getLocationId()
+                : variant.getLocationId();
+        String zone =
+            ctx.zone(
+                zoneResolver,
+                locationId,
+                r.getCountry(),
+                r.getAddState(),
+                ctx.sourceOf(variant.getId(), r.getPaymentDate()));
+        BigDecimal[] pair = ctx.shipping(variant.getId(), method, zone, r.getPaymentDate());
+        // Zone nhóm country (vd C_GB) khai báo ở cấp tag (cả price sheet) nhưng giá ship theo TỪNG
+        // variant — variant có thể không điền giá cho zone đó → fallback WW (catch-all quốc tế đã
+        // có
+        // giá). Giữ nguyên US/US_STATE (nội địa) để không đổi luồng đối soát US đang đúng.
+        if (pair == null
+            && !ShippingZones.US.equals(zone)
+            && !ShippingZones.US_STATE.equals(zone)
+            && !ShippingZones.WW.equals(zone)) {
+          pair = ctx.shipping(variant.getId(), method, ShippingZones.WW, r.getPaymentDate());
+        }
+        if (pair == null) {
+          continue;
+        }
+        priced.put(r, new BigDecimal[] {nz(pair[0]), nz(pair[1])});
+      }
+      // Dòng "first" = dòng có (first − adding) lớn nhất ⇒ tổng ship của shipment cao nhất.
+      SaleReportRecord firstLine = null;
+      BigDecimal bestDelta = null;
+      for (Map.Entry<SaleReportRecord, BigDecimal[]> e : priced.entrySet()) {
+        BigDecimal delta = e.getValue()[0].subtract(e.getValue()[1]);
+        if (bestDelta == null || delta.compareTo(bestDelta) > 0) {
+          bestDelta = delta;
+          firstLine = e.getKey();
+        }
+      }
+      for (Map.Entry<SaleReportRecord, BigDecimal[]> e : priced.entrySet()) {
+        SaleReportRecord r = e.getKey();
+        int qty = r.getQty() == null ? 1 : r.getQty();
+        BigDecimal first = e.getValue()[0];
+        BigDecimal adding = e.getValue()[1];
+        BigDecimal ship =
+            r.equals(firstLine)
+                ? first.add(adding.multiply(BigDecimal.valueOf(Math.max(qty - 1, 0))))
+                : adding.multiply(BigDecimal.valueOf(qty));
+        out.put(r, ship);
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Phí "Order with Label" theo TỪNG SHIPMENT (gom shipping_group + package — như {@link
+   * #perLineShip}). Cùng shipment → thu 1 lần: dòng "first" (max first−adding) = {@code first +
+   * adding*(qty-1)}, dòng còn lại {@code adding*qty}; shipment khác nhau → mỗi shipment 1 phí riêng
+   * (kể cả product khác nhau trong cùng shipment vẫn chung 1 phí). Chỉ dòng có addon
+   * ORDER_WITH_LABEL.
+   */
+  private Map<SaleReportRecord, BigDecimal> perLineLabel(
+      List<SaleReportRecord> lines, PriceCtx ctx) {
+    Map<SaleReportRecord, BigDecimal[]> priced = new LinkedHashMap<>();
+    Map<String, List<SaleReportRecord>> byShipment = new LinkedHashMap<>();
+    for (SaleReportRecord r : lines) {
+      ProductVariant v = ctx.variantOf(r.getSku(), r.getFfSku(), r.getLocationId());
+      if (v == null) {
+        continue;
+      }
+      boolean hasLabel = hasAddon(r.getAddons(), "ORDER_WITH_LABEL");
+      boolean isOrderWithLabelProduct = ctx.isOrderWithLabel(v.getProductShortcode());
+      if (!hasLabel && !isOrderWithLabelProduct) {
+        continue;
+      }
+      BigDecimal[] pair = ctx.addon(v.getId(), AddonType.ORDER_WITH_LABEL, r.getPaymentDate());
+      if (pair == null) {
+        continue;
+      }
+      priced.put(r, new BigDecimal[] {nz(pair[0]), nz(pair[1])});
+      byShipment.computeIfAbsent(shipmentKey(r), k -> new ArrayList<>()).add(r);
+    }
+    Map<SaleReportRecord, BigDecimal> out = new HashMap<>();
+    for (List<SaleReportRecord> group : byShipment.values()) {
+      SaleReportRecord firstLine = null;
+      BigDecimal bestDelta = null;
+      for (SaleReportRecord r : group) {
+        BigDecimal[] p = priced.get(r);
+        BigDecimal delta = p[0].subtract(p[1]);
+        if (bestDelta == null || delta.compareTo(bestDelta) > 0) {
+          bestDelta = delta;
+          firstLine = r;
+        }
+      }
+      for (SaleReportRecord r : group) {
+        BigDecimal[] p = priced.get(r);
+        int qty = r.getQty() == null ? 1 : r.getQty();
+        BigDecimal fee =
+            r.equals(firstLine)
+                ? p[0].add(p[1].multiply(BigDecimal.valueOf(Math.max(qty - 1, 0))))
+                : p[1].multiply(BigDecimal.valueOf(qty));
+        out.put(r, fee);
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Phí scan label (ProActive Tracking) thu 1 LẦN cho mỗi SHIPMENT (gom shipping_group + package —
+   * như {@link #perLineShip}/{@link #perLineLabel}). Cùng shipment → dòng "first" = {@code first +
+   * adding*(qty-1)}, dòng còn lại {@code adding*qty} (ProActive adding=0 → 0). Chỉ dòng có cờ
+   * SCAN_LABEL + addon PROACTIVE_TRACKING mới tính; shipment khác nhau → mỗi shipment 1 phí riêng.
+   */
+  private Map<SaleReportRecord, BigDecimal> perLineScan(
+      List<SaleReportRecord> lines, PriceCtx ctx) {
+    Map<SaleReportRecord, BigDecimal[]> priced = new LinkedHashMap<>();
+    Map<String, List<SaleReportRecord>> byShipment = new LinkedHashMap<>();
+    for (SaleReportRecord r : lines) {
+      if (!hasAddon(r.getAddons(), "SCAN_LABEL")) {
+        continue;
+      }
+      ProductVariant v = ctx.variantOf(r.getSku(), r.getFfSku(), r.getLocationId());
+      if (v == null) {
+        continue;
+      }
+      BigDecimal[] pair = ctx.addon(v.getId(), AddonType.PROACTIVE_TRACKING, r.getPaymentDate());
+      if (pair == null) {
+        continue;
+      }
+      priced.put(r, new BigDecimal[] {nz(pair[0]), nz(pair[1])});
+      byShipment.computeIfAbsent(shipmentKey(r), k -> new ArrayList<>()).add(r);
+    }
+    Map<SaleReportRecord, BigDecimal> out = new HashMap<>();
+    for (List<SaleReportRecord> group : byShipment.values()) {
+      SaleReportRecord firstLine = null;
+      BigDecimal bestDelta = null;
+      for (SaleReportRecord r : group) {
+        BigDecimal[] p = priced.get(r);
+        BigDecimal delta = p[0].subtract(p[1]);
+        if (bestDelta == null || delta.compareTo(bestDelta) > 0) {
+          bestDelta = delta;
+          firstLine = r;
+        }
+      }
+      for (SaleReportRecord r : group) {
+        BigDecimal[] p = priced.get(r);
+        int qty = r.getQty() == null ? 1 : r.getQty();
+        BigDecimal fee =
+            r.equals(firstLine)
+                ? p[0].add(p[1].multiply(BigDecimal.valueOf(Math.max(qty - 1, 0))))
+                : p[1].multiply(BigDecimal.valueOf(qty));
+        out.put(r, fee);
+      }
+    }
+    return out;
+  }
+
+  // ----- Tier theo seller + payment_date -----
+
+  private int resolveTier(String sellerId, LocalDateTime paymentDate, PriceCtx ctx) {
+    List<SellerTierHistory> rows = ctx.tierHistory.getOrDefault(sellerId, List.of());
+    return rows.stream()
+        .filter(h -> within(h, paymentDate))
+        .max(
+            Comparator.comparing(
+                SellerTierHistory::getEffectiveFrom,
+                Comparator.nullsFirst(Comparator.naturalOrder())))
+        .map(SellerTierHistory::getTier)
+        .orElse(0);
+  }
+
+  private static boolean within(SellerTierHistory h, LocalDateTime pay) {
+    if (pay == null) {
+      return true;
+    }
+    boolean afterFrom = h.getEffectiveFrom() == null || !pay.isBefore(h.getEffectiveFrom());
+    boolean beforeTo = h.getEffectiveTo() == null || !pay.isAfter(h.getEffectiveTo());
+    return afterFrom && beforeTo;
+  }
+
+  private static TierCode tierCodeOf(int tier) {
+    TierCode[] all = TierCode.values(); // STARTER..DIAMOND (0..5), TIER_6 (6)
+    int idx = Math.max(0, Math.min(tier, all.length - 1));
+    return all[idx];
+  }
+
+  // ----- Batch load giá -----
+
+  private PriceCtx loadPrices(List<SaleReportRecord> records) {
+    List<String> skus =
+        records.stream()
+            .flatMap(r -> java.util.stream.Stream.of(r.getFfSku(), r.getSku()))
+            .filter(s -> s != null && !s.isBlank())
+            .distinct()
+            .toList();
+    Map<String, ProductVariant> variantBySku = new HashMap<>();
+    if (!skus.isEmpty()) {
+      variantRepository
+          .findBySkuIn(skus)
+          .forEach(
+              v -> {
+                String loc = v.getLocationId() != null ? v.getLocationId() : "";
+                variantBySku.put(v.getSku() + "|" + loc, v);
+                variantBySku.putIfAbsent(v.getSku(), v);
+              });
+    }
+    List<String> variantIds =
+        variantBySku.values().stream().map(ProductVariant::getId).distinct().toList();
+
+    Map<String, Map<TierCode, BigDecimal>> tier = new HashMap<>();
+    Map<String, Map<String, BigDecimal>> side = new HashMap<>();
+    Map<String, Map<AddonType, BigDecimal[]>> addon = new HashMap<>();
+    Map<String, Map<String, BigDecimal[]>> ship = new HashMap<>();
+    // batch_id giá hiệu lực mỗi variant (mọi dòng cùng nguồn của 1 variant chia sẻ 1 batch sau
+    // soft-delete) → ghi vào snapshot dòng để truy ngược phiên bản giá đã dùng.
+    Map<String, UUID> factoryBatch = new HashMap<>();
+    Map<String, UUID> promotionBatch = new HashMap<>();
+    // Bản đồ CHỈ-XƯỞNG (fallback khi đơn ngoài cửa sổ KM) + cửa sổ apply KM theo variant.
+    Map<String, Map<TierCode, BigDecimal>> tierFactory = new HashMap<>();
+    Map<String, Map<String, BigDecimal>> sideFactory = new HashMap<>();
+    Map<String, Map<AddonType, BigDecimal[]>> addonFactory = new HashMap<>();
+    Map<String, Map<String, BigDecimal[]>> shipFactory = new HashMap<>();
+    Map<String, LocalDate[]> promoWindow = new HashMap<>();
+    // Precedence KM→xưởng: variant có BẤT KỲ dòng PROMOTION → CHỈ dùng giá PROMOTION cho variant đó
+    // (đè TOÀN BỘ); variant không có KM → dùng FACTORY. NGOẠI LỆ: bậc TIER_6 chỉ có nguồn FACTORY
+    // (không nằm trong file KM) → luôn giữ FACTORY TIER_6 kể cả variant KM, nếu không tier-6 seller
+    // sẽ mất giá base. Lọc ngay khi build map để side/addon/ship + zone nhất quán 1 nguồn (như cũ).
+    List<VariantTierPrice> tierRows =
+        variantIds.isEmpty() ? List.of() : tierRepository.findByVariantIdIn(variantIds);
+    // Nguồn giá HIỆU LỰC mỗi variant: PROMOTION (có KM) > FACTORY (mặc định). MERGED đang BỎ khỏi
+    // đối soát (để rà base thiếu trên factory) — xem effectiveSourceByVariant.
+    Map<String, PriceSource> effectiveSource = effectiveSourceByVariant(tierRows);
+    tierRows.forEach(
+        t -> {
+          recordBatch(
+              factoryBatch, promotionBatch, t.getVariantId(), t.getPriceSource(), t.getBatchId());
+          if (t.getPriceSource() == PriceSource.FACTORY) {
+            tierFactory
+                .computeIfAbsent(t.getVariantId(), k -> new HashMap<>())
+                .put(t.getTierCode(), t.getPrice());
+          }
+          boolean keep =
+              keepSource(t.getVariantId(), t.getPriceSource(), effectiveSource)
+                  || (t.getTierCode() == TierCode.TIER_6
+                      && t.getPriceSource() == PriceSource.FACTORY);
+          if (keep) {
+            tier.computeIfAbsent(t.getVariantId(), k -> new HashMap<>())
+                .put(t.getTierCode(), t.getPrice());
+          }
+        });
+    if (!variantIds.isEmpty()) {
+      sideFeeRepository
+          .findByVariantIdIn(variantIds)
+          .forEach(
+              s -> {
+                recordBatch(
+                    factoryBatch,
+                    promotionBatch,
+                    s.getVariantId(),
+                    s.getPriceSource(),
+                    s.getBatchId());
+                // Chỉ FRONT_BACK (front/back) & SLEEVE (other) dùng tính phí in; gom theo feeType.
+                String feeType = sideFeeKey(s.getFeeType());
+                if (feeType == null) {
+                  return;
+                }
+                if (s.getPriceSource() == PriceSource.FACTORY) {
+                  sideFactory
+                      .computeIfAbsent(s.getVariantId(), k -> new HashMap<>())
+                      .put(feeType, s.getAmount());
+                }
+                if (keepSource(s.getVariantId(), s.getPriceSource(), effectiveSource)) {
+                  side.computeIfAbsent(s.getVariantId(), k -> new HashMap<>())
+                      .put(feeType, s.getAmount());
+                }
+              });
+      // Addon: FACTORY làm NỀN, PROMOTION ĐÈ theo từng addon_type (như ship). Một số addon (vd
+      // PROACTIVE_TRACKING) CHỈ có ở FACTORY — nếu lọc cứng PROMOTION thì variant KM sẽ mất giá
+      // addon
+      // đó (vd scan), gây tính không nhất quán giữa variant KM và factory. Promo vẫn đè đúng addon
+      // nó
+      // khai báo; addon promo không có thì dùng FACTORY.
+      List<VariantAddonFee> addonRows = addonRepository.findByVariantIdIn(variantIds);
+      addonRows.forEach(
+          a ->
+              recordBatch(
+                  factoryBatch,
+                  promotionBatch,
+                  a.getVariantId(),
+                  a.getPriceSource(),
+                  a.getBatchId()));
+      addonRows.stream()
+          .filter(a -> a.getPriceSource() == PriceSource.FACTORY)
+          .forEach(
+              a -> {
+                putAddon(addon, a);
+                putAddon(addonFactory, a);
+              });
+      addonRows.stream()
+          .filter(a -> isEffectiveOverlay(a.getVariantId(), a.getPriceSource(), effectiveSource))
+          .forEach(a -> putAddon(addon, a));
+      // Ship: FACTORY làm NỀN, PROMOTION ĐÈ theo từng (method|zone). KHÁC side/addon/tier (lọc cứng
+      // 1
+      // nguồn) vì zone catch-all WW thường CHỈ có ở FACTORY — file KM chỉ định nghĩa US/US_STATE.
+      // Nếu
+      // lọc cứng PROMOTION, variant KM giao quốc tế (rơi WW) sẽ mất giá ship → lệch. Promo vẫn đè
+      // đúng
+      // các zone nó khai báo; zone promo không có (vd WW) dùng giá FACTORY.
+      List<VariantShippingPrice> shipRows = shippingRepository.findByVariantIdIn(variantIds);
+      shipRows.forEach(
+          sp ->
+              recordBatch(
+                  factoryBatch,
+                  promotionBatch,
+                  sp.getVariantId(),
+                  sp.getPriceSource(),
+                  sp.getBatchId()));
+      shipRows.stream()
+          .filter(sp -> sp.getPriceSource() == PriceSource.FACTORY)
+          .forEach(
+              sp -> {
+                putShip(ship, sp);
+                putShip(shipFactory, sp);
+              });
+      shipRows.stream()
+          .filter(sp -> isEffectiveOverlay(sp.getVariantId(), sp.getPriceSource(), effectiveSource))
+          .forEach(sp -> putShip(ship, sp));
+      // Cửa sổ apply KM theo variant (từ header giá PROMOTION) — gate đối soát theo D_ACCEPTED.
+      priceSheetRepository
+          .findByVariantIdInAndPriceSource(variantIds, PriceSource.PROMOTION)
+          .forEach(
+              s -> {
+                if (s.getApplyFrom() != null || s.getApplyTo() != null) {
+                  promoWindow.put(
+                      s.getVariantId(), new LocalDate[] {s.getApplyFrom(), s.getApplyTo()});
+                }
+              });
+    }
+
+    List<String> sellerIds =
+        records.stream()
+            .map(SaleReportRecord::getSellerId)
+            .filter(s -> s != null)
+            .distinct()
+            .toList();
+    Map<String, List<SellerTierHistory>> tierHistory =
+        sellerIds.isEmpty()
+            ? Map.of()
+            : tierHistoryRepository.findBySellerIdIn(sellerIds).stream()
+                .collect(Collectors.groupingBy(SellerTierHistory::getSellerId));
+
+    Map<String, String> categoryByShortcode = new HashMap<>();
+    List<String> shortcodes =
+        variantBySku.values().stream()
+            .map(ProductVariant::getProductShortcode)
+            .filter(s -> s != null && !s.isBlank())
+            .distinct()
+            .toList();
+    if (!shortcodes.isEmpty()) {
+      productRepository
+          .findByShortcodeIn(shortcodes)
+          .forEach(p -> categoryByShortcode.put(p.getShortcode(), p.getCategory()));
+    }
+
+    return new PriceCtx(
+        variantBySku,
+        tier,
+        side,
+        addon,
+        ship,
+        tierHistory,
+        effectiveSource,
+        categoryByShortcode,
+        factoryBatch,
+        promotionBatch,
+        tierFactory,
+        sideFactory,
+        addonFactory,
+        shipFactory,
+        promoWindow);
+  }
+
+  /**
+   * Ghi nhận batch_id của 1 nguồn cho variant (lần đầu thắng — mọi dòng cùng nguồn của 1 variant
+   * chung 1 batch sau soft-delete). Bỏ qua batch null (giá ghi trước khi có versioning).
+   */
+  private static void recordBatch(
+      Map<String, UUID> factory,
+      Map<String, UUID> promotion,
+      String variantId,
+      PriceSource source,
+      UUID batchId) {
+    if (batchId == null) {
+      return;
+    }
+    if (source == PriceSource.FACTORY) {
+      factory.putIfAbsent(variantId, batchId);
+    } else if (source == PriceSource.PROMOTION) {
+      promotion.putIfAbsent(variantId, batchId);
+    }
+  }
+
+  // ----- Helpers -----
+
+  /**
+   * Đặt giá ship vào map theo khóa {@code method|zone} (pass sau ghi đè pass trước → promo đè
+   * factory).
+   */
+  private static void putShip(
+      Map<String, Map<String, BigDecimal[]>> ship, VariantShippingPrice sp) {
+    ship.computeIfAbsent(sp.getVariantId(), k -> new HashMap<>())
+        .put(
+            sp.getMethod().name() + "|" + sp.getZone(),
+            new BigDecimal[] {sp.getFirstAmount(), sp.getAddingAmount()});
+  }
+
+  /** Đặt giá addon vào map theo addon_type (pass sau ghi đè pass trước → promo đè factory). */
+  private static void putAddon(Map<String, Map<AddonType, BigDecimal[]>> addon, VariantAddonFee a) {
+    addon
+        .computeIfAbsent(a.getVariantId(), k -> new HashMap<>())
+        .put(a.getAddonType(), new BigDecimal[] {a.getFirstAmount(), a.getAddingAmount()});
+  }
+
+  /**
+   * Giữ dòng giá nếu khớp nguồn hiệu lực của variant (MERGED/PROMOTION/FACTORY — mặc định FACTORY).
+   */
+  private static boolean keepSource(
+      String variantId, PriceSource rowSource, Map<String, PriceSource> effectiveSource) {
+    return rowSource == effectiveSource.getOrDefault(variantId, PriceSource.FACTORY);
+  }
+
+  /**
+   * Nguồn giá hiệu lực mỗi variant (theo dòng tier). Hiện <b>BỎ MERGED khỏi đối soát</b> để rà soát
+   * base thiếu trên FACTORY: chỉ PROMOTION (variant có KM) đè FACTORY; MERGED KHÔNG được chọn →
+   * variant chỉ có MERGED rơi về FACTORY (mặc định), thiếu factory → MISSING_PRICE (lộ ra để
+   * check). Muốn dùng lại MERGED: thêm nhánh gán MERGED ở đây (vd khi variant chỉ có MERGED, hoặc
+   * ưu tiên cao nhất).
+   */
+  private static Map<String, PriceSource> effectiveSourceByVariant(
+      List<VariantTierPrice> tierRows) {
+    Map<String, PriceSource> out = new HashMap<>();
+    for (VariantTierPrice t : tierRows) {
+      if (t.getPriceSource() == PriceSource.PROMOTION) {
+        out.putIfAbsent(t.getVariantId(), PriceSource.PROMOTION);
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Dòng giá thuộc nguồn hiệu lực của variant VÀ khác FACTORY (FACTORY đã làm nền) → dùng để đè.
+   */
+  private static boolean isEffectiveOverlay(
+      String variantId, PriceSource rowSource, Map<String, PriceSource> effectiveSource) {
+    PriceSource eff = effectiveSource.get(variantId);
+    return eff != null && rowSource == eff;
+  }
+
+  /** Đếm mặt in tách 2 nhóm: front+back (ăn phí FRONT_BACK) và other (ăn phí SLEEVE). */
+  private static SideCount sideCount(String sideJson) {
+    int frontBack = 0;
+    int other = 0;
+    if (sideJson != null) {
+      Matcher m = INT_FIELD.matcher(sideJson);
+      while (m.find()) {
+        int n = Integer.parseInt(m.group(2));
+        if ("other".equalsIgnoreCase(m.group(1))) {
+          other += n;
+        } else {
+          frontBack += n;
+        }
+      }
+    }
+    return new SideCount(frontBack, other);
+  }
+
+  private record SideCount(int frontBack, int other) {}
+
+  /** Chuẩn hoá fee_type về khóa dùng cho phí in (FRONT_BACK/SLEEVE); null = loại khác, bỏ qua. */
+  private static String sideFeeKey(String feeType) {
+    if (SIDE_FEE_TYPE.equalsIgnoreCase(feeType)) {
+      return SIDE_FEE_TYPE;
+    }
+    if (SLEEVE_FEE_TYPE.equalsIgnoreCase(feeType)) {
+      return SLEEVE_FEE_TYPE;
+    }
+    return null;
+  }
+
+  /** State đơn (report) = "not processed" (chuẩn hoá hoa/thường + khoảng trắng thừa). */
+  // Cột state(report) "not processed" — dữ liệu thực tế VIẾT SAI ("not proccesed"); chấp nhận cả
+  // các
+  // biến thể lặp 'c'/'s' (regex proc+es+ed) để không phụ thuộc vào lỗi chính tả của file.
+  private static final Pattern NOT_PROCESSED =
+      Pattern.compile("not\\s+proc+es+ed", Pattern.CASE_INSENSITIVE);
+
+  private static boolean isNotProcessed(String status) {
+    return status != null && NOT_PROCESSED.matcher(status.trim().replaceAll("\\s+", " ")).matches();
+  }
+
+  /** Dòng có refund (report điền cột refund_amount khác 0) → đối soát như seller-paid-only. */
+  private static boolean hasRefund(SaleReportRecord r) {
+    return r.getRefundAmount() != null && r.getRefundAmount().signum() != 0;
+  }
+
+  private static boolean hasAddon(String addonsJson, String key) {
+    return addonsJson != null && addonsJson.replaceAll("\\s", "").contains("\"" + key + "\":true");
+  }
+
+  private static ShippingMethod methodOf(String raw) {
+    if (raw == null || raw.isBlank()) {
+      return null;
+    }
+    try {
+      return ShippingMethod.valueOf(raw.trim().toUpperCase(java.util.Locale.ROOT));
+    } catch (IllegalArgumentException e) {
+      return null;
+    }
+  }
+
+  private static BigDecimal nz(BigDecimal v) {
+    return v == null ? BigDecimal.ZERO : v;
+  }
+
+  private static String nzs(String s) {
+    return s == null ? "" : s;
+  }
+
+  private static BigDecimal scale2(BigDecimal v) {
+    return (v == null ? BigDecimal.ZERO : v).setScale(2, RoundingMode.HALF_UP);
+  }
+
+  /** Chuẩn hoá tham số lọc partner: chuỗi rỗng/blank coi như không lọc (null). */
+  private static String blankToNull(String s) {
+    return s == null || s.isBlank() ? null : s.trim();
+  }
+
+  /** Bối cảnh giá đã batch-load cho 1 page order + cache zone resolve theo từng call (instance). */
+  private static final class PriceCtx {
+    private final Map<String, ProductVariant> variantBySku;
+    private final Map<String, Map<TierCode, BigDecimal>> tier;
+    private final Map<String, Map<String, BigDecimal>> side;
+    private final Map<String, Map<AddonType, BigDecimal[]>> addon;
+    private final Map<String, Map<String, BigDecimal[]>> shipping;
+    private final Map<String, List<SellerTierHistory>> tierHistory;
+    private final Map<String, PriceSource> effectiveSource;
+    private final Map<String, String> categoryByShortcode;
+
+    /**
+     * variant_id → batch_id của giá XƯỞNG / KHUYẾN MÃI đang hiệu lực (để ghi vào snapshot dòng).
+     */
+    private final Map<String, UUID> factoryBatch;
+
+    private final Map<String, UUID> promotionBatch;
+    // Bản đồ giá CHỈ-XƯỞNG (fallback khi đơn rơi NGOÀI cửa sổ KM). tier/side/addon/shipping ở trên
+    // là
+    // bản "hiệu lực" (KM đè nếu có). promoWindow: variant_id → [apply_from, apply_to] (chỉ variant
+    // KM
+    // CÓ giới hạn ngày mới có entry); không có entry = KM không giới hạn → áp như cũ.
+    private final Map<String, Map<TierCode, BigDecimal>> tierFactory;
+    private final Map<String, Map<String, BigDecimal>> sideFactory;
+    private final Map<String, Map<AddonType, BigDecimal[]>> addonFactory;
+    private final Map<String, Map<String, BigDecimal[]>> shippingFactory;
+    private final Map<String, LocalDate[]> promoWindow;
+    private final Map<String, String> zoneCache = new HashMap<>();
+
+    PriceCtx(
+        Map<String, ProductVariant> variantBySku,
+        Map<String, Map<TierCode, BigDecimal>> tier,
+        Map<String, Map<String, BigDecimal>> side,
+        Map<String, Map<AddonType, BigDecimal[]>> addon,
+        Map<String, Map<String, BigDecimal[]>> shipping,
+        Map<String, List<SellerTierHistory>> tierHistory,
+        Map<String, PriceSource> effectiveSource,
+        Map<String, String> categoryByShortcode,
+        Map<String, UUID> factoryBatch,
+        Map<String, UUID> promotionBatch,
+        Map<String, Map<TierCode, BigDecimal>> tierFactory,
+        Map<String, Map<String, BigDecimal>> sideFactory,
+        Map<String, Map<AddonType, BigDecimal[]>> addonFactory,
+        Map<String, Map<String, BigDecimal[]>> shippingFactory,
+        Map<String, LocalDate[]> promoWindow) {
+      this.variantBySku = variantBySku;
+      this.tier = tier;
+      this.side = side;
+      this.addon = addon;
+      this.shipping = shipping;
+      this.tierHistory = tierHistory;
+      this.effectiveSource = effectiveSource;
+      this.categoryByShortcode = categoryByShortcode;
+      this.factoryBatch = factoryBatch;
+      this.promotionBatch = promotionBatch;
+      this.tierFactory = tierFactory;
+      this.sideFactory = sideFactory;
+      this.addonFactory = addonFactory;
+      this.shippingFactory = shippingFactory;
+      this.promoWindow = promoWindow;
+    }
+
+    /**
+     * Có dùng giá KM cho variant này với đơn thanh toán ngày {@code paymentDate} không? KM chỉ áp
+     * khi: variant CÓ giá KM VÀ (không có cửa sổ ngày HOẶC payment_date NẰM TRONG cửa sổ). Cửa sổ
+     * gate theo PAYMENT_DATE (không dùng d_accepted nữa): cần {@code payment_date > apply_from} VÀ
+     * {@code payment_date < apply_to}; nếu chỉ có apply_from (không có apply_to) thì chỉ cần {@code
+     * payment_date > apply_from}. Ngoài cửa sổ / thiếu payment_date → dùng giá xưởng. So sánh ở mức
+     * NGÀY và LOẠI TRỪ 2 mốc (đúng ngày apply_from/apply_to không tính là trong cửa sổ).
+     */
+    boolean usePromo(String variantId, LocalDateTime paymentDate) {
+      // TẠM BỎ gate theo ngày: cứ variant CÓ giá KM thì dùng KM, không thì xưởng (như cũ).
+      // Lý do tắt: note apply_from/apply_to trong file CTKM CHƯA thống nhất (KM đã kết thúc nhưng
+      // report vẫn còn dùng) → gate theo ngày gây lệch nhiều. KHI note chuẩn lại: BỎ COMMENT khối
+      // bên dưới (gate theo PAYMENT_DATE) thay cho dòng return này. Call site đã truyền payment_date
+      // sẵn nên bật lại là chạy đúng ngay.
+      return effectiveSource.getOrDefault(variantId, PriceSource.FACTORY) == PriceSource.PROMOTION;
+      /*
+      if (effectiveSource.getOrDefault(variantId, PriceSource.FACTORY) != PriceSource.PROMOTION) {
+        return false; // variant không có giá KM → luôn dùng giá xưởng
+      }
+      LocalDate[] w = promoWindow.get(variantId);
+      if (w == null) {
+        return true; // KM không giới hạn ngày → luôn áp
+      }
+      if (paymentDate == null) {
+        return false; // không có payment_date để đối chiếu cửa sổ → giá xưởng
+      }
+      LocalDate d = paymentDate.toLocalDate();
+      if (w[0] != null && !d.isAfter(w[0])) {
+        return false; // cần payment_date > apply_from (đúng ngày apply_from không tính)
+      }
+      if (w[1] != null && !d.isBefore(w[1])) {
+        return false; // cần payment_date < apply_to (đúng ngày apply_to không tính)
+      }
+      return true;
+      */
+    }
+
+    UUID factoryBatchOf(String variantId) {
+      return variantId == null ? null : factoryBatch.get(variantId);
+    }
+
+    UUID promotionBatchOf(String variantId) {
+      return variantId == null ? null : promotionBatch.get(variantId);
+    }
+
+    boolean isOrderWithLabel(String shortcode) {
+      if (shortcode == null) {
+        return false;
+      }
+      String cat = categoryByShortcode.get(shortcode);
+      return cat != null && cat.equalsIgnoreCase("Order with Label");
+    }
+
+    /**
+     * Nguồn giá hiệu lực của variant cho đơn nhận ngày {@code accepted} (gate cửa sổ KM) — resolve
+     * zone đúng bộ.
+     */
+    PriceSource sourceOf(String variantId, LocalDateTime accepted) {
+      return usePromo(variantId, accepted)
+          ? effectiveSource.getOrDefault(variantId, PriceSource.FACTORY)
+          : PriceSource.FACTORY;
+    }
+
+    /**
+     * Tra variant ƯU TIÊN BURGER_SKU (mã người mua đặt — căn cứ tính doanh thu/giá seller bị tính),
+     * fallback FF_SKU khi burger SKU không có trong catalog. Burger SKU ≠ FF SKU (vd US burger
+     * fulfill ở EU) → giá khác nhau; đối soát doanh thu phải theo burger SKU để khớp report (B1
+     * dùng BG SKU).
+     */
+    ProductVariant variantOf(String sku, String ffSku, String locationId) {
+      String loc = locationId != null ? locationId : "";
+      if (sku != null) {
+        ProductVariant v = variantBySku.get(sku + "|" + loc);
+        if (v != null) {
+          return v;
+        }
+        v = variantBySku.get(sku);
+        if (v != null) {
+          return v;
+        }
+      }
+      if (ffSku != null) {
+        ProductVariant v = variantBySku.get(ffSku + "|" + loc);
+        if (v != null) {
+          return v;
+        }
+        v = variantBySku.get(ffSku);
+        if (v != null) {
+          return v;
+        }
+      }
+      return null;
+    }
+
+    BigDecimal tierPrice(String variantId, TierCode tierCode, LocalDateTime accepted) {
+      Map<TierCode, BigDecimal> m =
+          (usePromo(variantId, accepted) ? tier : tierFactory).get(variantId);
+      if (m == null) {
+        return null;
+      }
+      BigDecimal p = m.get(tierCode);
+      return p != null ? p : m.get(TierCode.STARTER);
+    }
+
+    BigDecimal sideFee(String variantId, String feeType, LocalDateTime accepted) {
+      Map<String, BigDecimal> byType =
+          (usePromo(variantId, accepted) ? side : sideFactory).get(variantId);
+      return byType == null ? null : byType.get(feeType);
+    }
+
+    BigDecimal[] addon(String variantId, AddonType type, LocalDateTime accepted) {
+      Map<AddonType, BigDecimal[]> m =
+          (usePromo(variantId, accepted) ? addon : addonFactory).get(variantId);
+      return m == null ? null : m.get(type);
+    }
+
+    BigDecimal[] shipping(
+        String variantId, ShippingMethod method, String zone, LocalDateTime accepted) {
+      Map<String, BigDecimal[]> m =
+          (usePromo(variantId, accepted) ? shipping : shippingFactory).get(variantId);
+      return m == null ? null : m.get(method.name() + "|" + zone);
+    }
+
+    String zone(
+        ShippingZoneResolver resolver,
+        String locationId,
+        String country,
+        String state,
+        PriceSource source) {
+      String key = source + "|" + locationId + "|" + country + "|" + state;
+      return zoneCache.computeIfAbsent(
+          key, k -> resolver.resolve(locationId, country, state, source));
+    }
+  }
+
+  /** Kết quả tính 1 line. */
+  private record LineCalc(
+      boolean priced,
+      BigDecimal tierPrice,
+      BigDecimal printFee,
+      BigDecimal priorityFee,
+      BigDecimal scanFee,
+      BigDecimal baseLine,
+      BigDecimal tierDiffT6T0,
+      String note) {
+
+    static LineCalc missing(String note) {
+      return new LineCalc(false, null, null, null, null, null, null, note);
+    }
+
+    LineReconResponse toResponse(
+        SaleReportRecord r,
+        BigDecimal shipSelf,
+        BigDecimal scanSelf,
+        BigDecimal taxSelf,
+        UUID factoryBatchId,
+        UUID promotionBatchId) {
+      // scanSelf = scan đã dedup theo product (truyền từ ngoài), KHÔNG dùng field scanFee per-line.
+      // lineTotal = base + ship + tax (KHÔNG gồm scan) để khớp seller_paid (= buyer_cost + ship +
+      // tax); "buyer paid" (FE) = lineTotal + scan.
+      BigDecimal lineTotal = priced ? nz(baseLine).add(nz(shipSelf)).add(nz(taxSelf)) : null;
+      // Phần phí in của dòng = print/đơn vị × qty (printFee đang per-unit; baseLine đã ×qty).
+      int q = r.getQty() == null ? 1 : r.getQty();
+      BigDecimal printSelf = priced ? nz(printFee).multiply(BigDecimal.valueOf(q)) : null;
+      return new LineReconResponse(
+          r.getOrderId(),
+          r.getPackageId(),
+          r.getShippingSeq(),
+          r.getSku(),
+          r.getFfSku(),
+          r.getQty(),
+          tierPrice,
+          printFee,
+          priorityFee,
+          priced ? scanSelf : null,
+          priced ? shipSelf : null,
+          baseLine,
+          printSelf,
+          priced ? taxSelf : null,
+          lineTotal,
+          priced,
+          note,
+          factoryBatchId,
+          promotionBatchId,
+          // File/ngày batch chỉ resolve ở luồng ĐÃ LƯU (storedLineResults); luồng tính trực tiếp để
+          // null.
+          null,
+          null,
+          null,
+          null,
+          false,
+          scale2(tierDiffT6T0),
+          // Luồng tính trực tiếp: chưa qua sửa tay → tất cả false.
+          false,
+          false,
+          false,
+          false);
+    }
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public List<SellerSummaryResponse> storedSellerSummaries(UUID jobId, LocalDate from, LocalDate to) {
+    // payment_date là LocalDateTime → from = đầu ngày, to = đầu ngày kế tiếp (mốc loại trừ).
+    LocalDateTime fromDt = from == null ? null : from.atStartOfDay();
+    LocalDateTime toDt = to == null ? null : to.plusDays(1).atStartOfDay();
+    Map<String, String> notes =
+        sellerNoteRepository.findByJobId(jobId).stream()
+            .collect(
+                Collectors.toMap(
+                    SellerSummaryNote::getSellerId,
+                    n -> n.getNote() == null ? "" : n.getNote(),
+                    (a, b) -> a));
+    // Lệch T6−T0 ở cấp dòng → gom theo seller cùng bộ lọc payment_date, ghép theo seller_id.
+    Map<String, BigDecimal> tierDiffs =
+        lineResultRepository.findSellerTierDiffT6T0(jobId, fromDt, toDt).stream()
+            .filter(p -> p.getSellerId() != null)
+            .collect(
+                Collectors.toMap(
+                    OrderReconciliationLineResultRepository.SellerTierDiffProjection::getSellerId,
+                    p -> nz(p.getTierDiffT6T0()),
+                    (a, b) -> a));
+    List<OrderReconciliationResultRepository.SellerSummaryProjection> list =
+        resultRepository.findSellerSummaries(jobId, fromDt, toDt);
+    return list.stream()
+        .map(
+            p ->
+                new SellerSummaryResponse(
+                    p.getSellerId(),
+                    p.getSellerEmail(),
+                    scale2(p.getBuyerPaidSelf()),
+                    scale2(p.getSellerPaidSystem()),
+                    scale2(p.getBuyerPaidActual()),
+                    scale2(tierDiffs.getOrDefault(p.getSellerId(), BigDecimal.ZERO)),
+                    notes.getOrDefault(p.getSellerId(), "")))
+        .toList();
+  }
+
+  @Override
+  @Transactional
+  public void saveSellerNote(UUID jobId, String sellerId, String note) {
+    String trimmed = note == null ? null : note.strip();
+    SellerSummaryNote entity =
+        sellerNoteRepository
+            .findByJobIdAndSellerId(jobId, sellerId)
+            .orElseGet(
+                () -> SellerSummaryNote.builder().jobId(jobId).sellerId(sellerId).build());
+    entity.setNote(trimmed);
+    sellerNoteRepository.save(entity);
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public byte[] exportSellerSummariesCsv(UUID jobId, LocalDate from, LocalDate to) {
+    List<SellerSummaryResponse> list = storedSellerSummaries(jobId, from, to);
+    StringWriter sw = new StringWriter();
+    sw.write('﻿'); // BOM UTF-8
+    CSVFormat fmt =
+        CSVFormat.DEFAULT
+            .builder()
+            .setHeader(
+                "Mã seller",
+                "Mail seller",
+                "Tự tính",
+                "CMS",
+                "Thực tế",
+                "CL Thực tế - Tự tính",
+                "CL Tự tính - CMS",
+                "Lệch T6 - T0",
+                "Ghi chú")
+            .build();
+    try (CSVPrinter csv = new CSVPrinter(sw, fmt)) {
+      for (SellerSummaryResponse s : list) {
+        BigDecimal self = s.buyerPaidSelf() == null ? BigDecimal.ZERO : s.buyerPaidSelf();
+        BigDecimal cms = s.sellerPaidSystem() == null ? BigDecimal.ZERO : s.sellerPaidSystem();
+        BigDecimal actual = s.buyerPaidActual() == null ? BigDecimal.ZERO : s.buyerPaidActual();
+        // CL có dấu (net): để tổng = tổng tính − tổng payment (đơn payment lớn/nhỏ hơn lúc tính bù
+        // trừ).
+        BigDecimal clActualSelf = actual.subtract(self);
+        BigDecimal clSelfCms = self.subtract(cms);
+        csv.printRecord(
+            s.sellerId(),
+            s.sellerEmail(),
+            scale2(self),
+            scale2(cms),
+            scale2(actual),
+            scale2(clActualSelf),
+            scale2(clSelfCms),
+            scale2(s.tierDiffT6T0() == null ? BigDecimal.ZERO : s.tierDiffT6T0()),
+            s.note() == null ? "" : s.note());
+      }
+    } catch (IOException e) {
+      throw new IllegalStateException("Không tạo được CSV báo cáo Seller cho job " + jobId, e);
+    }
+    return sw.toString().getBytes(StandardCharsets.UTF_8);
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public List<FactorySummaryResponse> getFactorySummaries(UUID jobId, LocalDate from, LocalDate to) {
+    // payment_date là LocalDateTime → from = đầu ngày, to = đầu ngày kế tiếp (mốc loại trừ). Giống
+    // báo cáo Seller.
+    LocalDateTime fromDt = from == null ? null : from.atStartOfDay();
+    LocalDateTime toDt = to == null ? null : to.plusDays(1).atStartOfDay();
+    List<OrderReconciliationResultRepository.PartnerRevenueProjection> revenues =
+        resultRepository.findPartnerRevenues(jobId, fromDt, toDt);
+    List<OrderReconciliationLineResultRepository.PartnerQuantityProjection> quantities =
+        lineResultRepository.findPartnerQuantities(jobId, fromDt, toDt);
+
+    Map<String, BigDecimal> revenueMap = new HashMap<>();
+    for (OrderReconciliationResultRepository.PartnerRevenueProjection r : revenues) {
+      String partner = r.getPartnerName() == null ? "" : r.getPartnerName().trim();
+      BigDecimal rev = r.getTotalRevenue() == null ? BigDecimal.ZERO : r.getTotalRevenue();
+      revenueMap.put(partner, revenueMap.getOrDefault(partner, BigDecimal.ZERO).add(rev));
+    }
+
+    Map<String, Integer> quantityMap = new HashMap<>();
+    for (OrderReconciliationLineResultRepository.PartnerQuantityProjection q : quantities) {
+      String partner = q.getPartnerName() == null ? "" : q.getPartnerName().trim();
+      Long qtyVal = q.getTotalQuantity();
+      int qty = qtyVal == null ? 0 : qtyVal.intValue();
+      quantityMap.put(partner, quantityMap.getOrDefault(partner, 0) + qty);
+    }
+
+    java.util.Set<String> partners = new java.util.HashSet<>();
+    partners.addAll(revenueMap.keySet());
+    partners.addAll(quantityMap.keySet());
+
+    List<FactorySummaryResponse> summaries = new ArrayList<>();
+    for (String partner : partners) {
+      BigDecimal rev = revenueMap.getOrDefault(partner, BigDecimal.ZERO);
+      Integer qty = quantityMap.getOrDefault(partner, 0);
+      summaries.add(new FactorySummaryResponse(partner.isEmpty() ? null : partner, qty, scale2(rev)));
+    }
+
+    summaries.sort(Comparator.comparing(
+        FactorySummaryResponse::partnerName,
+        Comparator.nullsLast(String::compareToIgnoreCase)));
+    return summaries;
+  }
+}

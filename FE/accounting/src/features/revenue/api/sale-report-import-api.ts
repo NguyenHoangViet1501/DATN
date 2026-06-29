@@ -1,0 +1,112 @@
+import { z } from "zod";
+import { ApiError, apiFetch } from "@/lib/api/client";
+import { apiEnvelope } from "@/lib/api/envelope";
+import {
+  saleReportImportHistoryPageSchema,
+  saleReportImportJobSchema,
+  saleReportOrderPageSchema,
+  type SaleReportImportHistoryPage,
+  type SaleReportImportJob,
+  type SaleReportOrderPage,
+} from "../schemas/sale-report-import-schema";
+
+const jobEnvelope = apiEnvelope(saleReportImportJobSchema);
+const historyEnvelope = apiEnvelope(saleReportImportHistoryPageSchema);
+const orderPageEnvelope = apiEnvelope(saleReportOrderPageSchema);
+const partnersEnvelope = apiEnvelope(z.array(z.string()));
+
+/** POST /api/v1/sale-report-imports — upload CSV report (async) → trả job (PENDING). */
+export async function submitSaleReportImport(
+  file: File,
+  paymentFile?: File | null,
+): Promise<SaleReportImportJob> {
+  const formData = new FormData();
+  formData.append("file", file);
+  if (paymentFile) {
+    formData.append("paymentFile", paymentFile);
+  }
+  const res = await apiFetch("/api/v1/sale-report-imports", {
+    method: "POST",
+    body: formData,
+    schema: jobEnvelope,
+  });
+  if (!res.data) {
+    throw new ApiError(500, "Phản hồi import không có dữ liệu job");
+  }
+  return res.data;
+}
+
+/** GET /api/v1/sale-report-imports/{jobId} — trạng thái + kết quả job (poll). */
+export async function getSaleReportImportJob(jobId: string): Promise<SaleReportImportJob> {
+  const res = await apiFetch(`/api/v1/sale-report-imports/${encodeURIComponent(jobId)}`, {
+    schema: jobEnvelope,
+  });
+  if (!res.data) {
+    throw new ApiError(500, "Không lấy được trạng thái job");
+  }
+  return res.data;
+}
+
+/** GET /api/v1/sale-report-imports — lịch sử import phân trang, lọc theo khoảng ngày (yyyy-MM-dd). */
+export async function fetchSaleReportImports(
+  page: number,
+  size: number,
+  from: string,
+  to: string,
+): Promise<SaleReportImportHistoryPage> {
+  const params = new URLSearchParams({ page: String(page), size: String(size) });
+  if (from) {
+    params.set("from", from);
+  }
+  if (to) {
+    params.set("to", to);
+  }
+  const res = await apiFetch(`/api/v1/sale-report-imports?${params.toString()}`, {
+    schema: historyEnvelope,
+  });
+  if (!res.data) {
+    throw new ApiError(500, "Không lấy được lịch sử import");
+  }
+  return res.data;
+}
+
+/**
+ * GET /api/v1/sale-report-imports/{jobId}/records — dữ liệu đã lưu, gom theo order (phân trang).
+ * Lọc theo partner (partner_name) khi truyền — bỏ trống = mọi partner.
+ */
+export async function fetchSaleReportOrders(
+  jobId: string,
+  page: number,
+  size: number,
+  partner?: string,
+  status?: string,
+  orderId?: string,
+): Promise<SaleReportOrderPage> {
+  const params = new URLSearchParams({ page: String(page), size: String(size) });
+  if (partner) {
+    params.set("partner", partner);
+  }
+  if (status) {
+    params.set("status", status);
+  }
+  if (orderId) {
+    params.set("orderId", orderId);
+  }
+  const res = await apiFetch(
+    `/api/v1/sale-report-imports/${encodeURIComponent(jobId)}/records?${params.toString()}`,
+    { schema: orderPageEnvelope },
+  );
+  if (!res.data) {
+    throw new ApiError(500, "Không lấy được dữ liệu import");
+  }
+  return res.data;
+}
+
+/** GET /api/v1/sale-report-imports/{jobId}/partners — danh sách partner (distinct) để đổ dropdown lọc. */
+export async function fetchSaleReportPartners(jobId: string): Promise<string[]> {
+  const res = await apiFetch(
+    `/api/v1/sale-report-imports/${encodeURIComponent(jobId)}/partners`,
+    { schema: partnersEnvelope },
+  );
+  return res.data ?? [];
+}

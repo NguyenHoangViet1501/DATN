@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<FindBugsFilter
+    xmlns="https://github.com/spotbugs/filter/3.0.0"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="https://github.com/spotbugs/filter/3.0.0 https://raw.githubusercontent.com/spotbugs/spotbugs/master/spotbugs/etc/findbugsfilter.xsd">
+
+  <!--
+    JPA entity + Lombok (@Getter/@Setter/@AllArgsConstructor) trên quan hệ @ManyToOne
+    bắt buộc phơi bày tham chiếu Entity (Product/Location) → SpotBugs báo EI_EXPOSE_REP/REP2.
+    Đây là false positive không tránh được với JPA; bỏ qua trong package domain (entity).
+  -->
+  <Match>
+    <Class name="~com\.leadsgen\.accounting\..*\.domain\..*"/>
+    <Or>
+      <Bug pattern="EI_EXPOSE_REP"/>
+      <Bug pattern="EI_EXPOSE_REP2"/>
+    </Or>
+  </Match>
+
+  <!--
+    Value object bất biến (Java record) ở tầng dto/parse + ImportDetail: record giữ List/Map nội bộ
+    → SpotBugs báo EI_EXPOSE_REP/REP2. Đây là DTO/record immutable, collection truyền vào đã là bản
+    dựng mới (không chia sẻ), expose là benign — bỏ qua, cùng lý do như entity domain.
+  -->
+  <Match>
+    <Or>
+      <Class name="~com\.leadsgen\.accounting\..*\.dto\..*"/>
+      <Class name="~com\.leadsgen\.accounting\..*\.parse\..*"/>
+      <Class name="~com\.leadsgen\.accounting\.shared\.web\..*"/>
+      <Class name="com.leadsgen.accounting.pricing.ImportDetail"/>
+    </Or>
+    <Or>
+      <Bug pattern="EI_EXPOSE_REP"/>
+      <Bug pattern="EI_EXPOSE_REP2"/>
+    </Or>
+  </Match>
+
+  <!--
+    findsecbugs (low) trên toàn bộ code nội bộ:
+    - IMPROPER_UNICODE: báo ở toLowerCase/toUpperCase/equalsIgnoreCase DÙ đã dùng Locale.ROOT (đúng
+      cách fix khuyến nghị) → false positive.
+    - CRLF_INJECTION_LOGS: log định danh nghiệp vụ (shortcode/size/email đã mask) từ nguồn nội bộ
+      tin cậy, không phải input public; rủi ro thấp.
+  -->
+  <Match>
+    <Class name="~com\.leadsgen\.accounting\..*"/>
+    <Or>
+      <Bug pattern="IMPROPER_UNICODE"/>
+      <Bug pattern="CRLF_INJECTION_LOGS"/>
+    </Or>
+  </Match>
+
+  <!-- SPRING_ENDPOINT: findsecbugs đánh dấu controller là endpoint (chỉ để review), không phải lỗi. -->
+  <Match>
+    <Bug pattern="SPRING_ENDPOINT"/>
+  </Match>
+
+  <!--
+    EI_EXPOSE false positive:
+    - PriceImportServiceImpl giữ EntityManager (bean Spring inject qua constructor — chuẩn DI).
+    - PriceImportSubmittedEvent mang byte[] nội dung file (payload event nội bộ, không clone để khỏi
+      nhân đôi bộ nhớ file lớn).
+  -->
+  <Match>
+    <Or>
+      <Class name="com.leadsgen.accounting.pricing.PriceImportServiceImpl"/>
+      <Class name="com.leadsgen.accounting.pricing.PriceImportSubmittedEvent"/>
+    </Or>
+    <Or>
+      <Bug pattern="EI_EXPOSE_REP"/>
+      <Bug pattern="EI_EXPOSE_REP2"/>
+    </Or>
+  </Match>
+</FindBugsFilter>

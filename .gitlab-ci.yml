@@ -1,0 +1,29 @@
+stages:
+  - start-ecs
+  - build_and_deploy
+  - stop_ecs
+
+variables:
+  GIT_DEPTH: 0
+
+include:
+  - project: 'truongnx/ci-template'
+    ref: develop
+    file: '/ci-template/start-ecs.yml'
+
+  - project: 'truongnx/ci-template'
+    ref: develop
+    file: '/ci-template/stop-ecs.yml'
+
+build:
+  stage: build_and_deploy
+  script:
+    - |
+      ssh -o StrictHostKeyChecking=no $DEV_USERNAME@$DEV_SERVERNAME << 'EOF'
+      cd /home/ec2-user/costmatch
+      git fetch
+      git pull
+      ./deploy.sh rebuild
+      EOF
+  tags:
+    - gitlab-runner-dev

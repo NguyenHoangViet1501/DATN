@@ -1,0 +1,256 @@
+package com.leadsgen.accounting.salereport;
+
+import com.leadsgen.accounting.reconciliation.RevenueReconciliationService;
+import com.leadsgen.accounting.reconciliation.dto.FactorySummaryResponse;
+import com.leadsgen.accounting.reconciliation.dto.ImportReconcileResponse;
+import com.leadsgen.accounting.reconciliation.dto.LineCorrectionSummary;
+import com.leadsgen.accounting.reconciliation.dto.LineReconResponse;
+import com.leadsgen.accounting.reconciliation.dto.OrderReconPageResponse;
+import com.leadsgen.accounting.reconciliation.dto.ReconciliationResponse;
+import com.leadsgen.accounting.reconciliation.dto.SellerNoteRequest;
+import com.leadsgen.accounting.reconciliation.dto.SellerSummaryResponse;
+import com.leadsgen.accounting.salereport.domain.SaleReportImportJob;
+import com.leadsgen.accounting.salereport.dto.SaleReportImportJobPageResponse;
+import com.leadsgen.accounting.salereport.dto.SaleReportImportJobResponse;
+import com.leadsgen.accounting.salereport.dto.SaleReportOrderPageResponse;
+import com.leadsgen.accounting.shared.web.ApiResponse;
+import jakarta.validation.Valid;
+import java.io.IOException;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.UUID;
+import lombok.RequiredArgsConstructor;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
+
+/**
+ * Import file Sale report theo cơ chế ASYNC (§1.21): POST nhận file → trả 202 + job_id, import chạy
+ * nền. Client poll GET /{jobId} để xem tiến độ/kết quả.
+ */
+@RestController
+@RequestMapping("/api/v1/sale-report-imports")
+@RequiredArgsConstructor
+public class SaleReportImportController {
+
+  private static final int MAX_SIZE = 100;
+
+  private final SaleReportImportJobService jobService;
+  private final SaleReportRecordService recordService;
+  private final RevenueReconciliationService reconciliationService;
+
+  @GetMapping
+  public ApiResponse<SaleReportImportJobPageResponse> list(
+      @RequestParam(defaultValue = "0") int page,
+      @RequestParam(defaultValue = "10") int size,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+    int safeSize = Math.min(Math.max(size, 1), MAX_SIZE);
+    return ApiResponse.ok(jobService.listJobs(Math.max(page, 0), safeSize, from, to));
+  }
+
+  @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+  public ResponseEntity<ApiResponse<SaleReportImportJobResponse>> submit(
+      @RequestParam("file") MultipartFile file,
+      @RequestParam(value = "paymentFile", required = false) MultipartFile paymentFile)
+      throws IOException {
+    byte[] paymentContent =
+        paymentFile == null || paymentFile.isEmpty() ? null : paymentFile.getBytes();
+    SaleReportImportJob job =
+        jobService.submit(file.getBytes(), file.getOriginalFilename(), paymentContent);
+    URI statusUri =
+        ServletUriComponentsBuilder.fromCurrentRequest()
+            .path("/{id}")
+            .buildAndExpand(job.getId())
+            .toUri();
+    return ResponseEntity.accepted()
+        .location(statusUri)
+        .body(ApiResponse.ok(SaleReportImportJobResponse.from(job)));
+  }
+
+  @GetMapping("/{jobId}")
+  public ApiResponse<SaleReportImportJobResponse> status(@PathVariable UUID jobId) {
+    return ApiResponse.ok(SaleReportImportJobResponse.from(jobService.get(jobId)));
+  }
+
+  /**
+   * Upload file → import ĐỒNG BỘ rồi đối soát LUÔN, trả kết quả trong 1 lần gọi (test/đối soát
+   * nhanh). Khác POST thường (async + poll). Phù hợp file nhỏ/vừa.
+   */
+  @PostMapping(path = "/reconcile", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+  public ApiResponse<ImportReconcileResponse> importAndReconcile(
+      @RequestParam("file") MultipartFile file,
+      @RequestParam(defaultValue = "0") int page,
+      @RequestParam(defaultValue = "20") int size)
+      throws IOException {
+    int safeSize = Math.min(Math.max(size, 1), MAX_SIZE);
+    return ApiResponse.ok(
+        jobService.importAndReconcile(
+            file.getBytes(), file.getOriginalFilename(), Math.max(page, 0), safeSize));
+  }
+
+  /**
+   * Dữ liệu đã lưu của 1 lần import, gom theo order (phân trang theo order). Lọc theo {@code
+   * partner} (partner_name) khi truyền — bỏ trống = mọi partner.
+   */
+  @GetMapping("/{jobId}/records")
+  public ApiResponse<SaleReportOrderPageResponse> records(
+      @PathVariable UUID jobId,
+      @RequestParam(defaultValue = "0") int page,
+      @RequestParam(defaultValue = "20") int size,
+      @RequestParam(required = false) String partner,
+      @RequestParam(required = false) String status,
+      @RequestParam(required = false) String orderId) {
+    int safeSize = Math.min(Math.max(size, 1), MAX_SIZE);
+    return ApiResponse.ok(
+        recordService.ordersForJob(jobId, Math.max(page, 0), safeSize, partner, status, orderId));
+  }
+
+  /** Danh sách partner (distinct) có trong 1 job — đổ vào dropdown lọc trên trang chi tiết. */
+  @GetMapping("/{jobId}/partners")
+  public ApiResponse<List<String>> partners(@PathVariable UUID jobId) {
+    return ApiResponse.ok(recordService.partnersForJob(jobId));
+  }
+
+  /** Đối soát doanh thu (B1) của 1 lần import: doanh thu theo ngày + đối soát từng order (LIVE). */
+  @GetMapping("/{jobId}/reconciliation")
+  public ApiResponse<ReconciliationResponse> reconciliation(
+      @PathVariable UUID jobId,
+      @RequestParam(defaultValue = "0") int page,
+      @RequestParam(defaultValue = "20") int size) {
+    int safeSize = Math.min(Math.max(size, 1), MAX_SIZE);
+    return ApiResponse.ok(reconciliationService.reconcile(jobId, Math.max(page, 0), safeSize));
+  }
+
+  /**
+   * Kết quả đối soát ĐÃ LƯU (snapshot order-level) của 1 job — cho trang chi tiết ghép cạnh dữ liệu
+   * report. Đọc từ bảng (không tính lại) nên ổn định dù giá đổi sau này; sắp theo order_id khớp thứ
+   * tự /records để FE merge theo trang.
+   */
+  @GetMapping("/{jobId}/reconciliation-results")
+  public ApiResponse<OrderReconPageResponse> reconciliationResults(
+      @PathVariable UUID jobId,
+      @RequestParam(defaultValue = "0") int page,
+      @RequestParam(defaultValue = "20") int size,
+      @RequestParam(required = false) String partner,
+      @RequestParam(required = false) String status,
+      @RequestParam(required = false) String orderId) {
+    int safeSize = Math.min(Math.max(size, 1), MAX_SIZE);
+    return ApiResponse.ok(
+        reconciliationService.storedResults(
+            jobId, Math.max(page, 0), safeSize, partner, status, orderId));
+  }
+
+  /**
+   * Snapshot đối soát theo TỪNG DÒNG (đã lưu) cho các order ở trang (page,size) — FE ghép theo
+   * (order, package, seq, sku) để hiện base/ship/tổng tự tính per-line giống bảng tính kế toán.
+   */
+  @GetMapping("/{jobId}/reconciliation-line-results")
+  public ApiResponse<List<LineReconResponse>> reconciliationLineResults(
+      @PathVariable UUID jobId,
+      @RequestParam(defaultValue = "0") int page,
+      @RequestParam(defaultValue = "20") int size,
+      @RequestParam(required = false) String partner,
+      @RequestParam(required = false) String status,
+      @RequestParam(required = false) String orderId) {
+    int safeSize = Math.min(Math.max(size, 1), MAX_SIZE);
+    return ApiResponse.ok(
+        reconciliationService.storedLineResults(
+            jobId, Math.max(page, 0), safeSize, partner, status, orderId));
+  }
+
+  /**
+   * Xuất CSV kết quả đối soát đã lưu của 1 job. {@code mismatchOnly=true} → chỉ đơn chưa khớp
+   * (status != MATCHED). Lọc theo {@code partner} khi truyền. Trả file đính kèm (UTF-8, có BOM cho
+   * Excel).
+   */
+  @GetMapping("/{jobId}/reconciliation-results/export")
+  public ResponseEntity<byte[]> exportReconciliationResults(
+      @PathVariable UUID jobId,
+      @RequestParam(required = false) String partner,
+      @RequestParam(defaultValue = "false") boolean mismatchOnly) {
+    byte[] csv = reconciliationService.exportResultsCsv(jobId, partner, mismatchOnly);
+    String filename = "doi-soat-" + jobId + (mismatchOnly ? "-chua-khop" : "-tat-ca") + ".csv";
+    return ResponseEntity.ok()
+        .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
+        .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
+        .body(csv);
+  }
+
+  /**
+   * BỔ SUNG payment_history cho 1 job đã đối soát (độc lập với import): chỉ cập nhật order CÓ trong
+   * file, không reset order khác. Trả số order được cập nhật.
+   */
+  @PostMapping(path = "/{jobId}/payment-history", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+  public ApiResponse<Integer> supplementPaymentHistory(
+      @PathVariable UUID jobId, @RequestParam("file") MultipartFile file) throws IOException {
+    return ApiResponse.ok(reconciliationService.supplementPaymentHistory(jobId, file.getBytes()));
+  }
+
+  /**
+   * Import file "đơn chưa khớp" đã sửa lại số tự tính (Base/Ship/Tax/Scan tính): ghi đè đúng dòng +
+   * đánh dấu đã sửa tay rồi tính lại trạng thái order. Trả thống kê (số dòng sửa, order khớp lại).
+   */
+  @PostMapping(
+      path = "/{jobId}/reconciliation-line-corrections",
+      consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+  public ApiResponse<LineCorrectionSummary> importLineCorrections(
+      @PathVariable UUID jobId, @RequestParam("file") MultipartFile file) throws IOException {
+    return ApiResponse.ok(reconciliationService.importLineCorrections(jobId, file.getBytes()));
+  }
+
+  /** Đọc báo cáo Seller của job. Lọc theo payment_date khi {@code from}/{@code to} != null. */
+  @GetMapping("/{jobId}/seller-summaries")
+  public ApiResponse<List<SellerSummaryResponse>> sellerSummaries(
+      @PathVariable UUID jobId,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+    return ApiResponse.ok(reconciliationService.storedSellerSummaries(jobId, from, to));
+  }
+
+  /** Đọc báo cáo xưởng của job: số lượng và doanh thu tự tính của từng xưởng. Lọc theo payment_date khi {@code from}/{@code to} != null. */
+  @GetMapping("/{jobId}/factory-summaries")
+  public ApiResponse<List<FactorySummaryResponse>> factorySummaries(
+      @PathVariable UUID jobId,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+    return ApiResponse.ok(reconciliationService.getFactorySummaries(jobId, from, to));
+  }
+
+  /** Lưu ghi chú (note) cho 1 seller trong báo cáo Seller của job. */
+  @PutMapping("/{jobId}/seller-summaries/{sellerId}/note")
+  public ApiResponse<Void> saveSellerNote(
+      @PathVariable UUID jobId,
+      @PathVariable String sellerId,
+      @Valid @RequestBody SellerNoteRequest request) {
+    reconciliationService.saveSellerNote(jobId, sellerId, request.note());
+    return ApiResponse.ok(null);
+  }
+
+  /** Xuất CSV báo cáo Seller của job (lọc theo payment_date như endpoint đọc). */
+  @GetMapping("/{jobId}/seller-summaries/export")
+  public ResponseEntity<byte[]> exportSellerSummaries(
+      @PathVariable UUID jobId,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+    byte[] csv = reconciliationService.exportSellerSummariesCsv(jobId, from, to);
+    String filename = "bao-cao-seller-" + jobId + ".csv";
+    return ResponseEntity.ok()
+        .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
+        .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
+        .body(csv);
+  }
+}

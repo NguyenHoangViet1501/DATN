@@ -1,0 +1,32 @@
+package com.leadsgen.accounting.salereport;
+
+import com.leadsgen.accounting.reconciliation.dto.ImportReconcileResponse;
+import com.leadsgen.accounting.salereport.domain.SaleReportImportJob;
+import com.leadsgen.accounting.salereport.dto.SaleReportImportJobPageResponse;
+import com.leadsgen.accounting.salereport.dto.SaleReportImportSummary;
+import java.time.LocalDate;
+import java.util.UUID;
+
+/** Vòng đời job import Sale report (submit + poll trạng thái). */
+public interface SaleReportImportJobService {
+
+  SaleReportImportJob submit(byte[] content, String sourceFile);
+
+  SaleReportImportJob submit(byte[] content, String sourceFile, byte[] paymentContent);
+
+  /**
+   * Import ĐỒNG BỘ (ngay trong request) rồi đối soát luôn — dùng để test/đối soát nhanh file nhỏ.
+   * Khác {@link #submit} (async): trả kết quả đối soát ngay, không cần poll.
+   */
+  ImportReconcileResponse importAndReconcile(byte[] content, String sourceFile, int page, int size);
+
+  SaleReportImportJob get(UUID id);
+
+  SaleReportImportJobPageResponse listJobs(int page, int size, LocalDate from, LocalDate to);
+
+  void markRunning(UUID id);
+
+  void markSucceeded(UUID id, SaleReportImportSummary summary);
+
+  void markFailed(UUID id, String errorMessage);
+}

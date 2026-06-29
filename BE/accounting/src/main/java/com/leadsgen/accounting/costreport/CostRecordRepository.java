@@ -1,0 +1,33 @@
+package com.leadsgen.accounting.costreport;
+
+import com.leadsgen.accounting.costreport.domain.CostRecord;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.repository.query.Param;
+
+/** Lưu/đọc dòng giá vốn. Upsert theo khóa nghiệp vụ (job, order, package, burger_sku, sup_sku). */
+public interface CostRecordRepository extends JpaRepository<CostRecord, Long> {
+
+  /**
+   * Upsert theo TỪNG JOB: re-import file giống nhau tạo JOB mới → bộ dòng riêng, KHÔNG ghi đè job cũ
+   * (giữ lịch sử từng lần import).
+   */
+  Optional<CostRecord> findByImportJobIdAndOrderIdAndPackageIdAndBurgerSkuAndSupSku(
+      UUID importJobId, String orderId, String packageId, String burgerSku, String supSku);
+
+  /** Toàn bộ dòng của 1 job — để bổ sung dữ liệu xưởng (khớp theo PackageID). */
+  List<CostRecord> findByImportJobId(UUID importJobId);
+
+  /** Dòng giá vốn của 1 job (phân trang phẳng), sắp ổn định để hiển thị. */
+  @Query(
+      "select r from CostRecord r where r.importJobId = :jobId"
+          + " and (:orderId is null or lower(r.orderId) like lower(concat('%', :orderId, '%')))"
+          + " order by r.orderId asc, r.packageId asc, r.burgerSku asc, r.supSku asc")
+  Page<CostRecord> findByImportJobId(
+      @Param("jobId") UUID jobId, @Param("orderId") String orderId, Pageable pageable);
+}

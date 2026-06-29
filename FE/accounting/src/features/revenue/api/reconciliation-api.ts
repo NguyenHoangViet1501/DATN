@@ -1,0 +1,237 @@
+import { z } from "zod";
+import { ApiError, apiDownload, apiFetch } from "@/lib/api/client";
+import { apiEnvelope } from "@/lib/api/envelope";
+import {
+  importReconcileSchema,
+  lineCorrectionSummarySchema,
+  lineReconListSchema,
+  orderReconResultsPageSchema,
+  sellerSummaryListSchema,
+  factorySummaryListSchema,
+  type ImportReconcile,
+  type LineCorrectionSummary,
+  type LineReconList,
+  type OrderReconResultsPage,
+  type SellerSummaryList,
+  type FactorySummaryList,
+} from "../schemas/reconciliation-schema";
+
+const envelope = apiEnvelope(importReconcileSchema);
+const resultsEnvelope = apiEnvelope(orderReconResultsPageSchema);
+const lineResultsEnvelope = apiEnvelope(lineReconListSchema);
+const countEnvelope = apiEnvelope(z.number());
+const correctionEnvelope = apiEnvelope(lineCorrectionSummarySchema);
+const sellerSummaryEnvelope = apiEnvelope(sellerSummaryListSchema);
+const factorySummaryEnvelope = apiEnvelope(factorySummaryListSchema);
+
+/**
+ * POST /api/v1/sale-report-imports/{jobId}/payment-history — BỔ SUNG payment_history cho job đã đối
+ * soát (độc lập). Trả số order được cập nhật.
+ */
+export async function supplementPaymentHistory(jobId: string, file: File): Promise<number> {
+  const formData = new FormData();
+  formData.append("file", file);
+  const res = await apiFetch(
+    `/api/v1/sale-report-imports/${encodeURIComponent(jobId)}/payment-history`,
+    { method: "POST", body: formData, schema: countEnvelope, timeoutMs: 60_000 },
+  );
+  return res.data ?? 0;
+}
+
+/**
+ * POST /api/v1/sale-report-imports/{jobId}/reconciliation-line-corrections — upload file "đơn chưa
+ * khớp" đã sửa lại số tự tính → ghi đè dòng + đánh dấu đã sửa tay + tính lại trạng thái order.
+ */
+export async function importLineCorrections(
+  jobId: string,
+  file: File,
+): Promise<LineCorrectionSummary> {
+  const formData = new FormData();
+  formData.append("file", file);
+  const res = await apiFetch(
+    `/api/v1/sale-report-imports/${encodeURIComponent(jobId)}/reconciliation-line-corrections`,
+    { method: "POST", body: formData, schema: correctionEnvelope, timeoutMs: 60_000 },
+  );
+  if (!res.data) {
+    throw new ApiError(500, "Phản hồi import sửa đối soát không có dữ liệu");
+  }
+  return res.data;
+}
+
+/** POST /api/v1/sale-report-imports/reconcile — upload CSV → import ĐỒNG BỘ + đối soát luôn. */
+export async function importAndReconcile(file: File, size = 100): Promise<ImportReconcile> {
+  const formData = new FormData();
+  formData.append("file", file);
+  const res = await apiFetch(`/api/v1/sale-report-imports/reconcile?page=0&size=${size}`, {
+    method: "POST",
+    body: formData,
+    schema: envelope,
+    timeoutMs: 60_000, // import đồng bộ có thể lâu hơn 10s mặc định
+  });
+  if (!res.data) {
+    throw new ApiError(500, "Phản hồi đối soát không có dữ liệu");
+  }
+  return res.data;
+}
+
+/**
+ * GET /api/v1/sale-report-imports/{jobId}/reconciliation-results — kết quả đối soát ĐÃ LƯU
+ * (snapshot order-level) của 1 job, sắp theo order_id (khớp /records để ghép theo trang).
+ */
+export async function fetchReconciliationResults(
+  jobId: string,
+  page: number,
+  size: number,
+  partner?: string,
+  status?: string,
+  orderId?: string,
+): Promise<OrderReconResultsPage> {
+  const params = new URLSearchParams({ page: String(page), size: String(size) });
+  if (partner) {
+    params.set("partner", partner);
+  }
+  if (status) {
+    params.set("status", status);
+  }
+  if (orderId) {
+    params.set("orderId", orderId);
+  }
+  const res = await apiFetch(
+    `/api/v1/sale-report-imports/${encodeURIComponent(jobId)}/reconciliation-results?${params.toString()}`,
+    { schema: resultsEnvelope },
+  );
+  if (!res.data) {
+    throw new ApiError(500, "Không lấy được kết quả đối soát đã lưu");
+  }
+  return res.data;
+}
+
+/**
+ * GET /api/v1/sale-report-imports/{jobId}/reconciliation-line-results — kết quả đối soát PER-LINE đã
+ * lưu cho các order ở trang (page,size). FE ghép theo (order, package, seq, sku).
+ */
+export async function fetchReconciliationLineResults(
+  jobId: string,
+  page: number,
+  size: number,
+  partner?: string,
+  status?: string,
+  orderId?: string,
+): Promise<LineReconList> {
+  const params = new URLSearchParams({ page: String(page), size: String(size) });
+  if (partner) {
+    params.set("partner", partner);
+  }
+  if (status) {
+    params.set("status", status);
+  }
+  if (orderId) {
+    params.set("orderId", orderId);
+  }
+  const res = await apiFetch(
+    `/api/v1/sale-report-imports/${encodeURIComponent(jobId)}/reconciliation-line-results?${params.toString()}`,
+    { schema: lineResultsEnvelope },
+  );
+  return res.data ?? [];
+}
+
+/**
+ * GET /api/v1/sale-report-imports/{jobId}/reconciliation-results/export — tải CSV kết quả đối soát.
+ * mismatchOnly = true → chỉ đơn chưa khớp. partner để lọc theo partner đang xem.
+ */
+export async function exportReconciliationResultsCsv(
+  jobId: string,
+  opts: { mismatchOnly?: boolean; partner?: string } = {},
+): Promise<Blob> {
+  const params = new URLSearchParams();
+  if (opts.mismatchOnly) {
+    params.set("mismatchOnly", "true");
+  }
+  if (opts.partner) {
+    params.set("partner", opts.partner);
+  }
+  const qs = params.toString();
+  return apiDownload(
+    `/api/v1/sale-report-imports/${encodeURIComponent(jobId)}/reconciliation-results/export${
+      qs ? `?${qs}` : ""
+    }`,
+  );
+}
+
+/** Khoảng lọc theo payment_date (YYYY-MM-DD). Rỗng = không lọc. */
+export type SellerDateRange = { from?: string | undefined; to?: string | undefined };
+
+function sellerDateQuery(range: SellerDateRange): string {
+  const params = new URLSearchParams();
+  if (range.from) {
+    params.set("from", range.from);
+  }
+  if (range.to) {
+    params.set("to", range.to);
+  }
+  const qs = params.toString();
+  return qs ? `?${qs}` : "";
+}
+
+/**
+ * GET /api/v1/sale-report-imports/{jobId}/seller-summaries — Báo cáo seller. Lọc theo payment_date
+ * khi {@code range.from}/{@code range.to} có giá trị.
+ */
+export async function fetchSellerSummaries(
+  jobId: string,
+  range: SellerDateRange = {},
+): Promise<SellerSummaryList> {
+  const res = await apiFetch(
+    `/api/v1/sale-report-imports/${encodeURIComponent(jobId)}/seller-summaries${sellerDateQuery(
+      range,
+    )}`,
+    { schema: sellerSummaryEnvelope },
+  );
+  return res.data ?? [];
+}
+
+/**
+ * PUT /api/v1/sale-report-imports/{jobId}/seller-summaries/{sellerId}/note — Lưu ghi chú cho seller.
+ */
+export async function saveSellerNote(
+  jobId: string,
+  sellerId: string,
+  note: string,
+): Promise<void> {
+  await apiFetch(
+    `/api/v1/sale-report-imports/${encodeURIComponent(jobId)}/seller-summaries/${encodeURIComponent(
+      sellerId,
+    )}/note`,
+    {
+      method: "PUT",
+      body: { note },
+      schema: apiEnvelope(z.unknown()),
+    },
+  );
+}
+
+/** GET /api/v1/sale-report-imports/{jobId}/seller-summaries/export — Tải CSV báo cáo seller. */
+export async function exportSellerSummariesCsv(
+  jobId: string,
+  range: SellerDateRange = {},
+): Promise<Blob> {
+  return apiDownload(
+    `/api/v1/sale-report-imports/${encodeURIComponent(jobId)}/seller-summaries/export${sellerDateQuery(
+      range,
+    )}`,
+  );
+}
+
+/** GET /api/v1/sale-report-imports/{jobId}/factory-summaries — Báo cáo xưởng. Lọc theo payment_date. */
+export async function fetchFactorySummaries(
+  jobId: string,
+  range: SellerDateRange = {},
+): Promise<FactorySummaryList> {
+  const res = await apiFetch(
+    `/api/v1/sale-report-imports/${encodeURIComponent(jobId)}/factory-summaries${sellerDateQuery(
+      range,
+    )}`,
+    { schema: factorySummaryEnvelope },
+  );
+  return res.data ?? [];
+}

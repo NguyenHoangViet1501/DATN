@@ -1,0 +1,14 @@
+package com.leadsgen.accounting.reconciliation.dto;
+
+import java.math.BigDecimal;
+
+/** DTO đại diện báo cáo theo từng Seller. */
+public record SellerSummaryResponse(
+    String sellerId,
+    String sellerEmail,
+    BigDecimal buyerPaidSelf,
+    BigDecimal sellerPaidSystem,
+    BigDecimal buyerPaidActual,
+    /** Σ Lệch T6−T0 (giá T0 − giá T6 × qty) các dòng của seller — seller tier6 đang rẻ hơn T0 bao nhiêu. */
+    BigDecimal tierDiffT6T0,
+    String note) {}

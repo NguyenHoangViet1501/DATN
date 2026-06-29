@@ -1,0 +1,30 @@
+package com.leadsgen.accounting.costreport;
+
+import com.leadsgen.accounting.costreport.domain.CostImportJob;
+import com.leadsgen.accounting.costreport.dto.CostImportJobPageResponse;
+import com.leadsgen.accounting.costreport.dto.CostImportSummary;
+import com.leadsgen.accounting.costreport.dto.WorkshopApplyResult;
+import java.time.LocalDate;
+import java.util.UUID;
+
+/** Vòng đời job import giá vốn (submit + poll trạng thái). */
+public interface CostImportJobService {
+
+  CostImportJob submit(byte[] content, String sourceFile);
+
+  /** Import report + kèm file xưởng (template) áp luôn sau import. {@code workshopContent} có thể null. */
+  CostImportJob submit(byte[] content, String sourceFile, byte[] workshopContent);
+
+  CostImportJob get(UUID id);
+
+  CostImportJobPageResponse listJobs(int page, int size, LocalDate from, LocalDate to);
+
+  void markRunning(UUID id);
+
+  /** Lưu kết quả áp file xưởng (import kèm cùng lúc) để dialog hiển thị số khớp/không khớp. */
+  void recordWorkshopResult(UUID id, WorkshopApplyResult result);
+
+  void markSucceeded(UUID id, CostImportSummary summary);
+
+  void markFailed(UUID id, String errorMessage);
+}

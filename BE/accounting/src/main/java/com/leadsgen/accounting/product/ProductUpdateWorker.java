@@ -1,0 +1,44 @@
+package com.leadsgen.accounting.product;
+
+import com.leadsgen.accounting.product.dto.ProductUpdateSummary;
+import com.leadsgen.accounting.shared.error.ErrorCode;
+import com.leadsgen.accounting.shared.exception.BusinessException;
+import lombok.RequiredArgsConstructor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.context.event.EventListener;
+import org.springframework.scheduling.annotation.Async;
+import org.springframework.stereotype.Component;
+
+/**
+ * Worker nền: lắng nghe {@link ProductUpdateSubmittedEvent}, gọi import (transaction riêng) và cập
+ * nhật trạng thái job. Lỗi async ghi vào job (markFailed) — không nuốt âm thầm (§1.21 #6).
+ */
+@Component
+@RequiredArgsConstructor
+public class ProductUpdateWorker {
+
+  private static final Logger log = LoggerFactory.getLogger(ProductUpdateWorker.class);
+
+  private final ProductUpdateService updateService;
+  private final ProductUpdateJobService jobService;
+
+  @Async("productUpdateExecutor")
+  @EventListener
+  public void onSubmitted(ProductUpdateSubmittedEvent event) {
+    jobService.markRunning(event.jobId());
+    try {
+      ProductUpdateSummary summary =
+          updateService.importProductUpdate(event.content(), event.sourceFile(), event.jobId());
+      jobService.markSucceeded(event.jobId(), summary);
+    } catch (BusinessException e) {
+      // Lỗi nghiệp vụ (file sai định dạng...) → message thân thiện + có ErrorCode → hiện cho user.
+      log.warn("Cập nhật sản phẩm lỗi nghiệp vụ cho job {}: {}", event.jobId(), e.getMessage());
+      jobService.markFailed(event.jobId(), e.getMessage());
+    } catch (RuntimeException e) {
+      // Lỗi không lường trước: KHÔNG lộ message trần ra FE (§1.17) → message generic, log đầy đủ.
+      log.error("Cập nhật sản phẩm thất bại cho job {}", event.jobId(), e);
+      jobService.markFailed(event.jobId(), ErrorCode.INTERNAL_ERROR.defaultMessage());
+    }
+  }
+}

@@ -1,0 +1,211 @@
+"use client";
+
+import { type ReactNode, useEffect, useState } from "react";
+import { ImportSellerTierDialog } from "@/components/seller/ImportSellerTierDialog";
+import { useSellers } from "@/features/seller/hooks/use-sellers";
+import type { SellerTier } from "@/features/seller/schemas/seller-schema";
+
+const PAGE_SIZE = 20;
+
+/** Nhãn bậc tier 0–6 (0–5 = Starter→Diamond; 6 = Tier 6). */
+const TIER_LABEL: Record<number, string> = {
+  0: "Starter",
+  1: "Bronze",
+  2: "Silver",
+  3: "Gold",
+  4: "Platinum",
+  5: "Diamond",
+  6: "Tier 6",
+};
+
+export default function SellersPage() {
+  const [page, setPage] = useState(0);
+  const [search, setSearch] = useState("");
+  const [appliedQ, setAppliedQ] = useState("");
+  const [tier, setTier] = useState<number | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
+
+  // Debounce ô tìm kiếm 300ms → đổi appliedQ + về trang đầu.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setAppliedQ(search.trim());
+      setPage(0);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  const query = useSellers(page, PAGE_SIZE, appliedQ, tier);
+  const data = query.data;
+  const totalPages = data?.totalPages ?? 0;
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold text-brand-navy">Quản lý seller</h1>
+          <p className="mt-1 text-sm text-zinc-500">
+            Tier (bậc) của seller theo từng kỳ hiệu lực. Dùng để chọn giá base khi đối soát.
+            {data ? <> · {data.totalElements} kỳ tier</> : null}
+          </p>
+        </div>
+        <div className="flex shrink-0 gap-2">
+          <button
+            type="button"
+            onClick={() => setImportOpen(true)}
+            className="rounded-md bg-brand px-3 py-2 text-sm font-medium text-white hover:bg-brand/90"
+          >
+            + Import file Tier
+          </button>
+        </div>
+      </div>
+
+      <ImportSellerTierDialog open={importOpen} onClose={() => setImportOpen(false)} />
+
+
+      <div className="flex flex-wrap items-center gap-3">
+        <input
+          type="search"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Tìm theo Seller ID, tên hoặc email..."
+          aria-label="Tìm seller theo ID, tên hoặc email"
+          className="w-full max-w-sm rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
+        />
+        <select
+          value={tier ?? ""}
+          onChange={(e) => {
+            setTier(e.target.value === "" ? null : Number(e.target.value));
+            setPage(0);
+          }}
+          aria-label="Lọc theo tier"
+          className="rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
+        >
+          <option value="">Tất cả tier</option>
+          {Object.entries(TIER_LABEL).map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {query.isLoading ? (
+        <p className="text-sm text-zinc-500">Đang tải danh sách seller...</p>
+      ) : query.isError ? (
+        <div className="flex flex-col items-start gap-2 rounded-md bg-red-50 p-4 text-sm text-red-700">
+          <span>Không tải được danh sách seller.</span>
+          <button
+            type="button"
+            onClick={() => void query.refetch()}
+            className="rounded-md border border-zinc-300 px-3 py-1.5 font-medium text-zinc-700 hover:bg-zinc-100"
+          >
+            Thử lại
+          </button>
+        </div>
+      ) : !data || data.items.length === 0 ? (
+        <p className="text-sm text-zinc-500">
+          {appliedQ || tier !== null
+            ? "Không tìm thấy seller khớp bộ lọc."
+            : "Chưa có dữ liệu tier seller."}
+        </p>
+      ) : (
+        <>
+          <div className="overflow-x-auto rounded-md border border-zinc-200">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-zinc-200 bg-zinc-100 text-left text-zinc-600">
+                  <Th>Seller ID</Th>
+                  <Th>Tên</Th>
+                  <Th>Email</Th>
+                  <Th>Tier</Th>
+                  <Th>Hiệu lực từ</Th>
+                  <Th>Đến</Th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.items.map((s) => (
+                  <SellerRow key={s.id} seller={s} />
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="flex items-center justify-between text-sm text-zinc-600">
+            <span>
+              Trang {page + 1} / {Math.max(totalPages, 1)} · {data.totalElements} kỳ tier
+            </span>
+            <div className="flex gap-2">
+              <PageButton onClick={() => setPage(page - 1)} disabled={page <= 0}>
+                ← Trước
+              </PageButton>
+              <PageButton onClick={() => setPage(page + 1)} disabled={page + 1 >= totalPages}>
+                Sau →
+              </PageButton>
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function SellerRow({ seller }: { seller: SellerTier }) {
+  return (
+    <tr className="border-b border-zinc-100 last:border-0 hover:bg-zinc-50">
+      <Td mono>{seller.sellerId}</Td>
+      <Td>{seller.sellerName ?? "—"}</Td>
+      <Td>{seller.sellerEmail ?? "—"}</Td>
+      <Td>
+        <span className="rounded bg-brand/10 px-1.5 py-0.5 text-xs font-medium text-brand-navy">
+          {TIER_LABEL[seller.tier] ?? `Tier ${seller.tier}`}
+        </span>
+      </Td>
+      <Td>{fmtDate(seller.effectiveFrom)}</Td>
+      <Td>{fmtDate(seller.effectiveTo)}</Td>
+    </tr>
+  );
+}
+
+function Th({ children }: { children: ReactNode }) {
+  return <th className="whitespace-nowrap px-3 py-2 font-semibold">{children}</th>;
+}
+
+function Td({ children, mono }: { children: ReactNode; mono?: boolean }) {
+  return (
+    <td className={`whitespace-nowrap px-3 py-2 text-zinc-700 ${mono ? "font-mono" : ""}`}>
+      {children}
+    </td>
+  );
+}
+
+function PageButton({
+  children,
+  onClick,
+  disabled,
+}: {
+  children: ReactNode;
+  onClick: () => void;
+  disabled: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      className="rounded-md border border-zinc-300 px-3 py-1.5 font-medium text-zinc-700 transition-colors hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50"
+    >
+      {children}
+    </button>
+  );
+}
+
+/** LocalDateTime (không TZ) → ngày giờ nguyên văn, không convert. */
+function fmtDate(s: string | null): string {
+  if (!s) {
+    return "—";
+  }
+  return s
+    .replace("T", " ")
+    .replace(/\.\d+$/, "")
+    .slice(0, 19);
+}

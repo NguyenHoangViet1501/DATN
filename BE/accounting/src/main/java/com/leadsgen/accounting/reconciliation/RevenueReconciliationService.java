@@ -1,0 +1,84 @@
+package com.leadsgen.accounting.reconciliation;
+
+import com.leadsgen.accounting.reconciliation.dto.FactorySummaryResponse;
+import com.leadsgen.accounting.reconciliation.dto.LineCorrectionSummary;
+import com.leadsgen.accounting.reconciliation.dto.LineReconResponse;
+import com.leadsgen.accounting.reconciliation.dto.OrderReconPageResponse;
+import com.leadsgen.accounting.reconciliation.dto.ReconciliationResponse;
+import com.leadsgen.accounting.reconciliation.dto.SellerSummaryResponse;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.UUID;
+
+/** Tính doanh thu + đối soát từng order (B1) cho 1 lần import Sale report. */
+public interface RevenueReconciliationService {
+
+  /** Tính LIVE (kèm chi tiết line) — dùng cho đối soát nhanh. */
+  ReconciliationResponse reconcile(UUID jobId, int page, int size);
+
+  /**
+   * Tính TẤT CẢ order của job rồi GHI snapshot vào order_reconciliation_results (đóng băng kết
+   * quả). Idempotent: xoá snapshot cũ của job rồi ghi lại. Gọi sau khi import xong.
+   */
+  void reconcileAndPersist(UUID jobId);
+
+  /**
+   * Apply payment_history.csv vao snapshot da luu cua job va cap nhat status theo Buyer Paid thuc
+   * te.
+   */
+  void applyPaymentHistory(UUID jobId, byte[] paymentContent);
+
+  /**
+   * BỔ SUNG payment_history vào snapshot đã lưu (độc lập với luồng import): CHỈ cập nhật order CÓ
+   * trong file (set buyer_paid_actual + tính lại status), GIỮ NGUYÊN các order không có trong file
+   * (không reset về NO_PAYMENT). Trả số order được cập nhật. Dùng cho nút bổ sung thanh toán ở
+   * trang chi tiết.
+   */
+  int supplementPaymentHistory(UUID jobId, byte[] paymentContent);
+
+  /**
+   * Đọc snapshot kết quả đối soát đã lưu (order-level, KHÔNG kèm line) — cho trang chi tiết. Lọc
+   * theo partner_name khi {@code partner} != null và trạng thái khi {@code status} != null
+   * (MATCHED/MISMATCH/MISSING_PRICE).
+   */
+  OrderReconPageResponse storedResults(
+      UUID jobId, int page, int size, String partner, String status, String orderId);
+
+  /**
+   * Đọc snapshot đối soát theo TỪNG DÒNG đã lưu, cho các order ở trang (page,size) — FE ghép theo
+   * (order, package, seq, sku) để hiện base/ship/tổng tự tính per-line. Lọc theo partner_name khi
+   * {@code partner} != null và trạng thái khi {@code status} != null.
+   */
+  List<LineReconResponse> storedLineResults(
+      UUID jobId, int page, int size, String partner, String status, String orderId);
+
+  /**
+   * Xuất CSV kết quả đối soát (order-level) đã lưu của 1 job. {@code mismatchOnly} = true → chỉ đơn
+   * chưa khớp (status != MATCHED). Lọc theo {@code partner} khi != null. Trả bytes CSV (UTF-8, có
+   * BOM cho Excel).
+   */
+  byte[] exportResultsCsv(UUID jobId, String partner, boolean mismatchOnly);
+
+  /**
+   * Import file "đơn chưa khớp" đã được kế toán sửa lại số tự tính (Base/Ship/Tax/Scan tính): với
+   * mỗi dòng khớp (order, package, seq, sku) — ô nào có giá trị KHÁC số đang lưu thì ghi đè + đánh
+   * dấu "đã sửa tay" + ghi note; rồi TÍNH LẠI trạng thái các order bị ảnh hưởng. KHÔNG đụng bảng
+   * giá.
+   */
+  LineCorrectionSummary importLineCorrections(UUID jobId, byte[] content);
+
+  /**
+   * Đọc báo cáo theo từng Seller của job, kèm note kế toán. Lọc theo payment_date khi {@code from}/
+   * {@code to} != null (đơn không có payment_date bị loại khi có áp khoảng).
+   */
+  List<SellerSummaryResponse> storedSellerSummaries(UUID jobId, LocalDate from, LocalDate to);
+
+  /** Lưu (upsert) ghi chú cho 1 seller trong báo cáo Seller của job. */
+  void saveSellerNote(UUID jobId, String sellerId, String note);
+
+  /** Xuất CSV báo cáo Seller của job (lọc theo payment_date như {@link #storedSellerSummaries}). */
+  byte[] exportSellerSummariesCsv(UUID jobId, LocalDate from, LocalDate to);
+
+  /** Báo cáo tổng hợp theo xưởng: số lượng và doanh thu tự tính của từng xưởng trong job. */
+  List<FactorySummaryResponse> getFactorySummaries(UUID jobId, LocalDate from, LocalDate to);
+}

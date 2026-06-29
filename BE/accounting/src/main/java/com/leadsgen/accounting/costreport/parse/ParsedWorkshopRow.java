@@ -1,0 +1,12 @@
+package com.leadsgen.accounting.costreport.parse;
+
+import java.math.BigDecimal;
+
+/** 1 dòng dữ liệu xưởng trả về (file template), khớp report theo {@code packageId}. */
+public record ParsedWorkshopRow(
+    String packageId,
+    String partner,
+    BigDecimal baseCost,
+    BigDecimal shippingFee,
+    BigDecimal totalAmount,
+    String invoiceNo) {}
