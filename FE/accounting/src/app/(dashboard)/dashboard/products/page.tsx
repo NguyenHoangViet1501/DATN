@@ -22,6 +22,9 @@ export default function ProductsPage() {
   const [search, setSearch] = useState("");
   const [appliedQ, setAppliedQ] = useState("");
   const [tag, setTag] = useState("");
+  // Xem bảng giá XƯỞNG hiệu lực vào 1 ngày cụ thể (rỗng = hôm nay). Giá xưởng có nhiều cửa sổ thời
+  // gian nên chỉ xem theo 1 ngày, không xem theo khoảng.
+  const [date, setDate] = useState("");
   const [importOpen, setImportOpen] = useState(false);
   const [tier6Open, setTier6Open] = useState(false);
   const [updateOpen, setUpdateOpen] = useState(false);
@@ -37,7 +40,7 @@ export default function ProductsPage() {
     return () => clearTimeout(timer);
   }, [search]);
 
-  const catalog = useProductCatalog(page, PAGE_SIZE, appliedQ, tag);
+  const catalog = useProductCatalog(page, PAGE_SIZE, appliedQ, tag, "FACTORY", date);
   const variantsQuery = useProductVariants(expanded);
 
   // Danh sách tag lấy từ bảng locations (distinct), sắp alpha.
@@ -143,6 +146,33 @@ export default function ProductsPage() {
             </option>
           ))}
         </select>
+        <label className="flex items-center gap-2 text-sm text-zinc-600">
+          <span className="whitespace-nowrap">Xem giá ngày</span>
+          <input
+            type="date"
+            value={date}
+            onChange={(e) => {
+              setDate(e.target.value);
+              setPage(0);
+              setExpanded(null);
+            }}
+            aria-label="Xem bảng giá xưởng hiệu lực vào ngày"
+            className="rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
+          />
+          {date ? (
+            <button
+              type="button"
+              onClick={() => {
+                setDate("");
+                setPage(0);
+                setExpanded(null);
+              }}
+              className="rounded-md border border-zinc-300 px-2 py-1 text-xs font-medium text-zinc-600 hover:bg-zinc-100"
+            >
+              Hôm nay
+            </button>
+          ) : null}
+        </label>
       </div>
 
       {catalog.isLoading ? (

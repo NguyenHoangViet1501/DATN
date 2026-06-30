@@ -20,12 +20,30 @@ public interface VariantSideFeeRepository extends JpaRepository<VariantSideFee, 
           + " where s.variantId = :variantId and s.priceSource = :source and s.active = true")
   int deactivateActive(String variantId, PriceSource source);
 
+  /** Soft-delete theo WINDOW (giá xưởng): chỉ tắt bản cùng {@code applyFrom}. */
+  @Modifying
+  @Transactional
+  @Query(
+      "update VariantSideFee s set s.active = false"
+          + " where s.variantId = :variantId and s.priceSource = :source and s.active = true"
+          + " and s.applyFrom = :applyFrom")
+  int deactivateActive(String variantId, PriceSource source, java.time.LocalDateTime applyFrom);
+
   /** Soft-delete toàn bộ 1 nguồn (full-replace khi import KM). */
   @Modifying
   @Transactional
   @Query(
       "update VariantSideFee s set s.active = false where s.priceSource = :source and s.active = true")
   int deactivateActiveBySource(PriceSource source);
+
+  /** Thu hồi 1 lần import: tắt active toàn bộ phí mặt FACTORY của batch (giữ lịch sử). */
+  @Modifying
+  @Transactional
+  @Query(
+      "update VariantSideFee s set s.active = false"
+          + " where s.batchId = :batchId and s.priceSource ="
+          + " com.leadsgen.accounting.pricing.domain.PriceSource.FACTORY and s.active = true")
+  int deactivateByBatchId(java.util.UUID batchId);
 
   /** Xoá toàn bộ phí mặt theo nguồn (full-replace khi import KM). */
   @Transactional
@@ -40,6 +58,10 @@ public interface VariantSideFeeRepository extends JpaRepository<VariantSideFee, 
   /** Upsert import: 1 dòng theo (variant, loại phí, nguồn giá). */
   Optional<VariantSideFee> findByVariantIdAndFeeTypeAndPriceSource(
       String variantId, String feeType, PriceSource priceSource);
+
+  /** Upsert theo WINDOW (giá xưởng): 1 dòng active theo (variant, loại phí, nguồn, apply_from). */
+  Optional<VariantSideFee> findByVariantIdAndFeeTypeAndPriceSourceAndApplyFrom(
+      String variantId, String feeType, PriceSource priceSource, java.time.LocalDateTime applyFrom);
 
   /** Batch CẢ HAI nguồn (đối soát). */
   List<VariantSideFee> findByVariantIdIn(Collection<String> variantIds);

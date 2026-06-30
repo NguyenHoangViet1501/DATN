@@ -19,7 +19,17 @@ export function ImportPriceSheetDialog({ open, onClose, defaultSource = "FACTORY
   const queryClient = useQueryClient();
   const [file, setFile] = useState<File | null>(null);
   const [source, setSource] = useState<PriceSource>(defaultSource);
+  // Cửa sổ hiệu lực giá xưởng (ISO yyyy-MM-ddTHH:mm, giờ 24h): start bắt buộc, end tùy chọn. KM
+  // không dùng.
+  const [applyFrom, setApplyFrom] = useState<string>("");
+  const [applyTo, setApplyTo] = useState<string>("");
   const [jobId, setJobId] = useState<string | null>(null);
+
+  const isFactory = source === "FACTORY";
+  const missingStart = isFactory && !applyFrom;
+  // End để 00:00 = BE coi như cuối ngày → so sánh hợp lệ cũng phải dùng cuối ngày, tránh báo lỗi oan.
+  const endForCompare = applyTo.endsWith("T00:00") ? `${applyTo.slice(0, 10)}T23:59` : applyTo;
+  const invalidRange = isFactory && !!applyTo && !!applyFrom && endForCompare < applyFrom;
 
   const submit = useSubmitPriceImport();
   const jobQuery = usePriceImportJob(jobId);
@@ -41,6 +51,8 @@ export function ImportPriceSheetDialog({ open, onClose, defaultSource = "FACTORY
   const reset = () => {
     setFile(null);
     setSource(defaultSource);
+    setApplyFrom("");
+    setApplyTo("");
     setJobId(null);
     submit.reset();
   };
@@ -52,10 +64,22 @@ export function ImportPriceSheetDialog({ open, onClose, defaultSource = "FACTORY
     onClose();
   };
   const start = () => {
-    if (!file) {
+    if (!file || missingStart || invalidRange) {
       return;
     }
-    submit.mutate({ file, source }, { onSuccess: (j) => setJobId(j.jobId) });
+    // Giá xưởng mới gửi window; KM bỏ qua (đọc cửa sổ từ note trong file như cũ). Bỏ hẳn key khi
+    // không có (exactOptionalPropertyTypes không nhận undefined tường minh).
+    const vars: { file: File; source: PriceSource; applyFrom?: string; applyTo?: string } = {
+      file,
+      source,
+    };
+    if (isFactory) {
+      vars.applyFrom = applyFrom;
+      if (applyTo) {
+        vars.applyTo = applyTo;
+      }
+    }
+    submit.mutate(vars, { onSuccess: (j) => setJobId(j.jobId) });
   };
 
   return (
@@ -91,6 +115,29 @@ export function ImportPriceSheetDialog({ open, onClose, defaultSource = "FACTORY
                 <option value="PROMOTION">Giá khuyến mãi (CTKM)</option>
               </select>
             </label>
+            {isFactory ? (
+              <div className="flex flex-col gap-3 rounded-md border border-zinc-200 bg-zinc-50/60 p-3">
+                <DateTime24Field
+                  label="Ngày bắt đầu áp dụng"
+                  required
+                  value={applyFrom}
+                  onChange={setApplyFrom}
+                />
+                <DateTime24Field
+                  label="Ngày kết thúc (tùy chọn)"
+                  value={applyTo}
+                  onChange={setApplyTo}
+                />
+                <p className="text-xs text-zinc-500">
+                  Giờ nhập theo định dạng 24h (00–23). Để trống ngày kết thúc = áp dụng vô thời hạn.
+                  Ngày kết thúc để giờ 00:00 = hết hiệu lực cuối ngày đó. Đối soát lấy giá theo
+                  payment date của đơn.
+                </p>
+                {invalidRange ? (
+                  <p className="text-xs text-red-600">Ngày kết thúc phải sau ngày bắt đầu.</p>
+                ) : null}
+              </div>
+            ) : null}
             <input
               type="file"
               accept=".csv,text/csv"
@@ -102,7 +149,11 @@ export function ImportPriceSheetDialog({ open, onClose, defaultSource = "FACTORY
             ) : null}
             <div className="flex justify-end gap-2">
               <SecondaryButton onClick={close}>Huỷ</SecondaryButton>
-              <Button onClick={start} loading={submit.isPending} disabled={!file}>
+              <Button
+                onClick={start}
+                loading={submit.isPending}
+                disabled={!file || missingStart || invalidRange}
+              >
                 Tải lên &amp; import
               </Button>
             </div>
@@ -211,5 +262,78 @@ function SecondaryButton({ children, onClick }: { children: ReactNode; onClick: 
     >
       {children}
     </button>
+  );
+}
+
+const HOURS = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, "0")); // 00..23
+const MINUTES = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, "0")); // 00..59
+
+const TIME_INPUT_CLASS =
+  "rounded-md border border-zinc-300 px-2 py-2 focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand";
+
+/**
+ * Ô nhập ngày-giờ ÉP định dạng 24h (không phụ thuộc locale, không AM/PM): lịch (`type=date`) +
+ * select Giờ 00–23 + select Phút 00–59. value = ISO `YYYY-MM-DDTHH:mm` ("" nếu chưa chọn ngày). Khi
+ * chọn ngày mà chưa đụng giờ → mặc định 00:00.
+ */
+function DateTime24Field({
+  label,
+  required = false,
+  value,
+  onChange,
+}: {
+  label: string;
+  required?: boolean;
+  value: string;
+  onChange: (v: string) => void;
+}) {
+  const [datePart = "", timePart = ""] = value ? value.split("T") : [];
+  const hh = timePart.slice(0, 2) || "00";
+  const mm = timePart.slice(3, 5) || "00";
+  const emit = (date: string, hour: string, minute: string) =>
+    onChange(date ? `${date}T${hour}:${minute}` : "");
+
+  return (
+    <div className="flex flex-col gap-1 text-sm">
+      <span className="font-medium text-zinc-700">
+        {label}
+        {required ? <span className="text-red-600"> *</span> : null}
+      </span>
+      <div className="flex items-center gap-2">
+        <input
+          type="date"
+          aria-label={`${label} - ngày`}
+          value={datePart}
+          onChange={(e) => emit(e.target.value, hh, mm)}
+          className={`${TIME_INPUT_CLASS} flex-1`}
+        />
+        <select
+          aria-label={`${label} - giờ`}
+          value={hh}
+          onChange={(e) => emit(datePart, e.target.value, mm)}
+          className={TIME_INPUT_CLASS}
+        >
+          {HOURS.map((h) => (
+            <option key={h} value={h}>
+              {h}
+            </option>
+          ))}
+        </select>
+        <span className="text-zinc-500">:</span>
+        <select
+          aria-label={`${label} - phút`}
+          value={mm}
+          onChange={(e) => emit(datePart, hh, e.target.value)}
+          className={TIME_INPUT_CLASS}
+        >
+          {MINUTES.map((m) => (
+            <option key={m} value={m}>
+              {m}
+            </option>
+          ))}
+        </select>
+        <span className="text-xs text-zinc-400">24h</span>
+      </div>
+    </div>
   );
 }

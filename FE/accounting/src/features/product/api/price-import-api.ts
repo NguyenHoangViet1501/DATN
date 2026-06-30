@@ -16,14 +16,26 @@ const tier6Envelope = apiEnvelope(tier6ImportResultSchema);
 /** Loại giá khi import: giá xưởng (mặc định) hoặc giá khuyến mãi (file CTKM). */
 export type PriceSource = "FACTORY" | "PROMOTION";
 
-/** POST /api/v1/price-imports — upload file CSV giá bán (async) → trả job (PENDING). */
+/**
+ * POST /api/v1/price-imports — upload file CSV giá bán (async) → trả job (PENDING). Giá xưởng
+ * (FACTORY) kèm cửa sổ hiệu lực: {@code applyFrom} (bắt buộc) + {@code applyTo} (tùy chọn), dạng ISO
+ * datetime (vd "2026-06-05T00:00"). KM bỏ qua các tham số này.
+ */
 export async function submitPriceImport(
   file: File,
   source: PriceSource = "FACTORY",
+  applyFrom?: string,
+  applyTo?: string,
 ): Promise<ImportJob> {
   const formData = new FormData();
   formData.append("file", file);
   formData.append("source", source);
+  if (applyFrom) {
+    formData.append("applyFrom", applyFrom);
+  }
+  if (applyTo) {
+    formData.append("applyTo", applyTo);
+  }
   const res = await apiFetch("/api/v1/price-imports", {
     method: "POST",
     body: formData,
@@ -75,6 +87,21 @@ export async function submitTier6Import(file: File): Promise<Tier6ImportResult> 
   });
   if (!res.data) {
     throw new ApiError(500, "Phản hồi import tier 6 không có dữ liệu");
+  }
+  return res.data;
+}
+
+/**
+ * POST /api/v1/price-imports/{jobId}/revoke — thu hồi 1 lần import giá XƯỞNG (soft-delete toàn bộ
+ * giá của batch). Trả job đã cập nhật (revokedAt set). Chỉ áp dụng job FACTORY.
+ */
+export async function revokeImportJob(jobId: string): Promise<ImportJob> {
+  const res = await apiFetch(`/api/v1/price-imports/${encodeURIComponent(jobId)}/revoke`, {
+    method: "POST",
+    schema: jobEnvelope,
+  });
+  if (!res.data) {
+    throw new ApiError(500, "Thu hồi import không có dữ liệu job");
   }
   return res.data;
 }

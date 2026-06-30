@@ -20,6 +20,7 @@ export async function fetchProductCatalog(
   q = "",
   tag = "",
   source: PriceSource = "FACTORY",
+  date = "",
 ): Promise<ProductCatalogPage> {
   const search = new URLSearchParams({ page: String(page), size: String(size), source });
   if (q.trim()) {
@@ -27,6 +28,10 @@ export async function fetchProductCatalog(
   }
   if (tag) {
     search.set("tag", tag);
+  }
+  // Xem giá XƯỞNG hiệu lực vào 1 ngày cụ thể (yyyy-MM-dd); rỗng = hôm nay (BE mặc định).
+  if (date) {
+    search.set("date", date);
   }
   const res = await apiFetch(`/api/v1/products?${search.toString()}`, { schema: pageEnvelope });
   return (

@@ -3,6 +3,7 @@ package com.leadsgen.accounting.product;
 import com.leadsgen.accounting.pricing.domain.PriceSource;
 import com.leadsgen.accounting.product.dto.ProductCatalogPageResponse;
 import com.leadsgen.accounting.product.dto.ProductRowResponse;
+import java.time.LocalDate;
 import java.util.List;
 
 /** Trang quản lý sản phẩm: danh sách product + giá (như bảng giá xlsx) và chi tiết SKU. */
@@ -15,9 +16,11 @@ public interface ProductCatalogService {
    * @param tag lọc product có variant ở location thuộc tag này (null/blank = mọi tag)
    * @param source FACTORY (giá xưởng — tab mặc định) hoặc PROMOTION (tab "SP khuyến mãi": chỉ
    *     product có giá KM)
+   * @param date xem giá XƯỞNG hiệu lực vào NGÀY này (giá xưởng có thể nhiều cửa sổ thời gian chồng
+   *     nhau; chỉ xem theo 1 ngày cụ thể). null = hôm nay. KHÔNG áp dụng cho PROMOTION.
    */
   ProductCatalogPageResponse listCatalog(
-      int page, int size, String q, String tag, PriceSource source);
+      int page, int size, String q, String tag, PriceSource source, LocalDate date);
 
   /** Chi tiết SKU của đúng 1 dòng (shortcode + size + location): các màu/SKU kèm giá theo nguồn. */
   List<ProductRowResponse> variantsForRow(

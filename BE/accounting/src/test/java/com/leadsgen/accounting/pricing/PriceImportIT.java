@@ -47,9 +47,11 @@ class PriceImportIT {
                 PricingFixtures.standardRow("USG5000", "L", "All color"), // → TSC
                 PricingFixtures.standardRow("USMG5000UL", "L", "All color"), // → TSC TTS
                 PricingFixtures.standardRow(NEW_SHORTCODE, "One Size", "Black"))); // → orphan
+    ImportWindow window =
+        ImportWindow.of(java.time.LocalDateTime.of(2026, 6, 1, 0, 0), null); // window mở từ 1/6
     try (InputStream in = new ByteArrayInputStream(csv.getBytes(StandardCharsets.UTF_8))) {
       return priceImportService.importPriceSheet(
-          in, FILENAME, PriceSource.FACTORY, java.util.UUID.randomUUID());
+          in, FILENAME, PriceSource.FACTORY, java.util.UUID.randomUUID(), window);
     } catch (java.io.IOException e) {
       throw new IllegalStateException(e);
     }

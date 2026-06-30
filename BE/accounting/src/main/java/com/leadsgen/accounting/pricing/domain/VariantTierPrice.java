@@ -62,6 +62,13 @@ public class VariantTierPrice {
   @Column(name = "batch_id")
   private UUID batchId;
 
+  /**
+   * Khóa WINDOW giá xưởng (= variant_price_sheets.apply_from của cùng lần import). FACTORY: nhiều
+   * window cùng active/variant. NULL ở KM và bậc TIER_6 (TIER_6 là base, không theo window).
+   */
+  @Column(name = "apply_from")
+  private java.time.LocalDateTime applyFrom;
+
   @Version private Long version;
 
   @CreationTimestamp

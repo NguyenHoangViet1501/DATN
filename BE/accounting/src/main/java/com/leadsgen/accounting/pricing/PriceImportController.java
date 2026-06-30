@@ -5,10 +5,13 @@ import com.leadsgen.accounting.pricing.domain.PriceSource;
 import com.leadsgen.accounting.pricing.dto.PriceImportJobPageResponse;
 import com.leadsgen.accounting.pricing.dto.PriceImportJobResponse;
 import com.leadsgen.accounting.pricing.dto.Tier6ImportResultResponse;
+import com.leadsgen.accounting.shared.error.ErrorCode;
+import com.leadsgen.accounting.shared.exception.BusinessException;
 import com.leadsgen.accounting.shared.web.ApiResponse;
 import java.io.IOException;
 import java.net.URI;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -54,9 +57,29 @@ public class PriceImportController {
   @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
   public ResponseEntity<ApiResponse<PriceImportJobResponse>> submit(
       @RequestParam("file") MultipartFile file,
-      @RequestParam(value = "source", defaultValue = "FACTORY") PriceSource source)
+      @RequestParam(value = "source", defaultValue = "FACTORY") PriceSource source,
+      @RequestParam(value = "applyFrom", required = false)
+          @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
+          LocalDateTime applyFrom,
+      @RequestParam(value = "applyTo", required = false)
+          @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
+          LocalDateTime applyTo)
       throws IOException {
-    PriceImportJob job = jobService.submit(file.getBytes(), file.getOriginalFilename(), source);
+    // Giá xưởng: START bắt buộc (window). KM (PROMOTION) giữ nguyên — bỏ qua tham số window.
+    ImportWindow window = null;
+    if (source == PriceSource.FACTORY) {
+      if (applyFrom == null) {
+        throw new BusinessException(
+            ErrorCode.VALIDATION_ERROR, "Giá xưởng phải có ngày bắt đầu (start).");
+      }
+      if (applyTo != null && applyTo.isBefore(applyFrom)) {
+        throw new BusinessException(
+            ErrorCode.VALIDATION_ERROR, "Ngày kết thúc (end) phải sau ngày bắt đầu (start).");
+      }
+      window = ImportWindow.of(applyFrom, applyTo);
+    }
+    PriceImportJob job =
+        jobService.submit(file.getBytes(), file.getOriginalFilename(), source, window);
     URI statusUri =
         ServletUriComponentsBuilder.fromCurrentRequest()
             .path("/{id}")
@@ -71,6 +94,16 @@ public class PriceImportController {
   public ApiResponse<PriceImportJobResponse> status(@PathVariable UUID jobId) {
     return ApiResponse.ok(
         PriceImportJobResponse.from(jobService.get(jobId), jobService.details(jobId)));
+  }
+
+  /**
+   * POST /api/v1/price-imports/{jobId}/revoke — thu hồi 1 lần import giá XƯỞNG: soft-delete
+   * (active=0) toàn bộ giá của batch, đối soát tự bỏ qua + fallback window khác. Chỉ áp dụng job
+   * FACTORY.
+   */
+  @PostMapping("/{jobId}/revoke")
+  public ApiResponse<PriceImportJobResponse> revoke(@PathVariable UUID jobId) {
+    return ApiResponse.ok(jobService.revoke(jobId));
   }
 
   /**

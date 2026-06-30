@@ -34,7 +34,8 @@ public class PriceImportWorker {
               new ByteArrayInputStream(event.content()),
               event.sourceFile(),
               event.source(),
-              event.jobId());
+              event.jobId(),
+              event.window());
       jobService.markSucceeded(event.jobId(), summary);
     } catch (BusinessException e) {
       // Lỗi nghiệp vụ (file sai định dạng...) → message thân thiện + có ErrorCode → hiện cho user.

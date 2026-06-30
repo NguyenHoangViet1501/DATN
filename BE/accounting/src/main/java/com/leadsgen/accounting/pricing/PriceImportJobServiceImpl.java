@@ -9,6 +9,8 @@ import com.leadsgen.accounting.pricing.dto.ImportSummaryResponse;
 import com.leadsgen.accounting.pricing.dto.PriceImportJobPageResponse;
 import com.leadsgen.accounting.pricing.dto.PriceImportJobResponse;
 import com.leadsgen.accounting.pricing.exception.PriceImportJobNotFoundException;
+import com.leadsgen.accounting.shared.error.ErrorCode;
+import com.leadsgen.accounting.shared.exception.BusinessException;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -16,6 +18,8 @@ import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -40,20 +44,31 @@ public class PriceImportJobServiceImpl implements PriceImportJobService {
   private static final LocalDate MIN_DATE = LocalDate.of(1970, 1, 1);
   private static final LocalDate MAX_DATE = LocalDate.of(9999, 12, 31);
 
+  private static final Logger log = LoggerFactory.getLogger(PriceImportJobServiceImpl.class);
+
   private final PriceImportJobRepository jobRepository;
   private final PriceImportJobDetailRepository detailRepository;
   private final ApplicationEventPublisher eventPublisher;
+  private final VariantPriceSheetRepository sheetRepository;
+  private final VariantTierPriceRepository tierRepository;
+  private final VariantSideFeeRepository sideFeeRepository;
+  private final VariantAddonFeeRepository addonRepository;
+  private final VariantShippingPriceRepository shippingRepository;
 
   @Override
-  public PriceImportJob submit(byte[] content, String sourceFile, PriceSource source) {
+  public PriceImportJob submit(
+      byte[] content, String sourceFile, PriceSource source, ImportWindow window) {
     PriceImportJob job =
         jobRepository.save(
             PriceImportJob.builder()
                 .sourceFile(sourceFile)
+                .priceSource(source)
+                .applyFrom(window == null ? null : window.applyFrom())
+                .applyTo(window == null ? null : window.applyTo())
                 .status(PriceImportStatus.PENDING)
                 .build());
     eventPublisher.publishEvent(
-        new PriceImportSubmittedEvent(job.getId(), content, sourceFile, source));
+        new PriceImportSubmittedEvent(job.getId(), content, sourceFile, source, window));
     return job;
   }
 
@@ -89,6 +104,30 @@ public class PriceImportJobServiceImpl implements PriceImportJobService {
         result.getSize(),
         result.getTotalElements(),
         result.getTotalPages());
+  }
+
+  @Override
+  @Transactional
+  public PriceImportJobResponse revoke(UUID id) {
+    PriceImportJob job = get(id);
+    if (job.getPriceSource() != PriceSource.FACTORY) {
+      throw new BusinessException(
+          ErrorCode.VALIDATION_ERROR, "Chỉ thu hồi được lần import giá xưởng (FACTORY).");
+    }
+    if (job.getRevokedAt() != null) {
+      return PriceImportJobResponse.from(job); // idempotent: đã thu hồi rồi → không đổi gì
+    }
+    int n =
+        sheetRepository.deactivateByBatchId(id)
+            + tierRepository.deactivateByBatchId(id)
+            + sideFeeRepository.deactivateByBatchId(id)
+            + addonRepository.deactivateByBatchId(id)
+            + shippingRepository.deactivateByBatchId(id);
+    job.setRevokedAt(Instant.now());
+    jobRepository.save(job);
+    log.info(
+        "Thu hồi import giá xưởng {} ({}): tắt active {} dòng giá.", id, job.getSourceFile(), n);
+    return PriceImportJobResponse.from(job);
   }
 
   @Override
