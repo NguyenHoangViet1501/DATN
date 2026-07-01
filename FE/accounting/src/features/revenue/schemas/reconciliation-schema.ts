@@ -261,11 +261,15 @@ export const factorySummarySchema = z
     partner_name: z.string().nullish(),
     total_quantity: z.number().nullish(),
     total_revenue: z.number().nullish(),
+    refund_quantity: z.number().nullish(),
+    amount_refund: z.number().nullish(),
   })
   .transform((f) => ({
     partnerName: f.partner_name ?? null,
     totalQuantity: f.total_quantity ?? 0,
     totalRevenue: f.total_revenue ?? 0,
+    refundQuantity: f.refund_quantity ?? 0,
+    amountRefund: f.amount_refund ?? 0,
   }));
 export type FactorySummary = z.infer<typeof factorySummarySchema>;
 

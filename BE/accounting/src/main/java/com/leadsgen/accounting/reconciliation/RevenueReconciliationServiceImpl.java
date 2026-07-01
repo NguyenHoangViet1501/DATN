@@ -22,6 +22,7 @@ import com.leadsgen.accounting.product.ProductVariantRepository;
 import com.leadsgen.accounting.product.domain.ProductVariant;
 import com.leadsgen.accounting.reconciliation.domain.OrderReconciliationLineResult;
 import com.leadsgen.accounting.reconciliation.domain.OrderReconciliationResult;
+import com.leadsgen.accounting.reconciliation.domain.RefundRecord;
 import com.leadsgen.accounting.reconciliation.domain.SellerSummaryNote;
 import com.leadsgen.accounting.reconciliation.dto.FactorySummaryResponse;
 import com.leadsgen.accounting.reconciliation.dto.LineCorrection;
@@ -120,6 +121,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
   private final VariantPriceSheetRepository priceSheetRepository;
   private final ReconciliationCorrectionParser correctionParser;
   private final FactorySupResolver factorySupResolver;
+  private final RefundRecordRepository refundRecordRepository;
 
   private static final int PERSIST_CHUNK = 200;
 
@@ -2320,6 +2322,20 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     return sw.toString().getBytes(StandardCharsets.UTF_8);
   }
 
+  /**
+   * refund_date nằm trong [from, to] (theo NGÀY); from/to null = không giới hạn; date null → loại
+   * khi có lọc.
+   */
+  private static boolean refundInRange(LocalDate date, LocalDate from, LocalDate to) {
+    if (from == null && to == null) {
+      return true;
+    }
+    if (date == null) {
+      return false;
+    }
+    return (from == null || !date.isBefore(from)) && (to == null || !date.isAfter(to));
+  }
+
   @Override
   @Transactional(readOnly = true)
   public List<FactorySummaryResponse> getFactorySummaries(
@@ -2353,16 +2369,43 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       quantityMap.put(partner, quantityMap.getOrDefault(partner, 0) + qty);
     }
 
+    // Refund (từ file refund đã import theo job): gom Σ quantity + Σ amount theo sup. Chỉ tính dòng
+    // có refund_date THUỘC ĐÚNG TẬP NGÀY report thực có (payment_date của job quy về ngày) — tránh
+    // cộng dư refund của ngày report không có đơn — GIAO thêm với khoảng lọc [from, to] người dùng.
+    java.util.Set<LocalDate> reportDays = new java.util.HashSet<>();
+    for (LocalDateTime pd : resultRepository.findDistinctPaymentDates(jobId)) {
+      reportDays.add(pd.toLocalDate());
+    }
+    Map<String, BigDecimal> refundQtyMap = new HashMap<>();
+    Map<String, BigDecimal> refundAmtMap = new HashMap<>();
+    for (RefundRecord rf : refundRecordRepository.findByJobId(jobId)) {
+      LocalDate rfDate = rf.getRefundDate();
+      if (rfDate == null || !reportDays.contains(rfDate) || !refundInRange(rfDate, from, to)) {
+        continue;
+      }
+      String partner = rf.getPartnerName() == null ? "" : sup.resolve(rf.getPartnerName());
+      refundQtyMap.merge(partner, nz(rf.getQuantity()), BigDecimal::add);
+      refundAmtMap.merge(partner, nz(rf.getAmount()), BigDecimal::add);
+    }
+
     java.util.Set<String> partners = new java.util.HashSet<>();
     partners.addAll(revenueMap.keySet());
     partners.addAll(quantityMap.keySet());
+    partners.addAll(refundQtyMap.keySet());
 
     List<FactorySummaryResponse> summaries = new ArrayList<>();
     for (String partner : partners) {
       BigDecimal rev = revenueMap.getOrDefault(partner, BigDecimal.ZERO);
       Integer qty = quantityMap.getOrDefault(partner, 0);
+      BigDecimal refundQty = refundQtyMap.getOrDefault(partner, BigDecimal.ZERO);
+      BigDecimal refundAmt = refundAmtMap.getOrDefault(partner, BigDecimal.ZERO);
       summaries.add(
-          new FactorySummaryResponse(partner.isEmpty() ? null : partner, qty, scale2(rev)));
+          new FactorySummaryResponse(
+              partner.isEmpty() ? null : partner,
+              qty,
+              scale2(rev),
+              scale2(refundQty),
+              scale2(refundAmt)));
     }
 
     summaries.sort(

@@ -17,6 +17,7 @@ import {
   useFactorySummaries,
   useCheckDetail,
   useExportCheckDetail,
+  useImportRefunds,
 } from "@/features/revenue/hooks/use-reconciliation";
 import { FactorySummaryTable } from "@/components/revenue/FactorySummaryTable";
 import { CheckDetailTable } from "@/components/revenue/CheckDetailTable";
@@ -135,6 +136,8 @@ export default function ImportRecordsPage() {
   const exportSellerMutation = useExportSellerSummaries(jobId);
   const saveSellerNoteMutation = useSaveSellerNote(jobId);
   const factorySummaryQuery = useFactorySummaries(jobId, factoryRange);
+  const importRefundMutation = useImportRefunds(jobId);
+  const refundInputRef = useRef<HTMLInputElement>(null);
   const checkDetailQuery = useCheckDetail(jobId, checkRange);
   const exportCheckMutation = useExportCheckDetail(jobId);
 
@@ -406,6 +409,37 @@ export default function ImportRecordsPage() {
               Xoá lọc ngày
             </button>
           ) : null}
+          <div className="ml-auto flex items-center gap-2">
+            {importRefundMutation.isSuccess ? (
+              <span className="text-xs text-emerald-700">
+                Đã nhập {importRefundMutation.data} dòng refund.
+              </span>
+            ) : null}
+            {importRefundMutation.isError ? (
+              <span className="text-xs text-red-600">Import refund lỗi (kiểm tra file).</span>
+            ) : null}
+            <input
+              ref={refundInputRef}
+              type="file"
+              accept=".csv,text/csv"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) {
+                  importRefundMutation.mutate(file);
+                }
+                e.target.value = ""; // cho phép chọn lại cùng file
+              }}
+            />
+            <button
+              type="button"
+              onClick={() => refundInputRef.current?.click()}
+              disabled={importRefundMutation.isPending}
+              className="rounded-md border border-brand-navy bg-brand/5 px-3.5 py-2 text-sm font-medium text-brand-navy transition-colors hover:bg-brand/10 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {importRefundMutation.isPending ? "Đang nhập refund..." : "Import file refund"}
+            </button>
+          </div>
         </div>
       ) : null}
 

@@ -49,6 +49,15 @@ public interface OrderReconciliationResultRepository
   /** Toan bo ket qua order-level cua job de apply payment_history sau khi da tinh snapshot. */
   List<OrderReconciliationResult> findByJobId(UUID jobId);
 
+  /**
+   * Các mốc payment_date (distinct, còn kèm giờ) của job — service quy về NGÀY để refund chỉ tính
+   * theo đúng tập ngày report thực có (tránh cộng dư refund ngày report không có đơn).
+   */
+  @Query(
+      "select distinct r.paymentDate from OrderReconciliationResult r"
+          + " where r.jobId = :jobId and r.paymentDate is not null")
+  List<LocalDateTime> findDistinctPaymentDates(@Param("jobId") UUID jobId);
+
   /** Xoá snapshot cũ của job trước khi ghi lại (idempotent khi tính lại). */
   @Transactional
   void deleteByJobId(UUID jobId);

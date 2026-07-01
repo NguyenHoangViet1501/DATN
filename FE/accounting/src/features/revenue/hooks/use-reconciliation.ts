@@ -12,6 +12,7 @@ import {
   fetchFactorySummaries,
   fetchCheckDetail,
   exportCheckDetailXlsx,
+  importRefunds,
   type SellerDateRange,
 } from "../api/reconciliation-api";
 import type { SellerSummaryList } from "../schemas/reconciliation-schema";
@@ -204,6 +205,17 @@ export function useFactorySummaries(jobId: string | null, range: SellerDateRange
     queryFn: () => fetchFactorySummaries(jobId ?? "", range),
     enabled: jobId !== null,
     placeholderData: keepPreviousData,
+  });
+}
+
+/** Import file refund cho job → refetch báo cáo nhóm xưởng (Refund quantity/Amount refund đổi). */
+export function useImportRefunds(jobId: string | null) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (file: File) => importRefunds(jobId ?? "", file),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["sale-report-factory-summaries"] });
+    },
   });
 }
 

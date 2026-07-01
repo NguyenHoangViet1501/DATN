@@ -1,6 +1,7 @@
 package com.leadsgen.accounting.salereport;
 
 import com.leadsgen.accounting.reconciliation.CheckDetailService;
+import com.leadsgen.accounting.reconciliation.RefundImportService;
 import com.leadsgen.accounting.reconciliation.RevenueReconciliationService;
 import com.leadsgen.accounting.reconciliation.dto.CheckDetailRow;
 import com.leadsgen.accounting.reconciliation.dto.FactorySummaryResponse;
@@ -54,6 +55,7 @@ public class SaleReportImportController {
   private final SaleReportRecordService recordService;
   private final RevenueReconciliationService reconciliationService;
   private final CheckDetailService checkDetailService;
+  private final RefundImportService refundImportService;
 
   @GetMapping
   public ApiResponse<SaleReportImportJobPageResponse> list(
@@ -234,6 +236,16 @@ public class SaleReportImportController {
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
     return ApiResponse.ok(reconciliationService.getFactorySummaries(jobId, from, to));
+  }
+
+  /**
+   * Import file refund cho 1 job (gom Refund quantity + Amount refund vào báo cáo nhóm xưởng). Chỉ
+   * nhận dòng Refund Type=refund; re-import = ghi đè. Trả số dòng refund đã lưu.
+   */
+  @PostMapping(path = "/{jobId}/refunds", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+  public ApiResponse<Integer> importRefunds(
+      @PathVariable UUID jobId, @RequestParam("file") MultipartFile file) throws IOException {
+    return ApiResponse.ok(refundImportService.importRefunds(jobId, file.getBytes()));
   }
 
   /**

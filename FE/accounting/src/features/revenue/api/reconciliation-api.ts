@@ -221,6 +221,22 @@ export async function exportSellerSummariesCsv(
   );
 }
 
+/**
+ * POST /api/v1/sale-report-imports/{jobId}/refunds — import file refund cho job (gom Refund quantity
+ * + Amount refund vào báo cáo nhóm xưởng). Trả số dòng refund đã lưu.
+ */
+export async function importRefunds(jobId: string, file: File): Promise<number> {
+  const formData = new FormData();
+  formData.append("file", file);
+  const res = await apiFetch(`/api/v1/sale-report-imports/${encodeURIComponent(jobId)}/refunds`, {
+    method: "POST",
+    body: formData,
+    schema: countEnvelope,
+    timeoutMs: 60_000,
+  });
+  return res.data ?? 0;
+}
+
 /** GET /api/v1/sale-report-imports/{jobId}/factory-summaries — Báo cáo xưởng. Lọc theo payment_date. */
 export async function fetchFactorySummaries(
   jobId: string,
