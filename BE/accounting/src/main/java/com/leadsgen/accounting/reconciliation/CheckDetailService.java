@@ -16,4 +16,7 @@ public interface CheckDetailService {
 
   /** Xuất .xlsx có màu (header vàng/đỏ, cột tổng) đúng layout. */
   byte[] exportXlsx(UUID jobId, LocalDate from, LocalDate to);
+
+  /** Lưu ghi chú (note) nhập tay cho 1 order trong báo cáo Check detail của job. */
+  void saveNote(UUID jobId, String orderId, String note);
 }

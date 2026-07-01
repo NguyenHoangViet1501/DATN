@@ -17,6 +17,7 @@ import {
   useFactorySummaries,
   useCheckDetail,
   useExportCheckDetail,
+  useSaveCheckDetailNote,
   useImportRefunds,
 } from "@/features/revenue/hooks/use-reconciliation";
 import { FactorySummaryTable } from "@/components/revenue/FactorySummaryTable";
@@ -140,6 +141,7 @@ export default function ImportRecordsPage() {
   const refundInputRef = useRef<HTMLInputElement>(null);
   const checkDetailQuery = useCheckDetail(jobId, checkRange);
   const exportCheckMutation = useExportCheckDetail(jobId);
+  const saveCheckNoteMutation = useSaveCheckDetailNote(jobId);
 
   // Đối soát PER-LINE (base/ship/tổng tự tính từng dòng) — ghép theo order|package|seq|sku.
   const lineQuery = useReconciliationLineResults(jobId, page, PAGE_SIZE, partner, status, orderId);
@@ -553,6 +555,7 @@ export default function ImportRecordsPage() {
           onToChange={setCheckTo}
           onExport={() => exportCheckMutation.mutate(checkRange)}
           exporting={exportCheckMutation.isPending}
+          onSaveNote={(orderId, note) => saveCheckNoteMutation.mutate({ orderId, note })}
         />
       )}
     </div>

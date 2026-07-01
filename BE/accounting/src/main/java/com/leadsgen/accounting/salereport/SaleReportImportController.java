@@ -248,6 +248,16 @@ public class SaleReportImportController {
     return ApiResponse.ok(refundImportService.importRefunds(jobId, file.getBytes()));
   }
 
+  /** Lưu ghi chú (note) cho 1 order trong báo cáo Check detail của job. */
+  @PutMapping("/{jobId}/check-detail/{orderId}/note")
+  public ApiResponse<Void> saveCheckDetailNote(
+      @PathVariable UUID jobId,
+      @PathVariable String orderId,
+      @Valid @RequestBody SellerNoteRequest request) {
+    checkDetailService.saveNote(jobId, orderId, request.note());
+    return ApiResponse.ok(null);
+  }
+
   /**
    * Báo cáo "Check detail" của job (đối soát theo order, cột sup gom theo tag xưởng). Lọc theo
    * payment_date khi {@code from}/{@code to} != null.

@@ -12,10 +12,11 @@ import {
   fetchFactorySummaries,
   fetchCheckDetail,
   exportCheckDetailXlsx,
+  saveCheckDetailNote,
   importRefunds,
   type SellerDateRange,
 } from "../api/reconciliation-api";
-import type { SellerSummaryList } from "../schemas/reconciliation-schema";
+import type { CheckDetailList, SellerSummaryList } from "../schemas/reconciliation-schema";
 
 /**
  * BỔ SUNG payment_history cho 1 job (độc lập): upload file → cập nhật buyer_paid_actual + status cho
@@ -226,6 +227,36 @@ export function useCheckDetail(jobId: string | null, range: SellerDateRange = {}
     queryFn: () => fetchCheckDetail(jobId ?? "", range),
     enabled: jobId !== null,
     placeholderData: keepPreviousData,
+  });
+}
+
+/** Lưu ghi chú cho 1 order trong Check detail (optimistic như seller). */
+export function useSaveCheckDetailNote(jobId: string | null) {
+  const queryClient = useQueryClient();
+  const filter = { queryKey: ["sale-report-check-detail", jobId] as const };
+  return useMutation({
+    mutationFn: (vars: { orderId: string; note: string }) =>
+      saveCheckDetailNote(jobId ?? "", vars.orderId, vars.note),
+    onMutate: async (vars: { orderId: string; note: string }) => {
+      await queryClient.cancelQueries(filter);
+      const snapshots = queryClient.getQueriesData<CheckDetailList>(filter);
+      for (const [key, data] of snapshots) {
+        if (!data) continue;
+        queryClient.setQueryData<CheckDetailList>(
+          key,
+          data.map((r) => (r.orderId === vars.orderId ? { ...r, note: vars.note } : r)),
+        );
+      }
+      return { snapshots };
+    },
+    onError: (_err, _vars, context) => {
+      for (const [key, data] of context?.snapshots ?? []) {
+        queryClient.setQueryData(key, data);
+      }
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries(filter);
+    },
   });
 }
 

@@ -263,6 +263,20 @@ export async function fetchCheckDetail(
   return res.data ?? [];
 }
 
+/** PUT /api/v1/sale-report-imports/{jobId}/check-detail/{orderId}/note — Lưu ghi chú cho 1 order. */
+export async function saveCheckDetailNote(
+  jobId: string,
+  orderId: string,
+  note: string,
+): Promise<void> {
+  await apiFetch(
+    `/api/v1/sale-report-imports/${encodeURIComponent(jobId)}/check-detail/${encodeURIComponent(
+      orderId,
+    )}/note`,
+    { method: "PUT", body: { note }, schema: apiEnvelope(z.unknown()) },
+  );
+}
+
 /** GET /api/v1/sale-report-imports/{jobId}/check-detail/export — Tải .xlsx báo cáo Check detail. */
 export async function exportCheckDetailXlsx(
   jobId: string,

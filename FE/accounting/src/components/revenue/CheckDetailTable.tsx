@@ -1,9 +1,10 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { CSSProperties } from "react";
 import type { CheckDetailRow } from "@/features/revenue/schemas/reconciliation-schema";
 
-type ColKind = "text" | "money" | "date" | "blank";
+type ColKind = "text" | "money" | "date" | "blank" | "note";
 
 interface Col {
   label: string;
@@ -40,7 +41,7 @@ const COLUMNS: Col[] = [
     header: "yellow",
     get: (r) => r.diffSelfCms,
   },
-  { label: "Note", kind: "text", header: "yellow", get: (r) => r.note },
+  { label: "Note", kind: "note", header: "yellow", get: (r) => r.note },
   { label: "Seller Profit tự tính", kind: "blank", header: "yellow", body: "green" },
   { label: "Payment Date", kind: "date", header: "yellow", get: (r) => r.paymentDate },
   { label: "sup", kind: "text", header: "yellow", get: (r) => r.sup },
@@ -88,6 +89,59 @@ function bodyCls(col: Col): string {
   return `border-r border-b border-zinc-200 px-2 py-1 whitespace-nowrap ${align} ${tint} ${mono}`.trim();
 }
 
+const PINNED_WIDTHS = [165, 90] as const;
+const PINNED_LEFTS = [0, 165] as const;
+
+function getHeadStyle(i: number): CSSProperties {
+  if (i < 2) {
+    return {
+      position: "sticky",
+      top: 0,
+      left: PINNED_LEFTS[i],
+      zIndex: 40,
+      minWidth: PINNED_WIDTHS[i],
+      width: PINNED_WIDTHS[i],
+    };
+  }
+  return {
+    position: "sticky",
+    top: 0,
+    zIndex: 30,
+    minWidth: 90,
+  };
+}
+
+function getTotalStyle(i: number): CSSProperties {
+  if (i < 2) {
+    return {
+      position: "sticky",
+      top: 36,
+      left: PINNED_LEFTS[i],
+      zIndex: 35,
+      minWidth: PINNED_WIDTHS[i],
+      width: PINNED_WIDTHS[i],
+    };
+  }
+  return {
+    position: "sticky",
+    top: 36,
+    zIndex: 20,
+  };
+}
+
+function getBodyStyle(i: number): CSSProperties {
+  if (i < 2) {
+    return {
+      position: "sticky",
+      left: PINNED_LEFTS[i],
+      zIndex: 10,
+      minWidth: PINNED_WIDTHS[i],
+      width: PINNED_WIDTHS[i],
+    };
+  }
+  return {};
+}
+
 function renderCell(col: Col, r: CheckDetailRow): string {
   if (col.kind === "blank") {
     return "";
@@ -112,6 +166,7 @@ export function CheckDetailTable({
   onToChange,
   onExport,
   exporting,
+  onSaveNote,
 }: {
   items: CheckDetailRow[];
   loading: boolean;
@@ -122,6 +177,7 @@ export function CheckDetailTable({
   onToChange: (v: string) => void;
   onExport: () => void;
   exporting: boolean;
+  onSaveNote: (orderId: string, note: string) => void;
 }) {
   // Tìm theo Order ID (chứa, không phân biệt hoa thường) — lọc client-side trên danh sách đã tải.
   const [search, setSearch] = useState("");
@@ -139,8 +195,6 @@ export function CheckDetailTable({
     [filtered],
   );
 
-  const stickyHeadStyle = { position: "sticky", top: 0, zIndex: 30 } as const;
-  const stickyTotalStyle = { position: "sticky", top: 36, zIndex: 20 } as const;
 
   return (
     <div className="flex flex-col gap-3">
@@ -214,7 +268,7 @@ export function CheckDetailTable({
             <thead>
               <tr style={{ height: 36 }}>
                 {COLUMNS.map((c, i) => (
-                  <th key={i} className={headerCls(c)} style={{ ...stickyHeadStyle, minWidth: 90 }}>
+                  <th key={i} className={headerCls(c)} style={getHeadStyle(i)}>
                     {c.label}
                   </th>
                 ))}
@@ -226,7 +280,7 @@ export function CheckDetailTable({
                     className={`border-r border-b border-zinc-400 bg-yellow-100 px-2 py-1.5 font-bold ${
                       c.kind === "money" ? "text-right" : "text-center"
                     }`}
-                    style={stickyTotalStyle}
+                    style={getTotalStyle(i)}
                   >
                     {c.kind === "money" ? fmtMoney(totals[i]) : i === 0 ? "TỔNG" : ""}
                   </td>
@@ -235,18 +289,136 @@ export function CheckDetailTable({
             </thead>
             <tbody>
               {filtered.map((r, ri) => (
-                <tr key={`${r.orderId}-${ri}`} className="hover:bg-zinc-50">
-                  {COLUMNS.map((c, ci) => (
-                    <td key={ci} className={bodyCls(c)}>
-                      {renderCell(c, r)}
-                    </td>
-                  ))}
+                <tr key={`${r.orderId}-${ri}`} className="group hover:bg-zinc-50">
+                  {COLUMNS.map((c, ci) =>
+                    c.kind === "note" ? (
+                      <td
+                        key={ci}
+                        className="w-[220px] whitespace-normal border-r border-b border-zinc-200 px-2 py-1 align-top"
+                      >
+                        <NoteCell orderId={r.orderId} note={r.note ?? ""} onSave={onSaveNote} />
+                      </td>
+                    ) : (
+                      <td
+                        key={ci}
+                        className={`${bodyCls(c)} ${
+                          ci < 2 ? "bg-white group-hover:bg-zinc-50" : ""
+                        }`}
+                        style={getBodyStyle(ci)}
+                      >
+                        {renderCell(c, r)}
+                      </td>
+                    ),
+                  )}
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Ô ghi chú sửa được (giống báo cáo Seller) — lưu theo orderId khi bấm ✓ hoặc Ctrl+Enter. */
+function NoteCell({
+  orderId,
+  note,
+  onSave,
+}: {
+  orderId: string | null;
+  note: string;
+  onSave: (orderId: string, note: string) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(note);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (editing && el) {
+      el.style.height = "auto";
+      el.style.height = `${el.scrollHeight}px`;
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+    }
+  }, [editing, draft]);
+
+  if (orderId == null) {
+    return <span className="text-zinc-400">—</span>;
+  }
+
+  const cancel = () => {
+    setDraft(note);
+    setEditing(false);
+  };
+  const save = () => {
+    const trimmed = draft.trim();
+    if (trimmed !== note.trim()) {
+      onSave(orderId, trimmed);
+    }
+    setEditing(false);
+  };
+
+  if (editing) {
+    return (
+      <div className="flex w-full items-start gap-1">
+        <textarea
+          ref={textareaRef}
+          value={draft}
+          maxLength={2000}
+          rows={1}
+          placeholder="Nhập ghi chú…"
+          aria-label={`Ghi chú cho order ${orderId}`}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              cancel();
+            } else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+              save();
+            }
+          }}
+          className="min-h-[2rem] min-w-0 flex-1 resize-none overflow-hidden break-words rounded border border-brand-navy bg-white px-1.5 py-1 leading-snug text-zinc-700 focus:outline-none"
+        />
+        <button
+          type="button"
+          onClick={save}
+          title="Lưu (Ctrl+Enter)"
+          aria-label="Lưu ghi chú"
+          className="shrink-0 rounded p-1 text-emerald-600 hover:bg-emerald-50"
+        >
+          ✓
+        </button>
+        <button
+          type="button"
+          onClick={cancel}
+          title="Huỷ (Esc)"
+          aria-label="Huỷ sửa ghi chú"
+          className="shrink-0 rounded p-1 text-red-500 hover:bg-red-50"
+        >
+          ✕
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="group flex w-full items-start gap-1">
+      <span className="min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere] leading-snug">
+        {note ? note : <span className="text-zinc-400">Thêm ghi chú…</span>}
+      </span>
+      <button
+        type="button"
+        onClick={() => {
+          setDraft(note);
+          setEditing(true);
+        }}
+        title="Sửa ghi chú"
+        aria-label={`Sửa ghi chú cho order ${orderId}`}
+        className="shrink-0 rounded p-1 text-zinc-400 opacity-0 transition-opacity hover:bg-zinc-100 hover:text-zinc-600 focus:opacity-100 group-hover:opacity-100"
+      >
+        ✎
+      </button>
     </div>
   );
 }
