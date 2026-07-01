@@ -75,6 +75,7 @@ const saleReportLineSchema = z
     payment_date: z.string().nullish(),
     order_date: z.string().nullish(),
     tracking_code: z.string().nullish(),
+    discount: z.number().nullish(),
   })
   .transform((l) => ({
     packageId: l.package_id ?? null,
@@ -99,6 +100,7 @@ const saleReportLineSchema = z
     paymentDate: l.payment_date ?? null,
     orderDate: l.order_date ?? null,
     trackingCode: l.tracking_code ?? null,
+    discount: l.discount ?? null,
   }));
 export type SaleReportLine = z.infer<typeof saleReportLineSchema>;
 

@@ -32,7 +32,6 @@ import org.springframework.transaction.annotation.Transactional;
 public class RefundImportServiceImpl implements RefundImportService {
 
   private static final Logger log = LoggerFactory.getLogger(RefundImportServiceImpl.class);
-  private static final String REFUND_TYPE = "refund";
   private static final DateTimeFormatter DATE_FMT =
       DateTimeFormatter.ofPattern("M/d/yyyy", Locale.US);
 
@@ -66,12 +65,14 @@ public class RefundImportServiceImpl implements RefundImportService {
     List<RefundRecord> rows = new ArrayList<>();
     try (CSVParser parser = CSVParser.parse(new StringReader(text), fmt)) {
       for (CSVRecord r : parser) {
-        if (!REFUND_TYPE.equalsIgnoreCase(col(r, "Refund Type"))) {
-          continue; // chỉ nhận dòng refund
-        }
+        // Nhận dòng khi có ĐỦ Amount + Partner + Date (KHÔNG cần Refund Type = refund nữa — nhiều
+        // dòng refund để trống Refund Type nhưng vẫn có order id/amount/date/xưởng). Quantity thiếu
+        // → 0.
         String partner = col(r, "Partner");
-        if (partner.isBlank()) {
-          continue; // không có partner → không gom được
+        String amountRaw = col(r, "Amount");
+        LocalDate date = parseDate(col(r, "Date"));
+        if (partner.isBlank() || amountRaw.isBlank() || date == null) {
+          continue;
         }
         rows.add(
             RefundRecord.builder()
@@ -79,8 +80,8 @@ public class RefundImportServiceImpl implements RefundImportService {
                 .orderId(emptyToNull(col(r, "Order ID")))
                 .partnerName(partner)
                 .quantity(parseDecimal(col(r, "Quantity")))
-                .amount(parseDecimal(col(r, "Amount")))
-                .refundDate(parseDate(col(r, "Date")))
+                .amount(parseDecimal(amountRaw))
+                .refundDate(date)
                 .build());
       }
     } catch (IOException e) {
@@ -88,7 +89,8 @@ public class RefundImportServiceImpl implements RefundImportService {
     }
     if (rows.isEmpty()) {
       throw new BusinessException(
-          ErrorCode.REFUND_IMPORT_FAILED, "File không có dòng refund hợp lệ (Refund Type=refund).");
+          ErrorCode.REFUND_IMPORT_FAILED,
+          "File không có dòng refund hợp lệ (cần có Amount, Partner và Date).");
     }
     return rows;
   }

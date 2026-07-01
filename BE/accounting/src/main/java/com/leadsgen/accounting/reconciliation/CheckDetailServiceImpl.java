@@ -103,7 +103,9 @@ public class CheckDetailServiceImpl implements CheckDetailService {
         note,
         r.getPaymentDate(),
         sup.resolve(r.getPartnerName()),
-        scan);
+        scan,
+        scale2(r.getDiscount()),
+        scale2(r.getSellerPaidSystem()));
   }
 
   private static BigDecimal nz(BigDecimal v) {

@@ -32,4 +32,6 @@ public record CheckDetailRow(
     String note,
     LocalDateTime paymentDate,
     String sup,
-    BigDecimal scanlabel) {}
+    BigDecimal scanlabel,
+    BigDecimal discount,
+    BigDecimal sellerPaidReport) {}

@@ -166,9 +166,20 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
           result.setStatus("NO_PAYMENT");
           result.setDiff(null);
         } else {
-          BigDecimal diff = scale2(nz(result.getBuyerPaidSelf()).subtract(scale2(actual)));
+          BigDecimal selfTotal = result.getSelfTotal();
+          BigDecimal buyerPaidSelf = result.getBuyerPaidSelf();
+
+          BigDecimal diffSelfReport = nz(buyerPaidSelf).subtract(nz(selfTotal)).abs();
+          BigDecimal diffSelfActual = nz(buyerPaidSelf).subtract(scale2(actual)).abs();
+          BigDecimal diffReportActual = nz(selfTotal).subtract(scale2(actual)).abs();
+
+          boolean matched = diffSelfReport.compareTo(TOLERANCE) <= 0
+              && diffSelfActual.compareTo(TOLERANCE) <= 0
+              && diffReportActual.compareTo(TOLERANCE) <= 0;
+
+          BigDecimal diff = scale2(nz(buyerPaidSelf).subtract(scale2(actual)));
           result.setDiff(diff);
-          result.setStatus(diff.abs().compareTo(TOLERANCE) <= 0 ? "MATCHED" : "MISMATCH");
+          result.setStatus(matched ? "MATCHED" : "MISMATCH");
         }
         continue;
       }
@@ -749,10 +760,12 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
                 "Tổng (report)",
                 "Tổng (tính)",
                 "ProActive (tính)",
+                "Discount",
                 "Buyer paid (tính)",
                 "Lệch T6 - T0",
                 "Phiên bản giá",
                 "Tổng Buyer Paid (tính)",
+                "Tổng Buyer Paid (report)",
                 "Buyer Paid thực tế",
                 "Chênh lệch",
                 "Đối soát",
@@ -808,15 +821,19 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
             r.getSellerPaid(),
             lr == null ? null : lr.getLineTotal(),
             lr == null ? null : lr.getScanSelf(),
+            r.getDiscount(),
             // Buyer paid (tính) PER-LINE = tổng dòng + ProActive (giống cột buyer_sf trên FE).
             lr == null ? null : nz(lr.getLineTotal()).add(nz(lr.getScanSelf())),
             lr == null ? null : lr.getTierDiffT6T0(),
             priceVersionText(lr, batchJobs),
             o == null ? null : o.getBuyerPaidSelf(),
+            o == null ? null : o.getSellerPaidSystem(),
             o == null ? null : o.getBuyerPaidActual(),
             o == null ? null : o.getDiff(),
             displayStatusText(o),
-            lr == null ? null : lr.getNote());
+            lr != null && lr.getNote() != null
+                ? lr.getNote()
+                : (o != null ? o.getNote() : null));
       }
     } catch (IOException e) {
       // StringWriter không ném IOException — wrap fail-fast (không nuốt lỗi) nếu bất ngờ xảy ra.
@@ -1151,7 +1168,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     if (sellerPaidOnly) {
       status = "MATCHED";
       selfTotal = scale2(sellerPaid);
-      buyerPaidSelf = scale2(sellerPaid.add(scale2(scan)));
+      buyerPaidSelf = scale2(selfTotal.add(scale2(scan)).subtract(scale2(discount)));
       diff = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
       taxSelf = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
     } else if (missing) {

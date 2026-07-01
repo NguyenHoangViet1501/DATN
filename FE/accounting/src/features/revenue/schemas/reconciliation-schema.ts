@@ -291,6 +291,8 @@ export const checkDetailRowSchema = z
     payment_date: z.string().nullish(),
     sup: z.string().nullish(),
     scanlabel: z.number().nullish(),
+    discount: z.number().nullish(),
+    seller_paid_report: z.number().nullish(),
   })
   .transform((r) => ({
     orderId: r.order_id ?? null,
@@ -305,6 +307,8 @@ export const checkDetailRowSchema = z
     paymentDate: r.payment_date ?? null,
     sup: r.sup ?? null,
     scanlabel: r.scanlabel ?? null,
+    discount: r.discount ?? null,
+    sellerPaidReport: r.seller_paid_report ?? null,
   }));
 export type CheckDetailRow = z.infer<typeof checkDetailRowSchema>;
 

@@ -42,7 +42,9 @@ final class CheckDetailXlsxWriter {
     "Payment Date",
     "sup",
     "",
-    "scanlabel"
+    "scanlabel",
+    "Discount",
+    "Tổng Buyer Paid (report)"
   };
 
   // Cột tiền (để tô định dạng số + tính tổng). Cột phí (5,6) & seller profit (11) để trống.
@@ -57,8 +59,10 @@ final class CheckDetailXlsxWriter {
   private static final int C_SUP = 13;
   private static final int C_RED = 14;
   private static final int C_SCAN = 15;
+  private static final int C_DISCOUNT = 16;
+  private static final int C_REPORT = 17;
   private static final int[] MONEY_COLS = {
-    C_SELF, C_ACTUAL, C_CL, C_TOTAL_FEE, C_CMS, C_DIFF, C_RED, C_SCAN
+    C_SELF, C_ACTUAL, C_CL, C_TOTAL_FEE, C_CMS, C_DIFF, C_RED, C_SCAN, C_DISCOUNT, C_REPORT
   };
 
   static byte[] build(List<CheckDetailRow> rows) {
@@ -125,6 +129,8 @@ final class CheckDetailXlsxWriter {
     text(row, C_SUP, d.sup(), s.bodyText);
     money(row, C_RED, d.buyerPaidSelf(), s.money); // cột đỏ = buyer paid tự tính
     money(row, C_SCAN, d.scanlabel(), s.money);
+    money(row, C_DISCOUNT, d.discount(), s.money);
+    money(row, C_REPORT, d.sellerPaidReport(), s.money);
   }
 
   private static BigDecimal sumCol(List<CheckDetailRow> rows, int col) {
@@ -148,6 +154,8 @@ final class CheckDetailXlsxWriter {
       case C_DIFF -> d.diffSelfCms();
       case C_RED -> d.buyerPaidSelf();
       case C_SCAN -> d.scanlabel();
+      case C_DISCOUNT -> d.discount();
+      case C_REPORT -> d.sellerPaidReport();
       default -> null;
     };
   }
@@ -174,7 +182,8 @@ final class CheckDetailXlsxWriter {
 
   private static void setWidths(Sheet sheet) {
     int[] widths = {
-      4600, 2800, 3600, 3600, 4200, 3600, 6800, 4600, 3600, 5200, 4600, 3600, 4200, 3600, 3600, 3000
+      4600, 2800, 3600, 3600, 4200, 3600, 6800, 4600, 3600, 5200, 4600, 3600, 4200, 3600, 3600,
+      3000, 3000, 4600
     };
     for (int c = 0; c < widths.length; c++) {
       sheet.setColumnWidth(c, widths[c]);

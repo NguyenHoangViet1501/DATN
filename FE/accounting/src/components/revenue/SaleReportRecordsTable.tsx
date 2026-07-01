@@ -74,9 +74,9 @@ const SCROLL: Col[] = [
 const HEADER_TH =
   "border-r border-b border-zinc-300 bg-zinc-100 px-2 py-2 text-left font-semibold whitespace-nowrap";
 const HEADER_TH_REPORT =
-  "border-r border-b border-amber-300 bg-amber-100 px-2 py-2 text-left font-semibold whitespace-nowrap";
-const HEADER_TH_CALC =
   "border-r border-b border-emerald-300 bg-emerald-100 px-2 py-2 text-left font-semibold whitespace-nowrap";
+const HEADER_TH_CALC =
+  "border-r border-b border-amber-300 bg-amber-100 px-2 py-2 text-left font-semibold whitespace-nowrap";
 const HEADER_TH_DIFF =
   "border-r border-b border-red-300 bg-red-100 px-2 py-2 text-left font-semibold whitespace-nowrap";
 const HEADER_TH_BLUE =
@@ -91,7 +91,12 @@ interface PairCol {
   diff?: boolean;
   /** Cột tổng/buyer paid (tô nền xanh nước biển). */
   blue?: boolean;
-  get: (l: SaleReportLine, lr: LineRecon | undefined) => ReactNode;
+  get: (
+    l: SaleReportLine,
+    lr: LineRecon | undefined,
+    orderRecon?: OrderRecon,
+    firstLine?: boolean,
+  ) => ReactNode;
 }
 
 const PAIR_COLUMNS: PairCol[] = [
@@ -143,6 +148,20 @@ const PAIR_COLUMNS: PairCol[] = [
     diff: true,
     get: (l, r) => diffCell(compDiff(r?.taxSelf, l.systemTax)),
   },
+  // Buyer paid (tính) = tổng tự tính + ProActive (giống cột BUYER_PAID của report).
+  {
+    key: "buyer_sf",
+    label: "Buyer paid (tính)",
+    report: false,
+    blue: true,
+    get: (_l, r) => (r ? fmtNum((r.lineTotal ?? 0) + (r.scanFee ?? 0)) : "—"),
+  },
+  {
+    key: "discount",
+    label: "Discount",
+    report: true,
+    get: (l) => fmtNum(l.discount),
+  },
   {
     key: "total_sf",
     label: "Tổng (tính)",
@@ -156,21 +175,6 @@ const PAIR_COLUMNS: PairCol[] = [
     report: true,
     blue: true,
     get: (l) => fmtNum(l.sellerPaid),
-  },
-  // ProActive (scan label) KHÔNG vào tổng đối soát (seller không bị thu) — hiển thị riêng để tham khảo.
-  {
-    key: "scan_sf",
-    label: "ProActive (tính)",
-    report: false,
-    get: (_l, r) => editedCell(r?.scanFee, r?.scanEdited),
-  },
-  // Buyer paid (tính) = tổng tự tính + ProActive (giống cột BUYER_PAID của report).
-  {
-    key: "buyer_sf",
-    label: "Buyer paid (tính)",
-    report: false,
-    blue: true,
-    get: (_l, r) => (r ? fmtNum((r.lineTotal ?? 0) + (r.scanFee ?? 0)) : "—"),
   },
   // Chênh lệch giữa giá Tier 6 và giá Tier 0 (Starter)
   {
@@ -327,6 +331,19 @@ export function SaleReportRecordsTable({
     };
   }, [totals, orders, reconByOrder, reconByLine]);
 
+  const pageReportTotal = useMemo(() => {
+    let sum = 0;
+    if (orders && reconByOrder) {
+      for (const order of orders) {
+        const orderRecon = reconByOrder.get(order.orderId);
+        if (orderRecon) {
+          sum += orderRecon.sellerPaidSystem ?? 0;
+        }
+      }
+    }
+    return sum;
+  }, [orders, reconByOrder]);
+
   return (
     <div ref={scrollRef} className="max-h-[70vh] overflow-auto rounded-md border border-zinc-200">
       <table className="w-max border-separate border-spacing-0 text-xs">
@@ -366,10 +383,13 @@ export function SaleReportRecordsTable({
                   </th>
                 ))}
                 <th style={{ position: "sticky", top: 0, zIndex: 20 }} className={HEADER_TH_BLUE}>
-                  Discount
+                  ProActive (tính)
                 </th>
                 <th style={{ position: "sticky", top: 0, zIndex: 20 }} className={HEADER_TH_BLUE}>
                   Tổng Buyer Paid (tính)
+                </th>
+                <th style={{ position: "sticky", top: 0, zIndex: 20 }} className={HEADER_TH_BLUE}>
+                  Tổng Buyer Paid (report)
                 </th>
                 <th style={{ position: "sticky", top: 0, zIndex: 20 }} className={HEADER_TH_BLUE}>
                   Buyer Paid thực tế
@@ -442,6 +462,12 @@ export function SaleReportRecordsTable({
                 style={{ position: "sticky", top: 36, zIndex: 20 }}
                 className={cellCls("bg-yellow-100 font-bold text-zinc-900")}
               >
+                {fmtNum(pageReportTotal)}
+              </td>
+              <td
+                style={{ position: "sticky", top: 36, zIndex: 20 }}
+                className={cellCls("bg-yellow-100 font-bold text-zinc-900")}
+              >
                 {fmtNum(finalTotals.buyerPaidActualTotal)}
               </td>
               <td
@@ -500,17 +526,20 @@ export function SaleReportRecordsTable({
                             ? cellCls("bg-red-100")
                             : c.blue
                               ? cellCls("bg-sky-100")
-                              : cellCls(bg) + (c.report ? " bg-amber-50/50" : " bg-emerald-50/50")
+                              : cellCls(bg) + (c.report ? " bg-emerald-50/50" : " bg-amber-50/50")
                         }
                       >
-                        {c.get(r.line, lineRecon)}
+                        {c.get(r.line, lineRecon, orderRecon, firstLine)}
                       </td>
                     ))}
                     <td className={cellCls("bg-sky-100")}>
-                      {firstLine ? fmtNum(orderRecon?.discount) : ""}
+                      {editedCell(lineRecon?.scanFee, lineRecon?.scanEdited)}
                     </td>
                     <td className={cellCls("bg-sky-100")}>
                       {firstLine ? fmtNum(orderRecon?.buyerPaidSelf) : ""}
+                    </td>
+                    <td className={cellCls("bg-sky-100")}>
+                      {firstLine ? fmtNum(orderRecon?.sellerPaidSystem) : ""}
                     </td>
                     <td className={cellCls("bg-sky-100")}>
                       {firstLine ? fmtNum(orderRecon?.buyerPaidActual) : ""}
@@ -518,7 +547,7 @@ export function SaleReportRecordsTable({
                     <td className={cellCls("bg-red-100")}>
                       {firstLine ? diffCell(orderRecon?.diff ?? null) : ""}
                     </td>
-                    <td className={cellCls(bg) + " bg-emerald-50/50"}>
+                    <td className={cellCls(bg) + " bg-amber-50/50"}>
                       {firstLine ? (
                         orderRecon ? (
                           <StatusBadge status={displayStatus(orderRecon)} />
@@ -529,7 +558,7 @@ export function SaleReportRecordsTable({
                         ""
                       )}
                     </td>
-                    <td className={cellCls(bg) + " bg-emerald-50/50"}>
+                    <td className={cellCls(bg) + " bg-amber-50/50"}>
                       {firstLine ? (orderRecon?.note ?? "—") : ""}
                     </td>
                   </>

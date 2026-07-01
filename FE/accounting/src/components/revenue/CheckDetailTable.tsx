@@ -47,6 +47,8 @@ const COLUMNS: Col[] = [
   { label: "sup", kind: "text", header: "yellow", get: (r) => r.sup },
   { label: "", kind: "money", header: "red", get: (r) => r.buyerPaidSelf },
   { label: "scanlabel", kind: "money", header: "yellow", get: (r) => r.scanlabel },
+  { label: "Discount", kind: "money", header: "yellow", get: (r) => r.discount },
+  { label: "Tổng Buyer Paid (report)", kind: "money", header: "yellow", get: (r) => r.sellerPaidReport },
 ];
 
 /** Tiền: 2 chữ số thập phân, số âm hiển thị trong ngoặc (như Excel kế toán). null → "-". */
@@ -277,9 +279,8 @@ export function CheckDetailTable({
                 {COLUMNS.map((c, i) => (
                   <td
                     key={i}
-                    className={`border-r border-b border-zinc-400 bg-yellow-100 px-2 py-1.5 font-bold ${
-                      c.kind === "money" ? "text-right" : "text-center"
-                    }`}
+                    className={`border-r border-b border-zinc-400 bg-yellow-100 px-2 py-1.5 font-bold ${c.kind === "money" ? "text-right" : "text-center"
+                      }`}
                     style={getTotalStyle(i)}
                   >
                     {c.kind === "money" ? fmtMoney(totals[i]) : i === 0 ? "TỔNG" : ""}
@@ -301,9 +302,8 @@ export function CheckDetailTable({
                     ) : (
                       <td
                         key={ci}
-                        className={`${bodyCls(c)} ${
-                          ci < 2 ? "bg-white group-hover:bg-zinc-50" : ""
-                        }`}
+                        className={`${bodyCls(c)} ${ci < 2 ? "bg-white group-hover:bg-zinc-50" : ""
+                          }`}
                         style={getBodyStyle(ci)}
                       >
                         {renderCell(c, r)}
