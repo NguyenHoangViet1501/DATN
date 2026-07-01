@@ -66,7 +66,8 @@ public interface OrderReconciliationResultRepository
       "select sum(case when r.buyerPaidActual is not null then r.buyerPaidSelf else 0 end) as buyerPaidSelfTotal,"
           + " sum(r.buyerPaidActual) as buyerPaidActualTotal,"
           + " sum(r.diff) as diffTotal,"
-          + " sum(case when r.buyerPaidActual is not null then coalesce(r.tierDiffT6T0, 0) else 0 end) as tierDiffWithPaymentTotal"
+          + " sum(case when r.buyerPaidActual is not null then coalesce(r.tierDiffT6T0, 0) else 0 end) as tierDiffWithPaymentTotal,"
+          + " sum(r.sellerPaidSystem) as sellerPaidSystemTotal"
           + " from OrderReconciliationResult r where r.jobId = :jobId"
           + " and (:partner is null or r.partnerName = :partner)"
           + " and (:orderId is null or lower(r.orderId) like lower(concat('%', :orderId, '%')))"
@@ -89,6 +90,8 @@ public interface OrderReconciliationResultRepository
      * để đơn tier6 khớp (chênh tier0 đúng bằng cashback) không bị tính vào chênh lệch.
      */
     BigDecimal getTierDiffWithPaymentTotal();
+
+    BigDecimal getSellerPaidSystemTotal();
   }
 
   /**

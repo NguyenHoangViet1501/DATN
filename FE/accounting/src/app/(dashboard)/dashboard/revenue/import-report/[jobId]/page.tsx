@@ -159,6 +159,7 @@ export default function ImportRecordsPage() {
       buyerPaidSelfTotal: reconQuery.data.buyerPaidSelfTotal,
       buyerPaidActualTotal: reconQuery.data.buyerPaidActualTotal,
       diffTotal: reconQuery.data.diffTotal,
+      sellerPaidSystemTotal: reconQuery.data.sellerPaidSystemTotal,
       tierDiffT6T0Total: reconQuery.data.tierDiffT6T0Total,
     };
   }, [reconQuery.data]);
@@ -200,6 +201,17 @@ export default function ImportRecordsPage() {
         </button>
         <button
           type="button"
+          onClick={() => setActiveTab("check")}
+          className={`px-4 py-2 font-semibold border-b-2 transition-colors ${
+            activeTab === "check"
+              ? "border-brand-navy text-brand-navy border-b-2"
+              : "border-transparent text-zinc-500 hover:text-zinc-700"
+          }`}
+        >
+          Check detail
+        </button>
+        <button
+          type="button"
           onClick={() => setActiveTab("sellers")}
           className={`px-4 py-2 font-semibold border-b-2 transition-colors ${
             activeTab === "sellers"
@@ -219,17 +231,6 @@ export default function ImportRecordsPage() {
           }`}
         >
           Báo cáo doanh thu nhóm xưởng
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab("check")}
-          className={`px-4 py-2 font-semibold border-b-2 transition-colors ${
-            activeTab === "check"
-              ? "border-brand-navy text-brand-navy border-b-2"
-              : "border-transparent text-zinc-500 hover:text-zinc-700"
-          }`}
-        >
-          Check detail
         </button>
       </div>
 

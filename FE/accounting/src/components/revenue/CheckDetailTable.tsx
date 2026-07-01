@@ -45,7 +45,7 @@ const COLUMNS: Col[] = [
   { label: "Seller Profit tự tính", kind: "blank", header: "yellow", body: "green" },
   { label: "Payment Date", kind: "date", header: "yellow", get: (r) => r.paymentDate },
   { label: "sup", kind: "text", header: "yellow", get: (r) => r.sup },
-  { label: "", kind: "money", header: "red", get: (r) => r.buyerPaidSelf },
+  { label: "", kind: "money", header: "red", get: (r) => r.buyerPaidCms },
   { label: "scanlabel", kind: "money", header: "yellow", get: (r) => r.scanlabel },
   { label: "Discount", kind: "money", header: "yellow", get: (r) => r.discount },
   { label: "Tổng Buyer Paid (report)", kind: "money", header: "yellow", get: (r) => r.sellerPaidReport },

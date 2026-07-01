@@ -171,6 +171,7 @@ const reconciliationSchema = z
         buyer_paid_self_total: z.number().nullish(),
         buyer_paid_actual_total: z.number().nullish(),
         diff_total: z.number().nullish(),
+        seller_paid_system_total: z.number().nullish(),
       })
       .transform((o) => ({
         items: o.items,
@@ -181,6 +182,7 @@ const reconciliationSchema = z
         buyerPaidSelfTotal: o.buyer_paid_self_total ?? null,
         buyerPaidActualTotal: o.buyer_paid_actual_total ?? null,
         diffTotal: o.diff_total ?? null,
+        sellerPaidSystemTotal: o.seller_paid_system_total ?? null,
       })),
   })
   .transform((r) => ({ revenue: r.revenue, orders: r.orders }));
@@ -216,6 +218,7 @@ export const orderReconResultsPageSchema = z
     buyer_paid_self_total: z.number().nullish(),
     buyer_paid_actual_total: z.number().nullish(),
     diff_total: z.number().nullish(),
+    seller_paid_system_total: z.number().nullish(),
     tier_diff_t6_t0_total: z.number().nullish(),
   })
   .transform((p) => ({
@@ -227,6 +230,7 @@ export const orderReconResultsPageSchema = z
     buyerPaidSelfTotal: p.buyer_paid_self_total ?? null,
     buyerPaidActualTotal: p.buyer_paid_actual_total ?? null,
     diffTotal: p.diff_total ?? null,
+    sellerPaidSystemTotal: p.seller_paid_system_total ?? null,
     tierDiffT6T0Total: p.tier_diff_t6_t0_total ?? null,
   }));
 export type OrderReconResultsPage = z.infer<typeof orderReconResultsPageSchema>;

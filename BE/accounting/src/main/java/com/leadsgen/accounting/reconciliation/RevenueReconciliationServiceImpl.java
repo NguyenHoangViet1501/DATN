@@ -657,6 +657,8 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     BigDecimal tierDiffWithPayment =
         summary != null ? scale2(summary.getTierDiffWithPaymentTotal()) : BigDecimal.ZERO;
     BigDecimal diffTotal = selfTotal.subtract(actualTotal).subtract(tierDiffWithPayment);
+    BigDecimal sellerPaidSystemTotal =
+        summary != null ? scale2(summary.getSellerPaidSystemTotal()) : BigDecimal.ZERO;
     // Tổng Lệch T6−T0 cả report theo bộ lọc (cấp dòng) — KHÔNG cộng theo trang.
     BigDecimal tierDiffT6T0Total =
         scale2(
@@ -672,6 +674,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         selfTotal,
         actualTotal,
         diffTotal,
+        sellerPaidSystemTotal,
         tierDiffT6T0Total);
   }
 
@@ -767,7 +770,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
                 "Tổng Buyer Paid (tính)",
                 "Tổng Buyer Paid (report)",
                 "Buyer Paid thực tế",
-                "Chênh lệch",
+                "Chênh lệch tự tính - thực tế",
                 "Đối soát",
                 "Ghi chú")
             .build();
@@ -1010,6 +1013,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         orderIdsPage.getSize(),
         orderIdsPage.getTotalElements(),
         orderIdsPage.getTotalPages(),
+        BigDecimal.ZERO,
         BigDecimal.ZERO,
         BigDecimal.ZERO,
         BigDecimal.ZERO,

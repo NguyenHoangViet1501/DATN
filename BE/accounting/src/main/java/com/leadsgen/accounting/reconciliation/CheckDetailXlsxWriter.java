@@ -127,7 +127,7 @@ final class CheckDetailXlsxWriter {
     }
     pay.setCellStyle(s.date);
     text(row, C_SUP, d.sup(), s.bodyText);
-    money(row, C_RED, d.buyerPaidSelf(), s.money); // cột đỏ = buyer paid tự tính
+    money(row, C_RED, d.buyerPaidCms(), s.money); // cột đỏ = buyer paid cms
     money(row, C_SCAN, d.scanlabel(), s.money);
     money(row, C_DISCOUNT, d.discount(), s.money);
     money(row, C_REPORT, d.sellerPaidReport(), s.money);
@@ -152,7 +152,7 @@ final class CheckDetailXlsxWriter {
       case C_TOTAL_FEE -> d.totalSelfWithFee();
       case C_CMS -> d.buyerPaidCms();
       case C_DIFF -> d.diffSelfCms();
-      case C_RED -> d.buyerPaidSelf();
+      case C_RED -> d.buyerPaidCms();
       case C_SCAN -> d.scanlabel();
       case C_DISCOUNT -> d.discount();
       case C_REPORT -> d.sellerPaidReport();

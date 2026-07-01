@@ -148,13 +148,12 @@ const PAIR_COLUMNS: PairCol[] = [
     diff: true,
     get: (l, r) => diffCell(compDiff(r?.taxSelf, l.systemTax)),
   },
-  // Buyer paid (tính) = tổng tự tính + ProActive (giống cột BUYER_PAID của report).
   {
-    key: "buyer_sf",
-    label: "Buyer paid (tính)",
+    key: "total_sf",
+    label: "Tổng (tính)",
     report: false,
     blue: true,
-    get: (_l, r) => (r ? fmtNum((r.lineTotal ?? 0) + (r.scanFee ?? 0)) : "—"),
+    get: (_l, r) => fmtNum(r?.lineTotal),
   },
   {
     key: "discount",
@@ -162,12 +161,13 @@ const PAIR_COLUMNS: PairCol[] = [
     report: true,
     get: (l) => fmtNum(l.discount),
   },
+  // Buyer paid (tính) = tổng tự tính + ProActive (giống cột BUYER_PAID của report).
   {
-    key: "total_sf",
-    label: "Tổng (tính)",
+    key: "buyer_sf",
+    label: "Buyer paid (tính)",
     report: false,
     blue: true,
-    get: (_l, r) => fmtNum(r?.lineTotal),
+    get: (_l, r) => (r ? fmtNum((r.lineTotal ?? 0) + (r.scanFee ?? 0)) : "—"),
   },
   {
     key: "total_rp",
@@ -277,6 +277,7 @@ export function SaleReportRecordsTable({
         buyerPaidSelfTotal: number | null;
         buyerPaidActualTotal: number | null;
         diffTotal: number | null;
+        sellerPaidSystemTotal: number | null;
         tierDiffT6T0Total: number | null;
       }
     | undefined;
@@ -291,25 +292,40 @@ export function SaleReportRecordsTable({
     let self = totals?.buyerPaidSelfTotal ?? null;
     let actual = totals?.buyerPaidActualTotal ?? null;
     let diff = totals?.diffTotal ?? null;
+    let sellerPaidSystem = totals?.sellerPaidSystemTotal ?? null;
 
     if (self === null) {
       let pageSelf = 0;
       let pageActual = 0;
       let pageDiff = 0;
+      let pageReport = 0;
       if (orders && reconByOrder) {
         for (const order of orders) {
           const orderRecon = reconByOrder.get(order.orderId);
-          if (orderRecon && orderRecon.buyerPaidActual !== null) {
-            pageSelf += orderRecon.buyerPaidSelf ?? 0;
-            pageActual += orderRecon.buyerPaidActual ?? 0;
-            // Tổng CÓ DẤU = Σ diff (= tổng tính − tổng payment); giữ dấu để bù trừ đúng.
-            pageDiff += orderRecon.diff ?? 0;
+          if (orderRecon) {
+            pageReport += orderRecon.sellerPaidSystem ?? 0;
+            if (orderRecon.buyerPaidActual !== null) {
+              pageSelf += orderRecon.buyerPaidSelf ?? 0;
+              pageActual += orderRecon.buyerPaidActual ?? 0;
+              // Tổng CÓ DẤU = Σ diff (= tổng tính − tổng payment); giữ dấu để bù trừ đúng.
+              pageDiff += orderRecon.diff ?? 0;
+            }
           }
         }
       }
       self = pageSelf;
       actual = pageActual;
       diff = pageDiff;
+      sellerPaidSystem = pageReport;
+    } else if (sellerPaidSystem === null && orders && reconByOrder) {
+      let pageReport = 0;
+      for (const order of orders) {
+        const orderRecon = reconByOrder.get(order.orderId);
+        if (orderRecon) {
+          pageReport += orderRecon.sellerPaidSystem ?? 0;
+        }
+      }
+      sellerPaidSystem = pageReport;
     }
 
     // Lệch T6-T0: ưu tiên grand total từ API (cả report, theo bộ lọc); fallback cộng line trang hiện
@@ -327,22 +343,10 @@ export function SaleReportRecordsTable({
       buyerPaidSelfTotal: self,
       buyerPaidActualTotal: actual,
       diffTotal: diff,
+      sellerPaidSystemTotal: sellerPaidSystem,
       t6t0DiffTotal: t6t0Diff,
     };
   }, [totals, orders, reconByOrder, reconByLine]);
-
-  const pageReportTotal = useMemo(() => {
-    let sum = 0;
-    if (orders && reconByOrder) {
-      for (const order of orders) {
-        const orderRecon = reconByOrder.get(order.orderId);
-        if (orderRecon) {
-          sum += orderRecon.sellerPaidSystem ?? 0;
-        }
-      }
-    }
-    return sum;
-  }, [orders, reconByOrder]);
 
   return (
     <div ref={scrollRef} className="max-h-[70vh] overflow-auto rounded-md border border-zinc-200">
@@ -395,7 +399,7 @@ export function SaleReportRecordsTable({
                   Buyer Paid thực tế
                 </th>
                 <th style={{ position: "sticky", top: 0, zIndex: 20 }} className={HEADER_TH_DIFF}>
-                  Chênh lệch
+                  Chênh lệch tự tính - thực tế
                 </th>
                 <th style={{ position: "sticky", top: 0, zIndex: 20 }} className={HEADER_TH_CALC}>
                   Đối soát
@@ -462,7 +466,7 @@ export function SaleReportRecordsTable({
                 style={{ position: "sticky", top: 36, zIndex: 20 }}
                 className={cellCls("bg-yellow-100 font-bold text-zinc-900")}
               >
-                {fmtNum(pageReportTotal)}
+                {fmtNum(finalTotals.sellerPaidSystemTotal)}
               </td>
               <td
                 style={{ position: "sticky", top: 36, zIndex: 20 }}
