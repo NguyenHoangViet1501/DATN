@@ -168,10 +168,16 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         } else {
           BigDecimal selfTotal = result.getSelfTotal();
           BigDecimal buyerPaidSelf = result.getBuyerPaidSelf();
+          BigDecimal scan = result.getScanSelf();
+          BigDecimal discount = result.getDiscount();
 
-          BigDecimal diffSelfReport = nz(buyerPaidSelf).subtract(nz(selfTotal)).abs();
+          BigDecimal reportCompareValue = nz(selfTotal)
+              .add(nz(scan))
+              .subtract(nz(discount));
+
+          BigDecimal diffSelfReport = nz(buyerPaidSelf).subtract(reportCompareValue).abs();
           BigDecimal diffSelfActual = nz(buyerPaidSelf).subtract(scale2(actual)).abs();
-          BigDecimal diffReportActual = nz(selfTotal).subtract(scale2(actual)).abs();
+          BigDecimal diffReportActual = reportCompareValue.subtract(scale2(actual)).abs();
 
           boolean matched = diffSelfReport.compareTo(TOLERANCE) <= 0
               && diffSelfActual.compareTo(TOLERANCE) <= 0
