@@ -8,12 +8,14 @@ import {
   orderReconResultsPageSchema,
   sellerSummaryListSchema,
   factorySummaryListSchema,
+  checkDetailListSchema,
   type ImportReconcile,
   type LineCorrectionSummary,
   type LineReconList,
   type OrderReconResultsPage,
   type SellerSummaryList,
   type FactorySummaryList,
+  type CheckDetailList,
 } from "../schemas/reconciliation-schema";
 
 const envelope = apiEnvelope(importReconcileSchema);
@@ -23,6 +25,7 @@ const countEnvelope = apiEnvelope(z.number());
 const correctionEnvelope = apiEnvelope(lineCorrectionSummarySchema);
 const sellerSummaryEnvelope = apiEnvelope(sellerSummaryListSchema);
 const factorySummaryEnvelope = apiEnvelope(factorySummaryListSchema);
+const checkDetailEnvelope = apiEnvelope(checkDetailListSchema);
 
 /**
  * POST /api/v1/sale-report-imports/{jobId}/payment-history — BỔ SUNG payment_history cho job đã đối
@@ -193,11 +196,7 @@ export async function fetchSellerSummaries(
 /**
  * PUT /api/v1/sale-report-imports/{jobId}/seller-summaries/{sellerId}/note — Lưu ghi chú cho seller.
  */
-export async function saveSellerNote(
-  jobId: string,
-  sellerId: string,
-  note: string,
-): Promise<void> {
+export async function saveSellerNote(jobId: string, sellerId: string, note: string): Promise<void> {
   await apiFetch(
     `/api/v1/sale-report-imports/${encodeURIComponent(jobId)}/seller-summaries/${encodeURIComponent(
       sellerId,
@@ -234,4 +233,28 @@ export async function fetchFactorySummaries(
     { schema: factorySummaryEnvelope },
   );
   return res.data ?? [];
+}
+
+/** GET /api/v1/sale-report-imports/{jobId}/check-detail — Báo cáo Check detail. Lọc theo payment_date. */
+export async function fetchCheckDetail(
+  jobId: string,
+  range: SellerDateRange = {},
+): Promise<CheckDetailList> {
+  const res = await apiFetch(
+    `/api/v1/sale-report-imports/${encodeURIComponent(jobId)}/check-detail${sellerDateQuery(range)}`,
+    { schema: checkDetailEnvelope },
+  );
+  return res.data ?? [];
+}
+
+/** GET /api/v1/sale-report-imports/{jobId}/check-detail/export — Tải .xlsx báo cáo Check detail. */
+export async function exportCheckDetailXlsx(
+  jobId: string,
+  range: SellerDateRange = {},
+): Promise<Blob> {
+  return apiDownload(
+    `/api/v1/sale-report-imports/${encodeURIComponent(jobId)}/check-detail/export${sellerDateQuery(
+      range,
+    )}`,
+  );
 }

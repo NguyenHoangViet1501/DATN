@@ -271,3 +271,38 @@ export type FactorySummary = z.infer<typeof factorySummarySchema>;
 
 export const factorySummaryListSchema = z.array(factorySummarySchema);
 export type FactorySummaryList = z.infer<typeof factorySummaryListSchema>;
+
+/** 1 dòng báo cáo Check detail (đối soát theo order, sup đã gom theo tag). */
+export const checkDetailRowSchema = z
+  .object({
+    order_id: z.string().nullish(),
+    seller_id: z.string().nullish(),
+    buyer_paid_self: z.number().nullish(),
+    buyer_paid_actual: z.number().nullish(),
+    cl: z.number().nullish(),
+    total_self_with_fee: z.number().nullish(),
+    buyer_paid_cms: z.number().nullish(),
+    diff_self_cms: z.number().nullish(),
+    note: z.string().nullish(),
+    payment_date: z.string().nullish(),
+    sup: z.string().nullish(),
+    scanlabel: z.number().nullish(),
+  })
+  .transform((r) => ({
+    orderId: r.order_id ?? null,
+    sellerId: r.seller_id ?? null,
+    buyerPaidSelf: r.buyer_paid_self ?? null,
+    buyerPaidActual: r.buyer_paid_actual ?? null,
+    cl: r.cl ?? null,
+    totalSelfWithFee: r.total_self_with_fee ?? null,
+    buyerPaidCms: r.buyer_paid_cms ?? null,
+    diffSelfCms: r.diff_self_cms ?? null,
+    note: r.note ?? null,
+    paymentDate: r.payment_date ?? null,
+    sup: r.sup ?? null,
+    scanlabel: r.scanlabel ?? null,
+  }));
+export type CheckDetailRow = z.infer<typeof checkDetailRowSchema>;
+
+export const checkDetailListSchema = z.array(checkDetailRowSchema);
+export type CheckDetailList = z.infer<typeof checkDetailListSchema>;

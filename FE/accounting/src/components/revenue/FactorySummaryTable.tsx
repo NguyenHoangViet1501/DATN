@@ -3,9 +3,20 @@
 import { useMemo, useState } from "react";
 import type { FactorySummary } from "@/features/revenue/schemas/reconciliation-schema";
 
-export function getFactoryGroup(partnerName: string | null | undefined): "3D_OTHER" | "2D_EU" | "2D_US" {
+export function getFactoryGroup(
+  partnerName: string | null | undefined,
+): "3D_OTHER" | "2D_EU" | "2D_US" {
   if (!partnerName) return "3D_OTHER";
-  const name = partnerName.trim().toLowerCase();
+  let name = partnerName.trim().toLowerCase();
+  if (name.endsWith(" tts")) {
+    name = name.slice(0, -4).trim();
+  } else if (name.endsWith("tts")) {
+    name = name.slice(0, -3).trim();
+  } else if (name.endsWith(" ky")) {
+    name = name.slice(0, -3).trim();
+  } else if (name.endsWith("ky")) {
+    name = name.slice(0, -2).trim();
+  }
 
   const list3D = [
     "champy",
@@ -30,7 +41,7 @@ export function getFactoryGroup(partnerName: string | null | undefined): "3D_OTH
   const listEU = [
     "xprint",
     "print logistics",
-    "digital on demand",
+    "tshirt and sons",
     "digital on demand eu",
     "beeful uk",
     "textildruck",
@@ -38,14 +49,18 @@ export function getFactoryGroup(partnerName: string | null | undefined): "3D_OTH
     "oneprint",
   ];
 
-  if (list3D.includes(name)) {
+  const cleanName = name.replace(/[^a-z0-9]/g, "");
+
+  if (list3D.some((s) => s.replace(/[^a-z0-9]/g, "") === cleanName)) {
     return "3D_OTHER";
   }
-  if (listEU.includes(name)) {
+  if (listEU.some((s) => s.replace(/[^a-z0-9]/g, "") === cleanName)) {
     return "2D_EU";
   }
 
   const listAll = [
+    "gearment",
+    "rvprint",
     "tsc",
     "swift pod",
     "madengine",
@@ -53,18 +68,17 @@ export function getFactoryGroup(partnerName: string | null | undefined): "3D_OTH
     "beeful",
     "merchfarm",
     "customcat",
-    "tshirt and sons",
     "print logistics us",
     "us print factory",
     "dimona",
+    "digital on demand",
     "snapfox",
     "240express",
     "anprints",
-    "sub dimension",
     "kataprint",
   ];
 
-  if (listAll.includes(name)) {
+  if (listAll.some((s) => s.replace(/[^a-z0-9]/g, "") === cleanName)) {
     return "2D_US";
   }
 
@@ -99,7 +113,9 @@ const GROUP_STYLES = {
 };
 
 export function FactorySummaryTable({ items }: { items: readonly FactorySummary[] }) {
-  const [selectedGroup, setSelectedGroup] = useState<"3D_OTHER" | "2D_US" | "2D_EU" | null>("3D_OTHER");
+  const [selectedGroup, setSelectedGroup] = useState<"3D_OTHER" | "2D_US" | "2D_EU" | null>(
+    "3D_OTHER",
+  );
 
   const data = useMemo(() => {
     let totalQty = 0;
@@ -107,21 +123,59 @@ export function FactorySummaryTable({ items }: { items: readonly FactorySummary[
 
     const groups: Record<
       "3D_OTHER" | "2D_US" | "2D_EU",
-      { id: "3D_OTHER" | "2D_US" | "2D_EU"; label: string; factories: FactorySummary[]; qty: number; rev: number }
+      {
+        id: "3D_OTHER" | "2D_US" | "2D_EU";
+        label: string;
+        factories: FactorySummary[];
+        qty: number;
+        rev: number;
+      }
     > = {
       "3D_OTHER": { id: "3D_OTHER", label: "3D + Other", factories: [], qty: 0, rev: 0 },
       "2D_US": { id: "2D_US", label: "2D US", factories: [], qty: 0, rev: 0 },
       "2D_EU": { id: "2D_EU", label: "2D EU", factories: [], qty: 0, rev: 0 },
     };
 
+    // Tên sup đã được BE gộp theo tag (TSC+TSC TTS→TSC, mọi MadEngine*→MadEngine) → FE dùng thẳng,
+    // KHÔNG gộp lại để 2 báo cáo nhất quán (một nguồn duy nhất ở BE — FactorySupResolver).
+    const getStandardizedPartnerName = (pName: string | null | undefined): string =>
+      pName ? pName.trim() : "";
+
+    const aggregated: Record<
+      string,
+      { partnerName: string | null; totalQuantity: number; totalRevenue: number }
+    > = {};
+
     for (const item of items) {
-      const grp = getFactoryGroup(item.partnerName);
-      groups[grp].factories.push(item);
-      groups[grp].qty += item.totalQuantity ?? 0;
-      groups[grp].rev += item.totalRevenue ?? 0;
+      const stdName = getStandardizedPartnerName(item.partnerName);
+      const key = stdName.toLowerCase().replace(/[^a-z0-9]/g, "") || "__null__";
+
+      if (!aggregated[key]) {
+        const finalName = stdName || item.partnerName;
+        aggregated[key] = {
+          partnerName: finalName,
+          totalQuantity: 0,
+          totalRevenue: 0,
+        };
+      } else {
+        const currentName = aggregated[key].partnerName;
+        if (currentName && !currentName.includes(" ") && stdName && stdName.includes(" ")) {
+          aggregated[key].partnerName = stdName;
+        }
+      }
+
+      aggregated[key].totalQuantity += item.totalQuantity ?? 0;
+      aggregated[key].totalRevenue += item.totalRevenue ?? 0;
 
       totalQty += item.totalQuantity ?? 0;
       totalRev += item.totalRevenue ?? 0;
+    }
+
+    for (const item of Object.values(aggregated)) {
+      const grp = getFactoryGroup(item.partnerName);
+      groups[grp].factories.push(item);
+      groups[grp].qty += item.totalQuantity;
+      groups[grp].rev += item.totalRevenue;
     }
 
     // Sort factories by revenue desc
@@ -139,21 +193,29 @@ export function FactorySummaryTable({ items }: { items: readonly FactorySummary[
       {/* Cards KPI Tổng Hợp */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <div className="rounded-xl border border-zinc-200 bg-white p-5 shadow-sm transition-all duration-200 hover:shadow-md">
-          <span className="text-xs font-semibold uppercase tracking-wider text-zinc-500">Tổng Số Lượng (Quantity)</span>
+          <span className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
+            Tổng Số Lượng (Quantity)
+          </span>
           <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-brand-navy">{data.totalQty.toLocaleString("en-US")}</span>
+            <span className="text-2xl font-bold text-brand-navy">
+              {data.totalQty.toLocaleString("en-US")}
+            </span>
             <span className="text-sm text-zinc-500">pcs</span>
           </div>
         </div>
         <div className="rounded-xl border border-zinc-200 bg-white p-5 shadow-sm transition-all duration-200 hover:shadow-md">
-          <span className="text-xs font-semibold uppercase tracking-wider text-zinc-500">Tổng Doanh Thu (Revenue)</span>
+          <span className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
+            Tổng Doanh Thu (Revenue)
+          </span>
           <div className="mt-2 flex items-baseline gap-1">
             <span className="text-sm font-semibold text-brand-navy">$</span>
             <span className="text-2xl font-bold text-brand-navy">{fmtNum(data.totalRev)}</span>
           </div>
         </div>
         <div className="rounded-xl border border-zinc-200 bg-white p-5 shadow-sm transition-all duration-200 hover:shadow-md">
-          <span className="text-xs font-semibold uppercase tracking-wider text-zinc-500">Số Lượng Xưởng</span>
+          <span className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
+            Số Lượng Xưởng
+          </span>
           <div className="mt-2 flex items-baseline gap-2">
             <span className="text-2xl font-bold text-brand-navy">{items.length}</span>
             <span className="text-sm text-zinc-500">đang hoạt động</span>
@@ -210,17 +272,27 @@ export function FactorySummaryTable({ items }: { items: readonly FactorySummary[
                         {/* Progress bars to look very premium */}
                         <td className="px-4 py-3.5">
                           <div className="flex flex-col items-center gap-1 min-w-[70px]">
-                            <span className="text-[10px] text-zinc-500 font-mono">{qtyPct.toFixed(1)}%</span>
+                            <span className="text-[10px] text-zinc-500 font-mono">
+                              {qtyPct.toFixed(1)}%
+                            </span>
                             <div className="h-1.5 w-full rounded-full bg-zinc-100 overflow-hidden">
-                              <div className={`h-full rounded-full ${style.barCls}`} style={{ width: `${qtyPct}%` }} />
+                              <div
+                                className={`h-full rounded-full ${style.barCls}`}
+                                style={{ width: `${qtyPct}%` }}
+                              />
                             </div>
                           </div>
                         </td>
                         <td className="px-4 py-3.5">
                           <div className="flex flex-col items-center gap-1 min-w-[70px]">
-                            <span className="text-[10px] text-zinc-500 font-mono">{revPct.toFixed(1)}%</span>
+                            <span className="text-[10px] text-zinc-500 font-mono">
+                              {revPct.toFixed(1)}%
+                            </span>
                             <div className="h-1.5 w-full rounded-full bg-zinc-100 overflow-hidden">
-                              <div className={`h-full rounded-full ${style.barCls}`} style={{ width: `${revPct}%` }} />
+                              <div
+                                className={`h-full rounded-full ${style.barCls}`}
+                                style={{ width: `${revPct}%` }}
+                              />
                             </div>
                           </div>
                         </td>
@@ -230,8 +302,12 @@ export function FactorySummaryTable({ items }: { items: readonly FactorySummary[
                   {/* Hàng TỔNG CỘNG */}
                   <tr className="bg-yellow-50/50 font-bold border-t border-zinc-200 text-zinc-900">
                     <td className="px-4 py-4">TỔNG CỘNG</td>
-                    <td className="px-4 py-4 text-right font-mono">{data.totalQty.toLocaleString("en-US")}</td>
-                    <td className="px-4 py-4 text-right font-mono text-brand-navy">${fmtNum(data.totalRev)}</td>
+                    <td className="px-4 py-4 text-right font-mono">
+                      {data.totalQty.toLocaleString("en-US")}
+                    </td>
+                    <td className="px-4 py-4 text-right font-mono text-brand-navy">
+                      ${fmtNum(data.totalRev)}
+                    </td>
                     <td className="px-4 py-4 text-center font-mono text-zinc-500">100.0%</td>
                     <td className="px-4 py-4 text-center font-mono text-zinc-500">100.0%</td>
                   </tr>
@@ -253,7 +329,9 @@ export function FactorySummaryTable({ items }: { items: readonly FactorySummary[
                   <div className="border-b border-zinc-100 bg-zinc-50/50 px-4 py-3.5 flex items-center justify-between">
                     <div className="flex items-center gap-2">
                       <span className={`h-2.5 w-2.5 rounded-full ${style.dotCls}`} />
-                      <h3 className="font-semibold text-brand-navy">Chi tiết xưởng: {style.label}</h3>
+                      <h3 className="font-semibold text-brand-navy">
+                        Chi tiết xưởng: {style.label}
+                      </h3>
                     </div>
                     <span className="rounded-full border px-2 py-0.5 text-[10px] font-semibold tracking-wide uppercase shadow-sm bg-white">
                       {activeGroup.factories.length} xưởng
@@ -261,7 +339,9 @@ export function FactorySummaryTable({ items }: { items: readonly FactorySummary[
                   </div>
                   <div className="max-h-[50vh] overflow-y-auto">
                     {activeGroup.factories.length === 0 ? (
-                      <div className="p-8 text-center text-zinc-400">Không có dữ liệu xưởng nào trong nhóm này.</div>
+                      <div className="p-8 text-center text-zinc-400">
+                        Không có dữ liệu xưởng nào trong nhóm này.
+                      </div>
                     ) : (
                       <table className="w-full border-separate border-spacing-0 text-left text-xs">
                         <thead>
@@ -295,14 +375,21 @@ export function FactorySummaryTable({ items }: { items: readonly FactorySummary[
                         <tbody>
                           {activeGroup.factories.map((f, idx) => {
                             const bg = idx % 2 === 0 ? "bg-white" : "bg-zinc-50/10";
-                            const revPct = activeGroup.rev > 0 ? ((f.totalRevenue ?? 0) / activeGroup.rev) * 100 : 0;
+                            const revPct =
+                              activeGroup.rev > 0
+                                ? ((f.totalRevenue ?? 0) / activeGroup.rev) * 100
+                                : 0;
                             return (
                               <tr
                                 key={f.partnerName ?? `null-${idx}`}
                                 className={`${bg} hover:bg-zinc-50/50 transition-colors group`}
                               >
                                 <td className="px-4 py-2.5 border-b border-zinc-100 font-medium text-zinc-800 group-hover:text-brand-navy">
-                                  {f.partnerName ?? <span className="italic text-zinc-400">Chưa phân loại (Null)</span>}
+                                  {f.partnerName ?? (
+                                    <span className="italic text-zinc-400">
+                                      Chưa phân loại (Null)
+                                    </span>
+                                  )}
                                 </td>
                                 <td className="px-4 py-2.5 border-b border-zinc-100 text-right font-mono text-zinc-600">
                                   {f.totalQuantity.toLocaleString("en-US")}
@@ -366,7 +453,9 @@ export function FactorySummaryTable({ items }: { items: readonly FactorySummary[
                   d="M15 19.128a9.38 9.38 0 002.625.372 9.337 9.337 0 004.121-.952 4.125 4.125 0 00-7.533-2.493M15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.109A11.386 11.386 0 0110.089 18M15 19.128a9.38 9.38 0 01-2.625.372 9.337 9.337 0 01-4.121-.952 4.125 4.125 0 017.533-2.493MM15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.109A11.386 11.386 0 0110.089 18M15 19.128a9.38 9.38 0 01-2.625.372 9.337 9.337 0 01-4.121-.952 4.125 4.125 0 017.533-2.493M9 11.25a3 3 0 11-6 0 3 3 0 016 0zM6.9 16.5c0-1.35 1.1-2.25 2.1-2.25h.1c1 0 2.1.9 2.1 2.25H6.9z"
                 />
               </svg>
-              <span>Vui lòng chọn một nhóm xưởng ở bảng bên trái để xem chi tiết danh sách xưởng.</span>
+              <span>
+                Vui lòng chọn một nhóm xưởng ở bảng bên trái để xem chi tiết danh sách xưởng.
+              </span>
             </div>
           )}
         </div>

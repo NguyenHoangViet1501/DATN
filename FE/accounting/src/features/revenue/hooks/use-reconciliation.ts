@@ -10,6 +10,8 @@ import {
   saveSellerNote,
   exportSellerSummariesCsv,
   fetchFactorySummaries,
+  fetchCheckDetail,
+  exportCheckDetailXlsx,
   type SellerDateRange,
 } from "../api/reconciliation-api";
 import type { SellerSummaryList } from "../schemas/reconciliation-schema";
@@ -130,7 +132,8 @@ export function useReconciliationLineResults(
       status ?? "",
       orderId ?? "",
     ],
-    queryFn: () => fetchReconciliationLineResults(jobId ?? "", page, size, partner, status, orderId),
+    queryFn: () =>
+      fetchReconciliationLineResults(jobId ?? "", page, size, partner, status, orderId),
     enabled: jobId !== null,
     placeholderData: keepPreviousData,
   });
@@ -201,5 +204,25 @@ export function useFactorySummaries(jobId: string | null, range: SellerDateRange
     queryFn: () => fetchFactorySummaries(jobId ?? "", range),
     enabled: jobId !== null,
     placeholderData: keepPreviousData,
+  });
+}
+
+/** Hook lấy báo cáo Check detail của job. Lọc theo payment_date như báo cáo Seller/xưởng. */
+export function useCheckDetail(jobId: string | null, range: SellerDateRange = {}) {
+  return useQuery({
+    queryKey: ["sale-report-check-detail", jobId, range.from ?? "", range.to ?? ""],
+    queryFn: () => fetchCheckDetail(jobId ?? "", range),
+    enabled: jobId !== null,
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** Hook xuất Check detail ra .xlsx (theo khoảng payment_date đang lọc). */
+export function useExportCheckDetail(jobId: string | null) {
+  return useMutation({
+    mutationFn: async (range: SellerDateRange = {}) => {
+      const blob = await exportCheckDetailXlsx(jobId ?? "", range);
+      triggerBlobDownload(blob, `check-detail-${jobId ?? "export"}.xlsx`);
+    },
   });
 }

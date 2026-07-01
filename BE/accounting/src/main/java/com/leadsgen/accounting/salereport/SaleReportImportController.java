@@ -1,6 +1,8 @@
 package com.leadsgen.accounting.salereport;
 
+import com.leadsgen.accounting.reconciliation.CheckDetailService;
 import com.leadsgen.accounting.reconciliation.RevenueReconciliationService;
+import com.leadsgen.accounting.reconciliation.dto.CheckDetailRow;
 import com.leadsgen.accounting.reconciliation.dto.FactorySummaryResponse;
 import com.leadsgen.accounting.reconciliation.dto.ImportReconcileResponse;
 import com.leadsgen.accounting.reconciliation.dto.LineCorrectionSummary;
@@ -51,6 +53,7 @@ public class SaleReportImportController {
   private final SaleReportImportJobService jobService;
   private final SaleReportRecordService recordService;
   private final RevenueReconciliationService reconciliationService;
+  private final CheckDetailService checkDetailService;
 
   @GetMapping
   public ApiResponse<SaleReportImportJobPageResponse> list(
@@ -231,6 +234,34 @@ public class SaleReportImportController {
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
     return ApiResponse.ok(reconciliationService.getFactorySummaries(jobId, from, to));
+  }
+
+  /**
+   * Báo cáo "Check detail" của job (đối soát theo order, cột sup gom theo tag xưởng). Lọc theo
+   * payment_date khi {@code from}/{@code to} != null.
+   */
+  @GetMapping("/{jobId}/check-detail")
+  public ApiResponse<List<CheckDetailRow>> checkDetail(
+      @PathVariable UUID jobId,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+    return ApiResponse.ok(checkDetailService.getCheckDetail(jobId, from, to));
+  }
+
+  /** Xuất Excel (.xlsx có màu) báo cáo Check detail. Lọc theo payment_date khi từ/đến != null. */
+  @GetMapping("/{jobId}/check-detail/export")
+  public ResponseEntity<byte[]> exportCheckDetail(
+      @PathVariable UUID jobId,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+    byte[] xlsx = checkDetailService.exportXlsx(jobId, from, to);
+    String filename = "check-detail-" + jobId + ".xlsx";
+    return ResponseEntity.ok()
+        .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
+        .contentType(
+            MediaType.parseMediaType(
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+        .body(xlsx);
   }
 
   /** Lưu ghi chú (note) cho 1 seller trong báo cáo Seller của job. */

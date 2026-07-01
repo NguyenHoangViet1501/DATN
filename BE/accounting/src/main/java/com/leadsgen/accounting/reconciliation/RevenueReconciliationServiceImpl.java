@@ -119,6 +119,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
   private final PriceImportJobRepository priceImportJobRepository;
   private final VariantPriceSheetRepository priceSheetRepository;
   private final ReconciliationCorrectionParser correctionParser;
+  private final FactorySupResolver factorySupResolver;
 
   private static final int PERSIST_CHUNK = 200;
 
@@ -2332,16 +2333,21 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     List<OrderReconciliationLineResultRepository.PartnerQuantityProjection> quantities =
         lineResultRepository.findPartnerQuantities(jobId, fromDt, toDt);
 
+    // Gộp xưởng theo TAG (dùng chung resolver với Check detail): TSC+TSC TTS→TSC, tag Grand→
+    // MadEngine (gom mọi MadEngine Ens/Maradona/...). Nhiều partner thô → cùng 1 sup sẽ tự cộng
+    // dồn.
+    FactorySupResolver.Resolver sup = factorySupResolver.snapshot();
+
     Map<String, BigDecimal> revenueMap = new HashMap<>();
     for (OrderReconciliationResultRepository.PartnerRevenueProjection r : revenues) {
-      String partner = r.getPartnerName() == null ? "" : r.getPartnerName().trim();
+      String partner = r.getPartnerName() == null ? "" : sup.resolve(r.getPartnerName());
       BigDecimal rev = r.getTotalRevenue() == null ? BigDecimal.ZERO : r.getTotalRevenue();
       revenueMap.put(partner, revenueMap.getOrDefault(partner, BigDecimal.ZERO).add(rev));
     }
 
     Map<String, Integer> quantityMap = new HashMap<>();
     for (OrderReconciliationLineResultRepository.PartnerQuantityProjection q : quantities) {
-      String partner = q.getPartnerName() == null ? "" : q.getPartnerName().trim();
+      String partner = q.getPartnerName() == null ? "" : sup.resolve(q.getPartnerName());
       Long qtyVal = q.getTotalQuantity();
       int qty = qtyVal == null ? 0 : qtyVal.intValue();
       quantityMap.put(partner, quantityMap.getOrDefault(partner, 0) + qty);

@@ -15,8 +15,11 @@ import {
   useSaveSellerNote,
   useExportSellerSummaries,
   useFactorySummaries,
+  useCheckDetail,
+  useExportCheckDetail,
 } from "@/features/revenue/hooks/use-reconciliation";
 import { FactorySummaryTable } from "@/components/revenue/FactorySummaryTable";
+import { CheckDetailTable } from "@/components/revenue/CheckDetailTable";
 import {
   useSaleReportOrders,
   useSaleReportPartners,
@@ -36,7 +39,9 @@ export default function ImportRecordsPage() {
   // Tìm theo order_id (chứa). Đổi → về trang đầu.
   const [orderId, setOrderId] = useState("");
   // Tab hiện tại: đối soát order hoặc báo cáo seller hoặc báo cáo nhóm xưởng
-  const [activeTab, setActiveTab] = useState<"orders" | "sellers" | "factories">("orders");
+  const [activeTab, setActiveTab] = useState<"orders" | "sellers" | "factories" | "check">(
+    "orders",
+  );
   // Lọc báo cáo Seller theo payment_date (YYYY-MM-DD, rỗng = không lọc).
   const [sellerFrom, setSellerFrom] = useState("");
   const [sellerTo, setSellerTo] = useState("");
@@ -50,6 +55,13 @@ export default function ImportRecordsPage() {
   const factoryRange = useMemo(
     () => ({ from: factoryFrom || undefined, to: factoryTo || undefined }),
     [factoryFrom, factoryTo],
+  );
+  // Lọc Check detail theo payment_date (YYYY-MM-DD, rỗng = không lọc).
+  const [checkFrom, setCheckFrom] = useState("");
+  const [checkTo, setCheckTo] = useState("");
+  const checkRange = useMemo(
+    () => ({ from: checkFrom || undefined, to: checkTo || undefined }),
+    [checkFrom, checkTo],
   );
 
   const partnersQuery = useSaleReportPartners(jobId);
@@ -123,6 +135,8 @@ export default function ImportRecordsPage() {
   const exportSellerMutation = useExportSellerSummaries(jobId);
   const saveSellerNoteMutation = useSaveSellerNote(jobId);
   const factorySummaryQuery = useFactorySummaries(jobId, factoryRange);
+  const checkDetailQuery = useCheckDetail(jobId, checkRange);
+  const exportCheckMutation = useExportCheckDetail(jobId);
 
   // Đối soát PER-LINE (base/ship/tổng tự tính từng dòng) — ghép theo order|package|seq|sku.
   const lineQuery = useReconciliationLineResults(jobId, page, PAGE_SIZE, partner, status, orderId);
@@ -200,6 +214,17 @@ export default function ImportRecordsPage() {
           }`}
         >
           Báo cáo doanh thu nhóm xưởng
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab("check")}
+          className={`px-4 py-2 font-semibold border-b-2 transition-colors ${
+            activeTab === "check"
+              ? "border-brand-navy text-brand-navy border-b-2"
+              : "border-transparent text-zinc-500 hover:text-zinc-700"
+          }`}
+        >
+          Check detail
         </button>
       </div>
 
@@ -400,12 +425,15 @@ export default function ImportRecordsPage() {
         </p>
       ) : null}
       {supplementMutation.isError ? (
-        <p className="text-sm text-red-600">Không bổ sung được payment_history. Vui lòng thử lại.</p>
+        <p className="text-sm text-red-600">
+          Không bổ sung được payment_history. Vui lòng thử lại.
+        </p>
       ) : null}
       {correctionMutation.isSuccess ? (
         <p className="text-sm text-sky-700">
-          Đã sửa {correctionMutation.data.linesEdited} dòng ở {correctionMutation.data.ordersAffected}{" "}
-          order · {correctionMutation.data.ordersMatched} order chuyển sang khớp. Bảng đã cập nhật.
+          Đã sửa {correctionMutation.data.linesEdited} dòng ở{" "}
+          {correctionMutation.data.ordersAffected} order · {correctionMutation.data.ordersMatched}{" "}
+          order chuyển sang khớp. Bảng đã cập nhật.
         </p>
       ) : null}
       {correctionMutation.isError ? (
@@ -470,12 +498,28 @@ export default function ImportRecordsPage() {
             onSaveNote={(sellerId, note) => saveSellerNoteMutation.mutate({ sellerId, note })}
           />
         )
-      ) : factorySummaryQuery.isLoading ? (
-        <p className="text-sm text-zinc-500">Đang tải báo cáo nhóm xưởng...</p>
-      ) : factorySummaryQuery.isError ? (
-        <p className="text-sm text-red-600">Không tải được báo cáo nhóm xưởng. Vui lòng thử lại.</p>
+      ) : activeTab === "factories" ? (
+        factorySummaryQuery.isLoading ? (
+          <p className="text-sm text-zinc-500">Đang tải báo cáo nhóm xưởng...</p>
+        ) : factorySummaryQuery.isError ? (
+          <p className="text-sm text-red-600">
+            Không tải được báo cáo nhóm xưởng. Vui lòng thử lại.
+          </p>
+        ) : (
+          <FactorySummaryTable items={factorySummaryQuery.data ?? []} />
+        )
       ) : (
-        <FactorySummaryTable items={factorySummaryQuery.data ?? []} />
+        <CheckDetailTable
+          items={checkDetailQuery.data ?? []}
+          loading={checkDetailQuery.isLoading}
+          error={checkDetailQuery.isError}
+          from={checkFrom}
+          to={checkTo}
+          onFromChange={setCheckFrom}
+          onToChange={setCheckTo}
+          onExport={() => exportCheckMutation.mutate(checkRange)}
+          exporting={exportCheckMutation.isPending}
+        />
       )}
     </div>
   );
