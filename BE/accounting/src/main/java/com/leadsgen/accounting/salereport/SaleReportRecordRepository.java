@@ -1,6 +1,7 @@
 package com.leadsgen.accounting.salereport;
 
 import com.leadsgen.accounting.salereport.domain.SaleReportRecord;
+import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -33,6 +34,8 @@ public interface SaleReportRecordRepository extends JpaRepository<SaleReportReco
   @Query(
       "select distinct r.orderId from SaleReportRecord r where r.importJobId = :jobId"
           + " and (:orderId is null or lower(r.orderId) like lower(concat('%', :orderId, '%')))"
+          + " and (:from is null or r.paymentDate >= :from)"
+          + " and (:to is null or r.paymentDate < :to)"
           + " and (:partner is null or exists ("
           + "   select 1 from OrderReconciliationResult op"
           + "   where op.jobId = r.importJobId and op.orderId = r.orderId and op.partnerName = :partner))"
@@ -44,6 +47,8 @@ public interface SaleReportRecordRepository extends JpaRepository<SaleReportReco
       @Param("partner") String partner,
       @Param("status") String status,
       @Param("orderId") String orderId,
+      @Param("from") LocalDateTime from,
+      @Param("to") LocalDateTime to,
       Pageable pageable);
 
   /** Tên partner (distinct, đã sắp) có trong 1 job — đổ vào dropdown lọc trên trang chi tiết. */

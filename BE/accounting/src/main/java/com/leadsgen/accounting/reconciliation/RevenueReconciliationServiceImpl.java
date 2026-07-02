@@ -270,13 +270,22 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
   @Override
   @Transactional(readOnly = true)
   public List<LineReconResponse> storedLineResults(
-      UUID jobId, int page, int size, String partner, String status, String orderId) {
+      UUID jobId,
+      int page,
+      int size,
+      String partner,
+      String status,
+      String orderId,
+      LocalDate from,
+      LocalDate to) {
     Page<OrderReconciliationResult> orderPage =
         resultRepository.findByJobIdAndPartner(
             jobId,
             blankToNull(partner),
             blankToNull(status),
             blankToNull(orderId),
+            dayStart(from),
+            nextDayStart(to),
             PageRequest.of(page, size));
     List<String> orderIds =
         orderPage.getContent().stream().map(OrderReconciliationResult::getOrderId).toList();
@@ -652,16 +661,31 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
   @Override
   @Transactional(readOnly = true)
   public OrderReconPageResponse storedResults(
-      UUID jobId, int page, int size, String partner, String status, String orderId) {
+      UUID jobId,
+      int page,
+      int size,
+      String partner,
+      String status,
+      String orderId,
+      LocalDate from,
+      LocalDate to) {
     Pageable pageable = PageRequest.of(page, size);
+    LocalDateTime fromDt = dayStart(from);
+    LocalDateTime toDt = nextDayStart(to);
     Page<OrderReconciliationResult> result =
         resultRepository.findByJobIdAndPartner(
-            jobId, blankToNull(partner), blankToNull(status), blankToNull(orderId), pageable);
+            jobId,
+            blankToNull(partner),
+            blankToNull(status),
+            blankToNull(orderId),
+            fromDt,
+            toDt,
+            pageable);
     List<OrderReconResponse> items =
         result.getContent().stream().map(RevenueReconciliationServiceImpl::toResponse).toList();
     OrderReconciliationResultRepository.ReconciliationSummaryProjection summary =
         resultRepository.sumReconciliationResults(
-            jobId, blankToNull(partner), blankToNull(status), blankToNull(orderId));
+            jobId, blankToNull(partner), blankToNull(status), blankToNull(orderId), fromDt, toDt);
     BigDecimal selfTotal =
         summary != null ? scale2(summary.getBuyerPaidSelfTotal()) : BigDecimal.ZERO;
     BigDecimal actualTotal =
@@ -677,7 +701,12 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         scale2(
             nz(
                 lineResultRepository.sumTierDiffT6T0(
-                    jobId, blankToNull(partner), blankToNull(status), blankToNull(orderId))));
+                    jobId,
+                    blankToNull(partner),
+                    blankToNull(status),
+                    blankToNull(orderId),
+                    fromDt,
+                    toDt)));
     return new OrderReconPageResponse(
         items,
         result.getNumber(),
@@ -1022,7 +1051,8 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
   private OrderReconPageResponse buildOrders(UUID jobId, int page, int size) {
     Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.ASC, "orderId"));
     Page<String> orderIdsPage =
-        recordRepository.findDistinctOrderIdsByImportJobId(jobId, null, null, null, pageable);
+        recordRepository.findDistinctOrderIdsByImportJobId(
+            jobId, null, null, null, null, null, pageable);
     List<String> orderIds = orderIdsPage.getContent();
     List<OrderReconResponse> items =
         orderIds.isEmpty() ? List.of() : computeOrders(jobId, orderIds);
@@ -1821,6 +1851,16 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
   /** Header giá lưu LocalDateTime; gate KM cũ so ở mức NGÀY → tiện ích chuyển null-safe. */
   private static LocalDate toLocalDate(LocalDateTime dt) {
     return dt == null ? null : dt.toLocalDate();
+  }
+
+  /** Lọc payment_date theo NGÀY: cận dưới = đầu ngày {@code from} (null = không giới hạn). */
+  private static LocalDateTime dayStart(LocalDate from) {
+    return from == null ? null : from.atStartOfDay();
+  }
+
+  /** Cận trên LOẠI TRỪ = đầu ngày kế tiếp của {@code to} → bao TRỌN ngày to (null = không giới hạn). */
+  private static LocalDateTime nextDayStart(LocalDate to) {
+    return to == null ? null : to.plusDays(1).atStartOfDay();
   }
 
   /**

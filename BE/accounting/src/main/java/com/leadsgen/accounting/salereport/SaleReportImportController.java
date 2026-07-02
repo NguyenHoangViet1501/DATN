@@ -118,10 +118,13 @@ public class SaleReportImportController {
       @RequestParam(defaultValue = "20") int size,
       @RequestParam(required = false) String partner,
       @RequestParam(required = false) String status,
-      @RequestParam(required = false) String orderId) {
+      @RequestParam(required = false) String orderId,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
     int safeSize = Math.min(Math.max(size, 1), MAX_SIZE);
     return ApiResponse.ok(
-        recordService.ordersForJob(jobId, Math.max(page, 0), safeSize, partner, status, orderId));
+        recordService.ordersForJob(
+            jobId, Math.max(page, 0), safeSize, partner, status, orderId, from, to));
   }
 
   /** Danh sách partner (distinct) có trong 1 job — đổ vào dropdown lọc trên trang chi tiết. */
@@ -152,11 +155,13 @@ public class SaleReportImportController {
       @RequestParam(defaultValue = "20") int size,
       @RequestParam(required = false) String partner,
       @RequestParam(required = false) String status,
-      @RequestParam(required = false) String orderId) {
+      @RequestParam(required = false) String orderId,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
     int safeSize = Math.min(Math.max(size, 1), MAX_SIZE);
     return ApiResponse.ok(
         reconciliationService.storedResults(
-            jobId, Math.max(page, 0), safeSize, partner, status, orderId));
+            jobId, Math.max(page, 0), safeSize, partner, status, orderId, from, to));
   }
 
   /**
@@ -170,11 +175,13 @@ public class SaleReportImportController {
       @RequestParam(defaultValue = "20") int size,
       @RequestParam(required = false) String partner,
       @RequestParam(required = false) String status,
-      @RequestParam(required = false) String orderId) {
+      @RequestParam(required = false) String orderId,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
     int safeSize = Math.min(Math.max(size, 1), MAX_SIZE);
     return ApiResponse.ok(
         reconciliationService.storedLineResults(
-            jobId, Math.max(page, 0), safeSize, partner, status, orderId));
+            jobId, Math.max(page, 0), safeSize, partner, status, orderId, from, to));
   }
 
   /**

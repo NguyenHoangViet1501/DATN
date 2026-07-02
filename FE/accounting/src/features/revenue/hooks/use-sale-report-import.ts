@@ -45,10 +45,22 @@ export function useSaleReportOrders(
   partner?: string,
   status?: string,
   orderId?: string,
+  from?: string,
+  to?: string,
 ) {
   return useQuery({
-    queryKey: ["sale-report-orders", jobId, page, size, partner ?? "", status ?? "", orderId ?? ""],
-    queryFn: () => fetchSaleReportOrders(jobId, page, size, partner, status, orderId),
+    queryKey: [
+      "sale-report-orders",
+      jobId,
+      page,
+      size,
+      partner ?? "",
+      status ?? "",
+      orderId ?? "",
+      from ?? "",
+      to ?? "",
+    ],
+    queryFn: () => fetchSaleReportOrders(jobId, page, size, partner, status, orderId, from, to),
     placeholderData: keepPreviousData,
   });
 }

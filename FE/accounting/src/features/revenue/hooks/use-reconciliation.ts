@@ -78,6 +78,8 @@ export function useReconciliationResults(
   partner?: string,
   status?: string,
   orderId?: string,
+  from?: string,
+  to?: string,
 ) {
   return useQuery({
     queryKey: [
@@ -88,8 +90,11 @@ export function useReconciliationResults(
       partner ?? "",
       status ?? "",
       orderId ?? "",
+      from ?? "",
+      to ?? "",
     ],
-    queryFn: () => fetchReconciliationResults(jobId ?? "", page, size, partner, status, orderId),
+    queryFn: () =>
+      fetchReconciliationResults(jobId ?? "", page, size, partner, status, orderId, from, to),
     enabled: jobId !== null,
     placeholderData: keepPreviousData,
   });
@@ -123,6 +128,8 @@ export function useReconciliationLineResults(
   partner?: string,
   status?: string,
   orderId?: string,
+  from?: string,
+  to?: string,
 ) {
   return useQuery({
     queryKey: [
@@ -133,9 +140,11 @@ export function useReconciliationLineResults(
       partner ?? "",
       status ?? "",
       orderId ?? "",
+      from ?? "",
+      to ?? "",
     ],
     queryFn: () =>
-      fetchReconciliationLineResults(jobId ?? "", page, size, partner, status, orderId),
+      fetchReconciliationLineResults(jobId ?? "", page, size, partner, status, orderId, from, to),
     enabled: jobId !== null,
     placeholderData: keepPreviousData,
   });

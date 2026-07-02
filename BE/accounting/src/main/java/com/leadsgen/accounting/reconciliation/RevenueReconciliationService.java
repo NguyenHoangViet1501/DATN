@@ -42,7 +42,14 @@ public interface RevenueReconciliationService {
    * (MATCHED/MISMATCH/MISSING_PRICE).
    */
   OrderReconPageResponse storedResults(
-      UUID jobId, int page, int size, String partner, String status, String orderId);
+      UUID jobId,
+      int page,
+      int size,
+      String partner,
+      String status,
+      String orderId,
+      LocalDate from,
+      LocalDate to);
 
   /**
    * Đọc snapshot đối soát theo TỪNG DÒNG đã lưu, cho các order ở trang (page,size) — FE ghép theo
@@ -50,7 +57,14 @@ public interface RevenueReconciliationService {
    * {@code partner} != null và trạng thái khi {@code status} != null.
    */
   List<LineReconResponse> storedLineResults(
-      UUID jobId, int page, int size, String partner, String status, String orderId);
+      UUID jobId,
+      int page,
+      int size,
+      String partner,
+      String status,
+      String orderId,
+      LocalDate from,
+      LocalDate to);
 
   /**
    * Xuất CSV kết quả đối soát (order-level) đã lưu của 1 job. {@code mismatchOnly} = true → chỉ đơn

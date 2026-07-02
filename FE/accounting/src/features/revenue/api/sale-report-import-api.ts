@@ -81,6 +81,8 @@ export async function fetchSaleReportOrders(
   partner?: string,
   status?: string,
   orderId?: string,
+  from?: string,
+  to?: string,
 ): Promise<SaleReportOrderPage> {
   const params = new URLSearchParams({ page: String(page), size: String(size) });
   if (partner) {
@@ -91,6 +93,12 @@ export async function fetchSaleReportOrders(
   }
   if (orderId) {
     params.set("orderId", orderId);
+  }
+  if (from) {
+    params.set("from", from);
+  }
+  if (to) {
+    params.set("to", to);
   }
   const res = await apiFetch(
     `/api/v1/sale-report-imports/${encodeURIComponent(jobId)}/records?${params.toString()}`,

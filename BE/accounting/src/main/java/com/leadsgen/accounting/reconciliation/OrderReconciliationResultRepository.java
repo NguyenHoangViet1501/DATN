@@ -24,12 +24,16 @@ public interface OrderReconciliationResultRepository
       "select r from OrderReconciliationResult r where r.jobId = :jobId"
           + " and (:partner is null or r.partnerName = :partner)"
           + " and (:orderId is null or lower(r.orderId) like lower(concat('%', :orderId, '%')))"
+          + " and (:from is null or r.paymentDate >= :from)"
+          + " and (:to is null or r.paymentDate < :to)"
           + " and (:status is null or r.status = :status) order by r.orderId asc")
   Page<OrderReconciliationResult> findByJobIdAndPartner(
       @Param("jobId") UUID jobId,
       @Param("partner") String partner,
       @Param("status") String status,
       @Param("orderId") String orderId,
+      @Param("from") LocalDateTime from,
+      @Param("to") LocalDateTime to,
       Pageable pageable);
 
   /**
@@ -71,12 +75,16 @@ public interface OrderReconciliationResultRepository
           + " from OrderReconciliationResult r where r.jobId = :jobId"
           + " and (:partner is null or r.partnerName = :partner)"
           + " and (:orderId is null or lower(r.orderId) like lower(concat('%', :orderId, '%')))"
+          + " and (:from is null or r.paymentDate >= :from)"
+          + " and (:to is null or r.paymentDate < :to)"
           + " and (:status is null or r.status = :status)")
   ReconciliationSummaryProjection sumReconciliationResults(
       @Param("jobId") UUID jobId,
       @Param("partner") String partner,
       @Param("status") String status,
-      @Param("orderId") String orderId);
+      @Param("orderId") String orderId,
+      @Param("from") LocalDateTime from,
+      @Param("to") LocalDateTime to);
 
   interface ReconciliationSummaryProjection {
     BigDecimal getBuyerPaidSelfTotal();

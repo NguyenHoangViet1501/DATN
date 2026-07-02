@@ -447,9 +447,11 @@ export function SaleReportRecordsTable({
                 >
                   {c.key === "buyer_sf"
                     ? fmtNum(finalTotals.buyerPaidSelfTotal)
-                    : c.key === "t6_t0_diff"
-                      ? fmtNum(finalTotals.t6t0DiffTotal)
-                      : ""}
+                    : c.key === "total_rp"
+                      ? fmtNum(finalTotals.sellerPaidSystemTotal)
+                      : c.key === "t6_t0_diff"
+                        ? fmtNum(finalTotals.t6t0DiffTotal)
+                        : ""}
                 </td>
               ))}
               <td

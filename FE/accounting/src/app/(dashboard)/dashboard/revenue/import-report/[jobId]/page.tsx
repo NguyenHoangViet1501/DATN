@@ -40,6 +40,10 @@ export default function ImportRecordsPage() {
   const [status, setStatus] = useState("");
   // Tìm theo order_id (chứa). Đổi → về trang đầu.
   const [orderId, setOrderId] = useState("");
+  // Lọc chi tiết đối soát theo payment_date (YYYY-MM-DD, rỗng = không lọc). Đổi → về trang đầu để
+  // page của records/recon-results/recon-line-results vẫn khớp nhau.
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
   // Tab hiện tại: đối soát order hoặc báo cáo seller hoặc báo cáo nhóm xưởng
   const [activeTab, setActiveTab] = useState<"orders" | "sellers" | "factories" | "check">(
     "orders",
@@ -83,6 +87,16 @@ export default function ImportRecordsPage() {
     setPage(0);
   };
 
+  const handleDateFromChange = (value: string) => {
+    setDateFrom(value);
+    setPage(0);
+  };
+
+  const handleDateToChange = (value: string) => {
+    setDateTo(value);
+    setPage(0);
+  };
+
   // Neo đầu trang: vùng cuộn là <main> của layout (overflow-y-auto), KHÔNG phải window — nên cuộn
   // theo phần tử này để hoạt động đúng dù ancestor nào là vùng cuộn.
   const topRef = useRef<HTMLDivElement>(null);
@@ -122,9 +136,22 @@ export default function ImportRecordsPage() {
     }
   };
 
-  const query = useSaleReportOrders(jobId, page, PAGE_SIZE, partner, status, orderId);
+  // Khoảng lọc payment_date (rỗng → undefined = không lọc). Phải truyền GIỐNG nhau cho cả 3 query
+  // (records / recon-results / recon-line-results) để phân trang khớp nhau khi ghép theo order.
+  const dFrom = dateFrom || undefined;
+  const dTo = dateTo || undefined;
+  const query = useSaleReportOrders(jobId, page, PAGE_SIZE, partner, status, orderId, dFrom, dTo);
   // Đối soát order-level (chênh lệch + trạng thái) — ghép theo order_id.
-  const reconQuery = useReconciliationResults(jobId, page, PAGE_SIZE, partner, status, orderId);
+  const reconQuery = useReconciliationResults(
+    jobId,
+    page,
+    PAGE_SIZE,
+    partner,
+    status,
+    orderId,
+    dFrom,
+    dTo,
+  );
   const reconByOrder = useMemo(() => {
     const map = new Map<string, OrderRecon>();
     for (const o of reconQuery.data?.items ?? []) {
@@ -144,7 +171,16 @@ export default function ImportRecordsPage() {
   const saveCheckNoteMutation = useSaveCheckDetailNote(jobId);
 
   // Đối soát PER-LINE (base/ship/tổng tự tính từng dòng) — ghép theo order|package|seq|sku.
-  const lineQuery = useReconciliationLineResults(jobId, page, PAGE_SIZE, partner, status, orderId);
+  const lineQuery = useReconciliationLineResults(
+    jobId,
+    page,
+    PAGE_SIZE,
+    partner,
+    status,
+    orderId,
+    dFrom,
+    dTo,
+  );
   const reconByLine = useMemo(() => {
     const map = new Map<string, LineRecon>();
     for (const l of lineQuery.data ?? []) {
@@ -281,6 +317,40 @@ export default function ImportRecordsPage() {
               placeholder="Tìm theo order id"
               className="rounded-md border border-zinc-300 px-3 py-2 text-sm text-zinc-700 focus:border-brand-navy focus:outline-none"
             />
+
+            <label htmlFor="date-from" className="ml-2 text-sm font-medium text-zinc-700">
+              Payment date
+            </label>
+            <input
+              id="date-from"
+              type="date"
+              value={dateFrom}
+              max={dateTo || undefined}
+              onChange={(e) => handleDateFromChange(e.target.value)}
+              className="rounded-md border border-zinc-300 px-3 py-2 text-sm text-zinc-700 focus:border-brand-navy focus:outline-none"
+            />
+            <span className="text-sm text-zinc-500">→</span>
+            <input
+              id="date-to"
+              type="date"
+              value={dateTo}
+              min={dateFrom || undefined}
+              onChange={(e) => handleDateToChange(e.target.value)}
+              className="rounded-md border border-zinc-300 px-3 py-2 text-sm text-zinc-700 focus:border-brand-navy focus:outline-none"
+            />
+            {dateFrom || dateTo ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setDateFrom("");
+                  setDateTo("");
+                  setPage(0);
+                }}
+                className="rounded-md border border-zinc-300 px-2.5 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-100"
+              >
+                Xoá lọc ngày
+              </button>
+            ) : null}
           </div>
 
           <div className="flex items-center gap-2">

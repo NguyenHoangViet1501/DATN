@@ -88,6 +88,8 @@ export async function fetchReconciliationResults(
   partner?: string,
   status?: string,
   orderId?: string,
+  from?: string,
+  to?: string,
 ): Promise<OrderReconResultsPage> {
   const params = new URLSearchParams({ page: String(page), size: String(size) });
   if (partner) {
@@ -98,6 +100,12 @@ export async function fetchReconciliationResults(
   }
   if (orderId) {
     params.set("orderId", orderId);
+  }
+  if (from) {
+    params.set("from", from);
+  }
+  if (to) {
+    params.set("to", to);
   }
   const res = await apiFetch(
     `/api/v1/sale-report-imports/${encodeURIComponent(jobId)}/reconciliation-results?${params.toString()}`,
@@ -120,6 +128,8 @@ export async function fetchReconciliationLineResults(
   partner?: string,
   status?: string,
   orderId?: string,
+  from?: string,
+  to?: string,
 ): Promise<LineReconList> {
   const params = new URLSearchParams({ page: String(page), size: String(size) });
   if (partner) {
@@ -130,6 +140,12 @@ export async function fetchReconciliationLineResults(
   }
   if (orderId) {
     params.set("orderId", orderId);
+  }
+  if (from) {
+    params.set("from", from);
+  }
+  if (to) {
+    params.set("to", to);
   }
   const res = await apiFetch(
     `/api/v1/sale-report-imports/${encodeURIComponent(jobId)}/reconciliation-line-results?${params.toString()}`,
