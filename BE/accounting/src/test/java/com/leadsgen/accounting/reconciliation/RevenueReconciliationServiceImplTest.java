@@ -182,7 +182,8 @@ class RevenueReconciliationServiceImplTest {
 
   private void stubPage(List<String> orderIds, List<SaleReportRecord> records) {
     Page<String> page = new PageImpl<>(orderIds, PageRequest.of(0, 20), orderIds.size());
-    when(recordRepository.findDistinctOrderIdsByImportJobId(any(), any(), any(), any(), any()))
+    when(recordRepository.findDistinctOrderIdsByImportJobId(
+            any(), any(), any(), any(), any(), any(), any()))
         .thenReturn(page);
     when(recordRepository.findByImportJobIdAndOrderIdInOrderByOrderIdAscPackageIdAscShippingSeqAsc(
             any(), any()))
