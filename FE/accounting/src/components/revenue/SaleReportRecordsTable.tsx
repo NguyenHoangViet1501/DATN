@@ -29,9 +29,11 @@ interface PinnedCol extends Col {
 /** Cột ghim cứng bên trái (định danh cần thấy khi cuộn ngang). */
 const PINNED: PinnedCol[] = [
   {
+    // Hẹp lại + cho wrap: ngày và giờ tự xuống 2 dòng (1 dòng ngày, 1 dòng giờ) → tiết kiệm bề ngang.
     key: "payment_date",
     label: "Payment date",
-    width: 130,
+    width: 92,
+    wrap: true,
     get: (_o, l) => fmtDateTime(l.paymentDate),
   },
   { key: "order_id", label: "Order ID", width: 165, mono: true, get: (o) => o.orderId },
@@ -43,9 +45,9 @@ const PINNED: PinnedCol[] = [
     width: 80,
     get: (_o, _l, r) => (r?.sellerTier == null ? null : `Tier ${r.sellerTier}`),
   },
-  { key: "product_name", label: "Product", width: 200, wrap: true, get: (_o, l) => l.productName },
+  { key: "product_name", label: "Product", width: 150, wrap: true, get: (_o, l) => l.productName },
   { key: "sku", label: "SKU", width: 175, mono: true, wrap: true, get: (_o, l) => l.sku },
-  { key: "partner_name", label: "Partner", width: 140, get: (o) => o.partnerName },
+  { key: "partner_name", label: "Partner", width: 96, wrap: true, get: (o) => o.partnerName },
 ];
 const PINNED_LEFT: number[] = PINNED.map((_, i) =>
   PINNED.slice(0, i).reduce((sum, c) => sum + c.width, 0),

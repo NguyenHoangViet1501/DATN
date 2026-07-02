@@ -666,16 +666,10 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         summary != null ? scale2(summary.getBuyerPaidSelfTotal()) : BigDecimal.ZERO;
     BigDecimal actualTotal =
         summary != null ? scale2(summary.getBuyerPaidActualTotal()) : BigDecimal.ZERO;
-    // Tổng chênh lệch CÓ DẤU (net) = tổng tính − tổng payment, để tổng khớp đúng quan hệ này (đơn
-    // payment lớn/nhỏ hơn lúc tính bù trừ nhau). Trị tuyệt đối sẽ phá quan hệ tổng tính − tổng
-    // payment.
-    // Rule tier6: base/buyer_paid tính theo tier0 nên tổng tính bị "phồng" thêm đúng phần cashback
-    // (Lệch T6→T0) của các đơn đã có payment → trừ ra để đơn tier6 KHỚP không bị tính vào chênh
-    // lệch
-    // (chỉ phần dư của đơn chưa khớp mới còn lại).
-    BigDecimal tierDiffWithPayment =
-        summary != null ? scale2(summary.getTierDiffWithPaymentTotal()) : BigDecimal.ZERO;
-    BigDecimal diffTotal = selfTotal.subtract(actualTotal).subtract(tierDiffWithPayment);
+    // Tổng chênh lệch CÓ DẤU (net) = tổng tính − tổng payment (đơn payment lớn/nhỏ hơn lúc tính bù
+    // trừ nhau). Theo yêu cầu kế toán: ĐỂ NGUYÊN hiệu THÔ, KHÔNG trừ phần gửi giá tier6 (Lệch
+    // T6-T0) — để tổng chênh lệch khớp với báo cáo plf V3 (hiệu tổng tính − tổng thực tế).
+    BigDecimal diffTotal = selfTotal.subtract(actualTotal);
     BigDecimal sellerPaidSystemTotal =
         summary != null ? scale2(summary.getSellerPaidSystemTotal()) : BigDecimal.ZERO;
     // Tổng Lệch T6−T0 cả report theo bộ lọc (cấp dòng) — KHÔNG cộng theo trang.
@@ -1229,6 +1223,15 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         String[] r = tier6Match(diff, orderTierDiff);
         status = r[0];
         note = r[1];
+        // CHỈ đơn khớp theo cashback tier6 (thực dùng giá tier6) mới giữ chênh T6-T0. Đơn ăn giá
+        // tier0 đã khớp (hoặc lệch) → KHÔNG dùng tier6 → XÓA chênh T6-T0 (cả order lẫn dòng) để
+        // không phồng cột/tổng "Lệch T6-T0".
+        if (!TIER6_CASHBACK_NOTE.equals(note)) {
+          orderTierDiff = null;
+          lineResults =
+              lineResults.stream().map(LineReconResponse::withoutTierDiffT6T0).collect(
+                  Collectors.toList());
+        }
       } else {
         // Component-wise (§2.1): base/ship/tax mỗi phần phải khớp report (diff = 0) THÌ mới xét
         // tổng.

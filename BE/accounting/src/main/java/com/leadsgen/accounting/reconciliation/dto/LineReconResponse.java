@@ -46,4 +46,42 @@ public record LineReconResponse(
     boolean baseEdited,
     boolean shipEdited,
     boolean taxEdited,
-    boolean scanEdited) {}
+    boolean scanEdited) {
+
+  /**
+   * Bản sao XÓA chênh T6-T0 — dùng khi đơn tier 6 khớp bằng giá tier 0 (không thực dùng tier 6) nên
+   * không được tính/hiện chênh Lệch T6-T0.
+   */
+  public LineReconResponse withoutTierDiffT6T0() {
+    return new LineReconResponse(
+        orderId,
+        packageId,
+        shippingSeq,
+        sku,
+        ffSku,
+        qty,
+        tierPrice,
+        printFee,
+        priorityFee,
+        scanFee,
+        shipSelf,
+        baseLine,
+        printSelf,
+        taxSelf,
+        lineTotal,
+        priced,
+        note,
+        factoryBatchId,
+        promotionBatchId,
+        factoryBatchFile,
+        factoryBatchAt,
+        promotionBatchFile,
+        promotionBatchAt,
+        manuallyEdited,
+        null,
+        baseEdited,
+        shipEdited,
+        taxEdited,
+        scanEdited);
+  }
+}
