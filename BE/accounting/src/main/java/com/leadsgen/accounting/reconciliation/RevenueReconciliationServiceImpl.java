@@ -1545,8 +1545,16 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     if (pay == null) {
       return true;
     }
-    boolean afterFrom = h.getEffectiveFrom() == null || !pay.isBefore(h.getEffectiveFrom());
-    boolean beforeTo = h.getEffectiveTo() == null || !pay.isAfter(h.getEffectiveTo());
+    // So sánh ở mức NGÀY: D_CREATE/D_EXPIRE là mốc theo NGÀY nghiệp vụ. Nhiều dòng lưu
+    // effective_to = "30/6 00:00" (ĐẦU ngày 30) — nếu so cả giờ thì đơn thanh toán trong ngày 30
+    // (vd 30/6 14:00) bị coi là QUÁ HẠN → tier rơi về 0. Chuẩn hoá về LocalDate: tier hiệu lực
+    // TRỌN NGÀY effective_to (và từ TRỌN NGÀY effective_from). Tháng sau up tier mới (kỳ 1/7…) thì
+    // đơn ngày 1/7 sẽ khớp kỳ mới, không đụng kỳ tháng 6.
+    LocalDate d = pay.toLocalDate();
+    boolean afterFrom =
+        h.getEffectiveFrom() == null || !d.isBefore(h.getEffectiveFrom().toLocalDate());
+    boolean beforeTo =
+        h.getEffectiveTo() == null || !d.isAfter(h.getEffectiveTo().toLocalDate());
     return afterFrom && beforeTo;
   }
 
