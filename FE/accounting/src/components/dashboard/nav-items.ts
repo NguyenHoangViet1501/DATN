@@ -36,10 +36,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   },
   {
     label: "Đối soát doanh thu",
-    children: [
-      { label: "Import report", href: "/dashboard/revenue/import-report" },
-      { label: "Đối soát nhanh", href: "/dashboard/revenue/reconcile" },
-    ],
+    children: [{ label: "Import report", href: "/dashboard/revenue/import-report" }],
   },
   {
     label: "Quản lý tax",

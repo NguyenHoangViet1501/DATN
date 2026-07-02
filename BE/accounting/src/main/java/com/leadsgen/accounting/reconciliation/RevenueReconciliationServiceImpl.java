@@ -731,6 +731,10 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         CSVFormat.DEFAULT
             .builder()
             .setHeader(
+                // Thứ tự cột KHỚP ĐÚNG bảng "Chi tiết đối soát" trên FE (SaleReportRecordsTable):
+                // pinned (Payment date đầu tiên) → scroll → khối đối soát (mỗi phần: tính rồi report)
+                // → order-level. Đổi thứ tự phải sửa CẢ printRecord bên dưới cho khớp.
+                "Payment date",
                 "Order ID",
                 "Package",
                 "Seller ID",
@@ -752,7 +756,6 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
                 "Zip",
                 "Buyer paid",
                 "Refund",
-                "Payment date",
                 "Order date",
                 "Tracking",
                 "Base (tính)",
@@ -760,19 +763,19 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
                 "Tổng base tính",
                 "Base (report)",
                 "Lệch base",
-                "Ship (report)",
                 "Ship (tính)",
+                "Ship (report)",
                 "Lệch ship",
-                "Tax (report)",
                 "Tax (tính)",
+                "Tax (report)",
                 "Lệch tax",
-                "Tổng (report)",
                 "Tổng (tính)",
-                "ProActive (tính)",
                 "Discount",
                 "Buyer paid (tính)",
+                "Tổng (report)",
                 "Lệch T6 - T0",
                 "Phiên bản giá",
+                "ProActive (tính)",
                 "Tổng Buyer Paid (tính)",
                 "Tổng Buyer Paid (report)",
                 "Buyer Paid thực tế",
@@ -786,7 +789,11 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         OrderReconciliationLineResult lr =
             lineByKey.get(
                 lineKey(r.getOrderId(), r.getPackageId(), r.getShippingSeq(), r.getSku()));
+        // Giá trị PHẢI cùng thứ tự với setHeader ở trên (khớp bảng FE). base/ship/tax: cột "tính"
+        // đứng trước cột "report" (giống FE); Tổng (tính) → Discount → Buyer paid (tính) → Tổng
+        // (report); ProActive (tính) đặt sau "Phiên bản giá".
         csv.printRecord(
+            r.getPaymentDate(),
             r.getOrderId(),
             r.getPackageId(),
             r.getSellerId(),
@@ -808,7 +815,6 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
             r.getZipCode(),
             r.getBuyerPaid(),
             r.getRefundAmount(),
-            r.getPaymentDate(),
             r.getOrderDate(),
             r.getTrackingCode(),
             // Base (tính) THUẦN = tổng base − phí in; Phí in tách riêng; Tổng base tính =
@@ -819,22 +825,22 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
             // Base report (BUYER_COST) là giá PER-UNIT → ×qty để cùng cơ sở với base(tính) đã ×qty.
             baseReport(r),
             compDiff(lr == null ? null : lr.getBaseSelf(), baseReport(r)),
-            r.getSystemShippingFee(),
             lr == null ? null : lr.getShipSelf(),
+            r.getSystemShippingFee(),
             compDiff(lr == null ? null : lr.getShipSelf(), r.getSystemShippingFee()),
-            r.getSystemTax(),
             lr == null
                 ? null
                 : lr.getTaxSelf(), // tax tự tính per-line (EU/IOSS = rate*(base+ship))
+            r.getSystemTax(),
             compDiff(lr == null ? null : lr.getTaxSelf(), r.getSystemTax()),
-            r.getSellerPaid(),
             lr == null ? null : lr.getLineTotal(),
-            lr == null ? null : lr.getScanSelf(),
             r.getDiscount(),
             // Buyer paid (tính) PER-LINE = tổng dòng + ProActive (giống cột buyer_sf trên FE).
             lr == null ? null : nz(lr.getLineTotal()).add(nz(lr.getScanSelf())),
+            r.getSellerPaid(),
             lr == null ? null : lr.getTierDiffT6T0(),
             priceVersionText(lr, batchJobs),
+            lr == null ? null : lr.getScanSelf(),
             o == null ? null : o.getBuyerPaidSelf(),
             o == null ? null : o.getSellerPaidSystem(),
             o == null ? null : o.getBuyerPaidActual(),

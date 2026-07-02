@@ -112,6 +112,25 @@ function qtyFmt(n: number): string {
   return n.toLocaleString("en-US", { maximumFractionDigits: 2 });
 }
 
+/** Bọc 1 ô CSV: luôn quote + escape dấu nháy (giá trị tiền có dấu phẩy ngăn nghìn). */
+function csvCell(value: string): string {
+  return `"${value.replace(/"/g, '""')}"`;
+}
+
+/** Tải file Blob trên trình duyệt (object URL tạm + click thẻ a ẩn). */
+function triggerCsvDownload(csv: string, filename: string): void {
+  // BOM UTF-8 để Excel mở đúng tiếng Việt ("Nhóm xưởng", "TỔNG CỘNG").
+  const blob = new Blob([`﻿${csv}`], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
 export function FactorySummaryTable({ items }: { items: readonly FactorySummary[] }) {
   const data = useMemo(() => {
     let totalQty = 0;
@@ -177,6 +196,34 @@ export function FactorySummaryTable({ items }: { items: readonly FactorySummary[
     data.groups["2D_EU"],
   ];
 
+  // Xuất CSV ĐÚNG như bảng "Tóm tắt theo Nhóm xưởng" (3 nhóm + TỔNG CỘNG), dùng đúng định dạng
+  // hiển thị (money/qtyFmt) để khớp từng ô trên FE.
+  const handleExportCsv = (): void => {
+    const header = [
+      "Nhóm xưởng",
+      "Total quantity",
+      "Total revenue",
+      "Refund quantity",
+      "Amount refund",
+    ];
+    const rows: string[][] = groupList.map((g) => [
+      g.label,
+      qtyFmt(g.qty),
+      money(g.rev),
+      g.refundQty === 0 ? "0" : qtyFmt(g.refundQty),
+      money(g.refundAmt),
+    ]);
+    rows.push([
+      "TỔNG CỘNG",
+      qtyFmt(data.totalQty),
+      money(data.totalRev),
+      qtyFmt(data.totalRefundQty),
+      money(data.totalRefundAmt),
+    ]);
+    const csv = [header, ...rows].map((r) => r.map(csvCell).join(",")).join("\r\n");
+    triggerCsvDownload(csv, "tom-tat-nhom-xuong.csv");
+  };
+
   return (
     <div className="flex flex-col gap-6">
       {/* KPI tổng hợp */}
@@ -191,8 +238,15 @@ export function FactorySummaryTable({ items }: { items: readonly FactorySummary[
         {/* Bảng trái: tóm tắt theo nhóm (kèm refund) */}
         <div className="lg:col-span-5">
           <div className="overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-sm">
-            <div className="border-b border-zinc-100 bg-zinc-50/50 px-4 py-3.5">
+            <div className="border-b border-zinc-100 bg-zinc-50/50 px-4 py-3.5 flex items-center justify-between">
               <h3 className="font-semibold text-brand-navy">Tóm tắt theo Nhóm xưởng</h3>
+              <button
+                type="button"
+                onClick={handleExportCsv}
+                className="rounded-md border border-zinc-300 px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-100"
+              >
+                Xuất CSV
+              </button>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">

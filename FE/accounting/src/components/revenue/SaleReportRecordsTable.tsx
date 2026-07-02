@@ -386,7 +386,7 @@ export function SaleReportRecordsTable({
                     {c.label}
                   </th>
                 ))}
-                <th style={{ position: "sticky", top: 0, zIndex: 20 }} className={HEADER_TH_BLUE}>
+                <th style={{ position: "sticky", top: 0, zIndex: 20 }} className={HEADER_TH_REPORT}>
                   ProActive (tính)
                 </th>
                 <th style={{ position: "sticky", top: 0, zIndex: 20 }} className={HEADER_TH_BLUE}>
@@ -536,7 +536,7 @@ export function SaleReportRecordsTable({
                         {c.get(r.line, lineRecon, orderRecon, firstLine)}
                       </td>
                     ))}
-                    <td className={cellCls("bg-sky-100")}>
+                    <td className={cellCls(bg) + " bg-emerald-50/50"}>
                       {editedCell(lineRecon?.scanFee, lineRecon?.scanEdited)}
                     </td>
                     <td className={cellCls("bg-sky-100")}>
