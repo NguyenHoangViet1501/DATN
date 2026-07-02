@@ -199,18 +199,12 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       }
       BigDecimal diff = scale2(nz(result.getBuyerPaidSelf()).subtract(scale2(actual)));
       result.setDiff(diff);
-      // Rule tier6: buyer_paid tính theo tier0 nên diff = chênh tier0 (hiện nguyên ở dòng). Khớp
-      // khi
-      // phần dư sau khi trừ cashback (Lệch T6→T0) trong dung sai; phần dư mới là lệch thật.
+      // Rule tier6 (buyer_paid tính theo tier0): 2 điểm khớp — diff≈0 (không gửi giá, tier0) khớp
+      // thường; diff≈Lệch T6-T0 (gửi giá, tier6) khớp cashback. Xem tier6Match.
       if (isTier6Rule(result)) {
-        BigDecimal residual = scale2(diff.subtract(scale2(result.getTierDiffT6T0())));
-        if (residual.abs().compareTo(TOLERANCE) <= 0) {
-          result.setStatus("MATCHED");
-          result.setNote(TIER6_CASHBACK_NOTE);
-        } else {
-          result.setStatus("MISMATCH");
-          result.setNote("lệch: " + residual.toPlainString());
-        }
+        String[] r = tier6Match(diff, result.getTierDiffT6T0());
+        result.setStatus(r[0]);
+        result.setNote(r[1]);
         continue;
       }
       // Khớp khi base/ship/tax đều khớp report (diff=0) VÀ tổng (buyer paid) trong dung sai.
@@ -254,17 +248,12 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       } else if (!"MISSING_PRICE".equals(result.getStatus())) {
         BigDecimal diff = scale2(nz(result.getBuyerPaidSelf()).subtract(scale2(actual)));
         result.setDiff(diff);
-        // Rule tier6 (giống applyPaymentHistory): chênh đúng bằng cashback (Lệch T6→T0) là khớp;
-        // chỉ phần dư mới là lệch thật. Thiếu rule này → tier6 lệch hết khi bổ sung payment.
+        // Rule tier6 (giống applyPaymentHistory): 2 điểm khớp — diff≈0 (không gửi giá) khớp thường;
+        // diff≈Lệch T6-T0 (gửi giá) khớp cashback. Xem tier6Match.
         if (isTier6Rule(result)) {
-          BigDecimal residual = scale2(diff.subtract(scale2(result.getTierDiffT6T0())));
-          if (residual.abs().compareTo(TOLERANCE) <= 0) {
-            result.setStatus("MATCHED");
-            result.setNote(TIER6_CASHBACK_NOTE);
-          } else {
-            result.setStatus("MISMATCH");
-            result.setNote("lệch: " + residual.toPlainString());
-          }
+          String[] r = tier6Match(diff, result.getTierDiffT6T0());
+          result.setStatus(r[0]);
+          result.setNote(r[1]);
         } else {
           result.setStatus(
               componentsMatched(result) && diff.abs().compareTo(TOLERANCE) <= 0
@@ -537,6 +526,30 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
    */
   private static boolean isTier6Rule(OrderReconciliationResult o) {
     return o.getSellerTier() != null && o.getSellerTier() == 6 && o.getTierDiffT6T0() != null;
+  }
+
+  /**
+   * Đối soát đơn tier 6 với HAI điểm khớp (buyer_paid tính theo giá tier0):
+   *
+   * <ul>
+   *   <li><b>Không gửi giá</b>: thực tế trả theo giá tier0 → {@code diff ≈ 0} → KHỚP, KHÔNG note.
+   *   <li><b>Gửi giá</b>: thực tế trả theo giá tier6 → {@code diff ≈ Lệch T6-T0} (cashback) → KHỚP,
+   *       note "cashback tier 6".
+   * </ul>
+   *
+   * Ngoài 2 điểm trên → LỆCH; mức lệch lấy khoảng cách tới điểm khớp GẦN NHẤT. Trả {@code [status,
+   * note]} ({@code note} = null khi khớp thường).
+   */
+  static String[] tier6Match(BigDecimal diff, BigDecimal tierDiffT6T0) {
+    BigDecimal residual = scale2(diff.subtract(scale2(tierDiffT6T0)));
+    if (diff.abs().compareTo(TOLERANCE) <= 0) {
+      return new String[] {"MATCHED", null};
+    }
+    if (residual.abs().compareTo(TOLERANCE) <= 0) {
+      return new String[] {"MATCHED", TIER6_CASHBACK_NOTE};
+    }
+    BigDecimal nearest = diff.abs().compareTo(residual.abs()) <= 0 ? diff : residual;
+    return new String[] {"MISMATCH", "lệch: " + nearest.toPlainString()};
   }
 
   /** Đối soát component-wise (§2.1): base/ship/tax mỗi phần phải khớp report (diff = 0). */
@@ -1211,14 +1224,11 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         // lệch
         // thật. Lưu tierDiff cấp order để tổng toàn report trừ ra (xem storedResults).
         orderTierDiff = scale2(tierDiffTotal);
-        BigDecimal residual = scale2(diff.subtract(orderTierDiff));
-        if (residual.abs().compareTo(TOLERANCE) <= 0) {
-          status = "MATCHED";
-          note = TIER6_CASHBACK_NOTE;
-        } else {
-          status = "MISMATCH";
-          note = "lệch: " + residual.toPlainString();
-        }
+        // 2 điểm khớp: diff≈0 (không gửi giá, tier0) khớp thường; diff≈Lệch T6-T0 (gửi giá, tier6)
+        // khớp cashback. Xem tier6Match.
+        String[] r = tier6Match(diff, orderTierDiff);
+        status = r[0];
+        note = r[1];
       } else {
         // Component-wise (§2.1): base/ship/tax mỗi phần phải khớp report (diff = 0) THÌ mới xét
         // tổng.

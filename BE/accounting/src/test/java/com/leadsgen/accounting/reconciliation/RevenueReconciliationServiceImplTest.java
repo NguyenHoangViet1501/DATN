@@ -1796,4 +1796,33 @@ class RevenueReconciliationServiceImplTest {
     assertThat(o.buyerPaidSelf()).isEqualByComparingTo("8.00");
     assertThat(o.status()).isEqualTo("MATCHED");
   }
+
+  @Test
+  void tier6Match_khongGuiGia_diffZero_khopKhongNote() {
+    // Không gửi giá: thực tế trả theo giá tier0 = buyer paid tính → diff = 0 → khớp, KHÔNG note.
+    String[] r = RevenueReconciliationServiceImpl.tier6Match(new BigDecimal("0.00"), new BigDecimal("3.50"));
+    assertThat(r[0]).isEqualTo("MATCHED");
+    assertThat(r[1]).isNull();
+  }
+
+  @Test
+  void tier6Match_guiGia_diffBangLechT6T0_khopCashback() {
+    // Gửi giá: thực tế theo tier6, chênh đúng bằng Lệch T6-T0 → khớp, note cashback tier 6.
+    String[] r = RevenueReconciliationServiceImpl.tier6Match(new BigDecimal("3.50"), new BigDecimal("3.50"));
+    assertThat(r[0]).isEqualTo("MATCHED");
+    assertThat(r[1]).isEqualTo("cashback tier 6");
+  }
+
+  @Test
+  void tier6Match_lechThat_layKhoangCachGanNhat() {
+    // diff=1.00 gần điểm 0 hơn (|1| < |1-3.5|=2.5) → lệch thật 1.00.
+    String[] near0 = RevenueReconciliationServiceImpl.tier6Match(new BigDecimal("1.00"), new BigDecimal("3.50"));
+    assertThat(near0[0]).isEqualTo("MISMATCH");
+    assertThat(near0[1]).isEqualTo("lệch: 1.00");
+    // diff=3.00 gần điểm cashback hơn (residual=-0.50) → lệch thật -0.50.
+    String[] nearCashback =
+        RevenueReconciliationServiceImpl.tier6Match(new BigDecimal("3.00"), new BigDecimal("3.50"));
+    assertThat(nearCashback[0]).isEqualTo("MISMATCH");
+    assertThat(nearCashback[1]).isEqualTo("lệch: -0.50");
+  }
 }
