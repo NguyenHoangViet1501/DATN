@@ -1146,8 +1146,8 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       LineCalc c = computeLine(r, variant, tierCode, ctx);
       BigDecimal scanFee = lineScan.getOrDefault(r, BigDecimal.ZERO);
       BigDecimal shipLine = lineShip.getOrDefault(r, BigDecimal.ZERO);
-      // Tax PER-LINE = rate × (base dòng + ship dòng), làm tròn như report (TAX report là theo
-      // dòng).
+      // Tax PER-LINE (EU/UK) = rate × (base dòng + ship dòng − discount dòng), làm tròn như report
+      // (TAX report tính theo dòng; discount lưu theo dòng ở cột DISCOUNT).
       BigDecimal taxLine = BigDecimal.ZERO;
       if (!c.priced) {
         missing = true;
@@ -1162,10 +1162,12 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         // vào đơn report vốn không có (vd đơn EU TAX=0 → trước đây bị tính dư thành lệch). Chờ xác
         // nhận kế toán điều kiện đầy đủ (theo country/PLF...) rồi mở rộng.
         boolean hasReportTax = r.getSystemTax() != null && r.getSystemTax().signum() != 0;
+        // Phần chịu thuế = base + ship − discount (discount theo dòng, cột DISCOUNT).
+        BigDecimal taxBase = c.baseLine.add(shipLine).subtract(nz(r.getDiscount()));
         taxLine =
             (taxRate == null || !hasReportTax)
                 ? BigDecimal.ZERO
-                : scale2(taxRate.multiply(c.baseLine.add(shipLine)));
+                : scale2(taxRate.multiply(taxBase));
         tax = tax.add(taxLine);
       }
       String vid = variant == null ? null : variant.getId();
@@ -1305,8 +1307,8 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
   /**
    * Thuế suất EU/IOSS theo nước của order: chuẩn hoá country → ISO-2 ({@link CountryCodeResolver})
    * rồi tra {@code euTaxRates}. null nếu non-EU / chưa có thuế suất (vd US — report hiện chưa phát
-   * sinh thuế) → caller tính tax 0. Tax dòng = {@code rate × (base + ship)} (IOSS Drop, khớp report
-   * dropship→EU), làm tròn HALF_UP 2 chữ số như report.
+   * sinh thuế) → caller tính tax 0. Tax dòng = {@code rate × (base + ship − discount)} (IOSS Drop,
+   * khớp report dropship→EU), làm tròn HALF_UP 2 chữ số như report.
    */
   private BigDecimal euRate(String country, Map<String, BigDecimal> euTaxRates) {
     String iso2 = countryCodeResolver.toIso2(country);

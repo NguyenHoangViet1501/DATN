@@ -15,16 +15,18 @@ export default function EuTaxPage() {
   return (
     <div className="flex flex-col gap-4">
       <div>
-        <h1 className="text-xl font-bold text-brand-navy">Thuế EU (IOSS)</h1>
+        <h1 className="text-xl font-bold text-brand-navy">Thuế EU / UK</h1>
         <p className="mt-1 text-sm text-zinc-500">
-          Bảng thuế suất IOSS theo nước EU dùng để tính thuế khi đối soát doanh thu.
+          Bảng thuế suất theo nước (EU + UK) dùng để tính thuế khi đối soát doanh thu.
           {query.data ? <> · {query.data.length} nước</> : null}
         </p>
       </div>
 
-      <TaxFormulaNote title="Công thức tính thuế EU">
-        <FormulaItem label="IOSS Drop" expr="Tax rate × (Base cost × Quantity + Shipping fee)" />
-        <FormulaItem label="IOSS PLF" expr="Tax rate × (Price × Quantity + Shipping fee)" />
+      <TaxFormulaNote title="Công thức tính thuế EU / UK (IOSS + OSS)">
+        <FormulaItem
+          label="EU + UK"
+          expr="Tax rate × (Price × Quantity + Shipping fee − Discount)"
+        />
       </TaxFormulaNote>
 
       {query.isLoading ? (
