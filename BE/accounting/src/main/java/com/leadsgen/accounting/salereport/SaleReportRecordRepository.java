@@ -57,15 +57,17 @@ public interface SaleReportRecordRepository extends JpaRepository<SaleReportReco
           + " and r.partnerName is not null order by r.partnerName")
   List<String> findDistinctPartnerNames(@Param("jobId") UUID jobId);
 
-  /** Tất cả order_id (distinct) của 1 job — dùng khi tính & ghi snapshot đối soát toàn bộ. */
-  @Query(
-      "select distinct r.orderId from SaleReportRecord r where r.importJobId = :jobId"
-          + " order by r.orderId")
-  List<String> findDistinctOrderIds(@Param("jobId") UUID jobId);
-
   /** Line-item của các order trong 1 job (đã sắp để gom ổn định). */
   List<SaleReportRecord> findByImportJobIdAndOrderIdInOrderByOrderIdAscPackageIdAscShippingSeqAsc(
       UUID importJobId, Collection<String> orderIds);
+
+  /**
+   * TOÀN BỘ line-item của 1 job (đã sắp) — nạp 1 lần khi tính & ghi snapshot đối soát để không phải
+   * loadPrices lặp lại mỗi chunk. Đi theo unique index (import_job_id, order_id, package_id,
+   * shipping_seq, sku) nên không filesort.
+   */
+  List<SaleReportRecord> findByImportJobIdOrderByOrderIdAscPackageIdAscShippingSeqAsc(
+      UUID importJobId);
 
   /** Doanh thu theo NGÀY payment_date của 1 job (gom seller_paid). */
   @Query(

@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.leadsgen.accounting.pricing.CountryCodeResolver;
@@ -38,6 +40,7 @@ import com.leadsgen.accounting.tax.eu.domain.EuTaxRate;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -193,6 +196,30 @@ class RevenueReconciliationServiceImplTest {
     when(sideFeeRepository.findByVariantIdIn(any())).thenReturn(List.of());
     when(addonRepository.findByVariantIdIn(any())).thenReturn(List.of());
     when(productRepository.findByShortcodeIn(any())).thenReturn(List.of());
+  }
+
+  @Test
+  void reconcileAndPersist_loadsPriceCatalogOnceAcrossChunks() {
+    // >PERSIST_CHUNK (200) đơn → nhiều chunk GHI, nhưng bảng giá chỉ nạp 1 LẦN (không lặp loadPrices
+    // mỗi chunk như trước). Chỉ kiểm số lần gọi query, không phụ thuộc kết quả định giá.
+    List<SaleReportRecord> records = new ArrayList<>();
+    for (int i = 0; i < 201; i++) {
+      records.add(line("O" + i, "S1", "1.00"));
+    }
+    when(recordRepository.findByImportJobIdOrderByOrderIdAscPackageIdAscShippingSeqAsc(JOB))
+        .thenReturn(records);
+    when(variantRepository.findBySkuIn(any())).thenReturn(List.of());
+    when(euTaxRateRepository.findAll()).thenReturn(List.of());
+    when(tierHistoryRepository.findBySellerIdIn(any())).thenReturn(List.of());
+
+    service.reconcileAndPersist(JOB);
+
+    // Catalog (variant + thuế suất) nạp đúng 1 lần dù có 2 chunk ghi (201 đơn / 200).
+    verify(variantRepository, times(1)).findBySkuIn(any());
+    verify(recordRepository, times(1))
+        .findByImportJobIdOrderByOrderIdAscPackageIdAscShippingSeqAsc(JOB);
+    // Phần GHI vẫn chia chunk: 2 lần saveAll snapshot order (200 + 1).
+    verify(resultRepository, times(2)).saveAll(any());
   }
 
   @Test
@@ -1361,6 +1388,31 @@ class RevenueReconciliationServiceImplTest {
 
     assertThat(notProcessed.getStatus()).isEqualTo("MISMATCH");
     assertThat(notProcessed.getDiff()).isEqualByComparingTo("-2.00");
+  }
+
+  @Test
+  void applyPaymentHistory_sellerPaidOnly_doesNotSubtractDiscountTwice() {
+    // Đơn seller-paid-only: seller_paid (=selfTotal) ĐÃ net discount. buyer paid tính = seller_paid
+    // + scan, KHÔNG trừ discount lần nữa. selfTotal 10.00 + scan 0.50 = 10.50 = payment → MATCHED
+    // (dù discount 2.00). Nếu còn trừ discount lần nữa (8.50) sẽ ra MISMATCH sai.
+    OrderReconciliationResult o =
+        OrderReconciliationResult.builder()
+            .jobId(JOB)
+            .orderId("O1")
+            .selfTotal(new BigDecimal("10.00"))
+            .scanSelf(new BigDecimal("0.50"))
+            .discount(new BigDecimal("2.00"))
+            .buyerPaidSelf(new BigDecimal("10.50"))
+            .status("MATCHED")
+            .sellerPaidOnly(true)
+            .build();
+    when(paymentHistoryParser.parse(any())).thenReturn(Map.of("O1", new BigDecimal("10.50")));
+    when(resultRepository.findByJobId(JOB)).thenReturn(List.of(o));
+
+    service.applyPaymentHistory(JOB, "csv".getBytes(StandardCharsets.UTF_8));
+
+    assertThat(o.getStatus()).isEqualTo("MATCHED");
+    assertThat(o.getDiff()).isEqualByComparingTo("0.00");
   }
 
   @Test

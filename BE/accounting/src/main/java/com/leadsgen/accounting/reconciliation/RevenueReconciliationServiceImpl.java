@@ -80,6 +80,9 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class RevenueReconciliationServiceImpl implements RevenueReconciliationService {
 
+  private static final org.slf4j.Logger log =
+      org.slf4j.LoggerFactory.getLogger(RevenueReconciliationServiceImpl.class);
+
   // Dung sai = 0 (khớp TUYỆT ĐỐI): base/ship/tax VÀ tổng/payment đều phải khớp đúng từng cent. Đơn
   // có 3 phần khớp nhưng tổng lệch 1 cent (do nguồn làm tròn cột TAX nửa-lên còn SELLER_PAID cắt
   // cụt)
@@ -133,17 +136,39 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
 
   @Override
   public void reconcileAndPersist(UUID jobId) {
+    long startedAt = System.currentTimeMillis();
     resultRepository.deleteByJobId(jobId);
     lineResultRepository.deleteByJobId(jobId);
-    List<String> orderIds = recordRepository.findDistinctOrderIds(jobId);
+    // Nạp TOÀN BỘ dòng + bảng giá (loadPrices) + thuế suất 1 LẦN. Trước đây mỗi chunk 200 order gọi
+    // lại computeOrders→loadPrices (~8 query bảng giá/chunk) → với 6000 dòng (~30 chunk) là ~240
+    // query lặp trên cùng catalog. Giờ chỉ ~8 query, rồi chỉ chia chunk cho phần GHI (saveAll).
+    List<SaleReportRecord> records =
+        recordRepository.findByImportJobIdOrderByOrderIdAscPackageIdAscShippingSeqAsc(jobId);
+    if (records.isEmpty()) {
+      return;
+    }
+    PriceCtx ctx = loadPrices(records);
+    Map<String, BigDecimal> euTaxRates = loadEuTaxRates();
+    Map<String, List<SaleReportRecord>> byOrder = new LinkedHashMap<>();
+    records.forEach(r -> byOrder.computeIfAbsent(r.getOrderId(), k -> new ArrayList<>()).add(r));
+    List<String> orderIds = new ArrayList<>(byOrder.keySet());
     for (int from = 0; from < orderIds.size(); from += PERSIST_CHUNK) {
       List<String> chunk = orderIds.subList(from, Math.min(from + PERSIST_CHUNK, orderIds.size()));
-      List<OrderReconResponse> recon = computeOrders(jobId, chunk);
+      List<OrderReconResponse> recon =
+          chunk.stream()
+              .map(id -> reconcileOrder(id, byOrder.get(id), ctx, euTaxRates))
+              .toList();
       resultRepository.saveAll(recon.stream().map(o -> toEntity(jobId, o)).toList());
       List<OrderReconciliationLineResult> lineRows =
           recon.stream().flatMap(o -> o.lines().stream()).map(l -> toLineEntity(jobId, l)).toList();
       lineResultRepository.saveAll(lineRows);
     }
+    log.info(
+        "reconcileAndPersist job {}: {} đơn / {} dòng trong {} ms",
+        jobId,
+        orderIds.size(),
+        records.size(),
+        System.currentTimeMillis() - startedAt);
   }
 
   @Override
@@ -169,11 +194,10 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
           BigDecimal selfTotal = result.getSelfTotal();
           BigDecimal buyerPaidSelf = result.getBuyerPaidSelf();
           BigDecimal scan = result.getScanSelf();
-          BigDecimal discount = result.getDiscount();
 
-          BigDecimal reportCompareValue = nz(selfTotal)
-              .add(nz(scan))
-              .subtract(nz(discount));
+          // seller_paid (report) đã net discount → KHÔNG trừ discount lần nữa (tránh trừ 2 lần).
+          // Report value = seller_paid + scan.
+          BigDecimal reportCompareValue = nz(selfTotal).add(nz(scan));
 
           BigDecimal diffSelfReport = nz(buyerPaidSelf).subtract(reportCompareValue).abs();
           BigDecimal diffSelfActual = nz(buyerPaidSelf).subtract(scale2(actual)).abs();
@@ -1223,7 +1247,9 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     if (sellerPaidOnly) {
       status = "MATCHED";
       selfTotal = scale2(sellerPaid);
-      buyerPaidSelf = scale2(selfTotal.add(scale2(scan)).subtract(scale2(discount)));
+      // seller_paid (report) đã net discount → buyer paid tính = seller_paid + scan (KHÔNG trừ
+      // discount lần nữa; đơn refund/not-processed).
+      buyerPaidSelf = scale2(selfTotal.add(scale2(scan)));
       diff = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
       taxSelf = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
     } else if (missing) {
