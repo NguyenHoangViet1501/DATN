@@ -77,7 +77,7 @@ export function AutoProductUpdateDialog({ open, onClose }: Props) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="flex max-h-[90vh] w-full max-w-2xl flex-col rounded-lg bg-white p-6 shadow-xl">
+      <div className="flex max-h-[90vh] w-full max-w-4xl flex-col rounded-lg bg-white p-6 shadow-xl">
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-lg font-bold text-brand-navy">Tự động cập nhật sản phẩm</h2>
           <button
@@ -171,21 +171,23 @@ function PreviewBlock({ preview }: { preview: OracleProductPreview }) {
         <div className="max-h-64 overflow-auto rounded-md border border-zinc-200">
           <table className="w-full text-left text-xs">
             <thead className="sticky top-0 bg-zinc-50 text-zinc-500">
-              <tr>
-                <th className="px-2 py-1.5">SKU</th>
-                <th className="px-2 py-1.5">Màu</th>
-                <th className="px-2 py-1.5">Size</th>
+              <tr className="whitespace-nowrap">
+                <th className="px-2 py-1.5">Danh mục</th>
                 <th className="px-2 py-1.5">Sản phẩm</th>
+                <th className="px-2 py-1.5">Size</th>
+                <th className="px-2 py-1.5">Màu</th>
+                <th className="px-2 py-1.5">SKU</th>
                 <th className="px-2 py-1.5">Location</th>
               </tr>
             </thead>
             <tbody>
               {preview.rows.map((r) => (
                 <tr key={r.variantId} className="border-t border-zinc-100">
-                  <td className="px-2 py-1.5 font-medium text-brand-navy">{r.sku}</td>
-                  <td className="px-2 py-1.5">{r.color}</td>
-                  <td className="px-2 py-1.5">{r.size}</td>
+                  <td className="px-2 py-1.5">{r.categoryName ?? "—"}</td>
                   <td className="px-2 py-1.5">{r.productName}</td>
+                  <td className="px-2 py-1.5">{r.size}</td>
+                  <td className="px-2 py-1.5">{r.color}</td>
+                  <td className="px-2 py-1.5 font-medium text-brand-navy">{r.sku}</td>
                   <td className="px-2 py-1.5">{r.locationName ?? r.locationId}</td>
                 </tr>
               ))}
