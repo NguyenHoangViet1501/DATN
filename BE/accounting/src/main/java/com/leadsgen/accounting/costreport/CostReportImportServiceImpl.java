@@ -1,6 +1,7 @@
 package com.leadsgen.accounting.costreport;
 
 import com.leadsgen.accounting.costreport.domain.CostRecord;
+import com.leadsgen.accounting.costreport.domain.ReconStatus;
 import com.leadsgen.accounting.costreport.dto.CostImportSummary;
 import com.leadsgen.accounting.costreport.dto.WorkshopApplyResult;
 import com.leadsgen.accounting.costreport.parse.CostReportParser;
@@ -93,6 +94,12 @@ public class CostReportImportServiceImpl implements CostReportImportService {
     record.setSupSku(row.supSku());
     record.setSupCost(row.supCost());
     record.setSupShippingFee(row.supShippingFee());
+    record.setPaymentDate(row.paymentDate());
+    // Tổng CMS chỉ phụ thuộc số report → tính ngay khi import. null nếu thiếu cả hai (FE hiện "—").
+    record.setTotalCms(sumOrNull(row.supCost(), row.supShippingFee()));
+    // Re-import không đụng số xưởng → suy lại trạng thái từ chênh lệch hiện có (NO_INFO nếu chưa áp).
+    record.setReconStatus(
+        ReconStatus.of(record.getBaseDiff(), record.getShipDiff(), record.getTotalDiff()));
     record.setImportJobId(jobId);
     record.setSourceFile(sourceFile);
     recordRepository.save(record);
@@ -124,6 +131,11 @@ public class CostReportImportServiceImpl implements CostReportImportService {
       // Chênh lệch = số CMS (report) − số xưởng. null khi thiếu để FE hiện "—".
       record.setBaseDiff(diffOrNull(record.getSupCost(), ws.baseCost()));
       record.setShipDiff(diffOrNull(record.getSupShippingFee(), ws.shippingFee()));
+      // Chênh lệch tổng = tổng CMS − total amount (xưởng). null khi thiếu để FE hiện "—".
+      record.setTotalDiff(diffOrNull(record.getTotalCms(), ws.totalAmount()));
+      // Đã có số xưởng → khớp/lệch theo 3 chênh lệch.
+      record.setReconStatus(
+          ReconStatus.of(record.getBaseDiff(), record.getShipDiff(), record.getTotalDiff()));
       matched++;
 
       List<String> invoices = conflictInvoices.get(record.getPackageId());
@@ -155,6 +167,14 @@ public class CostReportImportServiceImpl implements CostReportImportService {
       return null;
     }
     return nz(cms).subtract(nz(workshop));
+  }
+
+  /** Tổng a + b; null nếu cả hai đều thiếu (để FE hiện "—"). */
+  private static BigDecimal sumOrNull(BigDecimal a, BigDecimal b) {
+    if (a == null && b == null) {
+      return null;
+    }
+    return nz(a).add(nz(b));
   }
 
   private static BigDecimal nz(BigDecimal v) {

@@ -2,6 +2,8 @@ package com.leadsgen.accounting.costreport.domain;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -9,6 +11,7 @@ import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.UUID;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -58,6 +61,10 @@ public class CostRecord {
   @Column(name = "sup_shipping_fee", precision = 18, scale = 4)
   private BigDecimal supShippingFee;
 
+  /** Payment date từ file report (cột PAYMENT_DATE) — dùng để hiển thị + lọc theo ngày. */
+  @Column(name = "payment_date")
+  private LocalDateTime paymentDate;
+
   // ----- Dữ liệu XƯỞNG (file template) — bổ sung sau, khớp theo PackageID -----
 
   @Column(name = "partner", length = 128)
@@ -82,6 +89,20 @@ public class CostRecord {
   /** Chênh lệch ship = sup_shipping_fee (CMS) − shipping_fee (xưởng). */
   @Column(name = "ship_diff", precision = 18, scale = 4)
   private BigDecimal shipDiff;
+
+  /** Tổng CMS = sup_cost (CMS) + sup_shipping_fee (CMS). */
+  @Column(name = "total_cms", precision = 18, scale = 4)
+  private BigDecimal totalCms;
+
+  /** Chênh lệch tổng = total_cms (CMS) − total_amount (xưởng). */
+  @Column(name = "total_diff", precision = 18, scale = 4)
+  private BigDecimal totalDiff;
+
+  /** Trạng thái đối soát suy từ 3 chênh lệch (base/ship/tổng). Lưu tiếng Anh, FE map tiếng Việt. */
+  @Builder.Default
+  @Enumerated(EnumType.STRING)
+  @Column(name = "recon_status", nullable = false, length = 16)
+  private ReconStatus reconStatus = ReconStatus.NO_INFO;
 
   @Column(name = "import_job_id")
   private UUID importJobId;

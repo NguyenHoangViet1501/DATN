@@ -1,8 +1,9 @@
 package com.leadsgen.accounting.costreport.parse;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 
-/** 1 dòng giá vốn parse từ file Sale report (chỉ 6 cột phục vụ đối soát giá vốn). */
+/** 1 dòng giá vốn parse từ file Sale report (các cột phục vụ đối soát giá vốn). */
 public record ParsedCostRow(
     int rowNumber,
     String orderId,
@@ -10,4 +11,5 @@ public record ParsedCostRow(
     String burgerSku,
     String supSku,
     BigDecimal supCost,
-    BigDecimal supShippingFee) {}
+    BigDecimal supShippingFee,
+    LocalDateTime paymentDate) {}

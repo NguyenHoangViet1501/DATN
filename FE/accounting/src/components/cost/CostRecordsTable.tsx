@@ -1,16 +1,20 @@
 "use client";
 
+import { type CSSProperties, useMemo } from "react";
 import type { CostRecord } from "@/features/cost/schemas/cost-import-schema";
 
 const TH =
-  "border-r border-b border-zinc-300 bg-zinc-100 px-3 py-2 text-left font-semibold whitespace-nowrap";
+  "overflow-hidden border-r border-b border-zinc-300 bg-zinc-100 px-3 py-2 text-left font-semibold text-ellipsis whitespace-nowrap";
 const TH_CMS =
-  "border-r border-b border-amber-300 bg-amber-100 px-3 py-2 text-left font-semibold whitespace-nowrap";
+  "overflow-hidden border-r border-b border-amber-300 bg-amber-100 px-3 py-2 text-left font-semibold text-ellipsis whitespace-nowrap";
 const TH_WS =
-  "border-r border-b border-emerald-300 bg-emerald-100 px-3 py-2 text-left font-semibold whitespace-nowrap";
+  "overflow-hidden border-r border-b border-emerald-300 bg-emerald-100 px-3 py-2 text-left font-semibold text-ellipsis whitespace-nowrap";
 
 function cellCls(bg: string): string {
-  return "border-r border-b border-zinc-100 px-3 py-2 align-top text-zinc-700 whitespace-nowrap " + bg;
+  return (
+    "overflow-hidden border-r border-b border-zinc-100 px-3 py-2 align-top text-zinc-700 text-ellipsis whitespace-nowrap " +
+    bg
+  );
 }
 
 /** Thiếu giá trị → "—" (giống bên đối soát doanh thu). */
@@ -23,28 +27,152 @@ function fmtText(s: string | null | undefined): string {
   return s == null || s === "" ? "—" : s;
 }
 
+/** ISO LocalDateTime ("2026-06-05T00:00:15") → "05/06/2026"; thiếu → "—". */
+function fmtDate(s: string | null | undefined): string {
+  if (s == null || s === "") return "—";
+  const datePart = s.split("T")[0] ?? s;
+  const [y, m, d] = datePart.split("-");
+  return y && m && d ? `${d}/${m}/${y}` : datePart;
+}
+
 /** ~0 → xám; lệch (≠0) → đỏ đậm (dung sai 0, đồng bộ đối soát doanh thu). */
 function diffCls(n: number | null | undefined): string {
   if (n == null) return "";
   return Math.abs(n) < 0.005 ? "text-zinc-500" : "text-red-600 font-semibold";
 }
 
+/** Nhãn tiếng Việt + màu badge cho enum trạng thái (BE lưu tiếng Anh trong recon_status). */
+const STATUS_META: Record<CostRecord["reconStatus"], { label: string; cls: string }> = {
+  MATCHED: { label: "Khớp", cls: "bg-emerald-100 text-emerald-700" },
+  MISMATCH: { label: "Lệch", cls: "bg-red-100 text-red-700 font-semibold" },
+  NO_INFO: { label: "Không có thông tin", cls: "bg-zinc-100 text-zinc-500" },
+};
+
+function StatusBadge({ status }: { status: CostRecord["reconStatus"] }) {
+  const meta = STATUS_META[status];
+  return (
+    <span className={"inline-block rounded px-2 py-0.5 text-xs " + meta.cls}>{meta.label}</span>
+  );
+}
+
+// Ước lượng width cột theo nội dung: font mono ở text-xs ≈ CHAR_PX/ký tự, cộng padding px-3 + viền.
+const CHAR_PX = 7.3;
+const CELL_PAD = 28;
+const MIN_KEY_W = 90;
+const MAX_KEY_W = 420;
+
+/** Width vừa đủ để hiển thị hết nội dung dài nhất (và tiêu đề) của 1 cột khóa, kẹp [min, max]. */
+function fitWidth(header: string, items: readonly CostRecord[], get: (r: CostRecord) => string | null | undefined): number {
+  let longest = header.length;
+  for (const r of items) {
+    const len = (get(r) ?? "").length;
+    if (len > longest) longest = len;
+  }
+  return Math.min(MAX_KEY_W, Math.max(MIN_KEY_W, Math.round(longest * CHAR_PX + CELL_PAD)));
+}
+
+// Width cố định (px) cho các cột không ghim. Các cột ghim (order/package/burger/sup) tính động.
+const W_FIXED = {
+  paymentDate: 110,
+  partner: 150,
+  supCost: 140,
+  baseCost: 120,
+  baseDiff: 130,
+  supShippingFee: 190,
+  shippingFee: 160,
+  shipDiff: 130,
+  totalCms: 120,
+  totalAmount: 150,
+  totalDiff: 140,
+  invoiceNo: 150,
+  status: 160,
+} as const;
+
+function headSticky(left: number): CSSProperties {
+  return { position: "sticky", top: 0, left, zIndex: 40 };
+}
+
+function bodySticky(left: number): CSSProperties {
+  return { position: "sticky", left, zIndex: 20 };
+}
+
+const stickyHeadStyle: CSSProperties = { position: "sticky", top: 0, zIndex: 30 };
+const STICKY_EDGE = " border-r-2 border-r-zinc-300";
+
 /**
  * Bảng đối soát giá vốn. Cột CMS (vàng) từ report; cột xưởng (xanh) từ file template; kèm chênh lệch.
- * Khớp theo PackageID. Trường thiếu hiển thị "—".
+ * Khớp theo PackageID. 5 cột trái ghim cứng: payment date width cố định, còn S_ORDER_ID/PACKAGE_ID/
+ * BURGER_SKU/SUP_SKU tính động theo nội dung để hiển thị đủ. Offset ghim suy từ chính các width đó.
  */
 export function CostRecordsTable({ items }: { items: readonly CostRecord[] }) {
-  const stickyHeadStyle = { position: "sticky", top: 0, zIndex: 30 } as const;
+  // Width động của 4 cột khóa — nguồn duy nhất cho <colgroup> lẫn offset ghim (khớp tuyệt đối).
+  const keyW = useMemo(
+    () => ({
+      orderId: fitWidth("S_ORDER_ID", items, (r) => r.orderId),
+      packageId: fitWidth("PACKAGE_ID", items, (r) => r.packageId),
+      burgerSku: fitWidth("BURGER_SKU", items, (r) => r.burgerSku),
+      supSku: fitWidth("SUP_SKU", items, (r) => r.supSku),
+    }),
+    [items],
+  );
+
+  // Offset ghim = width cộng dồn của các cột trái đứng trước.
+  const lOrder = W_FIXED.paymentDate;
+  const lPackage = lOrder + keyW.orderId;
+  const lBurger = lPackage + keyW.packageId;
+  const lSup = lBurger + keyW.burgerSku;
+
+  const totalWidth =
+    W_FIXED.paymentDate +
+    keyW.orderId +
+    keyW.packageId +
+    keyW.burgerSku +
+    keyW.supSku +
+    W_FIXED.partner +
+    W_FIXED.supCost +
+    W_FIXED.baseCost +
+    W_FIXED.baseDiff +
+    W_FIXED.supShippingFee +
+    W_FIXED.shippingFee +
+    W_FIXED.shipDiff +
+    W_FIXED.totalCms +
+    W_FIXED.totalAmount +
+    W_FIXED.totalDiff +
+    W_FIXED.invoiceNo +
+    W_FIXED.status;
 
   return (
     <div className="max-h-[70vh] overflow-auto rounded-md border border-zinc-200">
-      <table className="w-full border-separate border-spacing-0 text-xs">
+      <table
+        className="border-separate border-spacing-0 text-xs"
+        style={{ tableLayout: "fixed", width: totalWidth }}
+      >
+        <colgroup>
+          <col style={{ width: W_FIXED.paymentDate }} />
+          <col style={{ width: keyW.orderId }} />
+          <col style={{ width: keyW.packageId }} />
+          <col style={{ width: keyW.burgerSku }} />
+          <col style={{ width: keyW.supSku }} />
+          <col style={{ width: W_FIXED.partner }} />
+          <col style={{ width: W_FIXED.supCost }} />
+          <col style={{ width: W_FIXED.baseCost }} />
+          <col style={{ width: W_FIXED.baseDiff }} />
+          <col style={{ width: W_FIXED.supShippingFee }} />
+          <col style={{ width: W_FIXED.shippingFee }} />
+          <col style={{ width: W_FIXED.shipDiff }} />
+          <col style={{ width: W_FIXED.totalCms }} />
+          <col style={{ width: W_FIXED.totalAmount }} />
+          <col style={{ width: W_FIXED.totalDiff }} />
+          <col style={{ width: W_FIXED.invoiceNo }} />
+          <col style={{ width: W_FIXED.status }} />
+        </colgroup>
         <thead>
           <tr style={{ height: 36 }}>
-            <th style={stickyHeadStyle} className={TH}>S_ORDER_ID</th>
-            <th style={stickyHeadStyle} className={TH}>PACKAGE_ID</th>
-            <th style={stickyHeadStyle} className={TH}>BURGER_SKU</th>
-            <th style={stickyHeadStyle} className={TH}>SUP_SKU</th>
+            <th style={headSticky(0)} className={TH}>Payment date</th>
+            <th style={headSticky(lOrder)} className={TH}>S_ORDER_ID</th>
+            <th style={headSticky(lPackage)} className={TH}>PACKAGE_ID</th>
+            <th style={headSticky(lBurger)} className={TH}>BURGER_SKU</th>
+            <th style={headSticky(lSup)} className={TH + STICKY_EDGE}>SUP_SKU</th>
             <th style={stickyHeadStyle} className={TH}>Partner</th>
             <th style={stickyHeadStyle} className={TH_CMS}>SUP_COST (CMS)</th>
             <th style={stickyHeadStyle} className={TH_WS}>Base xưởng</th>
@@ -52,22 +180,57 @@ export function CostRecordsTable({ items }: { items: readonly CostRecord[] }) {
             <th style={stickyHeadStyle} className={TH_CMS}>SUP_SHIPPING_FEE (CMS)</th>
             <th style={stickyHeadStyle} className={TH_WS}>Shipping fee xưởng</th>
             <th style={stickyHeadStyle} className={TH}>Chênh lệch ship</th>
+            <th style={stickyHeadStyle} className={TH_CMS}>Tổng (CMS)</th>
+            <th style={stickyHeadStyle} className={TH_WS}>Tổng theo xưởng</th>
+            <th style={stickyHeadStyle} className={TH}>Chênh lệch tổng</th>
             <th style={stickyHeadStyle} className={TH}>Invoice no.</th>
+            <th style={stickyHeadStyle} className={TH}>Trạng thái</th>
           </tr>
         </thead>
         <tbody>
           {items.map((r, idx) => {
             const bg = idx % 2 === 0 ? "bg-white" : "bg-zinc-50/50";
+            // Cột ghim cần nền đục để che nội dung cuộn phía dưới (không dùng nền bán trong suốt).
+            const solidBg = idx % 2 === 0 ? "bg-white" : "bg-zinc-50";
             return (
               <tr
                 key={`${r.orderId}|${r.packageId}|${r.burgerSku}|${r.supSku}|${idx}`}
                 className="hover:bg-zinc-50/70"
               >
-                <td className={cellCls(bg) + " font-mono"}>{fmtText(r.orderId)}</td>
-                <td className={cellCls(bg) + " font-mono"}>{fmtText(r.packageId)}</td>
-                <td className={cellCls(bg) + " font-mono"}>{fmtText(r.burgerSku)}</td>
-                <td className={cellCls(bg) + " font-mono"}>{fmtText(r.supSku)}</td>
-                <td className={cellCls(bg)}>{fmtText(r.partner)}</td>
+                <td style={bodySticky(0)} className={cellCls(solidBg)}>
+                  {fmtDate(r.paymentDate)}
+                </td>
+                <td
+                  style={bodySticky(lOrder)}
+                  className={cellCls(solidBg) + " font-mono"}
+                  title={r.orderId ?? undefined}
+                >
+                  {fmtText(r.orderId)}
+                </td>
+                <td
+                  style={bodySticky(lPackage)}
+                  className={cellCls(solidBg) + " font-mono"}
+                  title={r.packageId ?? undefined}
+                >
+                  {fmtText(r.packageId)}
+                </td>
+                <td
+                  style={bodySticky(lBurger)}
+                  className={cellCls(solidBg) + " font-mono"}
+                  title={r.burgerSku ?? undefined}
+                >
+                  {fmtText(r.burgerSku)}
+                </td>
+                <td
+                  style={bodySticky(lSup)}
+                  className={cellCls(solidBg) + " font-mono" + STICKY_EDGE}
+                  title={r.supSku ?? undefined}
+                >
+                  {fmtText(r.supSku)}
+                </td>
+                <td className={cellCls(bg)} title={r.partner ?? undefined}>
+                  {fmtText(r.partner)}
+                </td>
                 <td className={cellCls(bg) + " text-right"}>{fmtNum(r.supCost)}</td>
                 <td className={cellCls(bg) + " text-right"}>{fmtNum(r.baseCost)}</td>
                 <td className={cellCls(bg) + " text-right " + diffCls(r.baseDiff)}>
@@ -78,7 +241,17 @@ export function CostRecordsTable({ items }: { items: readonly CostRecord[] }) {
                 <td className={cellCls(bg) + " text-right " + diffCls(r.shipDiff)}>
                   {fmtNum(r.shipDiff)}
                 </td>
-                <td className={cellCls(bg)}>{fmtText(r.invoiceNo)}</td>
+                <td className={cellCls(bg) + " text-right"}>{fmtNum(r.totalCms)}</td>
+                <td className={cellCls(bg) + " text-right"}>{fmtNum(r.totalAmount)}</td>
+                <td className={cellCls(bg) + " text-right " + diffCls(r.totalDiff)}>
+                  {fmtNum(r.totalDiff)}
+                </td>
+                <td className={cellCls(bg)} title={r.invoiceNo ?? undefined}>
+                  {fmtText(r.invoiceNo)}
+                </td>
+                <td className={cellCls(bg)}>
+                  <StatusBadge status={r.reconStatus} />
+                </td>
               </tr>
             );
           })}

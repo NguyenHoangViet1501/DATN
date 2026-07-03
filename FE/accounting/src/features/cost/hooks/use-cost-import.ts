@@ -53,11 +53,17 @@ export function useCostImportHistory(page: number, size: number, from: string, t
   });
 }
 
-/** Dữ liệu giá vốn của 1 lần import (phân trang phẳng). Lọc theo orderId khi truyền. */
-export function useCostRecords(jobId: string, page: number, size: number, orderId?: string) {
+/** Dữ liệu giá vốn của 1 lần import (phân trang phẳng). Lọc theo orderId/trạng thái/khoảng payment_date. */
+export function useCostRecords(
+  jobId: string,
+  page: number,
+  size: number,
+  filters?: { orderId?: string; status?: string; from?: string; to?: string },
+) {
+  const { orderId = "", status = "", from = "", to = "" } = filters ?? {};
   return useQuery({
-    queryKey: ["cost-records", jobId, page, size, orderId ?? ""],
-    queryFn: () => fetchCostRecords(jobId, page, size, orderId),
+    queryKey: ["cost-records", jobId, page, size, orderId, status, from, to],
+    queryFn: () => fetchCostRecords(jobId, page, size, { orderId, status, from, to }),
     placeholderData: keepPreviousData,
   });
 }

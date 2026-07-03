@@ -83,14 +83,21 @@ public class CostReportImportController {
     return ApiResponse.ok(importService.applyWorkshopCosts(jobId, file.getBytes()));
   }
 
-  /** Dữ liệu giá vốn đã lưu của 1 lần import (phân trang phẳng theo line-item). */
+  /**
+   * Dữ liệu giá vốn đã lưu của 1 lần import (phân trang phẳng theo line-item). Lọc theo order id,
+   * trạng thái đối soát (MATCHED/MISMATCH/NO_INFO), và khoảng payment_date [from, to].
+   */
   @GetMapping("/{jobId}/records")
   public ApiResponse<CostRecordPageResponse> records(
       @PathVariable UUID jobId,
       @RequestParam(defaultValue = "0") int page,
       @RequestParam(defaultValue = "20") int size,
-      @RequestParam(required = false) String orderId) {
+      @RequestParam(required = false) String orderId,
+      @RequestParam(required = false) String status,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
     int safeSize = Math.min(Math.max(size, 1), MAX_SIZE);
-    return ApiResponse.ok(recordService.recordsForJob(jobId, Math.max(page, 0), safeSize, orderId));
+    return ApiResponse.ok(
+        recordService.recordsForJob(jobId, Math.max(page, 0), safeSize, orderId, status, from, to));
   }
 }

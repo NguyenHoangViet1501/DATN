@@ -58,12 +58,17 @@ export const costImportHistoryPageSchema = z
   }));
 export type CostImportHistoryPage = z.infer<typeof costImportHistoryPageSchema>;
 
+/** Trạng thái đối soát giá vốn 1 dòng (khớp ReconStatus ở BE). FE map sang nhãn tiếng Việt. */
+export const COST_RECON_STATUSES = ["MATCHED", "MISMATCH", "NO_INFO"] as const;
+export type CostReconStatus = (typeof COST_RECON_STATUSES)[number];
+
 /**
  * 1 dòng đối soát giá vốn đã lưu. supCost/supShippingFee = số CMS (từ report); baseCost/shippingFee =
  * số xưởng (file template), kèm chênh lệch base/ship.
  */
 const costRecordSchema = z
   .object({
+    payment_date: z.string().nullish(),
     order_id: z.string().nullish(),
     package_id: z.string().nullish(),
     burger_sku: z.string().nullish(),
@@ -76,9 +81,13 @@ const costRecordSchema = z
     total_amount: z.number().nullish(),
     base_diff: z.number().nullish(),
     ship_diff: z.number().nullish(),
+    total_cms: z.number().nullish(),
+    total_diff: z.number().nullish(),
+    recon_status: z.enum(COST_RECON_STATUSES).nullish(),
     invoice_no: z.string().nullish(),
   })
   .transform((r) => ({
+    paymentDate: r.payment_date ?? null,
     orderId: r.order_id ?? null,
     packageId: r.package_id ?? null,
     burgerSku: r.burger_sku ?? null,
@@ -91,6 +100,9 @@ const costRecordSchema = z
     totalAmount: r.total_amount ?? null,
     baseDiff: r.base_diff ?? null,
     shipDiff: r.ship_diff ?? null,
+    totalCms: r.total_cms ?? null,
+    totalDiff: r.total_diff ?? null,
+    reconStatus: r.recon_status ?? "NO_INFO",
     invoiceNo: r.invoice_no ?? null,
   }));
 export type CostRecord = z.infer<typeof costRecordSchema>;

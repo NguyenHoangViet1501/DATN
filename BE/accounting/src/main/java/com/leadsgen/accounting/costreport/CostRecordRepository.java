@@ -1,6 +1,8 @@
 package com.leadsgen.accounting.costreport;
 
 import com.leadsgen.accounting.costreport.domain.CostRecord;
+import com.leadsgen.accounting.costreport.domain.ReconStatus;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -23,11 +25,22 @@ public interface CostRecordRepository extends JpaRepository<CostRecord, Long> {
   /** Toàn bộ dòng của 1 job — để bổ sung dữ liệu xưởng (khớp theo PackageID). */
   List<CostRecord> findByImportJobId(UUID importJobId);
 
-  /** Dòng giá vốn của 1 job (phân trang phẳng), sắp ổn định để hiển thị. */
+  /**
+   * Dòng giá vốn của 1 job (phân trang phẳng), sắp ổn định để hiển thị. Lọc theo order id (chứa),
+   * trạng thái đối soát, và khoảng payment_date [from, to). Tham số null → bỏ qua điều kiện đó.
+   */
   @Query(
       "select r from CostRecord r where r.importJobId = :jobId"
           + " and (:orderId is null or lower(r.orderId) like lower(concat('%', :orderId, '%')))"
+          + " and (:status is null or r.reconStatus = :status)"
+          + " and (:from is null or r.paymentDate >= :from)"
+          + " and (:to is null or r.paymentDate < :to)"
           + " order by r.orderId asc, r.packageId asc, r.burgerSku asc, r.supSku asc")
   Page<CostRecord> findByImportJobId(
-      @Param("jobId") UUID jobId, @Param("orderId") String orderId, Pageable pageable);
+      @Param("jobId") UUID jobId,
+      @Param("orderId") String orderId,
+      @Param("status") ReconStatus status,
+      @Param("from") LocalDateTime from,
+      @Param("to") LocalDateTime to,
+      Pageable pageable);
 }

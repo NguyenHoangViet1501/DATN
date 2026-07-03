@@ -5,6 +5,11 @@ import java.io.IOException;
 import java.io.Reader;
 import java.io.StringReader;
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeFormatterBuilder;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -28,6 +33,26 @@ public class CostReportParser {
   private static final Logger log = LoggerFactory.getLogger(CostReportParser.class);
   private static final String NA = "na";
   private static final int MAX_SKIP_REASONS = 50;
+
+  // PAYMENT_DATE trong file report có nhiều định dạng (giống Sale report): có giờ → LocalDateTime;
+  // chỉ ngày → atStartOfDay. Thử lần lượt các pattern khoan dung (d/M/H 1-2 chữ số).
+  private static final List<DateTimeFormatter> DATE_TIME_FORMATS =
+      List.of(
+          fmt("d/M/yyyy H:mm:ss"),
+          fmt("d/M/yyyy H:mm"),
+          fmt("dd-MM-yyyy HH:mm:ss"),
+          fmt("d-M-yyyy H:mm:ss"),
+          fmt("d-M-yyyy H:mm"));
+  private static final List<DateTimeFormatter> DATE_ONLY_FORMATS =
+      List.of(
+          fmt("d-MMM-yyyy"), fmt("d-MMM-yy"), fmt("d/M/yyyy"), fmt("d-M-yyyy"), fmt("dd-MM-yyyy"));
+
+  private static DateTimeFormatter fmt(String pattern) {
+    return new DateTimeFormatterBuilder()
+        .parseCaseInsensitive()
+        .appendPattern(pattern)
+        .toFormatter(Locale.ENGLISH);
+  }
 
   /** Parse toàn bộ file. Trả dòng hợp lệ + số/lý do dòng bỏ qua (thiếu khóa). */
   public ParsedCostSheet parse(byte[] content) {
@@ -94,7 +119,8 @@ public class CostReportParser {
         burgerSku,
         g(rec, "SUP_SKU"),
         parseDecimal(g(rec, "SUP_COST")),
-        parseDecimal(g(rec, "SUP_SHIPPING_FEE")));
+        parseDecimal(g(rec, "SUP_SHIPPING_FEE")),
+        parseDateTime(g(rec, "PAYMENT_DATE")));
   }
 
   /**
@@ -138,5 +164,29 @@ public class CostReportParser {
       log.warn("Giá trị số không hợp lệ, bỏ qua: '{}'", raw);
       return null;
     }
+  }
+
+  /** Parse ngày đa định dạng; có giờ → LocalDateTime, chỉ ngày → atStartOfDay; không parse được → null. */
+  static LocalDateTime parseDateTime(String raw) {
+    String t = raw == null ? "" : raw.trim();
+    if (t.isEmpty() || t.equalsIgnoreCase(NA)) {
+      return null;
+    }
+    for (DateTimeFormatter f : DATE_TIME_FORMATS) {
+      try {
+        return LocalDateTime.parse(t, f);
+      } catch (DateTimeParseException ignored) {
+        // thử format kế tiếp
+      }
+    }
+    for (DateTimeFormatter f : DATE_ONLY_FORMATS) {
+      try {
+        return LocalDate.parse(t, f).atStartOfDay();
+      } catch (DateTimeParseException ignored) {
+        // thử format kế tiếp
+      }
+    }
+    log.warn("Ngày không parse được, bỏ qua: '{}'", raw);
+    return null;
   }
 }

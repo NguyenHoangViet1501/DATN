@@ -8,23 +8,53 @@ import {
   useCostRecords,
   useSupplementWorkshopCosts,
 } from "@/features/cost/hooks/use-cost-import";
+import {
+  COST_RECON_STATUSES,
+  type CostReconStatus,
+} from "@/features/cost/schemas/cost-import-schema";
 
 const PAGE_SIZE = 50;
+
+/** Nhãn tiếng Việt cho từng trạng thái ở dropdown lọc. */
+const STATUS_LABELS: Record<CostReconStatus, string> = {
+  MATCHED: "Khớp",
+  MISMATCH: "Lệch",
+  NO_INFO: "Không có thông tin",
+};
 
 export default function CostImportRecordsPage() {
   const params = useParams<{ jobId: string }>();
   const jobId = params.jobId;
   const [page, setPage] = useState(0);
   const [orderId, setOrderId] = useState("");
+  const [status, setStatus] = useState("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
   const workshopInputRef = useRef<HTMLInputElement>(null);
 
-  const records = useCostRecords(jobId, page, PAGE_SIZE, orderId || undefined);
+  // Chuỗi rỗng = không lọc (api/hook bỏ qua giá trị falsy) → khỏi cần undefined.
+  const records = useCostRecords(jobId, page, PAGE_SIZE, { orderId, status, from, to });
   const supplement = useSupplementWorkshopCosts(jobId);
   const data = records.data;
   const totalPages = data?.totalPages ?? 0;
 
   const handleOrderIdChange = (value: string) => {
     setOrderId(value);
+    setPage(0);
+  };
+
+  const handleStatusChange = (value: string) => {
+    setStatus(value);
+    setPage(0);
+  };
+
+  const handleFromChange = (value: string) => {
+    setFrom(value);
+    setPage(0);
+  };
+
+  const handleToChange = (value: string) => {
+    setTo(value);
     setPage(0);
   };
 
@@ -111,6 +141,38 @@ export default function CostImportRecordsPage() {
             className="rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
           />
         </Field>
+        <Field label="Trạng thái">
+          <select
+            value={status}
+            onChange={(e) => handleStatusChange(e.target.value)}
+            className="rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
+          >
+            <option value="">Tất cả</option>
+            {COST_RECON_STATUSES.map((s) => (
+              <option key={s} value={s}>
+                {STATUS_LABELS[s]}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Payment date từ">
+          <input
+            type="date"
+            value={from}
+            max={to || undefined}
+            onChange={(e) => handleFromChange(e.target.value)}
+            className="rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
+          />
+        </Field>
+        <Field label="Payment date đến">
+          <input
+            type="date"
+            value={to}
+            min={from || undefined}
+            onChange={(e) => handleToChange(e.target.value)}
+            className="rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
+          />
+        </Field>
       </div>
 
       {records.isLoading ? (
@@ -128,7 +190,9 @@ export default function CostImportRecordsPage() {
         </div>
       ) : !data || data.items.length === 0 ? (
         <p className="text-sm text-zinc-500">
-          {orderId ? "Không có dòng nào khớp." : "Lần import này chưa có dữ liệu."}
+          {orderId || status || from || to
+            ? "Không có dòng nào khớp bộ lọc."
+            : "Lần import này chưa có dữ liệu."}
         </p>
       ) : (
         <>

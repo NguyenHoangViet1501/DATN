@@ -90,16 +90,28 @@ export async function fetchCostReportImports(
   return res.data;
 }
 
-/** GET /api/v1/cost-report-imports/{jobId}/records — dữ liệu giá vốn đã lưu (phân trang phẳng). */
+/**
+ * GET /api/v1/cost-report-imports/{jobId}/records — dữ liệu giá vốn đã lưu (phân trang phẳng). Lọc
+ * theo orderId, trạng thái đối soát (MATCHED/MISMATCH/NO_INFO), và khoảng payment_date (yyyy-MM-dd).
+ */
 export async function fetchCostRecords(
   jobId: string,
   page: number,
   size: number,
-  orderId?: string,
+  filters?: { orderId?: string; status?: string; from?: string; to?: string },
 ): Promise<CostRecordPage> {
   const params = new URLSearchParams({ page: String(page), size: String(size) });
-  if (orderId) {
-    params.set("orderId", orderId);
+  if (filters?.orderId) {
+    params.set("orderId", filters.orderId);
+  }
+  if (filters?.status) {
+    params.set("status", filters.status);
+  }
+  if (filters?.from) {
+    params.set("from", filters.from);
+  }
+  if (filters?.to) {
+    params.set("to", filters.to);
   }
   const res = await apiFetch(
     `/api/v1/cost-report-imports/${encodeURIComponent(jobId)}/records?${params.toString()}`,
