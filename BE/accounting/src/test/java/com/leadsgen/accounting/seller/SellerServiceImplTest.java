@@ -117,7 +117,8 @@ class SellerServiceImplTest {
     assertThat(deleted.get(0).getId()).isEqualTo(101L);
 
     // Verify reset tiers of other sellers not in CSV is called
-    verify(repository).resetTiersForSellersNotIn(List.of("A1", "A2"));
+    verify(repository).closeActiveTiersForSellersNotIn(List.of("A1", "A2"), nowMidnight.minusDays(1).toLocalDate().atStartOfDay(), nowMidnight);
+    verify(repository).resetNewActiveTiersForSellersNotIn(List.of("A1", "A2"), nowMidnight);
   }
 
   @Test

@@ -1683,9 +1683,10 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     Map<String, PriceSource> effectiveSource = effectiveSourceByVariant(tierRows);
     tierRows.forEach(
         t -> {
+          PriceSource source = t.getPriceSource() != null ? t.getPriceSource() : PriceSource.FACTORY;
           recordBatch(
-              factoryBatch, promotionBatch, t.getVariantId(), t.getPriceSource(), t.getBatchId());
-          if (t.getPriceSource() == PriceSource.FACTORY) {
+              factoryBatch, promotionBatch, t.getVariantId(), source, t.getBatchId());
+          if (source == PriceSource.FACTORY) {
             if (t.getTierCode() == TierCode.TIER_6) {
               // TIER_6 = base seller (nạp file riêng) → KHÔNG theo window, giữ phẳng theo variant.
               tier6Factory.put(t.getVariantId(), t.getPrice());
@@ -1696,9 +1697,9 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
             }
           }
           boolean keep =
-              keepSource(t.getVariantId(), t.getPriceSource(), effectiveSource)
+              keepSource(t.getVariantId(), source, effectiveSource)
                   || (t.getTierCode() == TierCode.TIER_6
-                      && t.getPriceSource() == PriceSource.FACTORY);
+                      && source == PriceSource.FACTORY);
           if (keep) {
             tier.computeIfAbsent(t.getVariantId(), k -> new HashMap<>())
                 .put(t.getTierCode(), t.getPrice());
@@ -1709,23 +1710,24 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
           .findByVariantIdIn(variantIds)
           .forEach(
               s -> {
+                PriceSource source = s.getPriceSource() != null ? s.getPriceSource() : PriceSource.FACTORY;
                 recordBatch(
                     factoryBatch,
                     promotionBatch,
                     s.getVariantId(),
-                    s.getPriceSource(),
+                    source,
                     s.getBatchId());
                 // Chỉ FRONT_BACK (front/back) & SLEEVE (other) dùng tính phí in; gom theo feeType.
                 String feeType = sideFeeKey(s.getFeeType());
                 if (feeType == null) {
                   return;
                 }
-                if (s.getPriceSource() == PriceSource.FACTORY && s.getApplyFrom() != null) {
+                if (source == PriceSource.FACTORY && s.getApplyFrom() != null) {
                   factoryWindow(factoryWin, s.getVariantId(), s.getApplyFrom())
                       .side
                       .put(feeType, s.getAmount());
                 }
-                if (keepSource(s.getVariantId(), s.getPriceSource(), effectiveSource)) {
+                if (keepSource(s.getVariantId(), source, effectiveSource)) {
                   side.computeIfAbsent(s.getVariantId(), k -> new HashMap<>())
                       .put(feeType, s.getAmount());
                 }
@@ -1738,15 +1740,17 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       // khai báo; addon promo không có thì dùng FACTORY.
       List<VariantAddonFee> addonRows = addonRepository.findByVariantIdIn(variantIds);
       addonRows.forEach(
-          a ->
+          a -> {
+              PriceSource source = a.getPriceSource() != null ? a.getPriceSource() : PriceSource.FACTORY;
               recordBatch(
                   factoryBatch,
                   promotionBatch,
                   a.getVariantId(),
-                  a.getPriceSource(),
-                  a.getBatchId()));
+                  source,
+                  a.getBatchId());
+          });
       addonRows.stream()
-          .filter(a -> a.getPriceSource() == PriceSource.FACTORY)
+          .filter(a -> (a.getPriceSource() != null ? a.getPriceSource() : PriceSource.FACTORY) == PriceSource.FACTORY)
           .forEach(
               a -> {
                 putAddon(addon, a);
@@ -1759,7 +1763,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
                 }
               });
       addonRows.stream()
-          .filter(a -> isEffectiveOverlay(a.getVariantId(), a.getPriceSource(), effectiveSource))
+          .filter(a -> isEffectiveOverlay(a.getVariantId(), a.getPriceSource() != null ? a.getPriceSource() : PriceSource.FACTORY, effectiveSource))
           .forEach(a -> putAddon(addon, a));
       // Ship: FACTORY làm NỀN, PROMOTION ĐÈ theo từng (method|zone). KHÁC side/addon/tier (lọc cứng
       // 1
@@ -1770,15 +1774,17 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       // các zone nó khai báo; zone promo không có (vd WW) dùng giá FACTORY.
       List<VariantShippingPrice> shipRows = shippingRepository.findByVariantIdIn(variantIds);
       shipRows.forEach(
-          sp ->
+          sp -> {
+              PriceSource source = sp.getPriceSource() != null ? sp.getPriceSource() : PriceSource.FACTORY;
               recordBatch(
                   factoryBatch,
                   promotionBatch,
                   sp.getVariantId(),
-                  sp.getPriceSource(),
-                  sp.getBatchId()));
+                  source,
+                  sp.getBatchId());
+          });
       shipRows.stream()
-          .filter(sp -> sp.getPriceSource() == PriceSource.FACTORY)
+          .filter(sp -> (sp.getPriceSource() != null ? sp.getPriceSource() : PriceSource.FACTORY) == PriceSource.FACTORY)
           .forEach(
               sp -> {
                 putShip(ship, sp);
@@ -1791,7 +1797,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
                 }
               });
       shipRows.stream()
-          .filter(sp -> isEffectiveOverlay(sp.getVariantId(), sp.getPriceSource(), effectiveSource))
+          .filter(sp -> isEffectiveOverlay(sp.getVariantId(), sp.getPriceSource() != null ? sp.getPriceSource() : PriceSource.FACTORY, effectiveSource))
           .forEach(sp -> putShip(ship, sp));
       // Cửa sổ apply KM theo variant (từ header giá PROMOTION) — gate đối soát theo D_ACCEPTED.
       // (Header lưu LocalDateTime; gate KM cũ so ở mức NGÀY → chuyển về LocalDate.)
@@ -1951,7 +1957,8 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       List<VariantTierPrice> tierRows) {
     Map<String, PriceSource> out = new HashMap<>();
     for (VariantTierPrice t : tierRows) {
-      if (t.getPriceSource() == PriceSource.PROMOTION) {
+      PriceSource source = t.getPriceSource() != null ? t.getPriceSource() : PriceSource.FACTORY;
+      if (source == PriceSource.PROMOTION) {
         out.putIfAbsent(t.getVariantId(), PriceSource.PROMOTION);
       }
     }
@@ -2235,6 +2242,11 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       }
       FactoryPriceWindow w = resolveFactoryWindow(variantId, accepted);
       if (w == null) {
+        Map<TierCode, BigDecimal> m = tier.get(variantId);
+        if (m != null) {
+          BigDecimal p = m.get(tierCode);
+          return p != null ? p : m.get(TierCode.STARTER);
+        }
         return null;
       }
       BigDecimal p = w.tier.get(tierCode);
@@ -2247,7 +2259,11 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         return byType == null ? null : byType.get(feeType);
       }
       FactoryPriceWindow w = resolveFactoryWindow(variantId, accepted);
-      return w == null ? null : w.side.get(feeType);
+      if (w == null) {
+        Map<String, BigDecimal> byType = side.get(variantId);
+        return byType == null ? null : byType.get(feeType);
+      }
+      return w.side.get(feeType);
     }
 
     BigDecimal[] addon(String variantId, AddonType type, LocalDateTime accepted) {
@@ -2256,7 +2272,11 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         return m == null ? null : m.get(type);
       }
       FactoryPriceWindow w = resolveFactoryWindow(variantId, accepted);
-      return w == null ? null : w.addon.get(type);
+      if (w == null) {
+        Map<AddonType, BigDecimal[]> m = addon.get(variantId);
+        return m == null ? null : m.get(type);
+      }
+      return w.addon.get(type);
     }
 
     BigDecimal[] shipping(
@@ -2267,7 +2287,11 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         return m == null ? null : m.get(key);
       }
       FactoryPriceWindow w = resolveFactoryWindow(variantId, accepted);
-      return w == null ? null : w.ship.get(key);
+      if (w == null) {
+        Map<String, BigDecimal[]> m = shipping.get(variantId);
+        return m == null ? null : m.get(key);
+      }
+      return w.ship.get(key);
     }
 
     String zone(

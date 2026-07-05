@@ -1811,7 +1811,7 @@ class RevenueReconciliationServiceImplTest {
 
     assertThat(o.status()).isEqualTo("MISMATCH");
     assertThat(o.diff()).isEqualByComparingTo("3.00");
-    assertThat(o.tierDiffT6T0()).isEqualByComparingTo("2.00");
+    assertThat(o.tierDiffT6T0()).isNull();
     assertThat(o.note()).isEqualTo("lệch: 1.00");
   }
 

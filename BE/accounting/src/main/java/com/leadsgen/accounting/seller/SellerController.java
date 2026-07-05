@@ -2,6 +2,7 @@ package com.leadsgen.accounting.seller;
 
 import com.leadsgen.accounting.seller.dto.SellerImportResultResponse;
 import com.leadsgen.accounting.seller.dto.SellerTierPageResponse;
+import com.leadsgen.accounting.seller.dto.SellerTierPreviewResponse;
 import com.leadsgen.accounting.shared.web.ApiResponse;
 import java.io.IOException;
 import lombok.RequiredArgsConstructor;
@@ -32,9 +33,10 @@ public class SellerController {
       @RequestParam(defaultValue = "0") int page,
       @RequestParam(defaultValue = "20") int size,
       @RequestParam(required = false) String q,
-      @RequestParam(required = false) Integer tier) {
+      @RequestParam(required = false) Integer tier,
+      @RequestParam(required = false) String month) {
     int safeSize = Math.min(Math.max(size, 1), MAX_SIZE);
-    return ApiResponse.ok(sellerService.listTiers(Math.max(page, 0), safeSize, q, tier));
+    return ApiResponse.ok(sellerService.listTiers(Math.max(page, 0), safeSize, q, tier, month));
   }
 
   /**
@@ -45,5 +47,17 @@ public class SellerController {
   public ApiResponse<SellerImportResultResponse> importSellers(
       @RequestParam("file") MultipartFile file) throws IOException {
     return ApiResponse.ok(sellerService.importSellers(file.getBytes()));
+  }
+
+  /** POST /oracle/preview — query Oracle tier seller để xem trước (không đổi dữ liệu). */
+  @PostMapping("/oracle/preview")
+  public ApiResponse<SellerTierPreviewResponse> previewOracle() {
+    return ApiResponse.ok(sellerService.previewOracleTiers());
+  }
+
+  /** POST /oracle — cập nhật tier seller lấy trực tiếp từ Oracle (đồng bộ, logic như import CSV). */
+  @PostMapping("/oracle")
+  public ApiResponse<SellerImportResultResponse> importOracle() {
+    return ApiResponse.ok(sellerService.importSellersFromOracle());
   }
 }

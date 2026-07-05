@@ -3,6 +3,7 @@ package com.leadsgen.accounting.seller;
 import com.leadsgen.accounting.seller.domain.SellerTierHistory;
 import com.leadsgen.accounting.seller.dto.SellerImportResultResponse;
 import com.leadsgen.accounting.seller.dto.SellerTierPageResponse;
+import com.leadsgen.accounting.seller.dto.SellerTierPreviewResponse;
 import com.leadsgen.accounting.seller.dto.SellerTierResponse;
 import com.leadsgen.accounting.seller.dto.SellerTierRow;
 import com.leadsgen.accounting.seller.parse.SellerTierParser;
@@ -36,18 +37,31 @@ public class SellerServiceImpl implements SellerService {
 
   private static final int CHUNK_SIZE = 500;
 
+  /** Số dòng tối đa trả về khi xem trước Oracle (payload nhẹ); cập nhật vẫn xử lý đủ toàn bộ. */
+  private static final int PREVIEW_CAP = 500;
+
   private final SellerTierHistoryRepository repository;
   private final SellerTierParser parser;
+  private final OracleSellerTierSource oracleSellerTierSource;
   private final PlatformTransactionManager transactionManager;
 
   @Override
   @Transactional(readOnly = true)
-  public SellerTierPageResponse listTiers(int page, int size, String q, Integer tier) {
+  public SellerTierPageResponse listTiers(int page, int size, String q, Integer tier, String month) {
     String query = (q == null || q.isBlank()) ? null : q.trim();
+    // month "yyyy-MM" → [đầu tháng, đầu tháng kế) để lọc kỳ tier GIAO với tháng. null = mọi kỳ.
+    java.time.YearMonth ym = parseMonth(month);
+    LocalDateTime monthStart = ym == null ? null : ym.atDay(1).atStartOfDay();
+    LocalDateTime monthEndExclusive = ym == null ? null : ym.plusMonths(1).atDay(1).atStartOfDay();
     Pageable pageable =
         PageRequest.of(
-            page, size, Sort.by("sellerId").and(Sort.by(Sort.Direction.DESC, "effectiveFrom")));
-    Page<SellerTierHistory> result = repository.search(query, tier, pageable);
+            page,
+            size,
+            Sort.by(Sort.Direction.DESC, "tier")
+                .and(Sort.by("sellerId"))
+                .and(Sort.by(Sort.Direction.DESC, "effectiveFrom")));
+    Page<SellerTierHistory> result =
+        repository.search(query, tier, monthStart, monthEndExclusive, pageable);
     return new SellerTierPageResponse(
         result.getContent().stream().map(SellerTierResponse::from).toList(),
         result.getNumber(),
@@ -58,8 +72,23 @@ public class SellerServiceImpl implements SellerService {
 
   @Override
   public SellerImportResultResponse importSellers(byte[] content) {
-    ParsedSellerSheet parsed = parser.parse(content);
+    return applyParsedSheet(parser.parse(content), false);
+  }
 
+  @Override
+  @Transactional(readOnly = true)
+  public SellerTierPreviewResponse previewOracleTiers() {
+    return SellerTierPreviewResponse.from(oracleSellerTierSource.query(), PREVIEW_CAP);
+  }
+
+  @Override
+  public SellerImportResultResponse importSellersFromOracle() {
+    // Query lại Oracle (như luồng CSV: parse ra ParsedSellerSheet) rồi dùng CHUNG logic update.
+    return applyParsedSheet(oracleSellerTierSource.query(), true);
+  }
+
+  /** Logic update chung cho cả nguồn CSV lẫn Oracle: upsert theo (sellerId, effectiveFrom). */
+  private SellerImportResultResponse applyParsedSheet(ParsedSellerSheet parsed, boolean isOracle) {
     // Gom nhóm theo (sellerId, effectiveFrom) để tránh trùng khóa tự sinh / trùng trong lô
     Map<String, SellerTierRow> uniqueRows = new LinkedHashMap<>();
     for (SellerTierRow row : parsed.rows()) {
@@ -85,12 +114,28 @@ public class SellerServiceImpl implements SellerService {
     }
 
     List<String> importedSellerIds = rows.stream().map(SellerTierRow::sellerId).distinct().toList();
+
+    LocalDateTime minEffectiveFrom;
+    if (isOracle) {
+      minEffectiveFrom = LocalDate.now().withDayOfMonth(1).atStartOfDay();
+    } else {
+      minEffectiveFrom = rows.stream()
+          .map(SellerTierRow::effectiveFrom)
+          .filter(java.util.Objects::nonNull)
+          .min(LocalDateTime::compareTo)
+          .orElse(LocalDate.now().withDayOfMonth(1).atStartOfDay());
+    }
+
+    LocalDateTime closeDate = minEffectiveFrom.minusDays(1).toLocalDate().atStartOfDay();
+
     tx.executeWithoutResult(
         status -> {
           if (importedSellerIds.isEmpty()) {
-            repository.resetAllTiersToZero();
+            repository.closeAllActiveTiers(closeDate, minEffectiveFrom);
+            repository.resetAllNewActiveTiers(minEffectiveFrom);
           } else {
-            repository.resetTiersForSellersNotIn(importedSellerIds);
+            repository.closeActiveTiersForSellersNotIn(importedSellerIds, closeDate, minEffectiveFrom);
+            repository.resetNewActiveTiersForSellersNotIn(importedSellerIds, minEffectiveFrom);
           }
         });
 
@@ -211,6 +256,18 @@ public class SellerServiceImpl implements SellerService {
           toSave.add(prev);
         }
       }
+    }
+  }
+
+  /** Parse "yyyy-MM" → YearMonth; blank/không hợp lệ → null (bỏ lọc tháng). */
+  private static java.time.YearMonth parseMonth(String month) {
+    if (month == null || month.isBlank()) {
+      return null;
+    }
+    try {
+      return java.time.YearMonth.parse(month.trim());
+    } catch (java.time.format.DateTimeParseException e) {
+      return null;
     }
   }
 

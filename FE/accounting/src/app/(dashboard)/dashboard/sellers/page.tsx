@@ -1,6 +1,7 @@
 "use client";
 
 import { type ReactNode, useEffect, useState } from "react";
+import { AutoSellerTierUpdateDialog } from "@/components/seller/AutoSellerTierUpdateDialog";
 import { ImportSellerTierDialog } from "@/components/seller/ImportSellerTierDialog";
 import { useSellers } from "@/features/seller/hooks/use-sellers";
 import type { SellerTier } from "@/features/seller/schemas/seller-schema";
@@ -23,7 +24,14 @@ export default function SellersPage() {
   const [search, setSearch] = useState("");
   const [appliedQ, setAppliedQ] = useState("");
   const [tier, setTier] = useState<number | null>(null);
+  const [month, setMonth] = useState(() => {
+    const now = new Date();
+    const yyyy = now.getFullYear();
+    const mm = String(now.getMonth() + 1).padStart(2, "0");
+    return `${yyyy}-${mm}`;
+  });
   const [importOpen, setImportOpen] = useState(false);
+  const [autoOpen, setAutoOpen] = useState(false);
 
   // Debounce ô tìm kiếm 300ms → đổi appliedQ + về trang đầu.
   useEffect(() => {
@@ -34,7 +42,7 @@ export default function SellersPage() {
     return () => clearTimeout(timer);
   }, [search]);
 
-  const query = useSellers(page, PAGE_SIZE, appliedQ, tier);
+  const query = useSellers(page, PAGE_SIZE, appliedQ, tier, month);
   const data = query.data;
   const totalPages = data?.totalPages ?? 0;
 
@@ -51,6 +59,13 @@ export default function SellersPage() {
         <div className="flex shrink-0 gap-2">
           <button
             type="button"
+            onClick={() => setAutoOpen(true)}
+            className="rounded-md border border-brand px-3 py-2 text-sm font-medium text-brand hover:bg-brand/10"
+          >
+            Tự động cập nhật (Oracle)
+          </button>
+          <button
+            type="button"
             onClick={() => setImportOpen(true)}
             className="rounded-md bg-brand px-3 py-2 text-sm font-medium text-white hover:bg-brand/90"
           >
@@ -60,6 +75,7 @@ export default function SellersPage() {
       </div>
 
       <ImportSellerTierDialog open={importOpen} onClose={() => setImportOpen(false)} />
+      <AutoSellerTierUpdateDialog open={autoOpen} onClose={() => setAutoOpen(false)} />
 
 
       <div className="flex flex-wrap items-center gap-3">
@@ -87,6 +103,31 @@ export default function SellersPage() {
             </option>
           ))}
         </select>
+        <label className="flex items-center gap-2 text-sm text-zinc-600">
+          Tháng
+          <input
+            type="month"
+            value={month}
+            onChange={(e) => {
+              setMonth(e.target.value);
+              setPage(0);
+            }}
+            aria-label="Lọc theo tháng hiệu lực"
+            className="rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
+          />
+          {month ? (
+            <button
+              type="button"
+              onClick={() => {
+                setMonth("");
+                setPage(0);
+              }}
+              className="text-xs text-zinc-500 underline hover:text-zinc-700"
+            >
+              Xoá
+            </button>
+          ) : null}
+        </label>
       </div>
 
       {query.isLoading ? (
@@ -104,7 +145,7 @@ export default function SellersPage() {
         </div>
       ) : !data || data.items.length === 0 ? (
         <p className="text-sm text-zinc-500">
-          {appliedQ || tier !== null
+          {appliedQ || tier !== null || month
             ? "Không tìm thấy seller khớp bộ lọc."
             : "Chưa có dữ liệu tier seller."}
         </p>
