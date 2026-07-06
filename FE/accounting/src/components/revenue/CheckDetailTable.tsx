@@ -107,7 +107,7 @@ function fmtDate(iso: string | null | undefined): string {
 }
 
 function headerCls(col: Col): string {
-  const base = "border-r border-b border-zinc-400 px-2 py-2 text-center font-semibold align-bottom";
+  const base = "border-r border-b border-zinc-400 px-2 py-2 text-center font-semibold align-bottom whitespace-nowrap";
   return col.header === "red"
     ? `${base} bg-red-500 text-white`
     : `${base} bg-yellow-300 text-zinc-900`;
@@ -121,7 +121,7 @@ function bodyCls(col: Col): string {
   return `border-r border-b border-zinc-200 px-2 py-1 whitespace-nowrap ${align} ${tint} ${mono}`.trim();
 }
 
-const PINNED_WIDTHS = [165, 90] as const;
+const PINNED_WIDTHS = [165, 105] as const;
 const PINNED_LEFTS = [0, 165] as const;
 
 function getHeadStyle(i: number): CSSProperties {
@@ -555,7 +555,7 @@ function FunnelIcon({ className, isFiltered }: { className?: string; isFiltered:
   );
 }
 
-function ClFilterDropdown({
+export function ClFilterDropdown({
   allValues,
   selectedValues,
   onApplyFilter,

@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { SellerSummary } from "@/features/revenue/schemas/reconciliation-schema";
+import { ClFilterDropdown } from "./CheckDetailTable";
 
 const HEADER_TH =
   "border-r border-b border-zinc-300 bg-zinc-100 px-3 py-2 text-left font-semibold whitespace-nowrap";
@@ -18,12 +19,83 @@ export function SellerSummaryTable({
   /** Lưu ghi chú cho seller (gọi khi rời ô input nếu nội dung đổi). */
   onSaveNote: (sellerId: string, note: string) => void;
 }) {
+  const [selectedFilters, setSelectedFilters] = useState<Record<string, Set<string> | null>>({});
+
+  const predicates = useMemo(() => {
+    const sellerIdSet = selectedFilters.sellerId;
+    const sellerEmailSet = selectedFilters.sellerEmail;
+    const selfSet = selectedFilters.buyerPaidSelf;
+    const cmsSet = selectedFilters.sellerPaidSystem;
+    const actualSet = selectedFilters.buyerPaidActual;
+    const clActualSelfSet = selectedFilters.clActualSelf;
+    const clSelfCmsSet = selectedFilters.clSelfCms;
+    const tierDiffSet = selectedFilters.tierDiffT6T0;
+    const noteSet = selectedFilters.note;
+
+    return {
+      sellerId: (s: SellerSummary) => !sellerIdSet || sellerIdSet.has(s.sellerId ?? ""),
+      sellerEmail: (s: SellerSummary) => !sellerEmailSet || sellerEmailSet.has(s.sellerEmail ?? ""),
+      buyerPaidSelf: (s: SellerSummary) => !selfSet || selfSet.has(fmtNum(s.buyerPaidSelf)),
+      sellerPaidSystem: (s: SellerSummary) => !cmsSet || cmsSet.has(fmtNum(s.sellerPaidSystem)),
+      buyerPaidActual: (s: SellerSummary) => !actualSet || actualSet.has(fmtNum(s.buyerPaidActual)),
+      clActualSelf: (s: SellerSummary) => !clActualSelfSet || clActualSelfSet.has(fmtDiff((s.buyerPaidActual ?? 0) - (s.buyerPaidSelf ?? 0))),
+      clSelfCms: (s: SellerSummary) => !clSelfCmsSet || clSelfCmsSet.has(fmtDiff((s.buyerPaidSelf ?? 0) - (s.sellerPaidSystem ?? 0))),
+      tierDiffT6T0: (s: SellerSummary) => !tierDiffSet || tierDiffSet.has(fmtNum(s.tierDiffT6T0)),
+      note: (s: SellerSummary) => !noteSet || noteSet.has(s.note ?? ""),
+    };
+  }, [selectedFilters]);
+
+  const filteredItems = useMemo(() => {
+    return items.filter((s) =>
+      predicates.sellerId(s) &&
+      predicates.sellerEmail(s) &&
+      predicates.buyerPaidSelf(s) &&
+      predicates.sellerPaidSystem(s) &&
+      predicates.buyerPaidActual(s) &&
+      predicates.clActualSelf(s) &&
+      predicates.clSelfCms(s) &&
+      predicates.tierDiffT6T0(s) &&
+      predicates.note(s)
+    );
+  }, [items, predicates]);
+
+  const uniqueValues = useMemo(() => {
+    const filterExcept = (key: keyof typeof predicates) => {
+      return items.filter((s) => {
+        return (Object.keys(predicates) as Array<keyof typeof predicates>).every((k) => {
+          if (k === key) return true;
+          return predicates[k](s);
+        });
+      });
+    };
+
+    return {
+      sellerId: Array.from(new Set(filterExcept("sellerId").map(s => s.sellerId ?? ""))).sort(),
+      sellerEmail: Array.from(new Set(filterExcept("sellerEmail").map(s => s.sellerEmail ?? ""))).sort(),
+      buyerPaidSelf: Array.from(new Set(filterExcept("buyerPaidSelf").map(s => fmtNum(s.buyerPaidSelf)))).sort(),
+      sellerPaidSystem: Array.from(new Set(filterExcept("sellerPaidSystem").map(s => fmtNum(s.sellerPaidSystem)))).sort(),
+      buyerPaidActual: Array.from(new Set(filterExcept("buyerPaidActual").map(s => fmtNum(s.buyerPaidActual)))).sort(),
+      clActualSelf: Array.from(new Set(filterExcept("clActualSelf").map(s => fmtDiff((s.buyerPaidActual ?? 0) - (s.buyerPaidSelf ?? 0))))).sort(),
+      clSelfCms: Array.from(new Set(filterExcept("clSelfCms").map(s => fmtDiff((s.buyerPaidSelf ?? 0) - (s.sellerPaidSystem ?? 0))))).sort(),
+      tierDiffT6T0: Array.from(new Set(filterExcept("tierDiffT6T0").map(s => fmtNum(s.tierDiffT6T0)))).sort(),
+      note: Array.from(new Set(filterExcept("note").map(s => s.note ?? ""))).sort(),
+    };
+  }, [items, predicates]);
+
+  const activeFiltersCount = useMemo(() => {
+    return Object.values(selectedFilters).reduce((acc, set) => acc + (set?.size ?? 0), 0);
+  }, [selectedFilters]);
+
+  const handleFilterChange = (key: string, vals: Set<string> | null) => {
+    setSelectedFilters((prev) => ({ ...prev, [key]: vals }));
+  };
+
   const totals = useMemo(() => {
     let self = 0;
     let cms = 0;
     let actual = 0;
     let tierDiffT6T0 = 0;
-    for (const item of items) {
+    for (const item of filteredItems) {
       self += item.buyerPaidSelf ?? 0;
       cms += item.sellerPaidSystem ?? 0;
       actual += item.buyerPaidActual ?? 0;
@@ -31,77 +103,179 @@ export function SellerSummaryTable({
     }
     // CL có dấu (net): tổng = tổng thực tế − tổng tính (đơn payment lớn/nhỏ hơn lúc tính bù trừ nhau).
     return { self, cms, actual, tierDiffT6T0, clActualSelf: actual - self, clSelfCms: self - cms };
-  }, [items]);
+  }, [filteredItems]);
 
   const stickyHeadStyle = { position: "sticky", top: 0, zIndex: 30 } as const;
   const stickyTotalStyle = { position: "sticky", top: 36, zIndex: 20 } as const;
 
   return (
-    <div className="max-h-[70vh] overflow-auto rounded-md border border-zinc-200">
-      <table className="w-full border-separate border-spacing-0 text-xs">
-        <thead>
-          <tr style={{ height: 36 }}>
-            <th style={stickyHeadStyle} className={HEADER_TH}>Mã seller</th>
-            <th style={stickyHeadStyle} className={HEADER_TH}>Mail seller</th>
-            <th style={stickyHeadStyle} className={HEADER_TH_CALC}>Tự tính</th>
-            <th style={stickyHeadStyle} className={HEADER_TH_REPORT}>CMS</th>
-            <th style={stickyHeadStyle} className={HEADER_TH_CALC}>Thực tế</th>
-            <th style={stickyHeadStyle} className={HEADER_TH_CALC}>CL Thực tế - Tự tính</th>
-            <th style={stickyHeadStyle} className={HEADER_TH_CALC}>CL Tự tính - CMS</th>
-            <th style={stickyHeadStyle} className={HEADER_TH_CALC}>Lệch T6 - T0</th>
-            <th style={stickyHeadStyle} className={HEADER_TH + " w-[260px]"}>Ghi chú</th>
-          </tr>
-          {/* Dòng TỔNG CỘNG */}
-          <tr className="bg-yellow-100 font-bold border-b border-zinc-300 text-zinc-900">
-            <td style={stickyTotalStyle} className={cellCls("bg-yellow-100 font-bold text-zinc-900")}>TỔNG CỘNG</td>
-            <td style={stickyTotalStyle} className={cellCls("bg-yellow-100 font-bold text-zinc-900")}>{""}</td>
-            <td style={stickyTotalStyle} className={cellCls("bg-yellow-100 font-bold text-zinc-900")}>{fmtNum(totals.self)}</td>
-            <td style={stickyTotalStyle} className={cellCls("bg-yellow-100 font-bold text-zinc-900")}>{fmtNum(totals.cms)}</td>
-            <td style={stickyTotalStyle} className={cellCls("bg-yellow-100 font-bold text-zinc-900")}>{fmtNum(totals.actual)}</td>
-            <td style={stickyTotalStyle} className={cellCls("bg-yellow-100 font-bold text-zinc-900 " + diffCls(totals.clActualSelf))}>
-              {fmtDiff(totals.clActualSelf)}
-            </td>
-            <td style={stickyTotalStyle} className={cellCls("bg-yellow-100 font-bold text-zinc-900 " + diffCls(totals.clSelfCms))}>
-              {fmtDiff(totals.clSelfCms)}
-            </td>
-            <td style={stickyTotalStyle} className={cellCls("bg-yellow-100 font-bold text-zinc-900")}>{fmtNum(totals.tierDiffT6T0)}</td>
-            <td style={stickyTotalStyle} className={cellCls("bg-yellow-100 font-bold text-zinc-900")}>{""}</td>
-          </tr>
-        </thead>
-        <tbody>
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center gap-3 text-xs text-zinc-600">
+        <span>
+          Tổng số: <strong>{filteredItems.length}</strong> / {items.length} seller
+        </span>
+        {activeFiltersCount > 0 && (
+          <button
+            type="button"
+            onClick={() => setSelectedFilters({})}
+            className="text-red-600 hover:text-red-800 font-semibold underline"
+          >
+            Xoá bộ lọc ({activeFiltersCount} giá trị)
+          </button>
+        )}
+      </div>
 
-          {/* Dữ liệu từng Seller */}
-          {items.map((s, idx) => {
-            const bg = idx % 2 === 0 ? "bg-white" : "bg-zinc-50/50";
-            const self = s.buyerPaidSelf ?? 0;
-            const cms = s.sellerPaidSystem ?? 0;
-            const actual = s.buyerPaidActual ?? 0;
-            const clActualSelf = actual - self;
-            const clSelfCms = self - cms;
-            const tierDiff = s.tierDiffT6T0 ?? 0;
-
-            return (
-              <tr key={s.sellerId ?? idx} className="hover:bg-zinc-50/70">
-                <td className={cellCls(bg) + " font-mono"}>{s.sellerId ?? "—"}</td>
-                <td className={cellCls(bg)}>{s.sellerEmail ?? "—"}</td>
-                <td className={cellCls(bg)}>{fmtNum(self)}</td>
-                <td className={cellCls(bg)}>{fmtNum(cms)}</td>
-                <td className={cellCls(bg)}>{fmtNum(actual)}</td>
-                <td className={cellCls(bg) + " " + diffCls(clActualSelf)}>{fmtDiff(clActualSelf)}</td>
-                <td className={cellCls(bg) + " " + diffCls(clSelfCms)}>{fmtDiff(clSelfCms)}</td>
-                <td className={cellCls(bg) + (Math.abs(tierDiff) >= 0.005 ? " font-bold text-zinc-900" : "")}>{fmtNum(tierDiff)}</td>
-                <td className={noteCellCls(bg)}>
-                  <NoteCell
-                    sellerId={s.sellerId}
-                    note={s.note ?? ""}
-                    onSave={onSaveNote}
+      <div className="max-h-[70vh] overflow-auto rounded-md border border-zinc-200">
+        <table className="w-full border-separate border-spacing-0 text-xs">
+          <thead>
+            <tr style={{ height: 36 }}>
+              <th style={stickyHeadStyle} className={HEADER_TH}>
+                <div className="flex items-center justify-between gap-1.5">
+                  <span>Mã seller</span>
+                  <ClFilterDropdown
+                    allValues={uniqueValues.sellerId}
+                    selectedValues={selectedFilters.sellerId ?? null}
+                    onApplyFilter={(vals) => handleFilterChange("sellerId", vals)}
                   />
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+                </div>
+              </th>
+              <th style={stickyHeadStyle} className={HEADER_TH}>
+                <div className="flex items-center justify-between gap-1.5">
+                  <span>Mail seller</span>
+                  <ClFilterDropdown
+                    allValues={uniqueValues.sellerEmail}
+                    selectedValues={selectedFilters.sellerEmail ?? null}
+                    onApplyFilter={(vals) => handleFilterChange("sellerEmail", vals)}
+                  />
+                </div>
+              </th>
+              <th style={stickyHeadStyle} className={HEADER_TH_CALC}>
+                <div className="flex items-center justify-between gap-1.5">
+                  <span>Tự tính</span>
+                  <ClFilterDropdown
+                    allValues={uniqueValues.buyerPaidSelf}
+                    selectedValues={selectedFilters.buyerPaidSelf ?? null}
+                    onApplyFilter={(vals) => handleFilterChange("buyerPaidSelf", vals)}
+                    isMoney={true}
+                  />
+                </div>
+              </th>
+              <th style={stickyHeadStyle} className={HEADER_TH_REPORT}>
+                <div className="flex items-center justify-between gap-1.5">
+                  <span>CMS</span>
+                  <ClFilterDropdown
+                    allValues={uniqueValues.sellerPaidSystem}
+                    selectedValues={selectedFilters.sellerPaidSystem ?? null}
+                    onApplyFilter={(vals) => handleFilterChange("sellerPaidSystem", vals)}
+                    isMoney={true}
+                  />
+                </div>
+              </th>
+              <th style={stickyHeadStyle} className={HEADER_TH_CALC}>
+                <div className="flex items-center justify-between gap-1.5">
+                  <span>Thực tế</span>
+                  <ClFilterDropdown
+                    allValues={uniqueValues.buyerPaidActual}
+                    selectedValues={selectedFilters.buyerPaidActual ?? null}
+                    onApplyFilter={(vals) => handleFilterChange("buyerPaidActual", vals)}
+                    isMoney={true}
+                  />
+                </div>
+              </th>
+              <th style={stickyHeadStyle} className={HEADER_TH_CALC}>
+                <div className="flex items-center justify-between gap-1.5">
+                  <span>CL Thực tế - Tự tính</span>
+                  <ClFilterDropdown
+                    allValues={uniqueValues.clActualSelf}
+                    selectedValues={selectedFilters.clActualSelf ?? null}
+                    onApplyFilter={(vals) => handleFilterChange("clActualSelf", vals)}
+                  />
+                </div>
+              </th>
+              <th style={stickyHeadStyle} className={HEADER_TH_CALC}>
+                <div className="flex items-center justify-between gap-1.5">
+                  <span>CL Tự tính - CMS</span>
+                  <ClFilterDropdown
+                    allValues={uniqueValues.clSelfCms}
+                    selectedValues={selectedFilters.clSelfCms ?? null}
+                    onApplyFilter={(vals) => handleFilterChange("clSelfCms", vals)}
+                  />
+                </div>
+              </th>
+              <th style={stickyHeadStyle} className={HEADER_TH_CALC}>
+                <div className="flex items-center justify-between gap-1.5">
+                  <span>Lệch T6 - T0</span>
+                  <ClFilterDropdown
+                    allValues={uniqueValues.tierDiffT6T0}
+                    selectedValues={selectedFilters.tierDiffT6T0 ?? null}
+                    onApplyFilter={(vals) => handleFilterChange("tierDiffT6T0", vals)}
+                    isMoney={true}
+                  />
+                </div>
+              </th>
+              <th style={stickyHeadStyle} className={HEADER_TH + " w-[260px]"}>
+                <div className="flex items-center justify-between gap-1.5">
+                  <span>Ghi chú</span>
+                  <ClFilterDropdown
+                    allValues={uniqueValues.note}
+                    selectedValues={selectedFilters.note ?? null}
+                    onApplyFilter={(vals) => handleFilterChange("note", vals)}
+                  />
+                </div>
+              </th>
+            </tr>
+            {/* Dòng TỔNG CỘNG */}
+            <tr className="bg-yellow-100 font-bold border-b border-zinc-300 text-zinc-900">
+              <td style={stickyTotalStyle} className={cellCls("bg-yellow-100 font-bold text-zinc-900")}>TỔNG CỘNG</td>
+              <td style={stickyTotalStyle} className={cellCls("bg-yellow-100 font-bold text-zinc-900")}>{""}</td>
+              <td style={stickyTotalStyle} className={cellCls("bg-yellow-100 font-bold text-zinc-900")}>{fmtNum(totals.self)}</td>
+              <td style={stickyTotalStyle} className={cellCls("bg-yellow-100 font-bold text-zinc-900")}>{fmtNum(totals.cms)}</td>
+              <td style={stickyTotalStyle} className={cellCls("bg-yellow-100 font-bold text-zinc-900")}>{fmtNum(totals.actual)}</td>
+              <td style={stickyTotalStyle} className={cellCls("bg-yellow-100 font-bold text-zinc-900 " + diffCls(totals.clActualSelf))}>
+                {fmtDiff(totals.clActualSelf)}
+              </td>
+              <td style={stickyTotalStyle} className={cellCls("bg-yellow-100 font-bold text-zinc-900 " + diffCls(totals.clSelfCms))}>
+                {fmtDiff(totals.clSelfCms)}
+              </td>
+              <td style={stickyTotalStyle} className={cellCls("bg-yellow-100 font-bold text-zinc-900")}>{fmtNum(totals.tierDiffT6T0)}</td>
+              <td style={stickyTotalStyle} className={cellCls("bg-yellow-100 font-bold text-zinc-900")}>{""}</td>
+            </tr>
+          </thead>
+          <tbody>
+
+            {/* Dữ liệu từng Seller */}
+            {filteredItems.map((s, idx) => {
+              const bg = idx % 2 === 0 ? "bg-white" : "bg-zinc-50/50";
+              const self = s.buyerPaidSelf ?? 0;
+              const cms = s.sellerPaidSystem ?? 0;
+              const actual = s.buyerPaidActual ?? 0;
+              const clActualSelf = actual - self;
+              const clSelfCms = self - cms;
+              const tierDiff = s.tierDiffT6T0 ?? 0;
+
+              return (
+                <tr key={s.sellerId ?? idx} className="hover:bg-zinc-50/70">
+                  <td className={cellCls(bg) + " font-mono"}>{s.sellerId ?? "—"}</td>
+                  <td className={cellCls(bg)}>{s.sellerEmail ?? "—"}</td>
+                  <td className={cellCls(bg)}>{fmtNum(self)}</td>
+                  <td className={cellCls(bg)}>{fmtNum(cms)}</td>
+                  <td className={cellCls(bg)}>{fmtNum(actual)}</td>
+                  <td className={cellCls(bg) + " " + diffCls(clActualSelf)}>{fmtDiff(clActualSelf)}</td>
+                  <td className={cellCls(bg) + " " + diffCls(clSelfCms)}>{fmtDiff(clSelfCms)}</td>
+                  <td className={cellCls(bg) + (Math.abs(tierDiff) >= 0.005 ? " font-bold text-zinc-900" : "")}>{fmtNum(tierDiff)}</td>
+                  <td className={noteCellCls(bg)}>
+                    <NoteCell
+                      sellerId={s.sellerId}
+                      note={s.note ?? ""}
+                      onSave={onSaveNote}
+                    />
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

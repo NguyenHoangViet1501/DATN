@@ -47,6 +47,13 @@ export function useImportLineCorrections(jobId: string | null) {
       void queryClient.invalidateQueries({ queryKey: ["sale-report-recon-results"] });
       void queryClient.invalidateQueries({ queryKey: ["sale-report-recon-line-results"] });
       void queryClient.invalidateQueries({ queryKey: ["sale-report-orders"] });
+      // Sửa đối soát tính lại số cấp order (buyerPaidSelf/base/ship/tax…) → 3 tab dưới đọc cùng
+      // snapshot cũng phải refetch để không hiện số cũ.
+      void queryClient.invalidateQueries({ queryKey: ["sale-report-seller-summaries"] });
+      void queryClient.invalidateQueries({ queryKey: ["sale-report-factory-summaries"] });
+      void queryClient.invalidateQueries({ queryKey: ["sale-report-check-detail"] });
+      // Bản what-if chênh lệch giá theo tier bù "Buyer Paid thực tế" từ snapshot → cũng refetch.
+      void queryClient.invalidateQueries({ queryKey: ["sale-report-tier-diff-preview"] });
     },
   });
 }
