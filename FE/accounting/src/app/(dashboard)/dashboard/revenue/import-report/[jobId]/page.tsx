@@ -71,6 +71,9 @@ export default function ImportRecordsPage() {
   // Lọc Check detail theo payment_date (YYYY-MM-DD, rỗng = không lọc).
   const [checkFrom, setCheckFrom] = useState("");
   const [checkTo, setCheckTo] = useState("");
+  const [checkPage, setCheckPage] = useState(0);
+  const [checkSearch, setCheckSearch] = useState("");
+  const [moneyFilters, setMoneyFilters] = useState<Record<string, Set<string> | null>>({});
   const checkRange = useMemo(
     () => ({ from: checkFrom || undefined, to: checkTo || undefined }),
     [checkFrom, checkTo],
@@ -178,7 +181,41 @@ export default function ImportRecordsPage() {
   const factorySummaryQuery = useFactorySummaries(jobId, factoryRange);
   const importRefundMutation = useImportRefunds(jobId);
   const refundInputRef = useRef<HTMLInputElement>(null);
-  const checkDetailQuery = useCheckDetail(jobId, checkRange);
+  const checkSellerIdsArr = moneyFilters.sellerId ? Array.from(moneyFilters.sellerId) : undefined;
+  const checkNotesArr = moneyFilters.note ? Array.from(moneyFilters.note) : undefined;
+  const checkSupsArr = moneyFilters.sup ? Array.from(moneyFilters.sup) : undefined;
+  const checkPaymentDatesArr = moneyFilters.paymentDate ? Array.from(moneyFilters.paymentDate) : undefined;
+  const checkBuyerPaidSelfsArr = moneyFilters.buyerPaidSelf ? Array.from(moneyFilters.buyerPaidSelf) : undefined;
+  const checkBuyerPaidActualsArr = moneyFilters.buyerPaidActual ? Array.from(moneyFilters.buyerPaidActual) : undefined;
+  const checkClsArr = moneyFilters.cl ? Array.from(moneyFilters.cl) : undefined;
+  const checkTotalSelfWithFeesArr = moneyFilters.totalSelfWithFee ? Array.from(moneyFilters.totalSelfWithFee) : undefined;
+  const checkBuyerPaidCmssArr = moneyFilters.buyerPaidCms ? Array.from(moneyFilters.buyerPaidCms) : undefined;
+  const checkDiffSelfCmssArr = moneyFilters.diffSelfCms ? Array.from(moneyFilters.diffSelfCms) : undefined;
+  const checkScanlabelsArr = moneyFilters.scanlabel ? Array.from(moneyFilters.scanlabel) : undefined;
+  const checkDiscountsArr = moneyFilters.discount ? Array.from(moneyFilters.discount) : undefined;
+  const checkSellerPaidReportsArr = moneyFilters.sellerPaidReport ? Array.from(moneyFilters.sellerPaidReport) : undefined;
+
+  const checkDetailQuery = useCheckDetail(
+    jobId,
+    checkPage,
+    PAGE_SIZE,
+    checkRange,
+    checkSearch,
+    checkSellerIdsArr,
+    checkNotesArr,
+    checkSupsArr,
+    checkPaymentDatesArr,
+    checkBuyerPaidSelfsArr,
+    checkBuyerPaidActualsArr,
+    checkClsArr,
+    checkTotalSelfWithFeesArr,
+    checkBuyerPaidCmssArr,
+    checkDiffSelfCmssArr,
+    checkScanlabelsArr,
+    checkDiscountsArr,
+    checkSellerPaidReportsArr,
+    activeTab === "check",
+  );
   const exportCheckMutation = useExportCheckDetail(jobId);
   const saveCheckNoteMutation = useSaveCheckDetailNote(jobId);
 
@@ -784,16 +821,50 @@ export default function ImportRecordsPage() {
         )
       ) : (
         <CheckDetailTable
-          items={checkDetailQuery.data ?? []}
+          items={checkDetailQuery.data?.items ?? []}
           loading={checkDetailQuery.isLoading}
           error={checkDetailQuery.isError}
           from={checkFrom}
           to={checkTo}
-          onFromChange={setCheckFrom}
-          onToChange={setCheckTo}
+          onFromChange={(v) => { setCheckFrom(v); setCheckPage(0); }}
+          onToChange={(v) => { setCheckTo(v); setCheckPage(0); }}
           onExport={() => exportCheckMutation.mutate(checkRange)}
           exporting={exportCheckMutation.isPending}
           onSaveNote={(orderId, note) => saveCheckNoteMutation.mutate({ orderId, note })}
+          page={checkPage}
+          totalPages={checkDetailQuery.data?.totalPages ?? 0}
+          totalElements={checkDetailQuery.data?.totalElements ?? 0}
+          grandTotals={checkDetailQuery.data?.grandTotals}
+          search={checkSearch}
+          onSearchChange={(v) => { setCheckSearch(v); setCheckPage(0); }}
+          selectedFilters={moneyFilters}
+          onFilterChange={(key, vals) => {
+            setMoneyFilters((prev) => ({ ...prev, [key]: vals }));
+            setCheckPage(0);
+          }}
+          uniqueValues={{
+            sellerId: checkDetailQuery.data?.allSellerIds ?? [],
+            note: checkDetailQuery.data?.allNotes ?? [],
+            sup: checkDetailQuery.data?.allSups ?? [],
+            paymentDate: checkDetailQuery.data?.allPaymentDates ?? [],
+            buyerPaidSelf: checkDetailQuery.data?.allBuyerPaidSelfs ?? [],
+            buyerPaidActual: checkDetailQuery.data?.allBuyerPaidActuals ?? [],
+            cl: checkDetailQuery.data?.allCls ?? [],
+            totalSelfWithFee: checkDetailQuery.data?.allTotalSelfWithFees ?? [],
+            buyerPaidCms: checkDetailQuery.data?.allBuyerPaidCmss ?? [],
+            diffSelfCms: checkDetailQuery.data?.allDiffSelfCmss ?? [],
+            scanlabel: checkDetailQuery.data?.allScanlabels ?? [],
+            discount: checkDetailQuery.data?.allDiscounts ?? [],
+            sellerPaidReport: checkDetailQuery.data?.allSellerPaidReports ?? [],
+          }}
+          onClearAllFilters={() => {
+            setMoneyFilters({});
+            setCheckPage(0);
+          }}
+          onPageChange={(p) => {
+            setCheckPage(p);
+            topRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+          }}
         />
       )}
     </div>

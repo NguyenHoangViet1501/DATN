@@ -17,7 +17,7 @@ import {
   importRefunds,
   type SellerDateRange,
 } from "../api/reconciliation-api";
-import type { CheckDetailList, SellerSummaryList } from "../schemas/reconciliation-schema";
+import type { CheckDetailPage, SellerSummaryList } from "../schemas/reconciliation-schema";
 
 /**
  * BỔ SUNG payment_history cho 1 job (độc lập): upload file → cập nhật buyer_paid_actual + status cho
@@ -264,12 +264,76 @@ export function useImportRefunds(jobId: string | null) {
   });
 }
 
-/** Hook lấy báo cáo Check detail của job. Lọc theo payment_date như báo cáo Seller/xưởng. */
-export function useCheckDetail(jobId: string | null, range: SellerDateRange = {}) {
+/**
+ * Hook lấy báo cáo Check detail của job (phân trang server-side). Lọc theo payment_date như báo cáo
+ * Seller/xưởng. {@code active} cho phép lazy fetch — chỉ gọi API khi tab Check detail được chọn.
+ */
+export function useCheckDetail(
+  jobId: string | null,
+  page: number,
+  size: number,
+  range: SellerDateRange = {},
+  search?: string,
+  sellerIds?: string[],
+  notes?: string[],
+  sups?: string[],
+  paymentDates?: string[],
+  buyerPaidSelfs?: string[],
+  buyerPaidActuals?: string[],
+  cls?: string[],
+  totalSelfWithFees?: string[],
+  buyerPaidCmss?: string[],
+  diffSelfCmss?: string[],
+  scanlabels?: string[],
+  discounts?: string[],
+  sellerPaidReports?: string[],
+  active = true,
+) {
   return useQuery({
-    queryKey: ["sale-report-check-detail", jobId, range.from ?? "", range.to ?? ""],
-    queryFn: () => fetchCheckDetail(jobId ?? "", range),
-    enabled: jobId !== null,
+    queryKey: [
+      "sale-report-check-detail",
+      jobId,
+      page,
+      size,
+      range.from ?? "",
+      range.to ?? "",
+      search ?? "",
+      sellerIds ? sellerIds.join(",") : "",
+      notes ? notes.join(",") : "",
+      sups ? sups.join(",") : "",
+      paymentDates ? paymentDates.join(",") : "",
+      buyerPaidSelfs ? buyerPaidSelfs.join(",") : "",
+      buyerPaidActuals ? buyerPaidActuals.join(",") : "",
+      cls ? cls.join(",") : "",
+      totalSelfWithFees ? totalSelfWithFees.join(",") : "",
+      buyerPaidCmss ? buyerPaidCmss.join(",") : "",
+      diffSelfCmss ? diffSelfCmss.join(",") : "",
+      scanlabels ? scanlabels.join(",") : "",
+      discounts ? discounts.join(",") : "",
+      sellerPaidReports ? sellerPaidReports.join(",") : "",
+    ],
+    queryFn: () =>
+      fetchCheckDetail(
+        jobId ?? "",
+        page,
+        size,
+        range,
+        search,
+        sellerIds,
+        notes,
+        sups,
+        paymentDates,
+        buyerPaidSelfs,
+        buyerPaidActuals,
+        cls,
+        totalSelfWithFees,
+        buyerPaidCmss,
+        diffSelfCmss,
+        scanlabels,
+        discounts,
+        sellerPaidReports,
+      ),
+    enabled: jobId !== null && active,
     placeholderData: keepPreviousData,
   });
 }
@@ -283,13 +347,15 @@ export function useSaveCheckDetailNote(jobId: string | null) {
       saveCheckDetailNote(jobId ?? "", vars.orderId, vars.note),
     onMutate: async (vars: { orderId: string; note: string }) => {
       await queryClient.cancelQueries(filter);
-      const snapshots = queryClient.getQueriesData<CheckDetailList>(filter);
+      const snapshots = queryClient.getQueriesData<CheckDetailPage>(filter);
       for (const [key, data] of snapshots) {
         if (!data) continue;
-        queryClient.setQueryData<CheckDetailList>(
-          key,
-          data.map((r) => (r.orderId === vars.orderId ? { ...r, note: vars.note } : r)),
-        );
+        queryClient.setQueryData<CheckDetailPage>(key, {
+          ...data,
+          items: data.items.map((r) =>
+            r.orderId === vars.orderId ? { ...r, note: vars.note } : r,
+          ),
+        });
       }
       return { snapshots };
     },

@@ -3,6 +3,8 @@ package com.leadsgen.accounting.salereport;
 import com.leadsgen.accounting.reconciliation.CheckDetailService;
 import com.leadsgen.accounting.reconciliation.RefundImportService;
 import com.leadsgen.accounting.reconciliation.RevenueReconciliationService;
+import com.leadsgen.accounting.reconciliation.dto.CheckDetailFilter;
+import com.leadsgen.accounting.reconciliation.dto.CheckDetailPageResponse;
 import com.leadsgen.accounting.reconciliation.dto.CheckDetailRow;
 import com.leadsgen.accounting.reconciliation.dto.FactorySummaryResponse;
 import com.leadsgen.accounting.reconciliation.dto.ImportReconcileResponse;
@@ -293,15 +295,37 @@ public class SaleReportImportController {
   }
 
   /**
-   * Báo cáo "Check detail" của job (đối soát theo order, cột sup gom theo tag xưởng). Lọc theo
-   * payment_date khi {@code from}/{@code to} != null.
+   * Báo cáo "Check detail" phân trang (đối soát theo order, cột sup gom theo tag xưởng). Lọc theo
+   * payment_date khi {@code from}/{@code to} != null. Phân trang server-side (20 order/trang mặc
+   * định) để giảm payload và tránh FE render quá nhiều dòng cùng lúc.
    */
   @GetMapping("/{jobId}/check-detail")
-  public ApiResponse<List<CheckDetailRow>> checkDetail(
+  public ApiResponse<CheckDetailPageResponse> checkDetail(
       @PathVariable UUID jobId,
+      @RequestParam(defaultValue = "0") int page,
+      @RequestParam(defaultValue = "20") int size,
+      @RequestParam(required = false) String search,
+      @RequestParam(required = false) List<String> sellerIds,
+      @RequestParam(required = false) List<String> notes,
+      @RequestParam(required = false) List<String> sups,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) List<LocalDate> paymentDates,
+      @RequestParam(required = false) List<java.math.BigDecimal> buyerPaidSelfs,
+      @RequestParam(required = false) List<java.math.BigDecimal> buyerPaidActuals,
+      @RequestParam(required = false) List<java.math.BigDecimal> cls,
+      @RequestParam(required = false) List<java.math.BigDecimal> totalSelfWithFees,
+      @RequestParam(required = false) List<java.math.BigDecimal> buyerPaidCmss,
+      @RequestParam(required = false) List<java.math.BigDecimal> diffSelfCmss,
+      @RequestParam(required = false) List<java.math.BigDecimal> scanlabels,
+      @RequestParam(required = false) List<java.math.BigDecimal> discounts,
+      @RequestParam(required = false) List<java.math.BigDecimal> sellerPaidReports,
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
-    return ApiResponse.ok(checkDetailService.getCheckDetail(jobId, from, to));
+    int safeSize = Math.min(Math.max(size, 1), MAX_SIZE);
+    CheckDetailFilter filter = new CheckDetailFilter(
+        from, to, search, sellerIds, notes, sups, paymentDates, buyerPaidSelfs, buyerPaidActuals, cls,
+        totalSelfWithFees, buyerPaidCmss, diffSelfCmss, scanlabels, discounts, sellerPaidReports);
+    return ApiResponse.ok(
+        checkDetailService.getCheckDetailPaged(jobId, filter, Math.max(page, 0), safeSize));
   }
 
   /** Xuất Excel (.xlsx có màu) báo cáo Check detail. Lọc theo payment_date khi từ/đến != null. */

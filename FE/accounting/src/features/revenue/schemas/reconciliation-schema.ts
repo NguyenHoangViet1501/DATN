@@ -318,3 +318,75 @@ export type CheckDetailRow = z.infer<typeof checkDetailRowSchema>;
 
 export const checkDetailListSchema = z.array(checkDetailRowSchema);
 export type CheckDetailList = z.infer<typeof checkDetailListSchema>;
+
+/** Tổng các cột tiền trên TOÀN BỘ orders (không theo trang) — cho hàng TỔNG luôn đúng. */
+const checkDetailGrandTotalsSchema = z
+  .object({
+    buyer_paid_self: z.number().nullish(),
+    buyer_paid_actual: z.number().nullish(),
+    cl: z.number().nullish(),
+    total_self_with_fee: z.number().nullish(),
+    buyer_paid_cms: z.number().nullish(),
+    diff_self_cms: z.number().nullish(),
+    scanlabel: z.number().nullish(),
+    discount: z.number().nullish(),
+    seller_paid_report: z.number().nullish(),
+  })
+  .transform((t) => ({
+    buyerPaidSelf: t.buyer_paid_self ?? 0,
+    buyerPaidActual: t.buyer_paid_actual ?? 0,
+    cl: t.cl ?? 0,
+    totalSelfWithFee: t.total_self_with_fee ?? 0,
+    buyerPaidCms: t.buyer_paid_cms ?? 0,
+    diffSelfCms: t.diff_self_cms ?? 0,
+    scanlabel: t.scanlabel ?? 0,
+    discount: t.discount ?? 0,
+    sellerPaidReport: t.seller_paid_report ?? 0,
+  }));
+export type CheckDetailGrandTotals = z.infer<typeof checkDetailGrandTotalsSchema>;
+
+/** Trang kết quả Check detail phân trang (server-side). */
+export const checkDetailPageSchema = z
+  .object({
+    items: z.array(checkDetailRowSchema).default([]),
+    page: z.number(),
+    size: z.number(),
+    total_elements: z.number(),
+    total_pages: z.number(),
+    grand_totals: checkDetailGrandTotalsSchema,
+    all_seller_ids: z.array(z.string()).default([]),
+    all_notes: z.array(z.string()).default([]),
+    all_sups: z.array(z.string()).default([]),
+    all_payment_dates: z.array(z.string()).default([]),
+    all_buyer_paid_selfs: z.array(z.number()).default([]),
+    all_buyer_paid_actuals: z.array(z.number()).default([]),
+    all_cls: z.array(z.number()).default([]),
+    all_total_self_with_fees: z.array(z.number()).default([]),
+    all_buyer_paid_cmss: z.array(z.number()).default([]),
+    all_diff_self_cmss: z.array(z.number()).default([]),
+    all_scanlabels: z.array(z.number()).default([]),
+    all_discounts: z.array(z.number()).default([]),
+    all_seller_paid_reports: z.array(z.number()).default([]),
+  })
+  .transform((p) => ({
+    items: p.items,
+    page: p.page,
+    size: p.size,
+    totalElements: p.total_elements,
+    totalPages: p.total_pages,
+    grandTotals: p.grand_totals,
+    allSellerIds: p.all_seller_ids,
+    allNotes: p.all_notes,
+    allSups: p.all_sups,
+    allPaymentDates: p.all_payment_dates,
+    allBuyerPaidSelfs: p.all_buyer_paid_selfs,
+    allBuyerPaidActuals: p.all_buyer_paid_actuals,
+    allCls: p.all_cls,
+    allTotalSelfWithFees: p.all_total_self_with_fees,
+    allBuyerPaidCmss: p.all_buyer_paid_cmss,
+    allDiffSelfCmss: p.all_diff_self_cmss,
+    allScanlabels: p.all_scanlabels,
+    allDiscounts: p.all_discounts,
+    allSellerPaidReports: p.all_seller_paid_reports,
+  }));
+export type CheckDetailPage = z.infer<typeof checkDetailPageSchema>;

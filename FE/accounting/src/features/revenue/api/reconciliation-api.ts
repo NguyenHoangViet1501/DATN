@@ -8,14 +8,14 @@ import {
   orderReconResultsPageSchema,
   sellerSummaryListSchema,
   factorySummaryListSchema,
-  checkDetailListSchema,
+  checkDetailPageSchema,
   type ImportReconcile,
   type LineCorrectionSummary,
   type LineReconList,
   type OrderReconResultsPage,
   type SellerSummaryList,
   type FactorySummaryList,
-  type CheckDetailList,
+  type CheckDetailPage,
 } from "../schemas/reconciliation-schema";
 
 const envelope = apiEnvelope(importReconcileSchema);
@@ -25,7 +25,7 @@ const countEnvelope = apiEnvelope(z.number());
 const correctionEnvelope = apiEnvelope(lineCorrectionSummarySchema);
 const sellerSummaryEnvelope = apiEnvelope(sellerSummaryListSchema);
 const factorySummaryEnvelope = apiEnvelope(factorySummaryListSchema);
-const checkDetailEnvelope = apiEnvelope(checkDetailListSchema);
+const checkDetailEnvelope = apiEnvelope(checkDetailPageSchema);
 
 /**
  * POST /api/v1/sale-report-imports/{jobId}/payment-history — BỔ SUNG payment_history cho job đã đối
@@ -306,16 +306,84 @@ export async function fetchFactorySummaries(
   return res.data ?? [];
 }
 
-/** GET /api/v1/sale-report-imports/{jobId}/check-detail — Báo cáo Check detail. Lọc theo payment_date. */
+/** GET /api/v1/sale-report-imports/{jobId}/check-detail — Báo cáo Check detail phân trang. Lọc theo payment_date, search, và CL. */
 export async function fetchCheckDetail(
   jobId: string,
+  page: number,
+  size: number,
   range: SellerDateRange = {},
-): Promise<CheckDetailList> {
+  search?: string,
+  sellerIds?: string[],
+  notes?: string[],
+  sups?: string[],
+  paymentDates?: string[],
+  buyerPaidSelfs?: string[],
+  buyerPaidActuals?: string[],
+  cls?: string[],
+  totalSelfWithFees?: string[],
+  buyerPaidCmss?: string[],
+  diffSelfCmss?: string[],
+  scanlabels?: string[],
+  discounts?: string[],
+  sellerPaidReports?: string[],
+): Promise<CheckDetailPage> {
+  const params = new URLSearchParams({ page: String(page), size: String(size) });
+  if (range.from) {
+    params.set("from", range.from);
+  }
+  if (range.to) {
+    params.set("to", range.to);
+  }
+  if (search) {
+    params.set("search", search);
+  }
+  if (sellerIds && sellerIds.length > 0) {
+    params.set("sellerIds", sellerIds.join(","));
+  }
+  if (notes && notes.length > 0) {
+    params.set("notes", notes.join(","));
+  }
+  if (sups && sups.length > 0) {
+    params.set("sups", sups.join(","));
+  }
+  if (paymentDates && paymentDates.length > 0) {
+    params.set("paymentDates", paymentDates.join(","));
+  }
+  if (buyerPaidSelfs && buyerPaidSelfs.length > 0) {
+    params.set("buyerPaidSelfs", buyerPaidSelfs.join(","));
+  }
+  if (buyerPaidActuals && buyerPaidActuals.length > 0) {
+    params.set("buyerPaidActuals", buyerPaidActuals.join(","));
+  }
+  if (cls && cls.length > 0) {
+    params.set("cls", cls.join(","));
+  }
+  if (totalSelfWithFees && totalSelfWithFees.length > 0) {
+    params.set("totalSelfWithFees", totalSelfWithFees.join(","));
+  }
+  if (buyerPaidCmss && buyerPaidCmss.length > 0) {
+    params.set("buyerPaidCmss", buyerPaidCmss.join(","));
+  }
+  if (diffSelfCmss && diffSelfCmss.length > 0) {
+    params.set("diffSelfCmss", diffSelfCmss.join(","));
+  }
+  if (scanlabels && scanlabels.length > 0) {
+    params.set("scanlabels", scanlabels.join(","));
+  }
+  if (discounts && discounts.length > 0) {
+    params.set("discounts", discounts.join(","));
+  }
+  if (sellerPaidReports && sellerPaidReports.length > 0) {
+     params.set("sellerPaidReports", sellerPaidReports.join(","));
+  }
   const res = await apiFetch(
-    `/api/v1/sale-report-imports/${encodeURIComponent(jobId)}/check-detail${sellerDateQuery(range)}`,
+    `/api/v1/sale-report-imports/${encodeURIComponent(jobId)}/check-detail?${params.toString()}`,
     { schema: checkDetailEnvelope },
   );
-  return res.data ?? [];
+  if (!res.data) {
+    throw new ApiError(500, "Không lấy được dữ liệu Check detail");
+  }
+  return res.data;
 }
 
 /** PUT /api/v1/sale-report-imports/{jobId}/check-detail/{orderId}/note — Lưu ghi chú cho 1 order. */

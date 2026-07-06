@@ -3,7 +3,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { createPortal } from "react-dom";
-import type { CheckDetailRow } from "@/features/revenue/schemas/reconciliation-schema";
+import type {
+  CheckDetailRow,
+  CheckDetailGrandTotals,
+} from "@/features/revenue/schemas/reconciliation-schema";
 
 type ColKind = "text" | "money" | "date" | "blank" | "note";
 
@@ -14,20 +17,25 @@ interface Col {
   body?: "green";
   get?: (r: CheckDetailRow) => string | number | null;
   filterable?: boolean;
+  /** Key trong grandTotals trả từ server — dùng cho hàng TỔNG. Chỉ có ở cột money. */
+  totalKey?: keyof CheckDetailGrandTotals;
+  filterKey?: string;
 }
 
 /** Cấu trúc cột đúng layout file kế toán (2 cột phí + Seller Profit để trống; cột đỏ = Buyer Paid tự tính). */
 const COLUMNS: Col[] = [
   { label: "Order ID", kind: "text", header: "yellow", get: (r) => r.orderId },
-  { label: "Seller ID", kind: "text", header: "yellow", get: (r) => r.sellerId },
-  { label: "Buyer Paid tự tính", kind: "money", header: "yellow", get: (r) => r.buyerPaidSelf },
-  { label: "Buyer Paid thực tế", kind: "money", header: "red", get: (r) => r.buyerPaidActual },
+  { label: "Seller ID", kind: "text", header: "yellow", get: (r) => r.sellerId, filterable: true, filterKey: "sellerId" },
+  { label: "Buyer Paid tự tính", kind: "money", header: "yellow", get: (r) => r.buyerPaidSelf, filterable: true, totalKey: "buyerPaidSelf", filterKey: "buyerPaidSelf" },
+  { label: "Buyer Paid thực tế", kind: "money", header: "red", get: (r) => r.buyerPaidActual, filterable: true, totalKey: "buyerPaidActual", filterKey: "buyerPaidActual" },
   {
     label: "CL (chỉ ps các đơn plf V3)",
     kind: "money",
     header: "yellow",
     get: (r) => r.cl,
     filterable: true,
+    totalKey: "cl",
+    filterKey: "cl",
   },
   { label: "Phí cổng thanh toán", kind: "blank", header: "yellow" },
   {
@@ -41,26 +49,35 @@ const COLUMNS: Col[] = [
     header: "yellow",
     body: "green",
     get: (r) => r.totalSelfWithFee,
+    filterable: true,
+    totalKey: "totalSelfWithFee",
+    filterKey: "totalSelfWithFee",
   },
-  { label: "Buyer Paid CMS", kind: "money", header: "red", get: (r) => r.buyerPaidCms },
+  { label: "Buyer Paid CMS", kind: "money", header: "red", get: (r) => r.buyerPaidCms, filterable: true, totalKey: "buyerPaidCms", filterKey: "buyerPaidCms" },
   {
     label: "Chênh lệch buyer paid tự tính - buyer paid cms",
     kind: "money",
     header: "yellow",
     get: (r) => r.diffSelfCms,
+    filterable: true,
+    totalKey: "diffSelfCms",
+    filterKey: "diffSelfCms",
   },
-  { label: "Note", kind: "note", header: "yellow", get: (r) => r.note },
+  { label: "Note", kind: "note", header: "yellow", get: (r) => r.note, filterable: true, filterKey: "note" },
   { label: "Seller Profit tự tính", kind: "blank", header: "yellow", body: "green" },
-  { label: "Payment Date", kind: "date", header: "yellow", get: (r) => r.paymentDate },
-  { label: "sup", kind: "text", header: "yellow", get: (r) => r.sup },
-  { label: "", kind: "money", header: "red", get: (r) => r.buyerPaidCms },
-  { label: "scanlabel", kind: "money", header: "yellow", get: (r) => r.scanlabel },
-  { label: "Discount", kind: "money", header: "yellow", get: (r) => r.discount },
+  { label: "Payment Date", kind: "date", header: "yellow", get: (r) => r.paymentDate, filterable: true, filterKey: "paymentDate" },
+  { label: "sup", kind: "text", header: "yellow", get: (r) => r.sup, filterable: true, filterKey: "sup" },
+  { label: "", kind: "money", header: "red", get: (r) => r.buyerPaidCms, filterable: true, totalKey: "buyerPaidCms", filterKey: "buyerPaidCms" },
+  { label: "scanlabel", kind: "money", header: "yellow", get: (r) => r.scanlabel, filterable: true, totalKey: "scanlabel", filterKey: "scanlabel" },
+  { label: "Discount", kind: "money", header: "yellow", get: (r) => r.discount, filterable: true, totalKey: "discount", filterKey: "discount" },
   {
     label: "Tổng Buyer Paid (report)",
     kind: "money",
     header: "yellow",
     get: (r) => r.sellerPaidReport,
+    filterable: true,
+    totalKey: "sellerPaidReport",
+    filterKey: "sellerPaidReport",
   },
 ];
 
@@ -182,6 +199,17 @@ export function CheckDetailTable({
   onExport,
   exporting,
   onSaveNote,
+  page,
+  totalPages,
+  totalElements,
+  grandTotals,
+  search,
+  onSearchChange,
+  selectedFilters,
+  onFilterChange,
+  uniqueValues,
+  onClearAllFilters,
+  onPageChange,
 }: {
   items: CheckDetailRow[];
   loading: boolean;
@@ -193,48 +221,46 @@ export function CheckDetailTable({
   onExport: () => void;
   exporting: boolean;
   onSaveNote: (orderId: string, note: string) => void;
+  page: number;
+  totalPages: number;
+  totalElements: number;
+  /** Tổng toàn bộ orders (từ server, không theo trang) — cho hàng TỔNG. */
+  grandTotals?: CheckDetailGrandTotals | undefined;
+  /** Giá trị tìm kiếm Order ID hiện tại. */
+  search: string;
+  onSearchChange: (v: string) => void;
+  /** Bộ lọc các cột tiền, map key là totalKey (e.g. "buyerPaidSelf") và value là Set các chuỗi lọc. */
+  selectedFilters: Record<string, Set<string> | null>;
+  onFilterChange: (key: string, vals: Set<string> | null) => void;
+  /** Bộ lọc các giá trị độc nhất khả dụng cho mỗi cột tiền. */
+  uniqueValues: Record<string, (string | number)[]>;
+  onClearAllFilters: () => void;
+  onPageChange: (page: number) => void;
 }) {
-  // Tìm theo Order ID (chứa, không phân biệt hoa thường) — lọc client-side trên danh sách đã tải.
-  const [search, setSearch] = useState("");
-  const [selectedCls, setSelectedCls] = useState<Set<string> | null>(null);
-
-  const allClValues = useMemo(() => {
-    const set = new Set<string>();
-    items.forEach((item) => {
-      set.add(fmtMoney(item.cl));
+  const getColValues = (filterKey?: string) => {
+    if (!filterKey) return [];
+    const vals = uniqueValues[filterKey] ?? [];
+    return vals.map((val) => {
+      if (typeof val === "number") {
+        return val.toFixed(2);
+      }
+      return String(val);
     });
-    return Array.from(set).sort((a, b) => {
-      if (a === "-") return 1;
-      if (b === "-") return -1;
-      const getVal = (str: string) => {
-        if (str.startsWith("(")) {
-          return -parseFloat(str.replace(/[()]/g, "").replace(/,/g, ""));
-        }
-        return parseFloat(str.replace(/,/g, ""));
-      };
-      return getVal(a) - getVal(b);
-    });
-  }, [items]);
+  };
 
-  const filtered = useMemo(() => {
-    let res = items;
-    const q = search.trim().toLowerCase();
-    if (q) {
-      res = res.filter((r) => (r.orderId ?? "").toLowerCase().includes(q));
-    }
-    if (selectedCls !== null) {
-      res = res.filter((r) => selectedCls.has(fmtMoney(r.cl)));
-    }
-    return res;
-  }, [items, search, selectedCls]);
+  // Danh sách rows hiển thị (được server lọc và phân trang sẵn).
+  const filtered = items;
 
-  // Tổng các cột tiền (theo danh sách đang hiển thị) cho hàng TỔNG vàng trên đầu, giống file Excel.
+  // Tổng các cột tiền: ưu tiên grandTotals từ server (tính trên TOÀN BỘ orders), fallback tính từ
+  // filtered (trang hiện tại) khi server chưa trả.
   const totals = useMemo(
     () =>
-      COLUMNS.map((c) =>
-        c.kind === "money" ? filtered.reduce((s, r) => s + (Number(c.get?.(r)) || 0), 0) : null,
-      ),
-    [filtered],
+      COLUMNS.map((c) => {
+        if (c.kind !== "money") return null;
+        if (grandTotals && c.totalKey) return grandTotals[c.totalKey];
+        return filtered.reduce((s, r) => s + (Number(c.get?.(r)) || 0), 0);
+      }),
+    [filtered, grandTotals],
   );
 
   return (
@@ -277,18 +303,18 @@ export function CheckDetailTable({
           <input
             type="search"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => onSearchChange(e.target.value)}
             placeholder="Nhập Order ID..."
             className="rounded-md border border-zinc-300 px-2.5 py-1.5 text-sm text-zinc-800"
           />
         </label>
-        {selectedCls !== null ? (
+        {Object.values(selectedFilters).some((s) => s !== null) ? (
           <button
             type="button"
-            onClick={() => setSelectedCls(null)}
+            onClick={onClearAllFilters}
             className="rounded-md border border-amber-300 bg-amber-50 px-3 py-1.5 text-sm font-medium text-amber-800 transition-colors hover:bg-amber-100"
           >
-            Xoá lọc CL ({selectedCls.size} giá trị)
+            Xoá bộ lọc ({Object.values(selectedFilters).filter((s) => s !== null).reduce((acc, s) => acc + (s?.size ?? 0), 0)} giá trị)
           </button>
         ) : null}
         <button
@@ -308,6 +334,7 @@ export function CheckDetailTable({
       ) : items.length === 0 ? (
         <p className="text-sm text-zinc-500">Không có dữ liệu cho khoảng đã chọn.</p>
       ) : (
+        <>
         <div className="max-h-[70vh] overflow-auto rounded-md border border-zinc-300">
           {filtered.length === 0 ? (
             <p className="px-3 py-2 text-sm text-zinc-500">
@@ -321,11 +348,12 @@ export function CheckDetailTable({
                   <th key={i} className={`${headerCls(c)} relative`} style={getHeadStyle(i)}>
                     <div className="flex items-center justify-center gap-1.5">
                       <span>{c.label}</span>
-                      {c.filterable && (
+                      {c.filterable && c.filterKey && (
                         <ClFilterDropdown
-                          allValues={allClValues}
-                          selectedValues={selectedCls}
-                          onApplyFilter={setSelectedCls}
+                          allValues={getColValues(c.filterKey)}
+                          selectedValues={selectedFilters[c.filterKey] ?? null}
+                          onApplyFilter={(vals) => onFilterChange(c.filterKey!, vals)}
+                          isMoney={c.kind === "money"}
                         />
                       )}
                     </div>
@@ -374,6 +402,32 @@ export function CheckDetailTable({
             </tbody>
           </table>
         </div>
+
+        {/* Phân trang */}
+        <div className="flex items-center justify-between text-sm text-zinc-600">
+          <span>
+            Trang {page + 1} / {Math.max(totalPages, 1)} · {totalElements} order
+          </span>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => onPageChange(page - 1)}
+              disabled={page <= 0}
+              className="rounded-md border border-zinc-300 px-3 py-1.5 font-medium text-zinc-700 transition-colors hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              ← Trước
+            </button>
+            <button
+              type="button"
+              onClick={() => onPageChange(page + 1)}
+              disabled={page + 1 >= totalPages}
+              className="rounded-md border border-zinc-300 px-3 py-1.5 font-medium text-zinc-700 transition-colors hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Sau →
+            </button>
+          </div>
+        </div>
+        </>
       )}
     </div>
   );
@@ -505,10 +559,12 @@ function ClFilterDropdown({
   allValues,
   selectedValues,
   onApplyFilter,
+  isMoney = false,
 }: {
   allValues: string[];
   selectedValues: Set<string> | null;
   onApplyFilter: (vals: Set<string> | null) => void;
+  isMoney?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -563,8 +619,11 @@ function ClFilterDropdown({
   const filteredOptions = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return allValues;
-    return allValues.filter((v) => v.toLowerCase().includes(q));
-  }, [allValues, search]);
+    return allValues.filter((v) => {
+      const displayVal = isMoney ? fmtMoney(Number(v)) : (v === "" ? "(Rỗng)" : v);
+      return displayVal.toLowerCase().includes(q);
+    });
+  }, [allValues, search, isMoney]);
 
   const handleToggleValue = (val: string) => {
     const next = new Set(tempSelected);
@@ -699,7 +758,9 @@ function ClFilterDropdown({
                       onChange={() => handleToggleValue(val)}
                       className="rounded border-zinc-300 text-emerald-600 focus:ring-emerald-500 w-3.5 h-3.5 cursor-pointer"
                     />
-                    <span className="font-mono text-zinc-800 text-[11px]">{val}</span>
+                    <span className="font-mono text-zinc-800 text-[11px]">
+                      {isMoney ? fmtMoney(Number(val)) : (val === "" ? "(Rỗng)" : val)}
+                    </span>
                   </label>
                 ))
               )}
