@@ -1,5 +1,7 @@
 package com.leadsgen.accounting.reconciliation;
 
+import com.leadsgen.accounting.location.LocationRepository;
+import com.leadsgen.accounting.location.domain.Location;
 import com.leadsgen.accounting.pricing.CountryCodeResolver;
 import com.leadsgen.accounting.pricing.PriceImportJobRepository;
 import com.leadsgen.accounting.pricing.ShippingZoneResolver;
@@ -30,6 +32,7 @@ import com.leadsgen.accounting.reconciliation.dto.LineCorrectionSummary;
 import com.leadsgen.accounting.reconciliation.dto.LineReconResponse;
 import com.leadsgen.accounting.reconciliation.dto.OrderReconPageResponse;
 import com.leadsgen.accounting.reconciliation.dto.OrderReconResponse;
+import com.leadsgen.accounting.reconciliation.dto.PaymentDateRange;
 import com.leadsgen.accounting.reconciliation.dto.ReconciliationResponse;
 import com.leadsgen.accounting.reconciliation.dto.RevenueSummaryResponse;
 import com.leadsgen.accounting.reconciliation.dto.SellerSummaryResponse;
@@ -56,6 +59,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -127,6 +131,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
   private final ReconciliationCorrectionParser correctionParser;
   private final FactorySupResolver factorySupResolver;
   private final RefundRecordRepository refundRecordRepository;
+  private final LocationRepository locationRepository;
 
   private static final int PERSIST_CHUNK = 200;
 
@@ -151,6 +156,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     }
     PriceCtx ctx = loadPrices(records);
     Map<String, BigDecimal> euTaxRates = loadEuTaxRates();
+    Map<String, BigDecimal> surchargeByPartner = loadTaxSurchargeByPartner();
     Map<String, List<SaleReportRecord>> byOrder = new LinkedHashMap<>();
     records.forEach(r -> byOrder.computeIfAbsent(r.getOrderId(), k -> new ArrayList<>()).add(r));
     List<String> orderIds = new ArrayList<>(byOrder.keySet());
@@ -158,7 +164,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       List<String> chunk = orderIds.subList(from, Math.min(from + PERSIST_CHUNK, orderIds.size()));
       List<OrderReconResponse> recon =
           chunk.stream()
-              .map(id -> reconcileOrder(id, byOrder.get(id), ctx, euTaxRates))
+              .map(id -> reconcileOrder(id, byOrder.get(id), ctx, euTaxRates, surchargeByPartner))
               .toList();
       resultRepository.saveAll(recon.stream().map(o -> toEntity(jobId, o)).toList());
       List<OrderReconciliationLineResult> lineRows =
@@ -748,12 +754,14 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
 
   @Override
   @Transactional(readOnly = true)
-  public byte[] exportResultsCsv(UUID jobId, String partner, boolean mismatchOnly) {
+  public byte[] exportResultsCsv(
+      UUID jobId, String partner, boolean mismatchOnly, LocalDate from, LocalDate to) {
     // Xuất CHI TIẾT theo từng dòng (giống bảng FE): ghép report (sale_report_records) ⟷ số tự tính
     // (line snapshot) + chênh lệch/trạng thái cấp order. Lọc theo order đã đối soát (partner +
-    // mismatchOnly).
+    // mismatchOnly) và theo payment_date (from/to) để KHỚP đúng bộ lọc đang xem trên bảng.
     List<OrderReconciliationResult> orders =
-        resultRepository.findForExport(jobId, blankToNull(partner), mismatchOnly);
+        resultRepository.findForExport(
+            jobId, blankToNull(partner), mismatchOnly, dayStart(from), nextDayStart(to));
     // Không có order khớp bộ lọc (mismatchOnly = không có đơn lệch) → trả RỖNG để FE báo và KHÔNG
     // tải file (tránh xuất file chỉ có dòng header).
     if (orders.isEmpty()) {
@@ -991,12 +999,18 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
   }
 
   /**
-   * Khóa 1 shipment = shipping_group (đã chuẩn hoá bỏ đuôi xưởng) + đơn giao (package, fallback
-   * order) — dùng chung cho ship & label.
+   * Khóa 1 shipment (dùng chung cho ship/label/scan). Report tính phí "first" MỘT LẦN cho mỗi
+   * shipping_group, KỂ CẢ khi các dòng của group nằm ở package khác nhau — nên khi CÓ shipping_group
+   * thì gom theo group (đã chuẩn hoá bỏ đuôi xưởng), KHÔNG gộp package. Chỉ khi thiếu shipping_group
+   * mới fallback gom theo package (order) để các dòng không có group không dồn nhầm vào 1 shipment.
    */
   private static String shipmentKey(SaleReportRecord r) {
+    String group = normalizeShippingGroup(r.getShippingGroup());
+    if (!group.isBlank()) {
+      return "G|" + group;
+    }
     String delivery = nzs(r.getPackageId()).isBlank() ? nzs(r.getOrderId()) : nzs(r.getPackageId());
-    return normalizeShippingGroup(r.getShippingGroup()) + "|" + delivery;
+    return "P|" + delivery;
   }
 
   private static OrderReconciliationResult toEntity(UUID jobId, OrderReconResponse o) {
@@ -1101,11 +1115,14 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
             jobId, orderIds);
     PriceCtx ctx = loadPrices(records);
     Map<String, BigDecimal> euTaxRates = loadEuTaxRates();
+    Map<String, BigDecimal> surchargeByPartner = loadTaxSurchargeByPartner();
     Map<String, List<SaleReportRecord>> byOrder = new LinkedHashMap<>();
     orderIds.forEach(id -> byOrder.put(id, new ArrayList<>()));
     records.forEach(r -> byOrder.get(r.getOrderId()).add(r));
     List<OrderReconResponse> out = new ArrayList<>(byOrder.size());
-    byOrder.forEach((orderId, lines) -> out.add(reconcileOrder(orderId, lines, ctx, euTaxRates)));
+    byOrder.forEach(
+        (orderId, lines) ->
+            out.add(reconcileOrder(orderId, lines, ctx, euTaxRates, surchargeByPartner)));
     return out;
   }
 
@@ -1159,11 +1176,14 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     PriceCtx ctx = loadPrices(records);
     ctx.forceTier(sellerId, targetTier);
     Map<String, BigDecimal> euTaxRates = loadEuTaxRates();
+    Map<String, BigDecimal> surchargeByPartner = loadTaxSurchargeByPartner();
     Map<String, List<SaleReportRecord>> byOrder = new LinkedHashMap<>();
     orderIds.forEach(id -> byOrder.put(id, new ArrayList<>()));
     records.forEach(r -> byOrder.get(r.getOrderId()).add(r));
     List<OrderReconResponse> out = new ArrayList<>(byOrder.size());
-    byOrder.forEach((orderId, lines) -> out.add(reconcileOrder(orderId, lines, ctx, euTaxRates)));
+    byOrder.forEach(
+        (orderId, lines) ->
+            out.add(reconcileOrder(orderId, lines, ctx, euTaxRates, surchargeByPartner)));
     return out;
   }
 
@@ -1235,11 +1255,81 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         .collect(Collectors.toMap(EuTaxRate::getCode, EuTaxRate::getRate));
   }
 
+  // Phụ phí tax cố định theo PACKAGE cho một số xưởng, áp dụng cho đơn có payment_date TỪ ngày này.
+  private static final LocalDate TAX_SURCHARGE_FROM = LocalDate.of(2026, 7, 1);
+  // Tag location → phụ phí cộng THẲNG vào tax (report từ 1/7 đã gộp khoản này vào cột TAX nên phải
+  // cộng vào tax tính để KHỚP). Spire (GearLaunch) +$3, Helia (US Print Factory) +$3.5.
+  private static final Map<String, BigDecimal> TAX_SURCHARGE_BY_TAG =
+      Map.of("Spire", new BigDecimal("3.00"), "Helia", new BigDecimal("3.50"));
+
+  /**
+   * Map partner_name (đã chuẩn hoá) → phụ phí tax, dựng từ bảng locations: xưởng có tag Spire → $3,
+   * Helia → $3.5 (gồm cả biến thể "... TTS"). Nạp 1 lần/đối soát như bảng thuế EU. Rỗng nếu không có
+   * xưởng nào thuộc 2 tag này (khi đó bỏ qua toàn bộ tính phụ phí).
+   */
+  private Map<String, BigDecimal> loadTaxSurchargeByPartner() {
+    Map<String, BigDecimal> out = new HashMap<>();
+    for (Location loc : locationRepository.findByTagIsNotNullOrderByTagAscNameAsc()) {
+      BigDecimal fee = TAX_SURCHARGE_BY_TAG.get(loc.getTag());
+      if (fee != null && loc.getName() != null) {
+        out.put(normalizePartner(loc.getName()), fee);
+      }
+    }
+    return out;
+  }
+
+  /** Chuẩn hoá tên xưởng để so khớp partner_name ⟷ tên location: bỏ ký tự đặc biệt + hậu tố "tts". */
+  private static String normalizePartner(String s) {
+    if (s == null) {
+      return "";
+    }
+    String lower = s.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
+    return lower.endsWith("tts") ? lower.substring(0, lower.length() - 3) : lower;
+  }
+
+  /**
+   * Phụ phí tax theo PACKAGE cho xưởng Spire (+$3)/Helia (+$3.5): CHỈ đơn có payment_date từ
+   * {@link #TAX_SURCHARGE_FROM} VÀ report dòng CÓ tax (systemTax != 0). Thu 1 LẦN mỗi package — gắn
+   * toàn bộ phụ phí vào dòng CÓ tax ĐẦU TIÊN của package (các dòng còn lại 0) để tax hiển thị
+   * per-line vẫn cộng đúng tổng order.
+   *
+   * <p>Bỏ qua dòng report tax = 0: đồng nhất với cổng {@code hasReportTax} của công thức thuế EU —
+   * KHÔNG tự thêm 3/3.5 vào đơn/package vốn report không có tax (trước đây gây lệch).
+   */
+  private static Map<SaleReportRecord, BigDecimal> perLineTaxSurcharge(
+      List<SaleReportRecord> lines, Map<String, BigDecimal> surchargeByPartner) {
+    if (surchargeByPartner.isEmpty()) {
+      return Map.of();
+    }
+    Map<SaleReportRecord, BigDecimal> out = new HashMap<>();
+    Set<String> chargedPackages = new HashSet<>();
+    for (SaleReportRecord r : lines) {
+      LocalDateTime pd = r.getPaymentDate();
+      if (pd == null || pd.toLocalDate().isBefore(TAX_SURCHARGE_FROM)) {
+        continue;
+      }
+      // Report dòng không có tax → không cộng phụ phí (chỉ package có tax mới bị tính).
+      if (r.getSystemTax() == null || r.getSystemTax().signum() == 0) {
+        continue;
+      }
+      BigDecimal fee = surchargeByPartner.get(normalizePartner(r.getPartnerName()));
+      if (fee == null) {
+        continue;
+      }
+      String pkg = r.getPackageId() == null ? "" : r.getPackageId();
+      if (chargedPackages.add(pkg)) {
+        out.put(r, fee);
+      }
+    }
+    return out;
+  }
+
   private OrderReconResponse reconcileOrder(
       String orderId,
       List<SaleReportRecord> lines,
       PriceCtx ctx,
-      Map<String, BigDecimal> euTaxRates) {
+      Map<String, BigDecimal> euTaxRates,
+      Map<String, BigDecimal> surchargeByPartner) {
     SaleReportRecord head = lines.get(0);
     // Tier what-if (nếu đang xem chênh lệch giá theo tier cho seller này) đè tier theo lịch sử.
     Integer forced = ctx.forcedTierFor(head.getSellerId());
@@ -1285,6 +1375,10 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     // phí.
     Map<SaleReportRecord, BigDecimal> lineScan = perLineScan(lines, ctx);
 
+    // Phụ phí tax theo package (Spire +$3 / Helia +$3.5) cho đơn payment_date từ 2026-07-01 — 1 lần
+    // mỗi package, gắn vào dòng đầu của package (xem perLineTaxSurcharge).
+    Map<SaleReportRecord, BigDecimal> lineTaxSurcharge = perLineTaxSurcharge(lines, surchargeByPartner);
+
     for (SaleReportRecord r : lines) {
       sellerPaid = sellerPaid.add(nz(r.getSellerPaid()));
       discount = discount.add(nz(r.getDiscount()));
@@ -1303,17 +1397,25 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         if (c.tierDiffT6T0() != null) {
           tierDiffTotal = tierDiffTotal.add(c.tierDiffT6T0());
         }
-        // RULE (tạm): CHỈ tính tax cho dòng mà report CÓ giá tax (systemTax > 0) — tránh tự thêm
-        // tax
-        // vào đơn report vốn không có (vd đơn EU TAX=0 → trước đây bị tính dư thành lệch). Chờ xác
-        // nhận kế toán điều kiện đầy đủ (theo country/PLF...) rồi mở rộng.
-        boolean hasReportTax = r.getSystemTax() != null && r.getSystemTax().signum() != 0;
+        // Phụ phí tax cố định theo package (Spire/Helia, từ 1/7) — report GỘP khoản này vào cột TAX.
+        BigDecimal taxSurcharge = lineTaxSurcharge.getOrDefault(r, BigDecimal.ZERO);
+        // RULE (tạm): CHỈ tính VAT cho dòng mà report CÓ giá tax — tránh tự thêm tax vào đơn report
+        // vốn không có (vd đơn US-factory→EU: report TAX=0 → không thu VAT). Phải TRỪ phụ phí trước
+        // khi xét: phụ phí nằm trong cột TAX nên nếu không trừ sẽ kích hoạt nhầm VAT cho đơn report
+        // chỉ có phụ phí (report tax = phụ phí, không có VAT thật) → cộng dư. Chờ kế toán chốt điều
+        // kiện đầy đủ (theo country/PLF...) rồi mở rộng.
+        BigDecimal reportTaxNet = nz(r.getSystemTax()).subtract(taxSurcharge);
+        boolean hasReportTax = reportTaxNet.signum() > 0;
         // Phần chịu thuế = base + ship − discount (discount theo dòng, cột DISCOUNT).
         BigDecimal taxBase = c.baseLine.add(shipLine).subtract(nz(r.getDiscount()));
         taxLine =
             (taxRate == null || !hasReportTax)
                 ? BigDecimal.ZERO
                 : scale2(taxRate.multiply(taxBase));
+        // Cộng phụ phí THẲNG vào tax (độc lập công thức VAT; đã gộp sẵn vào dòng đầu package).
+        if (taxSurcharge.signum() != 0) {
+          taxLine = taxLine.add(taxSurcharge);
+        }
         tax = tax.add(taxLine);
       }
       String vid = variant == null ? null : variant.getId();
@@ -1536,9 +1638,10 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
    * thức cột L (Tổng hợp.csv):
    *
    * <p>"Sắp xếp sao cho với 1 đơn hàng cùng SHIPPING GROUP, tổng giá ship đạt CAO NHẤT. Mỗi
-   * shipping group: Shipping fee = Fee 1st + adding*(n-1)". Gom theo (SHIPPING GROUP + package
-   * giao) — mỗi shipment trong group tính phí first 1 lần ở dòng MAXIMIZE (max(first−adding)) để
-   * tổng ship lớn nhất; các dòng còn lại adding×qty. Dòng first = `first + adding*(qty-1)`.
+   * shipping group: Shipping fee = Fee 1st + adding*(n-1)". Gom theo SHIPPING GROUP (xem
+   * {@link #shipmentKey} — cùng group là 1 shipment kể cả khác package) — mỗi group tính phí first 1
+   * lần ở dòng MAXIMIZE (max(first−adding)) để tổng ship lớn nhất; các dòng còn lại adding×qty. Dòng
+   * first = `first + adding*(qty-1)`.
    *
    * <p>Dòng không tra được giá ship → bỏ qua (0).
    */
@@ -1618,8 +1721,8 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
   }
 
   /**
-   * Phí "Order with Label" theo TỪNG SHIPMENT (gom shipping_group + package — như {@link
-   * #perLineShip}). Cùng shipment → thu 1 lần: dòng "first" (max first−adding) = {@code first +
+   * Phí "Order with Label" theo TỪNG SHIPMENT (gom theo shipping_group — như {@link
+   * #perLineShip}/{@link #shipmentKey}). Cùng shipment → thu 1 lần: dòng "first" (max first−adding) = {@code first +
    * adding*(qty-1)}, dòng còn lại {@code adding*qty}; shipment khác nhau → mỗi shipment 1 phí riêng
    * (kể cả product khác nhau trong cùng shipment vẫn chung 1 phí). Chỉ dòng có addon
    * ORDER_WITH_LABEL.
@@ -1671,7 +1774,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
   }
 
   /**
-   * Phí scan label (ProActive Tracking) thu 1 LẦN cho mỗi SHIPMENT (gom shipping_group + package —
+   * Phí scan label (ProActive Tracking) thu 1 LẦN cho mỗi SHIPMENT (gom theo shipping_group —
    * như {@link #perLineShip}/{@link #perLineLabel}). Cùng shipment → dòng "first" = {@code first +
    * adding*(qty-1)}, dòng còn lại {@code adding*qty} (ProActive adding=0 → 0). Chỉ dòng có cờ
    * SCAN_LABEL + addon PROACTIVE_TRACKING mới tính; shipment khác nhau → mỗi shipment 1 phí riêng.
@@ -2564,6 +2667,20 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
             .orElseGet(() -> SellerSummaryNote.builder().jobId(jobId).sellerId(sellerId).build());
     entity.setNote(trimmed);
     sellerNoteRepository.save(entity);
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public PaymentDateRange paymentDateRange(UUID jobId) {
+    // Gom từ các payment_date distinct đã có sẵn query (tránh thêm query mới) rồi lấy min/max theo
+    // NGÀY. Job chưa có order nào có payment_date → min/max null (caller fallback tên file khác).
+    List<LocalDate> days =
+        resultRepository.findDistinctPaymentDates(jobId).stream()
+            .map(LocalDateTime::toLocalDate)
+            .toList();
+    LocalDate min = days.stream().min(Comparator.naturalOrder()).orElse(null);
+    LocalDate max = days.stream().max(Comparator.naturalOrder()).orElse(null);
+    return new PaymentDateRange(min, max);
   }
 
   @Override

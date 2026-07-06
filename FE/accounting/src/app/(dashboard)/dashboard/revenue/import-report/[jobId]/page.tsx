@@ -117,7 +117,13 @@ export default function ImportRecordsPage() {
 
   const exportMutation = useExportReconciliationResults(jobId);
   const handleExport = (mismatchOnly: boolean) => {
-    exportMutation.mutate(partner ? { mismatchOnly, partner } : { mismatchOnly });
+    // Truyền partner + khoảng ngày đang lọc để file xuất KHỚP đúng dữ liệu đang xem trên bảng.
+    exportMutation.mutate({
+      mismatchOnly,
+      ...(partner ? { partner } : {}),
+      ...(dateFrom ? { from: dateFrom } : {}),
+      ...(dateTo ? { to: dateTo } : {}),
+    });
   };
 
   // Bổ sung payment_history (độc lập): chọn file → cập nhật thanh toán còn thiếu cho job này.

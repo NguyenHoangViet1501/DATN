@@ -4,6 +4,7 @@ import com.leadsgen.accounting.reconciliation.dto.FactorySummaryResponse;
 import com.leadsgen.accounting.reconciliation.dto.LineCorrectionSummary;
 import com.leadsgen.accounting.reconciliation.dto.LineReconResponse;
 import com.leadsgen.accounting.reconciliation.dto.OrderReconPageResponse;
+import com.leadsgen.accounting.reconciliation.dto.PaymentDateRange;
 import com.leadsgen.accounting.reconciliation.dto.ReconciliationResponse;
 import com.leadsgen.accounting.reconciliation.dto.SellerSummaryResponse;
 import java.time.LocalDate;
@@ -78,10 +79,18 @@ public interface RevenueReconciliationService {
 
   /**
    * Xuất CSV kết quả đối soát (order-level) đã lưu của 1 job. {@code mismatchOnly} = true → chỉ đơn
-   * chưa khớp (status != MATCHED). Lọc theo {@code partner} khi != null. Trả bytes CSV (UTF-8, có
-   * BOM cho Excel).
+   * chưa khớp (status != MATCHED). Lọc theo {@code partner} khi != null và theo payment_date khi
+   * {@code from}/{@code to} != null (khớp bộ lọc bảng chi tiết). Trả bytes CSV (UTF-8, có BOM cho
+   * Excel).
    */
-  byte[] exportResultsCsv(UUID jobId, String partner, boolean mismatchOnly);
+  byte[] exportResultsCsv(
+      UUID jobId, String partner, boolean mismatchOnly, LocalDate from, LocalDate to);
+
+  /**
+   * Khoảng payment_date (min–max theo NGÀY) của job — để đặt tên file xuất theo ngày doanh thu. Cả
+   * hai field null khi job chưa có order nào có payment_date.
+   */
+  PaymentDateRange paymentDateRange(UUID jobId);
 
   /**
    * Import file "đơn chưa khớp" đã được kế toán sửa lại số tự tính (Base/Ship/Tax/Scan tính): với

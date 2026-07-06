@@ -9,6 +9,7 @@ import com.leadsgen.accounting.reconciliation.dto.ImportReconcileResponse;
 import com.leadsgen.accounting.reconciliation.dto.LineCorrectionSummary;
 import com.leadsgen.accounting.reconciliation.dto.LineReconResponse;
 import com.leadsgen.accounting.reconciliation.dto.OrderReconPageResponse;
+import com.leadsgen.accounting.reconciliation.dto.PaymentDateRange;
 import com.leadsgen.accounting.reconciliation.dto.ReconciliationResponse;
 import com.leadsgen.accounting.reconciliation.dto.SellerNoteRequest;
 import com.leadsgen.accounting.reconciliation.dto.SellerSummaryResponse;
@@ -22,6 +23,7 @@ import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -214,9 +216,13 @@ public class SaleReportImportController {
   public ResponseEntity<byte[]> exportReconciliationResults(
       @PathVariable UUID jobId,
       @RequestParam(required = false) String partner,
-      @RequestParam(defaultValue = "false") boolean mismatchOnly) {
-    byte[] csv = reconciliationService.exportResultsCsv(jobId, partner, mismatchOnly);
-    String filename = "doi-soat-" + jobId + (mismatchOnly ? "-chua-khop" : "-tat-ca") + ".csv";
+      @RequestParam(defaultValue = "false") boolean mismatchOnly,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+    byte[] csv = reconciliationService.exportResultsCsv(jobId, partner, mismatchOnly, from, to);
+    String filename =
+        "doi-soat" + (mismatchOnly ? "-chua-khop" : "-tat-ca") + "_" + dateSuffix(jobId, from, to)
+            + ".csv";
     return ResponseEntity.ok()
         .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
         .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
@@ -305,7 +311,7 @@ public class SaleReportImportController {
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
     byte[] xlsx = checkDetailService.exportXlsx(jobId, from, to);
-    String filename = "check-detail-" + jobId + ".xlsx";
+    String filename = "check-detail_" + dateSuffix(jobId, from, to) + ".xlsx";
     return ResponseEntity.ok()
         .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
         .contentType(
@@ -331,10 +337,39 @@ public class SaleReportImportController {
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
     byte[] csv = reconciliationService.exportSellerSummariesCsv(jobId, from, to);
-    String filename = "bao-cao-seller-" + jobId + ".csv";
+    String filename = "bao-cao-seller_" + dateSuffix(jobId, from, to) + ".csv";
     return ResponseEntity.ok()
         .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
         .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
         .body(csv);
+  }
+
+  private static final DateTimeFormatter FILE_DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd");
+
+  /**
+   * Hậu tố NGÀY cho tên file xuất, phản ánh đúng payment_date của dữ liệu: có lọc → dùng from/to
+   * (from==to → 1 ngày); không lọc → khoảng min–max payment_date của job. Job chưa có payment_date →
+   * fallback về jobId để tên file không rỗng. {@code to} là ngày người dùng chọn (inclusive) nên
+   * hiển thị nguyên văn.
+   */
+  private String dateSuffix(UUID jobId, LocalDate from, LocalDate to) {
+    LocalDate lo = from;
+    LocalDate hi = to;
+    if (lo == null || hi == null) {
+      PaymentDateRange range = reconciliationService.paymentDateRange(jobId);
+      if (lo == null) {
+        lo = range.min();
+      }
+      if (hi == null) {
+        hi = range.max();
+      }
+    }
+    if (lo == null && hi == null) {
+      return jobId.toString();
+    }
+    if (lo != null && hi != null && !lo.equals(hi)) {
+      return FILE_DATE.format(lo) + "_den_" + FILE_DATE.format(hi);
+    }
+    return FILE_DATE.format(lo != null ? lo : hi);
   }
 }

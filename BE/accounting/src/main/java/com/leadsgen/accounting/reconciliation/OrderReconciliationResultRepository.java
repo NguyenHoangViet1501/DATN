@@ -45,11 +45,15 @@ public interface OrderReconciliationResultRepository
   @Query(
       "select r from OrderReconciliationResult r where r.jobId = :jobId"
           + " and (:partner is null or r.partnerName = :partner)"
-          + " and (:mismatchOnly = false or r.status <> 'MATCHED') order by r.orderId asc")
+          + " and (:mismatchOnly = false or r.status <> 'MATCHED')"
+          + " and (:from is null or r.paymentDate >= :from)"
+          + " and (:to is null or r.paymentDate < :to) order by r.orderId asc")
   List<OrderReconciliationResult> findForExport(
       @Param("jobId") UUID jobId,
       @Param("partner") String partner,
-      @Param("mismatchOnly") boolean mismatchOnly);
+      @Param("mismatchOnly") boolean mismatchOnly,
+      @Param("from") LocalDateTime from,
+      @Param("to") LocalDateTime to);
 
   /** Toan bo ket qua order-level cua job de apply payment_history sau khi da tinh snapshot. */
   List<OrderReconciliationResult> findByJobId(UUID jobId);

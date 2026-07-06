@@ -8,6 +8,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.leadsgen.accounting.location.LocationRepository;
 import com.leadsgen.accounting.pricing.CountryCodeResolver;
 import com.leadsgen.accounting.pricing.ShippingZoneResolver;
 import com.leadsgen.accounting.pricing.VariantAddonFeeRepository;
@@ -77,6 +78,7 @@ class RevenueReconciliationServiceImplTest {
   @Mock private ProductRepository productRepository;
   @Mock private VariantPriceSheetRepository priceSheetRepository;
   @Mock private SellerSummaryNoteRepository sellerNoteRepository;
+  @Mock private LocationRepository locationRepository;
   @InjectMocks private RevenueReconciliationServiceImpl service;
 
   private SaleReportRecord line(String orderId, String sku, String sellerPaid) {
@@ -1465,7 +1467,7 @@ class RevenueReconciliationServiceImplTest {
             .lineTotal(new BigDecimal("27.24"))
             .priced(true)
             .build();
-    when(resultRepository.findForExport(JOB, null, false)).thenReturn(List.of(o));
+    when(resultRepository.findForExport(JOB, null, false, null, null)).thenReturn(List.of(o));
     when(recordRepository.findByImportJobIdAndOrderIdInOrderByOrderIdAscPackageIdAscShippingSeqAsc(
             any(), any()))
         .thenReturn(List.of(rec));
@@ -1473,7 +1475,7 @@ class RevenueReconciliationServiceImplTest {
             any(), any()))
         .thenReturn(List.of(line));
 
-    byte[] csv = service.exportResultsCsv(JOB, null, false);
+    byte[] csv = service.exportResultsCsv(JOB, null, false, null, null);
     String text = new String(csv, StandardCharsets.UTF_8);
 
     assertThat(text).startsWith("﻿"); // BOM UTF-8 cho Excel
@@ -1501,9 +1503,9 @@ class RevenueReconciliationServiceImplTest {
   void exportResultsCsv_khôngCóOrderLệch_trảRỗngKhôngXuấtFile() {
     // mismatchOnly nhưng không có đơn lệch → trả byte rỗng (FE báo "không có order lệch", KHÔNG
     // tải).
-    when(resultRepository.findForExport(JOB, null, true)).thenReturn(List.of());
+    when(resultRepository.findForExport(JOB, null, true, null, null)).thenReturn(List.of());
 
-    byte[] csv = service.exportResultsCsv(JOB, null, true);
+    byte[] csv = service.exportResultsCsv(JOB, null, true, null, null);
 
     assertThat(csv).isEmpty();
   }

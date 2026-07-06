@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ApiError, apiDownload, apiFetch } from "@/lib/api/client";
+import { ApiError, apiDownload, apiFetch, type DownloadResult } from "@/lib/api/client";
 import { apiEnvelope } from "@/lib/api/envelope";
 import {
   importReconcileSchema,
@@ -188,18 +188,25 @@ export async function fetchTierDiffPreview(
 
 /**
  * GET /api/v1/sale-report-imports/{jobId}/reconciliation-results/export — tải CSV kết quả đối soát.
- * mismatchOnly = true → chỉ đơn chưa khớp. partner để lọc theo partner đang xem.
+ * mismatchOnly = true → chỉ đơn chưa khớp. partner để lọc theo partner đang xem. from/to lọc theo
+ * payment_date (YYYY-MM-DD) để KHỚP đúng bộ lọc ngày đang xem trên bảng.
  */
 export async function exportReconciliationResultsCsv(
   jobId: string,
-  opts: { mismatchOnly?: boolean; partner?: string } = {},
-): Promise<Blob> {
+  opts: { mismatchOnly?: boolean; partner?: string; from?: string; to?: string } = {},
+): Promise<DownloadResult> {
   const params = new URLSearchParams();
   if (opts.mismatchOnly) {
     params.set("mismatchOnly", "true");
   }
   if (opts.partner) {
     params.set("partner", opts.partner);
+  }
+  if (opts.from) {
+    params.set("from", opts.from);
+  }
+  if (opts.to) {
+    params.set("to", opts.to);
   }
   const qs = params.toString();
   return apiDownload(
@@ -261,7 +268,7 @@ export async function saveSellerNote(jobId: string, sellerId: string, note: stri
 export async function exportSellerSummariesCsv(
   jobId: string,
   range: SellerDateRange = {},
-): Promise<Blob> {
+): Promise<DownloadResult> {
   return apiDownload(
     `/api/v1/sale-report-imports/${encodeURIComponent(jobId)}/seller-summaries/export${sellerDateQuery(
       range,
@@ -329,7 +336,7 @@ export async function saveCheckDetailNote(
 export async function exportCheckDetailXlsx(
   jobId: string,
   range: SellerDateRange = {},
-): Promise<Blob> {
+): Promise<DownloadResult> {
   return apiDownload(
     `/api/v1/sale-report-imports/${encodeURIComponent(jobId)}/check-detail/export${sellerDateQuery(
       range,

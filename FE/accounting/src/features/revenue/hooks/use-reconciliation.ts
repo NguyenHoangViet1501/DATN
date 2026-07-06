@@ -107,15 +107,20 @@ export function useReconciliationResults(
  */
 export function useExportReconciliationResults(jobId: string | null) {
   return useMutation({
-    mutationFn: async (opts: { mismatchOnly?: boolean; partner?: string }) => {
-      const blob = await exportReconciliationResultsCsv(jobId ?? "", opts);
+    mutationFn: async (opts: {
+      mismatchOnly?: boolean;
+      partner?: string;
+      from?: string;
+      to?: string;
+    }) => {
+      const { blob, filename } = await exportReconciliationResultsCsv(jobId ?? "", opts);
       const mismatchOnly = opts.mismatchOnly ?? false;
       // BE trả body rỗng khi không có order (lệch) → KHÔNG tải file, báo cho người dùng.
       if (blob.size === 0) {
         return { exported: false, mismatchOnly };
       }
-      const suffix = mismatchOnly ? "chua-khop" : "tat-ca";
-      triggerBlobDownload(blob, `doi-soat-${jobId ?? "export"}-${suffix}.csv`);
+      // Tên file do BE đặt theo khoảng payment_date (Content-Disposition); fallback nếu không đọc được.
+      triggerBlobDownload(blob, filename ?? `doi-soat-${mismatchOnly ? "chua-khop" : "tat-ca"}.csv`);
       return { exported: true, mismatchOnly };
     },
   });
@@ -232,8 +237,8 @@ export function useSaveSellerNote(jobId: string | null) {
 export function useExportSellerSummaries(jobId: string | null) {
   return useMutation({
     mutationFn: async (range: SellerDateRange = {}) => {
-      const blob = await exportSellerSummariesCsv(jobId ?? "", range);
-      triggerBlobDownload(blob, `bao-cao-seller-${jobId ?? "export"}.csv`);
+      const { blob, filename } = await exportSellerSummariesCsv(jobId ?? "", range);
+      triggerBlobDownload(blob, filename ?? "bao-cao-seller.csv");
     },
   });
 }
@@ -303,8 +308,8 @@ export function useSaveCheckDetailNote(jobId: string | null) {
 export function useExportCheckDetail(jobId: string | null) {
   return useMutation({
     mutationFn: async (range: SellerDateRange = {}) => {
-      const blob = await exportCheckDetailXlsx(jobId ?? "", range);
-      triggerBlobDownload(blob, `check-detail-${jobId ?? "export"}.xlsx`);
+      const { blob, filename } = await exportCheckDetailXlsx(jobId ?? "", range);
+      triggerBlobDownload(blob, filename ?? "check-detail.xlsx");
     },
   });
 }
