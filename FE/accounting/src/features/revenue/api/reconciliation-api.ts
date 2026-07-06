@@ -155,6 +155,38 @@ export async function fetchReconciliationLineResults(
 }
 
 /**
+ * GET /api/v1/sale-report-imports/{jobId}/tier-diff-preview — XEM CHÊNH LỆCH GIÁ THEO TIER (what-if,
+ * không ghi DB): tính lại đối soát các đơn của 1 seller như thể seller ở {@code targetTier} (0..5).
+ * Trả cùng shape /reconciliation-results (order-level + line lồng trong o.lines).
+ */
+export async function fetchTierDiffPreview(
+  jobId: string,
+  sellerId: string,
+  targetTier: number,
+  page: number,
+  size: number,
+  orderId?: string,
+): Promise<OrderReconResultsPage> {
+  const params = new URLSearchParams({
+    sellerId,
+    targetTier: String(targetTier),
+    page: String(page),
+    size: String(size),
+  });
+  if (orderId) {
+    params.set("orderId", orderId);
+  }
+  const res = await apiFetch(
+    `/api/v1/sale-report-imports/${encodeURIComponent(jobId)}/tier-diff-preview?${params.toString()}`,
+    { schema: resultsEnvelope },
+  );
+  if (!res.data) {
+    throw new ApiError(500, "Không tính được chênh lệch giá theo tier");
+  }
+  return res.data;
+}
+
+/**
  * GET /api/v1/sale-report-imports/{jobId}/reconciliation-results/export — tải CSV kết quả đối soát.
  * mismatchOnly = true → chỉ đơn chưa khớp. partner để lọc theo partner đang xem.
  */

@@ -47,6 +47,7 @@ export function useSaleReportOrders(
   orderId?: string,
   from?: string,
   to?: string,
+  sellerId?: string,
 ) {
   return useQuery({
     queryKey: [
@@ -59,8 +60,10 @@ export function useSaleReportOrders(
       orderId ?? "",
       from ?? "",
       to ?? "",
+      sellerId ?? "",
     ],
-    queryFn: () => fetchSaleReportOrders(jobId, page, size, partner, status, orderId, from, to),
+    queryFn: () =>
+      fetchSaleReportOrders(jobId, page, size, partner, status, orderId, from, to, sellerId),
     placeholderData: keepPreviousData,
   });
 }

@@ -119,18 +119,39 @@ public class SaleReportImportController {
       @RequestParam(required = false) String partner,
       @RequestParam(required = false) String status,
       @RequestParam(required = false) String orderId,
+      @RequestParam(required = false) String sellerId,
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
     int safeSize = Math.min(Math.max(size, 1), MAX_SIZE);
     return ApiResponse.ok(
         recordService.ordersForJob(
-            jobId, Math.max(page, 0), safeSize, partner, status, orderId, from, to));
+            jobId, Math.max(page, 0), safeSize, partner, status, orderId, sellerId, from, to));
   }
 
   /** Danh sách partner (distinct) có trong 1 job — đổ vào dropdown lọc trên trang chi tiết. */
   @GetMapping("/{jobId}/partners")
   public ApiResponse<List<String>> partners(@PathVariable UUID jobId) {
     return ApiResponse.ok(recordService.partnersForJob(jobId));
+  }
+
+  /**
+   * XEM CHÊNH LỆCH GIÁ THEO TIER (what-if, KHÔNG ghi DB): tính LẠI đối soát các đơn của 1 {@code
+   * sellerId} như thể seller đó ở {@code targetTier} (0..5) thay vì tier theo lịch sử — để so giá
+   * khi đổi tier. Dùng chung công thức đối soát hiện có; trả cùng shape với /reconciliation-results
+   * (order-level + line lồng trong) để FE dựng bảng giống trang chi tiết.
+   */
+  @GetMapping("/{jobId}/tier-diff-preview")
+  public ApiResponse<OrderReconPageResponse> tierDiffPreview(
+      @PathVariable UUID jobId,
+      @RequestParam String sellerId,
+      @RequestParam int targetTier,
+      @RequestParam(required = false) String orderId,
+      @RequestParam(defaultValue = "0") int page,
+      @RequestParam(defaultValue = "20") int size) {
+    int safeSize = Math.min(Math.max(size, 1), MAX_SIZE);
+    return ApiResponse.ok(
+        reconciliationService.previewSellerTierDiff(
+            jobId, sellerId, targetTier, orderId, Math.max(page, 0), safeSize));
   }
 
   /** Đối soát doanh thu (B1) của 1 lần import: doanh thu theo ngày + đối soát từng order (LIVE). */

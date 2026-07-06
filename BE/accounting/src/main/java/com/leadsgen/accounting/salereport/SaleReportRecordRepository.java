@@ -29,11 +29,13 @@ public interface SaleReportRecordRepository extends JpaRepository<SaleReportReco
    * nhất với cột giá (cũng lọc theo {@code OrderReconciliationResult.partnerName}). Tránh đơn nhiều
    * partner (vd 1 line Beeful + 3 line Swift POD) bị kéo ra khi lọc partner phụ rồi mất hết giá.
    * Lọc theo trạng thái đối soát khi {@code status} != null (MATCHED/MISMATCH/MISSING_PRICE) qua
-   * cùng snapshot.
+   * cùng snapshot. Lọc theo {@code sellerId} khi != null (null = mọi seller) — dùng cho tab xem
+   * chênh lệch giá theo tier (chỉ đơn của 1 seller).
    */
   @Query(
       "select distinct r.orderId from SaleReportRecord r where r.importJobId = :jobId"
           + " and (:orderId is null or lower(r.orderId) like lower(concat('%', :orderId, '%')))"
+          + " and (:sellerId is null or r.sellerId = :sellerId)"
           + " and (:from is null or r.paymentDate >= :from)"
           + " and (:to is null or r.paymentDate < :to)"
           + " and (:partner is null or exists ("
@@ -47,6 +49,7 @@ public interface SaleReportRecordRepository extends JpaRepository<SaleReportReco
       @Param("partner") String partner,
       @Param("status") String status,
       @Param("orderId") String orderId,
+      @Param("sellerId") String sellerId,
       @Param("from") LocalDateTime from,
       @Param("to") LocalDateTime to,
       Pageable pageable);

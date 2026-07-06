@@ -3,6 +3,7 @@ package com.leadsgen.accounting.reconciliation;
 import com.leadsgen.accounting.reconciliation.domain.OrderReconciliationResult;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
@@ -52,6 +53,12 @@ public interface OrderReconciliationResultRepository
 
   /** Toan bo ket qua order-level cua job de apply payment_history sau khi da tinh snapshot. */
   List<OrderReconciliationResult> findByJobId(UUID jobId);
+
+  /**
+   * Snapshot của một tập order trong 1 job — dùng để bù "Buyer Paid thực tế" (đã áp payment_history)
+   * vào bản what-if xem chênh lệch giá theo tier (số thực tế độc lập với tier).
+   */
+  List<OrderReconciliationResult> findByJobIdAndOrderIdIn(UUID jobId, Collection<String> orderIds);
 
   /**
    * Các mốc payment_date (distinct, còn kèm giờ) của job — service quy về NGÀY để refund chỉ tính

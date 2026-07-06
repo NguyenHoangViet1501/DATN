@@ -3,6 +3,7 @@ import {
   exportReconciliationResultsCsv,
   fetchReconciliationLineResults,
   fetchReconciliationResults,
+  fetchTierDiffPreview,
   importAndReconcile,
   importLineCorrections,
   supplementPaymentHistory,
@@ -146,6 +147,35 @@ export function useReconciliationLineResults(
     queryFn: () =>
       fetchReconciliationLineResults(jobId ?? "", page, size, partner, status, orderId, from, to),
     enabled: jobId !== null,
+    placeholderData: keepPreviousData,
+  });
+}
+
+/**
+ * XEM CHÊNH LỆCH GIÁ THEO TIER (what-if): tính lại đối soát các đơn của 1 seller như thể seller ở
+ * {@code targetTier}. Chỉ chạy khi đã chọn seller (enabled). keepPreviousData để đổi tier không nháy
+ * bảng trống.
+ */
+export function useTierDiffPreview(
+  jobId: string | null,
+  sellerId: string,
+  targetTier: number,
+  page: number,
+  size: number,
+  orderId?: string,
+) {
+  return useQuery({
+    queryKey: [
+      "sale-report-tier-diff-preview",
+      jobId,
+      sellerId,
+      targetTier,
+      page,
+      size,
+      orderId ?? "",
+    ],
+    queryFn: () => fetchTierDiffPreview(jobId ?? "", sellerId, targetTier, page, size, orderId),
+    enabled: jobId !== null && sellerId !== "",
     placeholderData: keepPreviousData,
   });
 }

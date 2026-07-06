@@ -39,6 +39,7 @@ public class SaleReportRecordServiceImpl implements SaleReportRecordService {
       String partner,
       String status,
       String orderId,
+      String sellerId,
       LocalDate from,
       LocalDate to) {
     Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.ASC, "orderId"));
@@ -49,7 +50,14 @@ public class SaleReportRecordServiceImpl implements SaleReportRecordService {
     LocalDateTime toDt = to == null ? null : to.plusDays(1).atStartOfDay();
     Page<String> orderIdsPage =
         recordRepository.findDistinctOrderIdsByImportJobId(
-            jobId, partnerFilter, blankToNull(status), blankToNull(orderId), fromDt, toDt, pageable);
+            jobId,
+            partnerFilter,
+            blankToNull(status),
+            blankToNull(orderId),
+            blankToNull(sellerId),
+            fromDt,
+            toDt,
+            pageable);
     List<String> orderIds = orderIdsPage.getContent();
 
     List<SaleReportOrderResponse> items =

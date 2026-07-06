@@ -39,6 +39,8 @@ import com.leadsgen.accounting.salereport.domain.SaleReportRecord;
 import com.leadsgen.accounting.salereport.parse.PaymentHistoryParser;
 import com.leadsgen.accounting.seller.SellerTierHistoryRepository;
 import com.leadsgen.accounting.seller.domain.SellerTierHistory;
+import com.leadsgen.accounting.shared.error.ErrorCode;
+import com.leadsgen.accounting.shared.exception.BusinessException;
 import com.leadsgen.accounting.tax.eu.EuTaxRateRepository;
 import com.leadsgen.accounting.tax.eu.domain.EuTaxRate;
 import java.io.IOException;
@@ -1076,7 +1078,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.ASC, "orderId"));
     Page<String> orderIdsPage =
         recordRepository.findDistinctOrderIdsByImportJobId(
-            jobId, null, null, null, null, null, pageable);
+            jobId, null, null, null, null, null, null, pageable);
     List<String> orderIds = orderIdsPage.getContent();
     List<OrderReconResponse> items =
         orderIds.isEmpty() ? List.of() : computeOrders(jobId, orderIds);
@@ -1107,6 +1109,124 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     return out;
   }
 
+  @Override
+  @Transactional(readOnly = true)
+  public OrderReconPageResponse previewSellerTierDiff(
+      UUID jobId, String sellerId, int targetTier, String orderId, int page, int size) {
+    // Tier 6 có cột "Lệch T6−T0" riêng (rule base tính theo giá tier 0) → what-if chỉ cho 0..5.
+    if (targetTier < 0 || targetTier > 5) {
+      throw new BusinessException(
+          ErrorCode.VALIDATION_ERROR, "targetTier phải trong khoảng 0..5 (Tier 6 xem ở cột Lệch T6−T0).");
+    }
+    if (sellerId == null || sellerId.isBlank()) {
+      throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Thiếu sellerId để xem chênh lệch tier.");
+    }
+    Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.ASC, "orderId"));
+    // Phân trang theo ORDER của RIÊNG seller (cùng query + thứ tự order_id với /records lọc theo
+    // seller + orderId) → FE ghép giá tính-lại với dòng report khớp trang.
+    Page<String> orderIdsPage =
+        recordRepository.findDistinctOrderIdsByImportJobId(
+            jobId, null, null, blankToNull(orderId), sellerId, null, null, pageable);
+    List<String> orderIds = orderIdsPage.getContent();
+    List<OrderReconResponse> items =
+        orderIds.isEmpty()
+            ? List.of()
+            : enrichWithActualPaid(
+                jobId, computeOrdersWithTierOverride(jobId, orderIds, sellerId, targetTier));
+    return new OrderReconPageResponse(
+        items,
+        orderIdsPage.getNumber(),
+        orderIdsPage.getSize(),
+        orderIdsPage.getTotalElements(),
+        orderIdsPage.getTotalPages(),
+        BigDecimal.ZERO,
+        BigDecimal.ZERO,
+        BigDecimal.ZERO,
+        BigDecimal.ZERO,
+        BigDecimal.ZERO);
+  }
+
+  /**
+   * Như {@link #computeOrders} nhưng ÉP {@code sellerId} về {@code targetTier} khi tính (what-if xem
+   * chênh lệch giá theo tier) — dùng lại nguyên công thức {@code reconcileOrder}/{@code computeLine},
+   * chỉ khác nguồn tier. KHÔNG ghi DB.
+   */
+  private List<OrderReconResponse> computeOrdersWithTierOverride(
+      UUID jobId, List<String> orderIds, String sellerId, int targetTier) {
+    List<SaleReportRecord> records =
+        recordRepository.findByImportJobIdAndOrderIdInOrderByOrderIdAscPackageIdAscShippingSeqAsc(
+            jobId, orderIds);
+    PriceCtx ctx = loadPrices(records);
+    ctx.forceTier(sellerId, targetTier);
+    Map<String, BigDecimal> euTaxRates = loadEuTaxRates();
+    Map<String, List<SaleReportRecord>> byOrder = new LinkedHashMap<>();
+    orderIds.forEach(id -> byOrder.put(id, new ArrayList<>()));
+    records.forEach(r -> byOrder.get(r.getOrderId()).add(r));
+    List<OrderReconResponse> out = new ArrayList<>(byOrder.size());
+    byOrder.forEach((orderId, lines) -> out.add(reconcileOrder(orderId, lines, ctx, euTaxRates)));
+    return out;
+  }
+
+  /**
+   * Bù "Buyer Paid thực tế" (đã áp payment_history) từ snapshot vào bản what-if — số thực tế KHÔNG
+   * đổi theo tier. Tính lại {@code diff = buyerPaidSelf(tier mới) − thực tế} (giống {@code
+   * supplementPaymentHistory}); đơn chưa có thanh toán thực tế → diff null (FE hiện "—").
+   */
+  private List<OrderReconResponse> enrichWithActualPaid(
+      UUID jobId, List<OrderReconResponse> items) {
+    List<String> orderIds = items.stream().map(OrderReconResponse::orderId).toList();
+    Map<String, BigDecimal> actualByOrder =
+        resultRepository.findByJobIdAndOrderIdIn(jobId, orderIds).stream()
+            .filter(r -> r.getBuyerPaidActual() != null)
+            .collect(
+                Collectors.toMap(
+                    OrderReconciliationResult::getOrderId,
+                    OrderReconciliationResult::getBuyerPaidActual,
+                    (a, b) -> a));
+    if (actualByOrder.isEmpty()) {
+      return items;
+    }
+    List<OrderReconResponse> out = new ArrayList<>(items.size());
+    for (OrderReconResponse o : items) {
+      BigDecimal actual = actualByOrder.get(o.orderId());
+      BigDecimal diff =
+          (actual != null && o.buyerPaidSelf() != null)
+              ? scale2(o.buyerPaidSelf().subtract(actual))
+              : null;
+      out.add(withActualPaid(o, actual, diff));
+    }
+    return out;
+  }
+
+  /** Bản sao order-recon với "Buyer Paid thực tế" + diff mới (record bất biến → dựng lại). */
+  private static OrderReconResponse withActualPaid(
+      OrderReconResponse o, BigDecimal actual, BigDecimal diff) {
+    return new OrderReconResponse(
+        o.orderId(),
+        o.sellerId(),
+        o.sellerTier(),
+        o.partnerName(),
+        o.paymentDate(),
+        o.sellerPaidSystem(),
+        o.selfTotal(),
+        o.baseSelf(),
+        o.shipSelf(),
+        o.scanSelf(),
+        o.taxSelf(),
+        o.baseSystem(),
+        o.shipSystem(),
+        o.taxSystem(),
+        o.discount(),
+        o.buyerPaidSelf(),
+        actual,
+        diff,
+        o.status(),
+        o.note(),
+        o.sellerPaidOnly(),
+        o.tierDiffT6T0(),
+        o.lines());
+  }
+
   /**
    * Bảng thuế suất EU (ISO-2 → rate phân số). Bảng tham chiếu nhỏ (~28 dòng) → nạp toàn bộ 1 lần.
    */
@@ -1121,7 +1241,9 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       PriceCtx ctx,
       Map<String, BigDecimal> euTaxRates) {
     SaleReportRecord head = lines.get(0);
-    int tier = resolveTier(head.getSellerId(), head.getPaymentDate(), ctx);
+    // Tier what-if (nếu đang xem chênh lệch giá theo tier cho seller này) đè tier theo lịch sử.
+    Integer forced = ctx.forcedTierFor(head.getSellerId());
+    int tier = forced != null ? forced : resolveTier(head.getSellerId(), head.getPaymentDate(), ctx);
     TierCode tierCode = tierCodeOf(tier);
 
     BigDecimal base = BigDecimal.ZERO;
@@ -2080,6 +2202,12 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     private final Map<String, LocalDate[]> promoWindow;
     private final Map<String, String> zoneCache = new HashMap<>();
 
+    // ÉP TIER cho 1 seller (what-if xem chênh lệch giá theo tier). null = tính tier theo lịch sử
+    // như bình thường (mọi luồng cũ: ghi snapshot / đối soát live KHÔNG set 2 field này → hành vi
+    // giữ nguyên).
+    private String overrideSellerId;
+    private Integer overrideTier;
+
     PriceCtx(
         Map<String, ProductVariant> variantBySku,
         Map<String, Map<TierCode, BigDecimal>> tier,
@@ -2107,6 +2235,22 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       this.factoryWindows = factoryWindows;
       this.tier6Factory = tier6Factory;
       this.promoWindow = promoWindow;
+    }
+
+    /** Bật chế độ ép tier cho 1 seller (what-if). Chỉ preview chênh lệch giá theo tier dùng. */
+    void forceTier(String sellerId, int tier) {
+      this.overrideSellerId = sellerId;
+      this.overrideTier = tier;
+    }
+
+    /**
+     * Tier ép cho {@code sellerId} nếu đang bật chế độ what-if và khớp seller; ngược lại null (→ gọi
+     * resolveTier theo lịch sử như thường).
+     */
+    Integer forcedTierFor(String sellerId) {
+      return (overrideTier != null && sellerId != null && sellerId.equals(overrideSellerId))
+          ? overrideTier
+          : null;
     }
 
     /**

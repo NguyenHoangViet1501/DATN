@@ -10,8 +10,9 @@ public interface SaleReportRecordService {
 
   /**
    * Gom order của 1 job (phân trang). Lọc theo partner_name khi {@code partner} != null, theo trạng
-   * thái đối soát khi {@code status} != null (MATCHED/MISMATCH/MISSING_PRICE), và theo payment_date
-   * khi {@code from}/{@code to} != null ({@code to} bao trọn ngày).
+   * thái đối soát khi {@code status} != null (MATCHED/MISMATCH/MISSING_PRICE), theo {@code sellerId}
+   * khi != null (chỉ đơn của 1 seller — tab xem chênh lệch giá theo tier), và theo payment_date khi
+   * {@code from}/{@code to} != null ({@code to} bao trọn ngày).
    */
   SaleReportOrderPageResponse ordersForJob(
       UUID jobId,
@@ -20,6 +21,7 @@ public interface SaleReportRecordService {
       String partner,
       String status,
       String orderId,
+      String sellerId,
       LocalDate from,
       LocalDate to);
 
