@@ -76,6 +76,7 @@ export function getFactoryGroup(partnerName: string | null | undefined): GroupId
     "240express",
     "anprints",
     "kataprint",
+    "printway us",
   ];
 
   if (listAll.some((s) => s.replace(/[^a-z0-9]/g, "") === cleanName)) {
