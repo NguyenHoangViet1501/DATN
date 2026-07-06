@@ -35,15 +35,15 @@ export const NAV_ITEMS: readonly NavItem[] = [
     ],
   },
   {
-    label: "Đối soát doanh thu",
-    children: [{ label: "Import report", href: "/dashboard/revenue/import-report" }],
-  },
-  {
     label: "Quản lý tax",
     children: [
       { label: "Thuế EU (IOSS)", href: "/dashboard/tax/eu" },
       { label: "Thuế US", href: "/dashboard/tax/us" },
     ],
+  },
+  {
+    label: "Đối soát doanh thu",
+    children: [{ label: "Import report", href: "/dashboard/revenue/import-report" }],
   },
   {
     label: "Đối soát giá vốn",
