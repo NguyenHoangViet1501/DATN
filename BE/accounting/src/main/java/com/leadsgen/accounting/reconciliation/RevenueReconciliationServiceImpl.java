@@ -2687,6 +2687,11 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
   @Transactional(readOnly = true)
   public byte[] exportSellerSummariesCsv(UUID jobId, LocalDate from, LocalDate to) {
     List<SellerSummaryResponse> list = storedSellerSummaries(jobId, from, to);
+    // Không có seller nào khớp (vd lọc ngày không có đơn) → trả RỖNG để FE báo + KHÔNG tải file chỉ
+    // có header.
+    if (list.isEmpty()) {
+      return new byte[0];
+    }
     StringWriter sw = new StringWriter();
     sw.write('﻿'); // BOM UTF-8
     CSVFormat fmt =

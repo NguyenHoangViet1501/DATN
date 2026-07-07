@@ -292,6 +292,25 @@ export async function importRefunds(jobId: string, file: File): Promise<number> 
   return res.data ?? 0;
 }
 
+/** Khoảng payment_date (min–max, YYYY-MM-DD) của job; null khi job chưa có đơn có payment_date. */
+export type PaymentDateRange = { min: string | null; max: string | null };
+
+const paymentDateRangeEnvelope = apiEnvelope(
+  z.object({ min: z.string().nullable(), max: z.string().nullable() }),
+);
+
+/**
+ * GET /api/v1/sale-report-imports/{jobId}/payment-date-range — min/max payment_date của job (để đặt
+ * tên file xuất báo cáo nhóm xưởng khi không lọc ngày).
+ */
+export async function fetchPaymentDateRange(jobId: string): Promise<PaymentDateRange> {
+  const res = await apiFetch(
+    `/api/v1/sale-report-imports/${encodeURIComponent(jobId)}/payment-date-range`,
+    { schema: paymentDateRangeEnvelope },
+  );
+  return res.data ?? { min: null, max: null };
+}
+
 /** GET /api/v1/sale-report-imports/{jobId}/factory-summaries — Báo cáo xưởng. Lọc theo payment_date. */
 export async function fetchFactorySummaries(
   jobId: string,

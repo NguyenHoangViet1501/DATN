@@ -11,6 +11,7 @@ import {
   saveSellerNote,
   exportSellerSummariesCsv,
   fetchFactorySummaries,
+  fetchPaymentDateRange,
   fetchCheckDetail,
   exportCheckDetailXlsx,
   saveCheckDetailNote,
@@ -18,6 +19,10 @@ import {
   type SellerDateRange,
 } from "../api/reconciliation-api";
 import type { CheckDetailPage, SellerSummaryList } from "../schemas/reconciliation-schema";
+import { useToastStore } from "@/stores/toast-store";
+
+/** Thông báo khi khoảng ngày đã chọn không có dữ liệu nào để xuất (BE trả body rỗng). */
+const EMPTY_EXPORT_MSG = "Khoảng ngày đã chọn không có dữ liệu — không xuất được file.";
 
 /**
  * BỔ SUNG payment_history cho 1 job (độc lập): upload file → cập nhật buyer_paid_actual + status cho
@@ -245,6 +250,10 @@ export function useExportSellerSummaries(jobId: string | null) {
   return useMutation({
     mutationFn: async (range: SellerDateRange = {}) => {
       const { blob, filename } = await exportSellerSummariesCsv(jobId ?? "", range);
+      if (blob.size === 0) {
+        useToastStore.getState().show(EMPTY_EXPORT_MSG, "info");
+        return;
+      }
       triggerBlobDownload(blob, filename ?? "bao-cao-seller.csv");
     },
   });
@@ -257,6 +266,16 @@ export function useFactorySummaries(jobId: string | null, range: SellerDateRange
     queryFn: () => fetchFactorySummaries(jobId ?? "", range),
     enabled: jobId !== null,
     placeholderData: keepPreviousData,
+  });
+}
+
+/** Khoảng payment_date (min–max) của job — để đặt tên file xuất báo cáo nhóm xưởng khi không lọc ngày. */
+export function usePaymentDateRange(jobId: string | null) {
+  return useQuery({
+    queryKey: ["sale-report-payment-date-range", jobId],
+    queryFn: () => fetchPaymentDateRange(jobId ?? ""),
+    enabled: jobId !== null,
+    staleTime: 5 * 60 * 1000,
   });
 }
 
@@ -382,6 +401,10 @@ export function useExportCheckDetail(jobId: string | null) {
   return useMutation({
     mutationFn: async (range: SellerDateRange = {}) => {
       const { blob, filename } = await exportCheckDetailXlsx(jobId ?? "", range);
+      if (blob.size === 0) {
+        useToastStore.getState().show(EMPTY_EXPORT_MSG, "info");
+        return;
+      }
       triggerBlobDownload(blob, filename ?? "check-detail.xlsx");
     },
   });

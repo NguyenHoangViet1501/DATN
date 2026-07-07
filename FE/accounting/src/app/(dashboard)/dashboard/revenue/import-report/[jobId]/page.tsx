@@ -16,6 +16,7 @@ import {
   useSaveSellerNote,
   useExportSellerSummaries,
   useFactorySummaries,
+  usePaymentDateRange,
   useCheckDetail,
   useExportCheckDetail,
   useSaveCheckDetailNote,
@@ -28,8 +29,20 @@ import {
   useSaleReportPartners,
 } from "@/features/revenue/hooks/use-sale-report-import";
 import type { LineRecon, OrderRecon } from "@/features/revenue/schemas/reconciliation-schema";
+import { ApiError } from "@/lib/api/client";
 
 const PAGE_SIZE = 20;
+
+/** Lấy message lỗi thân thiện từ envelope lỗi của server (ApiError.body.message), fallback nếu không có. */
+function apiErrorMessage(err: unknown, fallback: string): string {
+  if (err instanceof ApiError && err.body !== null && typeof err.body === "object") {
+    const msg = (err.body as { message?: unknown }).message;
+    if (typeof msg === "string" && msg.trim() !== "") {
+      return msg;
+    }
+  }
+  return fallback;
+}
 
 export default function ImportRecordsPage() {
   const params = useParams<{ jobId: string }>();
@@ -179,6 +192,8 @@ export default function ImportRecordsPage() {
   const exportSellerMutation = useExportSellerSummaries(jobId);
   const saveSellerNoteMutation = useSaveSellerNote(jobId);
   const factorySummaryQuery = useFactorySummaries(jobId, factoryRange);
+  // Min–max payment_date của job → tên file CSV nhóm xưởng khi KHÔNG lọc ngày (giống các báo cáo khác).
+  const paymentDateRangeQuery = usePaymentDateRange(jobId);
   const importRefundMutation = useImportRefunds(jobId);
   const refundInputRef = useRef<HTMLInputElement>(null);
   const checkSellerIdsArr = moneyFilters.sellerId ? Array.from(moneyFilters.sellerId) : undefined;
@@ -594,7 +609,9 @@ export default function ImportRecordsPage() {
               </span>
             ) : null}
             {importRefundMutation.isError ? (
-              <span className="text-xs text-red-600">Import refund lỗi (kiểm tra file).</span>
+              <span className="text-xs text-red-600">
+                {apiErrorMessage(importRefundMutation.error, "Import refund lỗi (kiểm tra file).")}
+              </span>
             ) : null}
             <input
               ref={refundInputRef}
@@ -774,7 +791,11 @@ export default function ImportRecordsPage() {
             Không tải được báo cáo nhóm xưởng. Vui lòng thử lại.
           </p>
         ) : (
-          <FactorySummaryTable items={factorySummaryQuery.data ?? []} />
+          <FactorySummaryTable
+            items={factorySummaryQuery.data ?? []}
+            from={factoryFrom || paymentDateRangeQuery.data?.min || ""}
+            to={factoryTo || paymentDateRangeQuery.data?.max || ""}
+          />
         )
       ) : activeTab === "tiers" ? (
         tierSellerId === "" ? (

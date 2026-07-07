@@ -54,6 +54,10 @@ public interface SaleReportRecordRepository extends JpaRepository<SaleReportReco
       @Param("to") LocalDateTime to,
       Pageable pageable);
 
+  /** Tất cả order_id (distinct) của 1 job — dùng đối chiếu file refund có khớp đơn nào của job không. */
+  @Query("select distinct r.orderId from SaleReportRecord r where r.importJobId = :jobId")
+  List<String> findOrderIdsByImportJobId(@Param("jobId") UUID jobId);
+
   /** Tên partner (distinct, đã sắp) có trong 1 job — đổ vào dropdown lọc trên trang chi tiết. */
   @Query(
       "select distinct r.partnerName from SaleReportRecord r where r.importJobId = :jobId"

@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FactorySummary } from "@/features/revenue/schemas/reconciliation-schema";
+import { useToastStore } from "@/stores/toast-store";
 
 type GroupId = "3D_OTHER" | "2D_EU" | "2D_US";
 
@@ -133,7 +134,30 @@ function triggerCsvDownload(csv: string, filename: string): void {
   URL.revokeObjectURL(url);
 }
 
-export function FactorySummaryTable({ items }: { items: readonly FactorySummary[] }) {
+/** Hậu tố ngày cho tên file CSV: có from/to → "_from_den_to" (from==to → "_from"); trống → "". */
+function csvDateSuffix(from?: string, to?: string): string {
+  if (from && to) {
+    return from === to ? `_${from}` : `_${from}_den_${to}`;
+  }
+  if (from) {
+    return `_tu_${from}`;
+  }
+  if (to) {
+    return `_den_${to}`;
+  }
+  return "";
+}
+
+export function FactorySummaryTable({
+  items,
+  from,
+  to,
+}: {
+  items: readonly FactorySummary[];
+  /** Khoảng payment_date đang lọc (YYYY-MM-DD) — để nhúng vào tên file CSV xuất. */
+  from?: string;
+  to?: string;
+}) {
   const data = useMemo(() => {
     let totalQty = 0;
     let totalRev = 0;
@@ -219,6 +243,13 @@ export function FactorySummaryTable({ items }: { items: readonly FactorySummary[
   // Xuất CSV ĐÚNG như bảng "Tóm tắt theo Nhóm xưởng" (3 nhóm + TỔNG CỘNG), dùng đúng định dạng
   // hiển thị (money/qtyFmt) để khớp từng ô trên FE.
   const handleExportCsv = (): void => {
+    // Không có xưởng nào (vd lọc ngày không có đơn) → báo + KHÔNG tải file chỉ có header/TỔNG rỗng.
+    if (data.allFactories.length === 0) {
+      useToastStore
+        .getState()
+        .show("Khoảng ngày đã chọn không có dữ liệu — không xuất được file.", "info");
+      return;
+    }
     const header = [
       "Nhóm xưởng",
       "Total quantity",
@@ -241,7 +272,7 @@ export function FactorySummaryTable({ items }: { items: readonly FactorySummary[
       money(data.totalRefundAmt),
     ]);
     const csv = [header, ...rows].map((r) => r.map(csvCell).join(",")).join("\r\n");
-    triggerCsvDownload(csv, "tom-tat-nhom-xuong.csv");
+    triggerCsvDownload(csv, `tom-tat-nhom-xuong${csvDateSuffix(from, to)}.csv`);
   };
 
   return (

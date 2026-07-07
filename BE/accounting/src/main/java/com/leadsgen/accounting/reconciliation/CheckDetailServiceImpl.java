@@ -299,7 +299,13 @@ public class CheckDetailServiceImpl implements CheckDetailService {
   @Override
   @Transactional(readOnly = true)
   public byte[] exportXlsx(UUID jobId, LocalDate from, LocalDate to) {
-    return CheckDetailXlsxWriter.build(getCheckDetail(jobId, from, to));
+    List<CheckDetailRow> rows = getCheckDetail(jobId, from, to);
+    // Không có dòng nào khớp (vd lọc ngày không có đơn) → trả RỖNG để FE báo + KHÔNG tải file chỉ có
+    // header.
+    if (rows.isEmpty()) {
+      return new byte[0];
+    }
+    return CheckDetailXlsxWriter.build(rows);
   }
 
   /** Đơn nằm trong khoảng payment_date [from, to] (theo NGÀY); from/to null = không giới hạn. */

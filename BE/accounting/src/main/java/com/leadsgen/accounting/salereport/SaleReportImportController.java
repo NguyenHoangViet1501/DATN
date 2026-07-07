@@ -263,6 +263,15 @@ public class SaleReportImportController {
   }
 
   /**
+   * Khoảng payment_date (min–max) của job — để FE đặt tên file khi xuất báo cáo nhóm xưởng lúc KHÔNG
+   * lọc ngày (bảng đó dựng CSV client-side, không tự suy được min–max từ dữ liệu).
+   */
+  @GetMapping("/{jobId}/payment-date-range")
+  public ApiResponse<PaymentDateRange> paymentDateRange(@PathVariable UUID jobId) {
+    return ApiResponse.ok(reconciliationService.paymentDateRange(jobId));
+  }
+
+  /**
    * Đọc báo cáo xưởng của job: số lượng và doanh thu tự tính của từng xưởng. Lọc theo payment_date
    * khi {@code from}/{@code to} != null.
    */

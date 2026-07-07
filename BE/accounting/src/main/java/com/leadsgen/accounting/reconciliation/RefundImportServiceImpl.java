@@ -1,6 +1,7 @@
 package com.leadsgen.accounting.reconciliation;
 
 import com.leadsgen.accounting.reconciliation.domain.RefundRecord;
+import com.leadsgen.accounting.salereport.SaleReportRecordRepository;
 import com.leadsgen.accounting.shared.error.ErrorCode;
 import com.leadsgen.accounting.shared.exception.BusinessException;
 import java.io.IOException;
@@ -10,8 +11,10 @@ import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.csv.CSVFormat;
@@ -36,11 +39,23 @@ public class RefundImportServiceImpl implements RefundImportService {
       DateTimeFormatter.ofPattern("M/d/yyyy", Locale.US);
 
   private final RefundRecordRepository refundRepository;
+  private final SaleReportRecordRepository recordRepository;
 
   @Override
   @Transactional
   public int importRefunds(UUID jobId, byte[] content) {
     List<RefundRecord> rows = parse(jobId, content);
+    // Chặn nhầm file (vd refund của kỳ/ngày khác): phải có ÍT NHẤT 1 đơn refund thuộc đúng job này
+    // (order_id của refund khớp order_id có trong job). Không đơn nào khớp → báo lỗi thay vì "thành
+    // công". Throw TRƯỚC khi xoá để GIỮ refund cũ khi upload nhầm file.
+    Set<String> jobOrderIds = new HashSet<>(recordRepository.findOrderIdsByImportJobId(jobId));
+    boolean anyRefunded =
+        rows.stream().anyMatch(r -> r.getOrderId() != null && jobOrderIds.contains(r.getOrderId()));
+    if (!jobOrderIds.isEmpty() && !anyRefunded) {
+      throw new BusinessException(
+          ErrorCode.REFUND_IMPORT_FAILED,
+          "File refund không có đơn nào thuộc kỳ đối soát này (có thể là file của kỳ/ngày khác).");
+    }
     refundRepository.deleteByJobId(jobId);
     refundRepository.saveAll(rows);
     log.info("Import refund job {}: lưu {} dòng refund.", jobId, rows.size());
