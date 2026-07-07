@@ -250,29 +250,79 @@ export function FactorySummaryTable({
         .show("Khoảng ngày đã chọn không có dữ liệu — không xuất được file.", "info");
       return;
     }
-    const header = [
+    // Phần 1 — Tóm tắt theo Nhóm xưởng (3 nhóm + TỔNG CỘNG).
+    const groupHeader = [
       "Nhóm xưởng",
       "Total quantity",
       "Total revenue",
       "Refund quantity",
       "Amount refund",
     ];
-    const rows: string[][] = groupList.map((g) => [
+    const groupRows: string[][] = groupList.map((g) => [
       g.label,
       qtyFmt(g.qty),
       money(g.rev),
       g.refundQty === 0 ? "0" : qtyFmt(g.refundQty),
       money(g.refundAmt),
     ]);
-    rows.push([
+    groupRows.push([
       "TỔNG CỘNG",
       qtyFmt(data.totalQty),
       money(data.totalRev),
       qtyFmt(data.totalRefundQty),
       money(data.totalRefundAmt),
     ]);
-    const csv = [header, ...rows].map((r) => r.map(csvCell).join(",")).join("\r\n");
-    triggerCsvDownload(csv, `tom-tat-nhom-xuong${csvDateSuffix(from, to)}.csv`);
+
+    // Phần 2 — Chi tiết theo SUP (đúng cột bảng bên phải).
+    const supHeader = [
+      "SUP",
+      "Quantity",
+      "Refund quantity",
+      "Total quantity",
+      "Total revenue",
+      "Amount refund",
+      "Net revenue",
+      "Note",
+    ];
+    const supRows: string[][] = data.allFactories.map((f) => {
+      const qty = f.totalQuantity ?? 0;
+      const refundQty = f.refundQuantity ?? 0;
+      const rev = f.totalRevenue ?? 0;
+      const refundAmt = f.amountRefund ?? 0;
+      return [
+        f.partnerName ?? "Chưa phân loại",
+        qtyFmt(qty),
+        refundQty === 0 ? "0" : qtyFmt(refundQty),
+        qtyFmt(qty - refundQty),
+        money(rev),
+        money(refundAmt),
+        money(rev - refundAmt),
+        "",
+      ];
+    });
+    supRows.push([
+      "Total",
+      qtyFmt(data.totalQty),
+      qtyFmt(data.totalRefundQty),
+      qtyFmt(data.totalQty - data.totalRefundQty),
+      money(data.totalRev),
+      money(data.totalRefundAmt),
+      money(data.totalRev - data.totalRefundAmt),
+      "",
+    ]);
+
+    // Ghép 2 bảng trong 1 file, cách nhau 1 dòng trống + tiêu đề mỗi bảng.
+    const allRows: string[][] = [
+      ["Tóm tắt theo Nhóm xưởng"],
+      groupHeader,
+      ...groupRows,
+      [],
+      ["Chi tiết theo SUP"],
+      supHeader,
+      ...supRows,
+    ];
+    const csv = allRows.map((r) => r.map(csvCell).join(",")).join("\r\n");
+    triggerCsvDownload(csv, `bao-cao-nhom-xuong${csvDateSuffix(from, to)}.csv`);
   };
 
   return (
