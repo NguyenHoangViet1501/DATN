@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { FactorySummary } from "@/features/revenue/schemas/reconciliation-schema";
 
 type GroupId = "3D_OTHER" | "2D_EU" | "2D_US";
@@ -86,10 +86,11 @@ export function getFactoryGroup(partnerName: string | null | undefined): GroupId
   return "3D_OTHER";
 }
 
-const GROUP_STYLES: Record<GroupId, { label: string; dotCls: string }> = {
-  "3D_OTHER": { label: "3D + Other", dotCls: "bg-amber-500" },
-  "2D_US": { label: "2D US", dotCls: "bg-blue-500" },
-  "2D_EU": { label: "2D EU", dotCls: "bg-indigo-500" },
+const GROUP_STYLES: Record<GroupId, { label: string; dotCls: string; rowCls: string }> = {
+  // rowCls = nền tô sáng dòng SUP thuộc nhóm (light của màu chấm) khi bấm chọn nhóm bên trái.
+  "3D_OTHER": { label: "3D + Other", dotCls: "bg-amber-500", rowCls: "bg-amber-100" },
+  "2D_US": { label: "2D US", dotCls: "bg-blue-500", rowCls: "bg-blue-100" },
+  "2D_EU": { label: "2D EU", dotCls: "bg-indigo-500", rowCls: "bg-indigo-100" },
 };
 
 interface GroupAgg {
@@ -197,6 +198,24 @@ export function FactorySummaryTable({ items }: { items: readonly FactorySummary[
     data.groups["2D_EU"],
   ];
 
+  // Nhóm đang chọn (bấm dòng bên trái) → tô sáng các SUP thuộc nhóm ở bảng phải. Bấm lại = bỏ chọn.
+  const [selectedGroup, setSelectedGroup] = useState<GroupId | null>(null);
+  // Bấm RA NGOÀI vùng các dòng nhóm (tbody bảng trái) → tự bỏ chọn (tắt màu). Listener chỉ bật khi
+  // đang chọn để tránh gắn document listener thừa.
+  const groupTbodyRef = useRef<HTMLTableSectionElement>(null);
+  useEffect(() => {
+    if (selectedGroup === null) {
+      return;
+    }
+    const onDown = (e: MouseEvent): void => {
+      if (groupTbodyRef.current && !groupTbodyRef.current.contains(e.target as Node)) {
+        setSelectedGroup(null);
+      }
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [selectedGroup]);
+
   // Xuất CSV ĐÚNG như bảng "Tóm tắt theo Nhóm xưởng" (3 nhóm + TỔNG CỘNG), dùng đúng định dạng
   // hiển thị (money/qtyFmt) để khớp từng ô trên FE.
   const handleExportCsv = (): void => {
@@ -260,9 +279,19 @@ export function FactorySummaryTable({ items }: { items: readonly FactorySummary[
                     <th className="px-3 py-3 text-right">Amount refund</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-zinc-100">
-                  {groupList.map((g) => (
-                    <tr key={g.id} className="hover:bg-zinc-50/70">
+                <tbody ref={groupTbodyRef} className="divide-y divide-zinc-100">
+                  {groupList.map((g) => {
+                    const active = selectedGroup === g.id;
+                    return (
+                    <tr
+                      key={g.id}
+                      onClick={() => setSelectedGroup(active ? null : g.id)}
+                      aria-pressed={active}
+                      title="Bấm để tô sáng các SUP thuộc nhóm này ở bảng bên phải"
+                      className={`cursor-pointer ${
+                        active ? GROUP_STYLES[g.id].rowCls : "hover:bg-zinc-50/70"
+                      }`}
+                    >
                       <td className="px-3 py-3.5">
                         <div className="flex items-center gap-2">
                           <span
@@ -284,7 +313,8 @@ export function FactorySummaryTable({ items }: { items: readonly FactorySummary[
                         {money(g.refundAmt)}
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                   <tr className="border-t border-zinc-200 bg-yellow-50 font-bold text-zinc-900">
                     <td className="px-3 py-4">TỔNG CỘNG</td>
                     <td className="px-3 py-4 text-right font-mono">{qtyFmt(data.totalQty)}</td>
@@ -343,8 +373,14 @@ export function FactorySummaryTable({ items }: { items: readonly FactorySummary[
                     const refundQty = f.refundQuantity ?? 0;
                     const rev = f.totalRevenue ?? 0;
                     const refundAmt = f.amountRefund ?? 0;
+                    // Tô sáng dòng nếu SUP thuộc nhóm đang chọn (cùng logic phân nhóm với bảng trái).
+                    const group = getFactoryGroup(f.partnerName);
+                    const highlight = selectedGroup !== null && group === selectedGroup;
                     return (
-                      <tr key={f.partnerName ?? `null-${idx}`} className="hover:bg-zinc-50/60">
+                      <tr
+                        key={f.partnerName ?? `null-${idx}`}
+                        className={highlight ? GROUP_STYLES[group].rowCls : "hover:bg-zinc-50/60"}
+                      >
                         <td className="border-b border-zinc-100 px-3 py-2 font-medium text-zinc-800">
                           {f.partnerName ?? (
                             <span className="italic text-zinc-400">Chưa phân loại</span>
