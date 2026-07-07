@@ -67,7 +67,7 @@ const SCROLL: Col[] = [
   { key: "country", label: "Country", get: (o) => o.country },
   { key: "add_state", label: "State", get: (_o, l) => l.addState },
   { key: "zip_code", label: "Zip", get: (_o, l) => l.zipCode },
-  { key: "buyer_paid", label: "Buyer paid", get: (_o, l) => fmtNum(l.buyerPaid) },
+  { key: "buyer_paid", label: "Buyer paid", get: (_o, l) => fmtNum(l.sellerPaid) },
   { key: "refund_amount", label: "Refund", get: (_o, l) => fmtNum(l.refundAmount) },
   { key: "order_date", label: "Order date", get: (_o, l) => fmtDateTime(l.orderDate) },
   { key: "tracking_code", label: "Tracking", mono: true, get: (_o, l) => l.trackingCode },
@@ -444,7 +444,7 @@ export function SaleReportRecordsTable({
                   style={{ position: "sticky", top: 36, zIndex: 20 }}
                   className={cellCls("bg-yellow-100 font-bold text-zinc-900")}
                 >
-                  {c.key === "buyer_paid" ? fmtNum(finalTotals.buyerPaidActualTotal) : ""}
+                  {c.key === "buyer_paid" ? fmtNum(finalTotals.sellerPaidSystemTotal) : ""}
                 </td>
               ))}
               {PAIR_COLUMNS.map((c) => (

@@ -853,7 +853,44 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
                 "Đối soát",
                 "Ghi chú")
             .build();
+    // Hàng TỔNG CỘNG ngay dưới header (giống bảng FE): tổng cấp order của TẬP đang xuất. buyer paid
+    // tự tính chỉ cộng đơn ĐÃ có payment (khớp storedResults); diff = tổng tính − tổng thực tế.
+    BigDecimal buyerPaidSelfTotal =
+        orders.stream()
+            .filter(o -> o.getBuyerPaidActual() != null)
+            .map(o -> nz(o.getBuyerPaidSelf()))
+            .reduce(BigDecimal.ZERO, BigDecimal::add);
+    BigDecimal buyerPaidActualTotal =
+        orders.stream().map(o -> nz(o.getBuyerPaidActual())).reduce(BigDecimal.ZERO, BigDecimal::add);
+    BigDecimal sellerPaidSystemTotal =
+        orders.stream().map(o -> nz(o.getSellerPaidSystem())).reduce(BigDecimal.ZERO, BigDecimal::add);
+    BigDecimal diffTotal = buyerPaidSelfTotal.subtract(buyerPaidActualTotal);
+    BigDecimal t6t0DiffTotal =
+        lineList.stream().map(l -> nz(l.getTierDiffT6T0())).reduce(BigDecimal.ZERO, BigDecimal::add);
+
     try (CSVPrinter csv = new CSVPrinter(sw, fmt)) {
+      // Thứ tự PHẢI khớp header (48 cột): chỉ điền ô có tổng, còn lại null (in ra rỗng).
+      csv.printRecord(
+          "TỔNG CỘNG", null, null, null, null, null, null, null, // Payment date..Partner
+          null, null, null, null, null, null, null, null, // Ship seq..Ship group
+          null, null, null, null, // Status, Country, State, Zip
+          scale2(sellerPaidSystemTotal), // Buyer paid (maps to sellerPaid report total)
+          null, null, null, // Refund, Order date, Tracking
+          null, null, null, null, null, // Base(tính)..Lệch base
+          null, null, null, // Ship (tính/report/lệch)
+          null, null, null, // Tax (tính/report/lệch)
+          null, null, // Tổng (tính), Discount
+          scale2(buyerPaidSelfTotal), // Buyer paid (tính)
+          scale2(sellerPaidSystemTotal), // Tổng (report)
+          scale2(t6t0DiffTotal), // Lệch T6 - T0
+          null, // Phiên bản giá
+          null, // ProActive (tính)
+          scale2(buyerPaidSelfTotal), // Tổng Buyer Paid (tính)
+          scale2(sellerPaidSystemTotal), // Tổng Buyer Paid (report)
+          scale2(buyerPaidActualTotal), // Buyer Paid thực tế
+          scale2(diffTotal), // Chênh lệch tự tính - thực tế
+          null, // Đối soát
+          null); // Ghi chú
       for (SaleReportRecord r : records) {
         OrderReconciliationResult o = orderById.get(r.getOrderId());
         OrderReconciliationLineResult lr =
@@ -883,7 +920,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
             r.getCountry(),
             r.getAddState(),
             r.getZipCode(),
-            r.getBuyerPaid(),
+            r.getSellerPaid(),
             r.getRefundAmount(),
             r.getOrderDate(),
             r.getTrackingCode(),
@@ -2709,6 +2746,36 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
                 "Ghi chú")
             .build();
     try (CSVPrinter csv = new CSVPrinter(sw, fmt)) {
+      BigDecimal totalSelf = BigDecimal.ZERO;
+      BigDecimal totalCms = BigDecimal.ZERO;
+      BigDecimal totalActual = BigDecimal.ZERO;
+      BigDecimal totalTierDiff = BigDecimal.ZERO;
+
+      for (SellerSummaryResponse s : list) {
+        BigDecimal self = s.buyerPaidSelf() == null ? BigDecimal.ZERO : s.buyerPaidSelf();
+        BigDecimal cms = s.sellerPaidSystem() == null ? BigDecimal.ZERO : s.sellerPaidSystem();
+        BigDecimal actual = s.buyerPaidActual() == null ? BigDecimal.ZERO : s.buyerPaidActual();
+        BigDecimal tierDiff = s.tierDiffT6T0() == null ? BigDecimal.ZERO : s.tierDiffT6T0();
+
+        totalSelf = totalSelf.add(self);
+        totalCms = totalCms.add(cms);
+        totalActual = totalActual.add(actual);
+        totalTierDiff = totalTierDiff.add(tierDiff);
+      }
+
+      BigDecimal totalClActualSelf = totalActual.subtract(totalSelf);
+      BigDecimal totalClSelfCms = totalSelf.subtract(totalCms);
+      csv.printRecord(
+          "TỔNG CỘNG",
+          "",
+          scale2(totalSelf),
+          scale2(totalCms),
+          scale2(totalActual),
+          scale2(totalClActualSelf),
+          scale2(totalClSelfCms),
+          scale2(totalTierDiff),
+          "");
+
       for (SellerSummaryResponse s : list) {
         BigDecimal self = s.buyerPaidSelf() == null ? BigDecimal.ZERO : s.buyerPaidSelf();
         BigDecimal cms = s.sellerPaidSystem() == null ? BigDecimal.ZERO : s.sellerPaidSystem();
@@ -2717,6 +2784,8 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         // trừ).
         BigDecimal clActualSelf = actual.subtract(self);
         BigDecimal clSelfCms = self.subtract(cms);
+        BigDecimal tierDiff = s.tierDiffT6T0() == null ? BigDecimal.ZERO : s.tierDiffT6T0();
+
         csv.printRecord(
             s.sellerId(),
             s.sellerEmail(),
@@ -2725,7 +2794,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
             scale2(actual),
             scale2(clActualSelf),
             scale2(clSelfCms),
-            scale2(s.tierDiffT6T0() == null ? BigDecimal.ZERO : s.tierDiffT6T0()),
+            scale2(tierDiff),
             s.note() == null ? "" : s.note());
       }
     } catch (IOException e) {

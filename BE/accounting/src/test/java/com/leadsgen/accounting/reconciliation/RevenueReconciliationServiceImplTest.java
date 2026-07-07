@@ -1730,6 +1730,11 @@ class RevenueReconciliationServiceImplTest {
             "Mã seller,Mail seller,Tự tính,CMS,Thực tế,CL Thực tế - Tự tính,CL Tự tính - CMS");
     // CL có dấu (net): actual−self = 95−100 = −5.00; self−cms = 100−90 = 10.00.
     assertThat(content).contains("S1,seller1@test.com,100.00,90.00,95.00,-5.00,10.00");
+    assertThat(content).contains("TỔNG CỘNG,,100.00,90.00,95.00,-5.00,10.00,0.00,");
+
+    int totalIndex = content.indexOf("TỔNG CỘNG");
+    int sellerIndex = content.indexOf("S1,seller1@test.com");
+    assertThat(totalIndex).isLessThan(sellerIndex);
   }
 
   @Test
