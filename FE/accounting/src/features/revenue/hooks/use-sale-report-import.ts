@@ -1,9 +1,11 @@
-import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  completeSaleReportImport,
   fetchSaleReportImports,
   fetchSaleReportOrders,
   fetchSaleReportPartners,
   getSaleReportImportJob,
+  reopenSaleReportImport,
   submitSaleReportImport,
 } from "../api/sale-report-import-api";
 
@@ -28,12 +30,30 @@ export function useSaleReportImportJob(jobId: string | null) {
   });
 }
 
-/** Lịch sử import Sale report phân trang + lọc khoảng ngày. */
-export function useSaleReportImportHistory(page: number, size: number, from: string, to: string) {
+/** Lịch sử import Sale report phân trang + lọc khoảng ngày + trạng thái hoàn thành (tab). */
+export function useSaleReportImportHistory(
+  page: number,
+  size: number,
+  from: string,
+  to: string,
+  completed: boolean,
+) {
   return useQuery({
-    queryKey: ["sale-report-import-history", page, size, from, to],
-    queryFn: () => fetchSaleReportImports(page, size, from, to),
+    queryKey: ["sale-report-import-history", page, size, from, to, completed],
+    queryFn: () => fetchSaleReportImports(page, size, from, to, completed),
     placeholderData: keepPreviousData,
+  });
+}
+
+/** Đánh dấu đối soát đã/chưa hoàn thành → refetch cả 2 tab (job đổi tab). */
+export function useSetImportCompleted() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ jobId, completed }: { jobId: string; completed: boolean }) =>
+      completed ? completeSaleReportImport(jobId) : reopenSaleReportImport(jobId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["sale-report-import-history"] });
+    },
   });
 }
 

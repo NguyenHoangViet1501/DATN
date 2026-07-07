@@ -66,9 +66,24 @@ public class SaleReportImportController {
       @RequestParam(defaultValue = "0") int page,
       @RequestParam(defaultValue = "10") int size,
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
-      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+      @RequestParam(defaultValue = "false") boolean completed) {
     int safeSize = Math.min(Math.max(size, 1), MAX_SIZE);
-    return ApiResponse.ok(jobService.listJobs(Math.max(page, 0), safeSize, from, to));
+    return ApiResponse.ok(jobService.listJobs(Math.max(page, 0), safeSize, from, to, completed));
+  }
+
+  /** Đánh dấu 1 lần đối soát ĐÃ HOÀN THÀNH (chuyển sang tab đã hoàn thành). */
+  @PutMapping("/{jobId}/complete")
+  public ApiResponse<Void> completeReconciliation(@PathVariable UUID jobId) {
+    jobService.setCompleted(jobId, true);
+    return ApiResponse.ok(null);
+  }
+
+  /** Đưa 1 lần đối soát VỀ chưa hoàn thành. */
+  @PutMapping("/{jobId}/reopen")
+  public ApiResponse<Void> reopenReconciliation(@PathVariable UUID jobId) {
+    jobService.setCompleted(jobId, false);
+    return ApiResponse.ok(null);
   }
 
   @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)

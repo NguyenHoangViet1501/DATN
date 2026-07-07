@@ -12,4 +12,8 @@ public interface SaleReportImportJobRepository extends JpaRepository<SaleReportI
   /** List job theo khoảng [from, toExclusive) trên created_at. */
   Page<SaleReportImportJob> findByCreatedAtGreaterThanEqualAndCreatedAtLessThan(
       Instant from, Instant toExclusive, Pageable pageable);
+
+  /** Như trên nhưng lọc thêm theo trạng thái hoàn thành (tab đã/chưa hoàn thành). */
+  Page<SaleReportImportJob> findByCompletedAndCreatedAtGreaterThanEqualAndCreatedAtLessThan(
+      boolean completed, Instant from, Instant toExclusive, Pageable pageable);
 }

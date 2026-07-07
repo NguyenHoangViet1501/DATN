@@ -60,6 +60,14 @@ public class SaleReportImportJob {
   @Column(name = "skipped_reasons", length = 4000)
   private String skippedReasons;
 
+  /** Kế toán đã bấm "Hoàn thành đối soát" → chuyển sang tab đã hoàn thành. Mặc định false. */
+  @Builder.Default
+  @Column(nullable = false)
+  private boolean completed = false;
+
+  @Column(name = "completed_at")
+  private Instant completedAt;
+
   @Version private Long version;
 
   @CreationTimestamp

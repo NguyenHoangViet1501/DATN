@@ -53,8 +53,13 @@ export async function fetchSaleReportImports(
   size: number,
   from: string,
   to: string,
+  completed: boolean,
 ): Promise<SaleReportImportHistoryPage> {
-  const params = new URLSearchParams({ page: String(page), size: String(size) });
+  const params = new URLSearchParams({
+    page: String(page),
+    size: String(size),
+    completed: String(completed),
+  });
   if (from) {
     params.set("from", from);
   }
@@ -68,6 +73,22 @@ export async function fetchSaleReportImports(
     throw new ApiError(500, "Không lấy được lịch sử import");
   }
   return res.data;
+}
+
+/** PUT /api/v1/sale-report-imports/{jobId}/complete — đánh dấu đối soát ĐÃ hoàn thành. */
+export async function completeSaleReportImport(jobId: string): Promise<void> {
+  await apiFetch(`/api/v1/sale-report-imports/${encodeURIComponent(jobId)}/complete`, {
+    method: "PUT",
+    schema: apiEnvelope(z.unknown()),
+  });
+}
+
+/** PUT /api/v1/sale-report-imports/{jobId}/reopen — đưa đối soát VỀ chưa hoàn thành. */
+export async function reopenSaleReportImport(jobId: string): Promise<void> {
+  await apiFetch(`/api/v1/sale-report-imports/${encodeURIComponent(jobId)}/reopen`, {
+    method: "PUT",
+    schema: apiEnvelope(z.unknown()),
+  });
 }
 
 /**

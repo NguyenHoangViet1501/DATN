@@ -22,7 +22,11 @@ public interface SaleReportImportJobService {
 
   SaleReportImportJob get(UUID id);
 
-  SaleReportImportJobPageResponse listJobs(int page, int size, LocalDate from, LocalDate to);
+  SaleReportImportJobPageResponse listJobs(
+      int page, int size, LocalDate from, LocalDate to, boolean completed);
+
+  /** Đánh dấu job đã/chưa hoàn thành đối soát (chuyển tab). */
+  void setCompleted(UUID id, boolean completed);
 
   void markRunning(UUID id);
 

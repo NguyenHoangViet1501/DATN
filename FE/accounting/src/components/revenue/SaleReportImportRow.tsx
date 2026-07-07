@@ -1,10 +1,14 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { useState } from "react";
 import type {
   SaleReportImportJob,
   SaleReportImportStatus,
 } from "@/features/revenue/schemas/sale-report-import-schema";
+import { useSetImportCompleted } from "@/features/revenue/hooks/use-sale-report-import";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { useToastStore } from "@/stores/toast-store";
 
 const DATE_FMT = new Intl.DateTimeFormat("vi-VN", {
   dateStyle: "short",
@@ -32,8 +36,33 @@ export function SaleReportImportRow({ job }: { job: SaleReportImportJob }) {
   const router = useRouter();
   const badge = STATUS_BADGE[job.status];
   const canView = job.status === "SUCCEEDED" && job.jobId != null;
+  const setCompleted = useSetImportCompleted();
+  const showToast = useToastStore((s) => s.show);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const busy = setCompleted.isPending;
+
+  const confirmToggle = () => {
+    if (job.jobId == null) {
+      return;
+    }
+    const target = !job.completed; // true = hoàn thành, false = đưa lại
+    setCompleted.mutate(
+      { jobId: job.jobId, completed: target },
+      {
+        onSuccess: () => {
+          setConfirmOpen(false);
+          // Hook đã invalidate history → danh sách tự tải lại (job chuyển tab).
+          showToast(
+            target ? "Đã hoàn thành đối soát." : "Đã đưa lại tab CHƯA HOÀN THÀNH.",
+            "success",
+          );
+        },
+      },
+    );
+  };
 
   return (
+    <>
     <div className="flex items-center gap-3 rounded-md border border-zinc-200 bg-white px-4 py-3">
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
@@ -62,6 +91,42 @@ export function SaleReportImportRow({ job }: { job: SaleReportImportJob }) {
       >
         Xem
       </button>
+      {job.completed ? (
+        <button
+          type="button"
+          disabled={busy || job.jobId == null}
+          onClick={() => setConfirmOpen(true)}
+          title="Đưa lại tab CHƯA HOÀN THÀNH"
+          className="shrink-0 rounded-md border border-zinc-300 px-3 py-1.5 text-sm font-medium text-zinc-700 transition-colors hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          ↩ Đưa lại
+        </button>
+      ) : (
+        <button
+          type="button"
+          disabled={busy || !canView}
+          onClick={() => setConfirmOpen(true)}
+          title={canView ? "Đánh dấu đã hoàn thành đối soát" : "Chỉ hoàn thành được job import thành công"}
+          className="shrink-0 rounded-md border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-sm font-medium text-emerald-800 transition-colors hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          ✓ Hoàn thành đối soát
+        </button>
+      )}
     </div>
+
+    <ConfirmDialog
+      open={confirmOpen}
+      title={job.completed ? "Đưa lại CHƯA HOÀN THÀNH" : "Hoàn thành đối soát"}
+      message={
+        job.completed
+          ? `Đưa lần đối soát "${job.sourceFile ?? ""}" về tab CHƯA HOÀN THÀNH?`
+          : `Đánh dấu lần đối soát "${job.sourceFile ?? ""}" ĐÃ HOÀN THÀNH? Nó sẽ chuyển sang tab đã hoàn thành.`
+      }
+      confirmLabel={job.completed ? "Đưa lại" : "Hoàn thành"}
+      loading={busy}
+      onConfirm={confirmToggle}
+      onCancel={() => setConfirmOpen(false)}
+    />
+    </>
   );
 }

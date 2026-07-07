@@ -13,6 +13,8 @@ public record SaleReportImportJobResponse(
     int rowsSkipped,
     String errorMessage,
     String skippedReasons,
+    boolean completed,
+    Instant completedAt,
     Instant createdAt,
     Instant startedAt,
     Instant finishedAt) {
@@ -27,6 +29,8 @@ public record SaleReportImportJobResponse(
         job.getRowsSkipped(),
         job.getErrorMessage(),
         job.getSkippedReasons(),
+        job.isCompleted(),
+        job.getCompletedAt(),
         job.getCreatedAt(),
         job.getStartedAt(),
         job.getFinishedAt());

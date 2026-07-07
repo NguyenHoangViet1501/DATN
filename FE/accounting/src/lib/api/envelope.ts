@@ -9,7 +9,7 @@ export function apiEnvelope<T>(dataSchema: z.ZodType<T>) {
     success: z.boolean(),
     code: z.string(),
     message: z.string().nullish(),
-    data: dataSchema.nullable(),
+    data: dataSchema.nullish(),
     errors: z.array(z.object({ field: z.string(), message: z.string() })).nullish(),
     trace_id: z.string().nullish(),
     timestamp: z.string().nullish(),
