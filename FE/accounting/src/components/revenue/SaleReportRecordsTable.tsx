@@ -136,9 +136,17 @@ const PAIR_COLUMNS: PairCol[] = [
     diff: true,
     get: (l, r) => diffCell(compDiff(r?.shipSelf, l.systemShippingFee)),
   },
+  // Tax (tính) tách 3 cột: VAT tính + Phụ phí (Spire/Helia) = Tổng tax tính. VAT = taxSelf − phụ phí.
+  { key: "tax_vat_sf", label: "Tax VAT (tính)", report: false, get: (_l, r) => fmtNum(vatSelf(r)) },
+  {
+    key: "tax_surcharge_sf",
+    label: "Phụ phí (tính)",
+    report: false,
+    get: (_l, r) => fmtNum(r?.taxSurcharge),
+  },
   {
     key: "tax_sf",
-    label: "Tax (tính)",
+    label: "Tổng tax (tính)",
     report: false,
     get: (_l, r) => editedCell(r?.taxSelf, r?.taxEdited),
   },
@@ -673,6 +681,14 @@ function baseReport(l: SaleReportLine): number | null {
  */
 function basePure(r: LineRecon | undefined): number | null {
   return r?.baseLine == null ? null : r.baseLine - (r.printSelf ?? 0);
+}
+
+/**
+ * VAT tính (phần thuế theo công thức, KHÔNG gồm phụ phí Spire/Helia) = taxSelf − phụ phí. taxSelf
+ * null → null; phụ phí null (dòng không thuộc xưởng phụ phí / trước khi có cột) → coi như 0.
+ */
+function vatSelf(r: LineRecon | undefined): number | null {
+  return r?.taxSelf == null ? null : r.taxSelf - (r.taxSurcharge ?? 0);
 }
 
 /**

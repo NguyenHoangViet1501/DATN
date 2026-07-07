@@ -644,6 +644,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         .shipSelf(l.shipSelf())
         .scanSelf(l.scanFee())
         .taxSelf(l.taxSelf())
+        .taxSurchargeSelf(l.taxSurchargeSelf())
         .lineTotal(l.lineTotal())
         .priced(l.priced())
         .factoryBatchId(l.factoryBatchId())
@@ -687,7 +688,8 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         e.isBaseEdited(),
         e.isShipEdited(),
         e.isTaxEdited(),
-        e.isScanEdited());
+        e.isScanEdited(),
+        e.getTaxSurchargeSelf());
   }
 
   @Override
@@ -836,7 +838,9 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
                 "Ship (tính)",
                 "Ship (report)",
                 "Lệch ship",
-                "Tax (tính)",
+                "Tax VAT (tính)",
+                "Phụ phí (tính)",
+                "Tổng tax (tính)",
                 "Tax (report)",
                 "Lệch tax",
                 "Tổng (tính)",
@@ -878,7 +882,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
           null, null, null, // Refund, Order date, Tracking
           null, null, null, null, null, // Base(tính)..Lệch base
           null, null, null, // Ship (tính/report/lệch)
-          null, null, null, // Tax (tính/report/lệch)
+          null, null, null, null, null, // Tax VAT/Phụ phí/Tổng tax + Tax report + Lệch tax
           null, null, // Tổng (tính), Discount
           scale2(buyerPaidSelfTotal), // Buyer paid (tính)
           scale2(sellerPaidSystemTotal), // Tổng (report)
@@ -935,9 +939,12 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
             lr == null ? null : lr.getShipSelf(),
             r.getSystemShippingFee(),
             compDiff(lr == null ? null : lr.getShipSelf(), r.getSystemShippingFee()),
-            lr == null
+            // Tax (tính) tách 3: VAT tính (= taxSelf − phụ phí) · Phụ phí (Spire/Helia) · Tổng tax.
+            lr == null || lr.getTaxSelf() == null
                 ? null
-                : lr.getTaxSelf(), // tax tự tính per-line (EU/IOSS = rate*(base+ship))
+                : nz(lr.getTaxSelf()).subtract(nz(lr.getTaxSurchargeSelf())),
+            lr == null ? null : lr.getTaxSurchargeSelf(),
+            lr == null ? null : lr.getTaxSelf(),
             r.getSystemTax(),
             compDiff(lr == null ? null : lr.getTaxSelf(), r.getSystemTax()),
             lr == null ? null : lr.getLineTotal(),
@@ -1425,7 +1432,10 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       BigDecimal shipLine = lineShip.getOrDefault(r, BigDecimal.ZERO);
       // Tax PER-LINE (EU/UK) = rate × (base dòng + ship dòng − discount dòng), làm tròn như report
       // (TAX report tính theo dòng; discount lưu theo dòng ở cột DISCOUNT).
+      // Tax dòng = VAT (EU/UK, rate×(base+ship−discount)) + PHỤ PHÍ cố định (Spire/Helia). Tách 2
+      // phần để FE hiện 3 cột: VAT tính · Phụ phí · Tổng tax tính.
       BigDecimal taxLine = BigDecimal.ZERO;
+      BigDecimal taxSurcharge = BigDecimal.ZERO;
       if (!c.priced) {
         missing = true;
       } else {
@@ -1435,24 +1445,21 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
           tierDiffTotal = tierDiffTotal.add(c.tierDiffT6T0());
         }
         // Phụ phí tax cố định theo package (Spire/Helia, từ 1/7) — report GỘP khoản này vào cột TAX.
-        BigDecimal taxSurcharge = lineTaxSurcharge.getOrDefault(r, BigDecimal.ZERO);
-        // RULE (tạm): CHỈ tính VAT cho dòng mà report CÓ giá tax — tránh tự thêm tax vào đơn report
-        // vốn không có (vd đơn US-factory→EU: report TAX=0 → không thu VAT). Phải TRỪ phụ phí trước
-        // khi xét: phụ phí nằm trong cột TAX nên nếu không trừ sẽ kích hoạt nhầm VAT cho đơn report
-        // chỉ có phụ phí (report tax = phụ phí, không có VAT thật) → cộng dư. Chờ kế toán chốt điều
-        // kiện đầy đủ (theo country/PLF...) rồi mở rộng.
-        BigDecimal reportTaxNet = nz(r.getSystemTax()).subtract(taxSurcharge);
-        boolean hasReportTax = reportTaxNet.signum() > 0;
+        taxSurcharge = lineTaxSurcharge.getOrDefault(r, BigDecimal.ZERO);
+        // CHỈ tính VAT khi report dòng CÓ tax (systemTax != 0).
+        // [BỎ] Trước đây trừ phụ phí trước khi xét (nếu tax − phụ phí = 0 thì coi như không có VAT):
+        //   BigDecimal reportTaxNet = nz(r.getSystemTax()).subtract(taxSurcharge);
+        //   boolean hasReportTax = reportTaxNet.signum() > 0;
+        // Nay tính VAT bình thường rồi cộng phụ phí (dòng nào tax = 0 mới không tính VAT).
+        boolean hasReportTax = r.getSystemTax() != null && r.getSystemTax().signum() != 0;
         // Phần chịu thuế = base + ship − discount (discount theo dòng, cột DISCOUNT).
         BigDecimal taxBase = c.baseLine.add(shipLine).subtract(nz(r.getDiscount()));
-        taxLine =
+        BigDecimal vatLine =
             (taxRate == null || !hasReportTax)
                 ? BigDecimal.ZERO
                 : scale2(taxRate.multiply(taxBase));
-        // Cộng phụ phí THẲNG vào tax (độc lập công thức VAT; đã gộp sẵn vào dòng đầu package).
-        if (taxSurcharge.signum() != 0) {
-          taxLine = taxLine.add(taxSurcharge);
-        }
+        // Tổng tax dòng = VAT + phụ phí (phụ phí đã gộp sẵn vào dòng đầu package).
+        taxLine = vatLine.add(taxSurcharge);
         tax = tax.add(taxLine);
       }
       String vid = variant == null ? null : variant.getId();
@@ -1462,6 +1469,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
               shipLine,
               scanFee,
               taxLine,
+              taxSurcharge,
               ctx.factoryBatchOf(vid, r.getPaymentDate()),
               ctx.promotionBatchOf(vid)));
     }
@@ -2610,6 +2618,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         BigDecimal shipSelf,
         BigDecimal scanSelf,
         BigDecimal taxSelf,
+        BigDecimal taxSurchargeSelf,
         UUID factoryBatchId,
         UUID promotionBatchId) {
       // scanSelf = scan đã dedup theo product (truyền từ ngoài), KHÔNG dùng field scanFee per-line.
@@ -2651,7 +2660,8 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
           false,
           false,
           false,
-          false);
+          false,
+          priced ? scale2(taxSurchargeSelf) : null);
     }
   }
 

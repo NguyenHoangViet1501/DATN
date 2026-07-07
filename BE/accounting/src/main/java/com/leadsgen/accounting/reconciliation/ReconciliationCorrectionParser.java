@@ -33,8 +33,10 @@ public class ReconciliationCorrectionParser {
   private static final String COL_SEQ = "Ship seq";
   private static final String COL_SKU = "SKU";
   private static final String COL_SHIP = "Ship (tính)";
-  private static final String COL_TAX = "Tax (tính)";
   private static final String COL_NOTE = "Ghi chú";
+  // Tax SỬA = tax TỔNG (VAT + phụ phí). File mới tách cột: đọc "Tổng tax (tính)"; KHÔNG đọc "Tax VAT
+  // (tính)"/"Phụ phí (tính)" (chỉ hiển thị). File cũ chỉ có "Tax (tính)" = tax tổng → fallback.
+  private static final List<String> COL_TAX = List.of("Tổng tax (tính)", "Tax (tính)");
   // Base SỬA = base TỔNG (đã gồm phí in). File mới gọi "Tổng base tính"; cột "Base (tính)" trong
   // file
   // mới là base THUẦN (chỉ hiển thị) → KHÔNG đọc làm base sửa. File cũ chỉ có "Base (tính)" = base
@@ -72,7 +74,7 @@ public class ReconciliationCorrectionParser {
                 g(rec, COL_SKU),
                 parseAmount(gByHeader(rec, COL_BASE)),
                 parseAmount(g(rec, COL_SHIP)),
-                parseAmount(g(rec, COL_TAX)),
+                parseAmount(gByHeader(rec, COL_TAX)),
                 parseAmount(gByHeader(rec, COL_SCAN)),
                 emptyToNull(g(rec, COL_NOTE))));
       }

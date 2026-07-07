@@ -75,6 +75,10 @@ public class OrderReconciliationLineResult {
   @Column(name = "tax_self", precision = 12, scale = 2)
   private BigDecimal taxSelf;
 
+  /** Phần PHỤ PHÍ tax cố định (Spire/Helia) trong {@code taxSelf}; VAT tính = taxSelf − phần này. */
+  @Column(name = "tax_surcharge_self", precision = 12, scale = 2)
+  private BigDecimal taxSurchargeSelf;
+
   @Column(name = "line_total", precision = 12, scale = 2)
   private BigDecimal lineTotal;
 

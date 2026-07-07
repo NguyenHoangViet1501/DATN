@@ -46,7 +46,9 @@ public record LineReconResponse(
     boolean baseEdited,
     boolean shipEdited,
     boolean taxEdited,
-    boolean scanEdited) {
+    boolean scanEdited,
+    /** Phụ phí tax cố định (Spire/Helia) trong {@code taxSelf}; VAT tính = taxSelf − phụ phí này. */
+    BigDecimal taxSurchargeSelf) {
 
   /**
    * Bản sao XÓA chênh T6-T0 — dùng khi đơn tier 6 khớp bằng giá tier 0 (không thực dùng tier 6) nên
@@ -82,6 +84,7 @@ public record LineReconResponse(
         baseEdited,
         shipEdited,
         taxEdited,
-        scanEdited);
+        scanEdited,
+        taxSurchargeSelf);
   }
 }
