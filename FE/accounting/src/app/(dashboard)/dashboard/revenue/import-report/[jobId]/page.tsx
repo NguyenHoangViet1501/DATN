@@ -360,7 +360,9 @@ export default function ImportRecordsPage() {
         >
           Báo cáo doanh thu nhóm xưởng
         </button>
-        <button
+        {/* TẠM ẨN tab "Chênh lệch giá theo tier" — chức năng chưa hoàn chỉnh, chưa demo. Bỏ comment
+            khối nút này để bật lại (logic + nội dung tab bên dưới vẫn giữ nguyên). */}
+        {/* <button
           type="button"
           onClick={() => setActiveTab("tiers")}
           className={`px-4 py-2 font-semibold border-b-2 transition-colors ${
@@ -370,7 +372,7 @@ export default function ImportRecordsPage() {
           }`}
         >
           Chênh lệch giá theo tier
-        </button>
+        </button> */}
       </div>
 
       {activeTab === "orders" ? (
