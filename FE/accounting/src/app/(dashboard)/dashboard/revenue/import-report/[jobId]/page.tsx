@@ -25,9 +25,13 @@ import {
 import { FactorySummaryTable } from "@/components/revenue/FactorySummaryTable";
 import { CheckDetailTable } from "@/components/revenue/CheckDetailTable";
 import {
+  useSaleReportImportJob,
   useSaleReportOrders,
   useSaleReportPartners,
+  useSetImportCompleted,
 } from "@/features/revenue/hooks/use-sale-report-import";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { useToastStore } from "@/stores/toast-store";
 import type { LineRecon, OrderRecon } from "@/features/revenue/schemas/reconciliation-schema";
 import { ApiError } from "@/lib/api/client";
 
@@ -47,6 +51,32 @@ function apiErrorMessage(err: unknown, fallback: string): string {
 export default function ImportRecordsPage() {
   const params = useParams<{ jobId: string }>();
   const jobId = params.jobId;
+
+  // Trạng thái hoàn thành của lần đối soát (để hiện badge + nút Hoàn thành/Đưa lại ở đầu trang).
+  const jobQuery = useSaleReportImportJob(jobId);
+  const completed = jobQuery.data?.completed ?? false;
+  const sourceFile = jobQuery.data?.sourceFile ?? "";
+  const setCompleted = useSetImportCompleted();
+  const showToast = useToastStore((s) => s.show);
+  const [completeConfirmOpen, setCompleteConfirmOpen] = useState(false);
+  const completeBusy = setCompleted.isPending;
+  const confirmToggleCompleted = () => {
+    const target = !completed; // true = hoàn thành, false = đưa lại
+    setCompleted.mutate(
+      { jobId, completed: target },
+      {
+        onSuccess: () => {
+          setCompleteConfirmOpen(false);
+          // Hook đã invalidate query job → badge trạng thái tự cập nhật.
+          showToast(
+            target ? "Đã hoàn thành đối soát." : "Đã đưa lại tab CHƯA HOÀN THÀNH.",
+            "success",
+          );
+        },
+      },
+    );
+  };
+
   const [page, setPage] = useState(0);
   // Lọc theo partner (rỗng = mọi partner). Đổi partner → về trang đầu để không lệch trang.
   const [partner, setPartner] = useState("");
@@ -314,20 +344,64 @@ export default function ImportRecordsPage() {
     <div ref={topRef} className="flex flex-col gap-4">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-brand-navy">Dữ liệu Sale report đã import</h1>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-xl font-bold text-brand-navy">Dữ liệu Sale report đã import</h1>
+            <span
+              className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                completed ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"
+              }`}
+            >
+              {completed ? "● Đã hoàn thành" : "○ Chưa hoàn thành"}
+            </span>
+          </div>
           <p className="mt-1 text-sm text-zinc-500">
             Mỗi dòng = 1 line-item (cuộn ngang để xem hết cột; cột định danh ghim bên trái). Dòng
             cùng 1 order tô nền xen kẽ.
             {data ? <> · {data.totalElements} order</> : null}
           </p>
         </div>
-        <Link
-          href="/dashboard/revenue/import-report"
-          className="shrink-0 rounded-md border border-zinc-300 px-3 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-100"
-        >
-          ← Quay lại
-        </Link>
+        <div className="flex shrink-0 items-center gap-2">
+          {completed ? (
+            <button
+              type="button"
+              onClick={() => setCompleteConfirmOpen(true)}
+              disabled={completeBusy}
+              className="rounded-md border border-zinc-300 px-3 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              ↩ Đưa lại
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setCompleteConfirmOpen(true)}
+              disabled={completeBusy}
+              className="rounded-md border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm font-medium text-emerald-800 hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              ✓ Hoàn thành
+            </button>
+          )}
+          <Link
+            href="/dashboard/revenue/import-report"
+            className="rounded-md border border-zinc-300 px-3 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-100"
+          >
+            ← Quay lại
+          </Link>
+        </div>
       </div>
+
+      <ConfirmDialog
+        open={completeConfirmOpen}
+        title={completed ? "Đưa lại CHƯA HOÀN THÀNH" : "Hoàn thành đối soát"}
+        message={
+          completed
+            ? `Đưa lần đối soát "${sourceFile}" về tab CHƯA HOÀN THÀNH?`
+            : `Đánh dấu lần đối soát "${sourceFile}" ĐÃ HOÀN THÀNH? Nó sẽ chuyển sang tab đã hoàn thành.`
+        }
+        confirmLabel={completed ? "Đưa lại" : "Hoàn thành"}
+        loading={completeBusy}
+        onConfirm={confirmToggleCompleted}
+        onCancel={() => setCompleteConfirmOpen(false)}
+      />
 
       {/* Tabs chuyển đổi giao diện */}
       <div className="flex gap-2 border-b border-zinc-200 text-sm">

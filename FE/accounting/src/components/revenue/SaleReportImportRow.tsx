@@ -109,7 +109,7 @@ export function SaleReportImportRow({ job }: { job: SaleReportImportJob }) {
           title={canView ? "Đánh dấu đã hoàn thành đối soát" : "Chỉ hoàn thành được job import thành công"}
           className="shrink-0 rounded-md border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-sm font-medium text-emerald-800 transition-colors hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-40"
         >
-          ✓ Hoàn thành đối soát
+          ✓ Hoàn thành
         </button>
       )}
     </div>

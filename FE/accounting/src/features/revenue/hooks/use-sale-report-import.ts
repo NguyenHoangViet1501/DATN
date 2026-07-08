@@ -45,7 +45,10 @@ export function useSaleReportImportHistory(
   });
 }
 
-/** Đánh dấu đối soát đã/chưa hoàn thành → refetch cả 2 tab (job đổi tab). */
+/**
+ * Đánh dấu đối soát đã/chưa hoàn thành → refetch list (job đổi tab) VÀ query job đơn lẻ (badge trạng
+ * thái ở trang chi tiết cập nhật ngay).
+ */
 export function useSetImportCompleted() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -53,6 +56,7 @@ export function useSetImportCompleted() {
       completed ? completeSaleReportImport(jobId) : reopenSaleReportImport(jobId),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["sale-report-import-history"] });
+      void queryClient.invalidateQueries({ queryKey: ["sale-report-import-job"] });
     },
   });
 }
