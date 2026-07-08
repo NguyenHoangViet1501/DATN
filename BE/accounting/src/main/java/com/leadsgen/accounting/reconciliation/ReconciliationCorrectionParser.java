@@ -35,7 +35,7 @@ public class ReconciliationCorrectionParser {
   private static final String COL_SHIP = "Ship (tính)";
   private static final String COL_NOTE = "Ghi chú";
   // Tax SỬA = tax TỔNG (VAT + phụ phí). File mới tách cột: đọc "Tổng tax (tính)"; KHÔNG đọc "Tax VAT
-  // (tính)"/"Phụ phí (tính)" (chỉ hiển thị). File cũ chỉ có "Tax (tính)" = tax tổng → fallback.
+  // (tính)"/"Tax nhập khẩu (tính)" (chỉ hiển thị). File cũ chỉ có "Tax (tính)" = tax tổng → fallback.
   private static final List<String> COL_TAX = List.of("Tổng tax (tính)", "Tax (tính)");
   // Base SỬA = base TỔNG (đã gồm phí in). File mới gọi "Tổng base tính"; cột "Base (tính)" trong
   // file

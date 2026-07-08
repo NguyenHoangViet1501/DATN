@@ -839,7 +839,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
                 "Ship (report)",
                 "Lệch ship",
                 "Tax VAT (tính)",
-                "Phụ phí (tính)",
+                "Tax nhập khẩu (tính)",
                 "Tổng tax (tính)",
                 "Tax (report)",
                 "Lệch tax",
@@ -882,7 +882,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
           null, null, null, // Refund, Order date, Tracking
           null, null, null, null, null, // Base(tính)..Lệch base
           null, null, null, // Ship (tính/report/lệch)
-          null, null, null, null, null, // Tax VAT/Phụ phí/Tổng tax + Tax report + Lệch tax
+          null, null, null, null, null, // Tax VAT/Tax nhập khẩu/Tổng tax + Tax report + Lệch tax
           null, null, // Tổng (tính), Discount
           scale2(buyerPaidSelfTotal), // Buyer paid (tính)
           scale2(sellerPaidSystemTotal), // Tổng (report)
@@ -939,7 +939,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
             lr == null ? null : lr.getShipSelf(),
             r.getSystemShippingFee(),
             compDiff(lr == null ? null : lr.getShipSelf(), r.getSystemShippingFee()),
-            // Tax (tính) tách 3: VAT tính (= taxSelf − phụ phí) · Phụ phí (Spire/Helia) · Tổng tax.
+            // Tax (tính) tách 3: VAT tính (= taxSelf − phụ phí) · Tax nhập khẩu (Spire/Helia) · Tổng tax.
             lr == null || lr.getTaxSelf() == null
                 ? null
                 : nz(lr.getTaxSelf()).subtract(nz(lr.getTaxSurchargeSelf())),

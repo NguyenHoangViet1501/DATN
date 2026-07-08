@@ -35,6 +35,11 @@ public enum ErrorCode {
   ORACLE_NOT_CONFIGURED(HttpStatus.SERVICE_UNAVAILABLE, "Kết nối Oracle chưa được cấu hình"),
   ORACLE_QUERY_FAILED(HttpStatus.SERVICE_UNAVAILABLE, "Truy vấn Oracle thất bại"),
 
+  // Seller miễn VAT
+  VAT_EXEMPT_SELLER_NOT_FOUND(HttpStatus.NOT_FOUND, "Không tìm thấy seller miễn VAT"),
+  VAT_EXEMPT_SELLER_USER_EXISTS(
+      HttpStatus.CONFLICT, "User ID đã tồn tại trong danh sách seller miễn VAT (approved)"),
+
   // Auth
   EMAIL_ALREADY_EXISTS(HttpStatus.CONFLICT, "Email đã được đăng ký"),
   INVALID_CREDENTIALS(HttpStatus.UNAUTHORIZED, "Email hoặc mật khẩu không đúng"),
