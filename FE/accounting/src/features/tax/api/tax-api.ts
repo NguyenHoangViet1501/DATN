@@ -103,9 +103,13 @@ export async function softDeleteVatExemptSeller(id: string): Promise<void> {
 
 import {
   importTaxCatalogPageSchema,
+  importTaxJobPageSchema,
+  importTaxJobSchema,
   importTaxRowListSchema,
   importTaxSummarySchema,
   type ImportTaxCatalogPage,
+  type ImportTaxJob,
+  type ImportTaxJobPage,
   type ImportTaxRow,
   type ImportTaxSummary,
 } from "../schemas/tax-schema";
@@ -114,6 +118,8 @@ const IMPORT_TAX_BASE = "/api/v1/tax/import-taxes";
 const importTaxCatalogPageEnvelope = apiEnvelope(importTaxCatalogPageSchema);
 const importTaxRowListEnvelope = apiEnvelope(importTaxRowListSchema);
 const importTaxSummaryEnvelope = apiEnvelope(importTaxSummarySchema);
+const importTaxJobEnvelope = apiEnvelope(importTaxJobSchema);
+const importTaxJobPageEnvelope = apiEnvelope(importTaxJobPageSchema);
 
 /** GET /api/v1/tax/import-taxes — Lấy danh sách thuế nhập khẩu phân trang (nhóm theo product). */
 export async function fetchImportTaxes(
@@ -121,10 +127,12 @@ export async function fetchImportTaxes(
   size: number,
   q?: string,
   tag?: string,
+  calcType: string = "quantity",
 ): Promise<ImportTaxCatalogPage> {
   const params = new URLSearchParams({
     page: String(page),
     size: String(size),
+    calcType,
   });
   if (q) params.set("q", q);
   if (tag) params.set("tag", tag);
@@ -143,10 +151,12 @@ export async function fetchImportTaxVariants(
   shortcode: string,
   size: string,
   locationId: string,
+  calcType: string = "quantity",
 ): Promise<ImportTaxRow[]> {
   const params = new URLSearchParams({
     size,
     locationId,
+    calcType,
   });
   const res = await apiFetch(`${IMPORT_TAX_BASE}/${shortcode}/variants?${params.toString()}`, {
     schema: importTaxRowListEnvelope,
@@ -158,11 +168,11 @@ export async function fetchImportTaxVariants(
 }
 
 /** POST /api/v1/tax/import-taxes/import — Tải file CSV thuế nhập khẩu lên. */
-export async function importImportTaxCsv(file: File): Promise<ImportTaxSummary> {
+export async function importImportTaxCsv(file: File, calcType: string): Promise<ImportTaxSummary> {
   const formData = new FormData();
   formData.append("file", file);
 
-  const res = await apiFetch(`${IMPORT_TAX_BASE}/import`, {
+  const res = await apiFetch(`${IMPORT_TAX_BASE}/import?calcType=${encodeURIComponent(calcType)}`, {
     method: "POST",
     body: formData,
     schema: importTaxSummaryEnvelope,
@@ -178,4 +188,52 @@ export async function deleteImportTax(id: number): Promise<void> {
   await apiFetch(`${IMPORT_TAX_BASE}/${id}`, {
     method: "DELETE",
   });
+}
+
+/**
+ * GET /api/v1/tax/import-taxes/imports — lịch sử import thuế phân trang, lọc theo khoảng ngày
+ * (yyyy-MM-dd, có thể rỗng). Item không kèm details (lấy lazy qua getImportTaxJob khi expand).
+ */
+export async function fetchImportTaxHistory(
+  page: number,
+  size: number,
+  from: string,
+  to: string,
+): Promise<ImportTaxJobPage> {
+  const params = new URLSearchParams({ page: String(page), size: String(size) });
+  if (from) params.set("from", from);
+  if (to) params.set("to", to);
+  const res = await apiFetch(`${IMPORT_TAX_BASE}/imports?${params.toString()}`, {
+    schema: importTaxJobPageEnvelope,
+  });
+  if (!res.data) {
+    throw new ApiError(500, "Không lấy được lịch sử import thuế");
+  }
+  return res.data;
+}
+
+/** GET /api/v1/tax/import-taxes/imports/{jobId} — chi tiết 1 job import thuế (kèm cảnh báo). */
+export async function getImportTaxJob(jobId: string): Promise<ImportTaxJob> {
+  const res = await apiFetch(`${IMPORT_TAX_BASE}/imports/${encodeURIComponent(jobId)}`, {
+    schema: importTaxJobEnvelope,
+  });
+  if (!res.data) {
+    throw new ApiError(500, "Không lấy được chi tiết job import thuế");
+  }
+  return res.data;
+}
+
+/**
+ * POST /api/v1/tax/import-taxes/imports/{jobId}/revoke — thu hồi 1 lần import: xoá mềm toàn bộ thuế
+ * được import trong cùng file (batch). Trả job đã cập nhật (revokedAt set).
+ */
+export async function revokeImportTaxJob(jobId: string): Promise<ImportTaxJob> {
+  const res = await apiFetch(`${IMPORT_TAX_BASE}/imports/${encodeURIComponent(jobId)}/revoke`, {
+    method: "POST",
+    schema: importTaxJobEnvelope,
+  });
+  if (!res.data) {
+    throw new ApiError(500, "Thu hồi import thuế không có dữ liệu job");
+  }
+  return res.data;
 }

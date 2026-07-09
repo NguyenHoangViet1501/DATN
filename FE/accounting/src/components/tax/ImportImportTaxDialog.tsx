@@ -12,6 +12,7 @@ interface Props {
 
 export function ImportImportTaxDialog({ open, onClose }: Props) {
   const [file, setFile] = useState<File | null>(null);
+  const [calcType, setCalcType] = useState<"quantity" | "package">("quantity");
   const importMutation = useImportImportTaxCsv();
   const result = importMutation.data;
 
@@ -34,7 +35,7 @@ export function ImportImportTaxDialog({ open, onClose }: Props) {
 
   const start = () => {
     if (file) {
-      importMutation.mutate(file);
+      importMutation.mutate({ file, calcType });
     }
   };
 
@@ -42,7 +43,7 @@ export function ImportImportTaxDialog({ open, onClose }: Props) {
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
       <div className="w-full max-w-lg rounded-lg bg-white p-6 shadow-xl max-h-[90vh] flex flex-col">
         <div className="mb-4 flex items-center justify-between shrink-0">
-          <h2 className="text-lg font-bold text-brand-navy">Import Thuế Nhập Khẩu US/WW</h2>
+          <h2 className="text-lg font-bold text-brand-navy">Import Thuế Nhập Khẩu</h2>
           <button
             id="btn-close-import-tax-dialog"
             type="button"
@@ -87,6 +88,22 @@ export function ImportImportTaxDialog({ open, onClose }: Props) {
               Chọn file CSV cấu hình thuế nhập khẩu (ví dụ <b>Tax nhập khẩu Giá bán Fansipan.csv</b>).
               Hệ thống sẽ dựa vào Shortcode, Location tag, Size, Color để tìm Variant tương ứng và gán thuế.
             </p>
+
+            <div className="flex flex-col gap-1">
+              <label htmlFor="select-import-tax-type" className="text-sm font-semibold text-zinc-700">
+                Loại tính thuế khi import:
+              </label>
+              <select
+                id="select-import-tax-type"
+                value={calcType}
+                onChange={(e) => setCalcType(e.target.value as "quantity" | "package")}
+                className="w-full rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
+              >
+                <option value="quantity">Tính theo Quantity (US, WW)</option>
+                <option value="package">Tính theo Package (EU, WW)</option>
+              </select>
+            </div>
+
             <input
               id="input-file-import-tax"
               type="file"

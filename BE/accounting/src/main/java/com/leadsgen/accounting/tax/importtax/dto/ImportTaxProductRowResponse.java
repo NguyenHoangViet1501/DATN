@@ -12,6 +12,7 @@ public record ImportTaxProductRowResponse(
     String locationId,
     String sku,
     BigDecimal taxUs,
+    BigDecimal taxEu,
     BigDecimal taxWw,
     Long id
 ) {}

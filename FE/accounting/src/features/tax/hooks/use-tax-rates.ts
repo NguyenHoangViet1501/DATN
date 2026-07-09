@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   createVatExemptSeller,
   fetchEuTaxRates,
@@ -78,17 +78,27 @@ export function useSoftDeleteVatExemptSeller() {
 
 import {
   fetchImportTaxes,
+  fetchImportTaxHistory,
   fetchImportTaxVariants,
+  getImportTaxJob,
   importImportTaxCsv,
+  revokeImportTaxJob,
   deleteImportTax,
 } from "../api/tax-api";
 
 const IMPORT_TAX_KEY = ["tax", "import-taxes"] as const;
+const IMPORT_TAX_HISTORY_KEY = ["tax", "import-tax-history"] as const;
 
-export function useImportTaxes(page: number, size: number, q?: string, tag?: string) {
+export function useImportTaxes(
+  page: number,
+  size: number,
+  q?: string,
+  tag?: string,
+  calcType: string = "quantity",
+) {
   return useQuery({
-    queryKey: [...IMPORT_TAX_KEY, page, size, q, tag],
-    queryFn: () => fetchImportTaxes(page, size, q, tag),
+    queryKey: [...IMPORT_TAX_KEY, page, size, q, tag, calcType],
+    queryFn: () => fetchImportTaxes(page, size, q, tag, calcType),
     staleTime: 30 * 1000,
   });
 }
@@ -97,14 +107,15 @@ export interface ImportTaxVariantRowKey {
   shortcode: string;
   size: string;
   locationId: string;
+  calcType: string;
 }
 
 export function useImportTaxVariants(key: ImportTaxVariantRowKey | null) {
   return useQuery({
-    queryKey: ["import-tax-variants", key?.shortcode, key?.size, key?.locationId],
+    queryKey: ["import-tax-variants", key?.shortcode, key?.size, key?.locationId, key?.calcType],
     queryFn: () =>
       key
-        ? fetchImportTaxVariants(key.shortcode, key.size, key.locationId)
+        ? fetchImportTaxVariants(key.shortcode, key.size, key.locationId, key.calcType)
         : Promise.resolve([]),
     enabled: key !== null,
   });
@@ -113,9 +124,11 @@ export function useImportTaxVariants(key: ImportTaxVariantRowKey | null) {
 export function useImportImportTaxCsv() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: importImportTaxCsv,
+    mutationFn: ({ file, calcType }: { file: File; calcType: string }) =>
+      importImportTaxCsv(file, calcType),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: IMPORT_TAX_KEY });
+      void queryClient.invalidateQueries({ queryKey: IMPORT_TAX_HISTORY_KEY });
     },
   });
 }
@@ -125,6 +138,37 @@ export function useDeleteImportTax() {
   return useMutation({
     mutationFn: deleteImportTax,
     onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: IMPORT_TAX_KEY });
+      void queryClient.invalidateQueries({ queryKey: ["import-tax-variants"] });
+    },
+  });
+}
+
+/** Lịch sử import thuế phân trang (10/trang) + lọc khoảng ngày. Giữ data cũ khi đổi trang. */
+export function useImportTaxHistory(page: number, size: number, from: string, to: string) {
+  return useQuery({
+    queryKey: [...IMPORT_TAX_HISTORY_KEY, page, size, from, to],
+    queryFn: () => fetchImportTaxHistory(page, size, from, to),
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** Chi tiết 1 job import thuế (lazy — chỉ fetch khi expand). */
+export function useImportTaxJob(jobId: string | null) {
+  return useQuery({
+    queryKey: ["import-tax-job", jobId],
+    queryFn: () => getImportTaxJob(jobId ?? ""),
+    enabled: jobId !== null,
+  });
+}
+
+/** Thu hồi 1 lần import thuế → refresh lịch sử + catalog (thuế đã đổi). */
+export function useRevokeImportTaxJob() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (jobId: string) => revokeImportTaxJob(jobId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: IMPORT_TAX_HISTORY_KEY });
       void queryClient.invalidateQueries({ queryKey: IMPORT_TAX_KEY });
       void queryClient.invalidateQueries({ queryKey: ["import-tax-variants"] });
     },

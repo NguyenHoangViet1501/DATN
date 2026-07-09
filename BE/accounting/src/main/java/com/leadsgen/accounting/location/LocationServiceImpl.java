@@ -2,8 +2,10 @@ package com.leadsgen.accounting.location;
 
 import com.leadsgen.accounting.location.domain.Location;
 import com.leadsgen.accounting.location.dto.LocationResponse;
-import com.leadsgen.accounting.location.dto.UpdateLocationEuRequest;
-import com.leadsgen.accounting.location.dto.UpdateLocationEuRequest.TagEuFlag;
+import com.leadsgen.accounting.location.dto.UpdateLocationFlagsRequest;
+import com.leadsgen.accounting.location.dto.UpdateLocationFlagsRequest.TagFlags;
+import com.leadsgen.accounting.shared.error.ErrorCode;
+import com.leadsgen.accounting.shared.exception.BusinessException;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -11,6 +13,9 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+/**
+ * Service trien khai logic doc va cap nhat thong tin xuong.
+ */
 @Service
 @RequiredArgsConstructor
 public class LocationServiceImpl implements LocationService {
@@ -27,17 +32,25 @@ public class LocationServiceImpl implements LocationService {
 
   @Override
   @Transactional
-  public List<LocationResponse> updateEuFlags(UpdateLocationEuRequest request) {
-    // Trùng tag lấy giá trị sau cùng; set đồng loạt mọi location cùng tag qua findByTagIn (1 query).
-    Map<String, Boolean> euByTag =
-        request.items().stream()
-            .collect(Collectors.toMap(TagEuFlag::tag, TagEuFlag::eu, (first, second) -> second));
+  public List<LocationResponse> updateFlags(UpdateLocationFlagsRequest request) {
+    for (TagFlags item : request.items()) {
+      if (item.eu() && item.us()) {
+        throw new BusinessException(
+            ErrorCode.VALIDATION_ERROR,
+            "Một xưởng (tag) không thể thuộc cả EU và US"
+        );
+      }
+    }
 
-    List<Location> locations = locationRepository.findByTagIn(euByTag.keySet());
+    Map<String, TagFlags> flagsByTag = request.items().stream()
+        .collect(Collectors.toMap(TagFlags::tag, f -> f, (first, second) -> second));
+
+    List<Location> locations = locationRepository.findByTagIn(flagsByTag.keySet());
     for (Location location : locations) {
-      Boolean eu = euByTag.get(location.getTag());
-      if (eu != null) {
-        location.setEu(eu);
+      TagFlags flags = flagsByTag.get(location.getTag());
+      if (flags != null) {
+        location.setEu(flags.eu());
+        location.setUs(flags.us());
       }
     }
     locationRepository.saveAll(locations);

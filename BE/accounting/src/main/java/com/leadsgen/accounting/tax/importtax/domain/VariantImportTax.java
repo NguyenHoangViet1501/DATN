@@ -9,6 +9,7 @@ import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.UUID;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.EqualsAndHashCode;
@@ -19,7 +20,7 @@ import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
 /**
- * Thue nhap khau US/WW theo variant.
+ * Thue nhap khau US/WW/EU theo variant (tinh theo quantity hoac package).
  */
 @Entity
 @Table(name = "variant_import_taxes")
@@ -35,11 +36,22 @@ public class VariantImportTax {
   @GeneratedValue(strategy = GenerationType.IDENTITY)
   private Long id;
 
-  @Column(name = "variant_id", nullable = false, length = 64, unique = true)
+  @Column(name = "variant_id", nullable = false, length = 64)
   private String variantId;
+
+  @Builder.Default
+  @Column(name = "calc_type", nullable = false, length = 32)
+  private String calcType = "quantity";
+
+  /** Job import da tao/cap nhat ban ghi nay (de thu hoi theo batch). NULL = du lieu cu. */
+  @Column(name = "batch_id")
+  private UUID batchId;
 
   @Column(name = "tax_us", precision = 12, scale = 2)
   private BigDecimal taxUs;
+
+  @Column(name = "tax_eu", precision = 12, scale = 2)
+  private BigDecimal taxEu;
 
   @Column(name = "tax_ww", precision = 12, scale = 2)
   private BigDecimal taxWw;

@@ -1956,9 +1956,9 @@ class RevenueReconciliationServiceImplTest {
   }
 
   @Test
-  void euOrder_inWindow_workshopNotInEu_notExemptFromIoss_iossCalculatedWithoutDiscount() {
+  void euOrder_inWindow_workshopNotInEu_notExemptFromIoss_iossCalculatedWithDiscount() {
     LocalDateTime paymentDate = LocalDateTime.of(2026, 7, 5, 0, 0, 0);
-    SaleReportRecord r = customLine("O-DE", "Germany", "A_NOT_EXEMPT", paymentDate, "2.14", "1.00", "L_US", null);
+    SaleReportRecord r = customLine("O-DE", "Germany", "A_NOT_EXEMPT", paymentDate, "1.95", "1.00", "L_US", null);
     stubPage(List.of("O-DE"), List.of(r));
     stubEuVariant("5.75");
     stubEuTax();
@@ -1966,7 +1966,7 @@ class RevenueReconciliationServiceImplTest {
 
     OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
 
-    assertThat(o.taxSelf()).isEqualByComparingTo("2.14");
+    assertThat(o.taxSelf()).isEqualByComparingTo("1.95");
   }
 
   @Test

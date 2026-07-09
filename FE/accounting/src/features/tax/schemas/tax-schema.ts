@@ -114,6 +114,7 @@ export const importTaxRowSchema = z
     location_id: z.string().nullish(),
     sku: z.string().nullish(),
     tax_us: z.number().nullish(),
+    tax_eu: z.number().nullish(),
     tax_ww: z.number().nullish(),
     id: z.number().nullish(),
   })
@@ -124,6 +125,7 @@ export const importTaxRowSchema = z
     locationId: r.location_id ?? null,
     sku: r.sku ?? null,
     taxUs: r.tax_us ?? null,
+    taxEu: r.tax_eu ?? null,
     taxWw: r.tax_ww ?? null,
     id: r.id ?? null,
   }));
@@ -161,6 +163,7 @@ export type ImportTaxCatalogPage = z.infer<typeof importTaxCatalogPageSchema>;
 
 export const importTaxSummarySchema = z
   .object({
+    job_id: z.string().nullish(),
     total_rows: z.number(),
     priced_rows: z.number(),
     created_rows: z.number(),
@@ -168,6 +171,7 @@ export const importTaxSummarySchema = z
     details: z.array(z.string()),
   })
   .transform((s) => ({
+    jobId: s.job_id ?? null,
     totalRows: s.total_rows,
     pricedRows: s.priced_rows,
     createdRows: s.created_rows,
@@ -175,3 +179,89 @@ export const importTaxSummarySchema = z
     details: s.details,
   }));
 export type ImportTaxSummary = z.infer<typeof importTaxSummarySchema>;
+
+/** Trạng thái job import thuế (khớp ImportTaxJobStatus ở BE). */
+export type ImportTaxJobStatus = "PENDING" | "RUNNING" | "SUCCEEDED" | "FAILED";
+
+/** 1 mục chi tiết job import thuế (base chưa có trên DB hoặc dòng bị bỏ). */
+const importTaxJobDetailSchema = z
+  .object({
+    type: z.string(),
+    shortcode: z.string().nullish(),
+    product_name: z.string().nullish(),
+    size_name: z.string().nullish(),
+    color_name: z.string().nullish(),
+    location_id: z.string().nullish(),
+    sku: z.string().nullish(),
+    variant_id: z.string().nullish(),
+    row_number: z.number().nullish(),
+    reason: z.string().nullish(),
+  })
+  .transform((d) => ({
+    type: d.type,
+    shortcode: d.shortcode,
+    productName: d.product_name,
+    sizeName: d.size_name,
+    colorName: d.color_name,
+    locationId: d.location_id,
+    sku: d.sku,
+    variantId: d.variant_id,
+    rowNumber: d.row_number,
+    reason: d.reason,
+  }));
+export type ImportTaxJobDetail = z.infer<typeof importTaxJobDetailSchema>;
+
+export const importTaxJobSchema = z
+  .object({
+    job_id: z.string().nullish(),
+    status: z.string(),
+    source_file: z.string().nullish(),
+    calc_type: z.string().nullish(),
+    revoked_at: z.string().nullish(),
+    rows_total: z.number(),
+    variants_priced: z.number(),
+    variants_created: z.number(),
+    products_not_found: z.number(),
+    rows_skipped: z.number(),
+    error_message: z.string().nullish(),
+    created_at: z.string().nullish(),
+    started_at: z.string().nullish(),
+    finished_at: z.string().nullish(),
+    details: z.array(importTaxJobDetailSchema).default([]),
+  })
+  .transform((j) => ({
+    jobId: j.job_id ?? null,
+    status: j.status as ImportTaxJobStatus,
+    sourceFile: j.source_file ?? null,
+    calcType: j.calc_type ?? null,
+    revokedAt: j.revoked_at ?? null,
+    rowsTotal: j.rows_total,
+    variantsPriced: j.variants_priced,
+    variantsCreated: j.variants_created,
+    productsNotFound: j.products_not_found,
+    rowsSkipped: j.rows_skipped,
+    errorMessage: j.error_message ?? null,
+    createdAt: j.created_at ?? null,
+    startedAt: j.started_at ?? null,
+    finishedAt: j.finished_at ?? null,
+    details: j.details,
+  }));
+export type ImportTaxJob = z.infer<typeof importTaxJobSchema>;
+
+/** Trang lịch sử import thuế (§1.16 list shape): mỗi item là 1 job, KHÔNG kèm details. */
+export const importTaxJobPageSchema = z
+  .object({
+    items: z.array(importTaxJobSchema),
+    page: z.number(),
+    size: z.number(),
+    total_elements: z.number(),
+    total_pages: z.number(),
+  })
+  .transform((p) => ({
+    items: p.items,
+    page: p.page,
+    size: p.size,
+    totalElements: p.total_elements,
+    totalPages: p.total_pages,
+  }));
+export type ImportTaxJobPage = z.infer<typeof importTaxJobPageSchema>;

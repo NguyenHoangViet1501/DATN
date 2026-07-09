@@ -1,6 +1,6 @@
 import { apiFetch } from "@/lib/api/client";
 import { apiEnvelope } from "@/lib/api/envelope";
-import { locationListSchema, type Location, type TagEuFlag } from "../schemas/location-schema";
+import { locationListSchema, type Location, type TagFlags } from "../schemas/location-schema";
 
 const envelope = apiEnvelope(locationListSchema);
 
@@ -10,9 +10,9 @@ export async function fetchLocations(): Promise<Location[]> {
   return res.data ?? [];
 }
 
-/** PATCH /api/v1/locations/eu-flags — đặt cờ EU theo tag, trả danh sách đã cập nhật. */
-export async function updateLocationEuFlags(items: TagEuFlag[]): Promise<Location[]> {
-  const res = await apiFetch("/api/v1/locations/eu-flags", {
+/** PATCH /api/v1/locations/flags — đặt cờ EU/US theo tag, trả danh sách đã cập nhật. */
+export async function updateLocationFlags(items: TagFlags[]): Promise<Location[]> {
+  const res = await apiFetch("/api/v1/locations/flags", {
     method: "PATCH",
     body: { items },
     schema: envelope,

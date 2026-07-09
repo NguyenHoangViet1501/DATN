@@ -50,7 +50,7 @@ public interface ProductRepository extends JpaRepository<Product, String> {
    */
   @Query(value = "SELECT DISTINCT p.* FROM products p "
       + "JOIN product_variants v ON v.product_shortcode = p.shortcode "
-      + "JOIN variant_import_taxes t ON t.variant_id = v.id AND t.deleted = 0 "
+      + "JOIN variant_import_taxes t ON t.variant_id = v.id AND t.deleted = 0 AND t.calc_type = :calcType "
       + "LEFT JOIN locations l ON v.location_id = l.id "
       + "WHERE (:q IS NULL OR :q = '' "
       + "OR lower(p.name) LIKE lower(concat('%', :q, '%')) "
@@ -60,7 +60,7 @@ public interface ProductRepository extends JpaRepository<Product, String> {
       + "ORDER BY p.category, p.name, p.shortcode",
       countQuery = "SELECT count(DISTINCT p.shortcode) FROM products p "
       + "JOIN product_variants v ON v.product_shortcode = p.shortcode "
-      + "JOIN variant_import_taxes t ON t.variant_id = v.id AND t.deleted = 0 "
+      + "JOIN variant_import_taxes t ON t.variant_id = v.id AND t.deleted = 0 AND t.calc_type = :calcType "
       + "LEFT JOIN locations l ON v.location_id = l.id "
       + "WHERE (:q IS NULL OR :q = '' "
       + "OR lower(p.name) LIKE lower(concat('%', :q, '%')) "
@@ -71,5 +71,6 @@ public interface ProductRepository extends JpaRepository<Product, String> {
   Page<Product> findProductsWithTax(
       @Param("q") String q,
       @Param("tag") String tag,
+      @Param("calcType") String calcType,
       Pageable pageable);
 }

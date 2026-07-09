@@ -17,6 +17,7 @@ interface Props {
   variantsLoading: boolean;
   onDelete: (id: number) => void;
   deletingId: number | null;
+  calcType: "quantity" | "package";
 }
 
 export function ImportTaxCatalogTable({
@@ -27,6 +28,7 @@ export function ImportTaxCatalogTable({
   variantsLoading,
   onDelete,
   deletingId,
+  calcType,
 }: Props) {
   const totalCols = 9;
 
@@ -54,7 +56,7 @@ export function ImportTaxCatalogTable({
               Location
             </th>
             <th className="sticky top-0 z-20 border-r border-b border-zinc-400 bg-zinc-100 px-2 py-2 text-right font-semibold" style={{ width: 90 }}>
-              Tax US
+              {calcType === "quantity" ? "Tax US" : "Tax EU"}
             </th>
             <th className="sticky top-0 z-20 border-r border-b border-zinc-400 bg-zinc-100 px-2 py-2 text-right font-semibold" style={{ width: 90 }}>
               Tax WW
@@ -85,6 +87,7 @@ export function ImportTaxCatalogTable({
                   onToggle={() => onToggle(group.shortcode, size, locationId)}
                   onDelete={onDelete}
                   deletingId={deletingId}
+                  calcType={calcType}
                 />
               );
             });
@@ -105,6 +108,7 @@ function SummaryRow({
   onToggle,
   onDelete,
   deletingId,
+  calcType,
 }: {
   group: ImportTaxProductGroup;
   row: ImportTaxRow;
@@ -115,12 +119,21 @@ function SummaryRow({
   onToggle: () => void;
   onDelete: (id: number) => void;
   deletingId: number | null;
+  calcType: "quantity" | "package";
 }) {
   const expandable = row.locationId != null && row.locationId !== "";
 
   const handleDeleteClick = (e: React.MouseEvent, id: number) => {
     e.stopPropagation();
     onDelete(id);
+  };
+
+  const getTaxFirst = (r: ImportTaxRow) => {
+    if (calcType === "quantity") {
+      return r.taxUs != null ? `$${r.taxUs.toFixed(2)}` : "—";
+    } else {
+      return r.taxEu != null ? `$${r.taxEu.toFixed(2)}` : "—";
+    }
   };
 
   return (
@@ -144,8 +157,8 @@ function SummaryRow({
             color: row.color ?? "All color",
             shortcode: group.shortcode,
             location: row.locationName ?? "",
-            taxUs: row.taxUs != null ? `$${row.taxUs.toFixed(2)}` : "—",
-            taxWw: row.taxWw != null ? `$${row.taxWw.toFixed(2)}` : "—",
+            taxFirst: getTaxFirst(row),
+            taxSecond: row.taxWw != null ? `$${row.taxWw.toFixed(2)}` : "—",
           },
           "bg-white",
         )}
@@ -183,8 +196,8 @@ function SummaryRow({
                   color: v.color ?? "",
                   shortcode: "",
                   location: v.locationName ?? "",
-                  taxUs: v.taxUs != null ? `$${v.taxUs.toFixed(2)}` : "—",
-                  taxWw: v.taxWw != null ? `$${v.taxWw.toFixed(2)}` : "—",
+                  taxFirst: getTaxFirst(v),
+                  taxSecond: v.taxWw != null ? `$${v.taxWw.toFixed(2)}` : "—",
                 },
                 "bg-amber-50",
               )}
@@ -214,7 +227,7 @@ function SummaryRow({
   );
 }
 
-/** Render 8 ô nội dung chính (6 cột định danh + 2 cột tax). */
+/** Render 8 ô nội dung chính. */
 function mainCells(
   values: {
     category: ReactNode;
@@ -223,8 +236,8 @@ function mainCells(
     color: ReactNode;
     shortcode: ReactNode;
     location: ReactNode;
-    taxUs: ReactNode;
-    taxWw: ReactNode;
+    taxFirst: ReactNode;
+    taxSecond: ReactNode;
   },
   bgClass: string,
 ) {
@@ -249,10 +262,10 @@ function mainCells(
         {values.location}
       </td>
       <td className={`border-r border-b border-zinc-200 px-2 py-1 text-right whitespace-nowrap ${bgClass}`}>
-        {values.taxUs}
+        {values.taxFirst}
       </td>
       <td className={`border-r border-b border-zinc-200 px-2 py-1 text-right whitespace-nowrap ${bgClass}`}>
-        {values.taxWw}
+        {values.taxSecond}
       </td>
     </>
   );
@@ -288,6 +301,7 @@ function emptyRow(): ImportTaxRow {
     locationId: null,
     sku: null,
     taxUs: null,
+    taxEu: null,
     taxWw: null,
     id: null,
   };
