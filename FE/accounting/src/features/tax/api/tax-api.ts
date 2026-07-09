@@ -100,3 +100,82 @@ export async function softDeleteVatExemptSeller(id: string): Promise<void> {
     schema: vatExemptSellerEnvelope,
   });
 }
+
+import {
+  importTaxCatalogPageSchema,
+  importTaxRowListSchema,
+  importTaxSummarySchema,
+  type ImportTaxCatalogPage,
+  type ImportTaxRow,
+  type ImportTaxSummary,
+} from "../schemas/tax-schema";
+
+const IMPORT_TAX_BASE = "/api/v1/tax/import-taxes";
+const importTaxCatalogPageEnvelope = apiEnvelope(importTaxCatalogPageSchema);
+const importTaxRowListEnvelope = apiEnvelope(importTaxRowListSchema);
+const importTaxSummaryEnvelope = apiEnvelope(importTaxSummarySchema);
+
+/** GET /api/v1/tax/import-taxes — Lấy danh sách thuế nhập khẩu phân trang (nhóm theo product). */
+export async function fetchImportTaxes(
+  page: number,
+  size: number,
+  q?: string,
+  tag?: string,
+): Promise<ImportTaxCatalogPage> {
+  const params = new URLSearchParams({
+    page: String(page),
+    size: String(size),
+  });
+  if (q) params.set("q", q);
+  if (tag) params.set("tag", tag);
+
+  const res = await apiFetch(`${IMPORT_TAX_BASE}?${params.toString()}`, {
+    schema: importTaxCatalogPageEnvelope,
+  });
+  if (!res.data) {
+    throw new ApiError(500, "Không lấy được danh sách thuế nhập khẩu");
+  }
+  return res.data;
+}
+
+/** GET /api/v1/tax/import-taxes/{shortcode}/variants — SKU của đúng 1 dòng. */
+export async function fetchImportTaxVariants(
+  shortcode: string,
+  size: string,
+  locationId: string,
+): Promise<ImportTaxRow[]> {
+  const params = new URLSearchParams({
+    size,
+    locationId,
+  });
+  const res = await apiFetch(`${IMPORT_TAX_BASE}/${shortcode}/variants?${params.toString()}`, {
+    schema: importTaxRowListEnvelope,
+  });
+  if (!res.data) {
+    throw new ApiError(500, "Không lấy được danh sách SKU thuế");
+  }
+  return res.data;
+}
+
+/** POST /api/v1/tax/import-taxes/import — Tải file CSV thuế nhập khẩu lên. */
+export async function importImportTaxCsv(file: File): Promise<ImportTaxSummary> {
+  const formData = new FormData();
+  formData.append("file", file);
+
+  const res = await apiFetch(`${IMPORT_TAX_BASE}/import`, {
+    method: "POST",
+    body: formData,
+    schema: importTaxSummaryEnvelope,
+  });
+  if (!res.data) {
+    throw new ApiError(500, "Không import được file thuế nhập khẩu");
+  }
+  return res.data;
+}
+
+/** DELETE /api/v1/tax/import-taxes/{id} — Xoá cấu hình thuế nhập khẩu. */
+export async function deleteImportTax(id: number): Promise<void> {
+  await apiFetch(`${IMPORT_TAX_BASE}/${id}`, {
+    method: "DELETE",
+  });
+}

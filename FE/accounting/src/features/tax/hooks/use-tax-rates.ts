@@ -75,3 +75,58 @@ export function useSoftDeleteVatExemptSeller() {
     },
   });
 }
+
+import {
+  fetchImportTaxes,
+  fetchImportTaxVariants,
+  importImportTaxCsv,
+  deleteImportTax,
+} from "../api/tax-api";
+
+const IMPORT_TAX_KEY = ["tax", "import-taxes"] as const;
+
+export function useImportTaxes(page: number, size: number, q?: string, tag?: string) {
+  return useQuery({
+    queryKey: [...IMPORT_TAX_KEY, page, size, q, tag],
+    queryFn: () => fetchImportTaxes(page, size, q, tag),
+    staleTime: 30 * 1000,
+  });
+}
+
+export interface ImportTaxVariantRowKey {
+  shortcode: string;
+  size: string;
+  locationId: string;
+}
+
+export function useImportTaxVariants(key: ImportTaxVariantRowKey | null) {
+  return useQuery({
+    queryKey: ["import-tax-variants", key?.shortcode, key?.size, key?.locationId],
+    queryFn: () =>
+      key
+        ? fetchImportTaxVariants(key.shortcode, key.size, key.locationId)
+        : Promise.resolve([]),
+    enabled: key !== null,
+  });
+}
+
+export function useImportImportTaxCsv() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: importImportTaxCsv,
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: IMPORT_TAX_KEY });
+    },
+  });
+}
+
+export function useDeleteImportTax() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: deleteImportTax,
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: IMPORT_TAX_KEY });
+      void queryClient.invalidateQueries({ queryKey: ["import-tax-variants"] });
+    },
+  });
+}

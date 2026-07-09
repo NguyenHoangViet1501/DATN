@@ -111,7 +111,7 @@ export default function VatExemptSellersPage() {
                       disabled={softDelete.isPending}
                       className="rounded-md border border-red-200 px-2 py-1 text-xs font-medium text-red-600 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
                     >
-                      Xoá mềm
+                      Xoá
                     </button>
                   </td>
                 </tr>

@@ -1,4 +1,4 @@
-import { z } from "zod";
+import z from "zod";
 
 /**
  * 1 dòng thuế suất EU (§2.9 validate Zod). Wire snake_case → camelCase. {@code rate} là phân số
@@ -105,3 +105,73 @@ export const createVatExemptSellerSchema = z.object({
   company: z.string().trim().max(255).optional(),
 });
 export type CreateVatExemptSellerInput = z.infer<typeof createVatExemptSellerSchema>;
+
+export const importTaxRowSchema = z
+  .object({
+    size: z.string().nullish(),
+    color: z.string().nullish(),
+    location_name: z.string().nullish(),
+    location_id: z.string().nullish(),
+    sku: z.string().nullish(),
+    tax_us: z.number().nullish(),
+    tax_ww: z.number().nullish(),
+    id: z.number().nullish(),
+  })
+  .transform((r) => ({
+    size: r.size ?? null,
+    color: r.color ?? null,
+    locationName: r.location_name ?? null,
+    locationId: r.location_id ?? null,
+    sku: r.sku ?? null,
+    taxUs: r.tax_us ?? null,
+    taxWw: r.tax_ww ?? null,
+    id: r.id ?? null,
+  }));
+export type ImportTaxRow = z.infer<typeof importTaxRowSchema>;
+
+export const importTaxRowListSchema = z.array(importTaxRowSchema);
+
+export const importTaxProductGroupSchema = z
+  .object({
+    shortcode: z.string(),
+    product_name: z.string(),
+    category: z.string().nullish(),
+    rows: z.array(importTaxRowSchema),
+  })
+  .transform((g) => ({
+    shortcode: g.shortcode,
+    productName: g.product_name,
+    category: g.category ?? null,
+    rows: g.rows,
+  }));
+export type ImportTaxProductGroup = z.infer<typeof importTaxProductGroupSchema>;
+
+export const importTaxCatalogPageSchema = z
+  .object({
+    items: z.array(importTaxProductGroupSchema),
+    total_elements: z.number(),
+    total_pages: z.number(),
+  })
+  .transform((p) => ({
+    items: p.items,
+    totalElements: p.total_elements,
+    totalPages: p.total_pages,
+  }));
+export type ImportTaxCatalogPage = z.infer<typeof importTaxCatalogPageSchema>;
+
+export const importTaxSummarySchema = z
+  .object({
+    total_rows: z.number(),
+    priced_rows: z.number(),
+    created_rows: z.number(),
+    skipped_rows: z.number(),
+    details: z.array(z.string()),
+  })
+  .transform((s) => ({
+    totalRows: s.total_rows,
+    pricedRows: s.priced_rows,
+    createdRows: s.created_rows,
+    skippedRows: s.skipped_rows,
+    details: s.details,
+  }));
+export type ImportTaxSummary = z.infer<typeof importTaxSummarySchema>;
