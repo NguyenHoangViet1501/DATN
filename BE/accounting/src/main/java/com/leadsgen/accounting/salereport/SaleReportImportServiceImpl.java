@@ -144,6 +144,7 @@ public class SaleReportImportServiceImpl implements SaleReportImportService {
     record.setPaymentMethod(row.paymentMethod());
     record.setTransactionId(row.transactionId());
     record.setTrackingCode(row.trackingCode());
+    record.setIoss(row.ioss());
     record.setImportJobId(jobId);
     record.setSourceFile(sourceFile);
     recordRepository.save(record);

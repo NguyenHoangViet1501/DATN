@@ -147,7 +147,8 @@ public class SaleReportParser {
         parseDateTime(g(rec, "REFUND_DATE")),
         nullIfEmpty(g(rec, "PAYMENT_METHOD")),
         nullIfEmpty(g(rec, "TRANSACTION_ID")),
-        nullIfEmpty(g(rec, "TRACKING_CODE")));
+        nullIfEmpty(g(rec, "TRACKING_CODE")),
+        nullIfEmpty(g(rec, "IOSS")));
   }
 
   /** {@code {"front":1,"back":1,"other":0}} từ FRONT/BACK/OTHER_SIDES (số mặt in mỗi vùng). */

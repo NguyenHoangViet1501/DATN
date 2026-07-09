@@ -37,6 +37,8 @@ import com.leadsgen.accounting.salereport.domain.SaleReportRecord;
 import com.leadsgen.accounting.salereport.parse.PaymentHistoryParser;
 import com.leadsgen.accounting.seller.SellerTierHistoryRepository;
 import com.leadsgen.accounting.tax.eu.EuTaxRateRepository;
+import com.leadsgen.accounting.location.domain.Location;
+import com.leadsgen.accounting.tax.vat.VatExemptSellerRepository;
 import com.leadsgen.accounting.tax.eu.domain.EuTaxRate;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
@@ -79,7 +81,14 @@ class RevenueReconciliationServiceImplTest {
   @Mock private VariantPriceSheetRepository priceSheetRepository;
   @Mock private SellerSummaryNoteRepository sellerNoteRepository;
   @Mock private LocationRepository locationRepository;
+  @Mock private VatExemptSellerRepository vatExemptSellerRepository;
   @InjectMocks private RevenueReconciliationServiceImpl service;
+
+  @org.junit.jupiter.api.BeforeEach
+  void setUp() {
+    when(vatExemptSellerRepository.findByState(any())).thenReturn(List.of());
+    when(locationRepository.findAll()).thenReturn(List.of());
+  }
 
   private SaleReportRecord line(String orderId, String sku, String sellerPaid) {
     return SaleReportRecord.builder()
@@ -385,9 +394,10 @@ class RevenueReconciliationServiceImplTest {
   /** Order EU/IOSS dropship: stub thuế suất + chuẩn hoá country → ISO-2. */
   private void stubEuTax() {
     when(euTaxRateRepository.findAll())
-        .thenReturn(List.of(euRate("DE", "0.1900"), euRate("FR", "0.2000")));
+        .thenReturn(List.of(euRate("DE", "0.1900"), euRate("FR", "0.2000"), euRate("GB", "0.2000")));
     when(countryCodeResolver.toIso2("Germany")).thenReturn("DE");
     when(countryCodeResolver.toIso2("France")).thenReturn("FR");
+    when(countryCodeResolver.toIso2("United Kingdom")).thenReturn("GB");
   }
 
   /** {@code reportTax} = cột TAX của report (null = report không có tax → KHÔNG tự tính). */
@@ -1884,5 +1894,132 @@ class RevenueReconciliationServiceImplTest {
         RevenueReconciliationServiceImpl.tier6Match(new BigDecimal("3.00"), new BigDecimal("3.50"));
     assertThat(nearCashback[0]).isEqualTo("MISMATCH");
     assertThat(nearCashback[1]).isEqualTo("lệch: -0.50");
+  }
+
+  private SaleReportRecord customLine(String orderId, String country, String sellerId, LocalDateTime paymentDate, String reportTax, String discount, String locationId, String ioss) {
+    return SaleReportRecord.builder()
+        .orderId(orderId)
+        .packageId("P1")
+        .shippingSeq("1")
+        .sku("EUG64000-Black-XL")
+        .qty(1)
+        .side("{\"front\":1,\"back\":0,\"other\":0}")
+        .addons("{\"PRIORITY\":false,\"SCAN_LABEL\":false}")
+        .shippingMethod("standard")
+        .shippingGroup("G-" + orderId)
+        .country(country)
+        .sellerId(sellerId)
+        .paymentDate(paymentDate)
+        .sellerPaid(new BigDecimal("10.00"))
+        .systemTax(reportTax == null ? null : new BigDecimal(reportTax))
+        .discount(discount == null ? null : new BigDecimal(discount))
+        .locationId(locationId)
+        .ioss(ioss)
+        .build();
+  }
+
+  private Location location(String id, boolean eu) {
+    return Location.builder().id(id).name("Loc_" + id).eu(eu).build();
+  }
+
+  private com.leadsgen.accounting.tax.vat.domain.VatExemptSeller exemptSeller(String id) {
+    return com.leadsgen.accounting.tax.vat.domain.VatExemptSeller.builder().id(id).state("approved").build();
+  }
+
+  @Test
+  void euOrder_inWindow_workshopInEu_sellerNotExempt_vatEuCalculatedWithDiscount() {
+    LocalDateTime paymentDate = LocalDateTime.of(2026, 7, 5, 0, 0, 0);
+    SaleReportRecord r = customLine("O-DE", "Germany", "A_NOT_EXEMPT", paymentDate, "1.95", "1.00", "L_EU", null);
+    stubPage(List.of("O-DE"), List.of(r));
+    stubEuVariant("5.75");
+    stubEuTax();
+    when(locationRepository.findAll()).thenReturn(List.of(location("L_EU", true)));
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.taxSelf()).isEqualByComparingTo("1.95");
+  }
+
+  @Test
+  void euOrder_inWindow_workshopInEu_sellerExempt_vatEuZero() {
+    LocalDateTime paymentDate = LocalDateTime.of(2026, 7, 5, 0, 0, 0);
+    SaleReportRecord r = customLine("O-DE", "Germany", "A_EXEMPT", paymentDate, "0.00", "1.00", "L_EU", null);
+    stubPage(List.of("O-DE"), List.of(r));
+    stubEuVariant("5.75");
+    stubEuTax();
+    when(locationRepository.findAll()).thenReturn(List.of(location("L_EU", true)));
+    when(vatExemptSellerRepository.findByState("approved")).thenReturn(List.of(exemptSeller("A_EXEMPT")));
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.taxSelf()).isEqualByComparingTo("0.00");
+  }
+
+  @Test
+  void euOrder_inWindow_workshopNotInEu_notExemptFromIoss_iossCalculatedWithoutDiscount() {
+    LocalDateTime paymentDate = LocalDateTime.of(2026, 7, 5, 0, 0, 0);
+    SaleReportRecord r = customLine("O-DE", "Germany", "A_NOT_EXEMPT", paymentDate, "2.14", "1.00", "L_US", null);
+    stubPage(List.of("O-DE"), List.of(r));
+    stubEuVariant("5.75");
+    stubEuTax();
+    when(locationRepository.findAll()).thenReturn(List.of(location("L_US", false)));
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.taxSelf()).isEqualByComparingTo("2.14");
+  }
+
+  @Test
+  void euOrder_inWindow_workshopNotInEu_exemptFromIoss_iossZero() {
+    LocalDateTime paymentDate = LocalDateTime.of(2026, 7, 5, 0, 0, 0);
+    SaleReportRecord r = customLine("O-DE", "Germany", "A_NOT_EXEMPT", paymentDate, "0.00", "1.00", "L_US", "IM12345");
+    stubPage(List.of("O-DE"), List.of(r));
+    stubEuVariant("5.75");
+    stubEuTax();
+    when(locationRepository.findAll()).thenReturn(List.of(location("L_US", false)));
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.taxSelf()).isEqualByComparingTo("0.00");
+  }
+
+  @Test
+  void ukOrder_inWindow_sellerNotExempt_vatUkCalculatedWithDiscount() {
+    LocalDateTime paymentDate = LocalDateTime.of(2026, 7, 5, 0, 0, 0);
+    SaleReportRecord r = customLine("O-GB", "United Kingdom", "A_NOT_EXEMPT", paymentDate, "2.05", "1.00", "L_US", null);
+    stubPage(List.of("O-GB"), List.of(r));
+    stubEuVariant("5.75");
+    stubEuTax();
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.taxSelf()).isEqualByComparingTo("2.05");
+  }
+
+  @Test
+  void ukOrder_inWindow_sellerExempt_vatUkZero() {
+    LocalDateTime paymentDate = LocalDateTime.of(2026, 7, 5, 0, 0, 0);
+    SaleReportRecord r = customLine("O-GB", "United Kingdom", "A_EXEMPT", paymentDate, "0.00", "1.00", "L_US", null);
+    stubPage(List.of("O-GB"), List.of(r));
+    stubEuVariant("5.75");
+    stubEuTax();
+    when(vatExemptSellerRepository.findByState("approved")).thenReturn(List.of(exemptSeller("A_EXEMPT")));
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.taxSelf()).isEqualByComparingTo("0.00");
+  }
+
+  @Test
+  void euOrder_outsideWindow_oldFormulaCalculated() {
+    LocalDateTime paymentDate = LocalDateTime.of(2026, 6, 25, 0, 0, 0);
+    SaleReportRecord r = customLine("O-DE", "Germany", "A_NOT_EXEMPT", paymentDate, "1.95", "1.00", "L_US", null);
+    stubPage(List.of("O-DE"), List.of(r));
+    stubEuVariant("5.75");
+    stubEuTax();
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.taxSelf()).isEqualByComparingTo("1.95");
   }
 }

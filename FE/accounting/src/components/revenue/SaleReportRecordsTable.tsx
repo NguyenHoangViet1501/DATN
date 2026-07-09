@@ -137,7 +137,7 @@ const PAIR_COLUMNS: PairCol[] = [
     get: (l, r) => diffCell(compDiff(r?.shipSelf, l.systemShippingFee)),
   },
   // Tax (tính) tách 3 cột: VAT tính + Tax nhập khẩu (Spire/Helia) = Tổng tax tính. VAT = taxSelf − phụ phí.
-  { key: "tax_vat_sf", label: "Tax VAT (tính)", report: false, get: (_l, r) => fmtNum(vatSelf(r)) },
+  { key: "tax_vat_sf", label: "Tax VAT/IOSS (tính)", report: false, get: (_l, r) => fmtNum(vatSelf(r)) },
   {
     key: "tax_surcharge_sf",
     label: "Tax nhập khẩu (tính)",
