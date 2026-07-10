@@ -4,12 +4,20 @@ import com.leadsgen.accounting.costreport.domain.CostRecord;
 import com.leadsgen.accounting.costreport.domain.ReconStatus;
 import com.leadsgen.accounting.costreport.dto.CostRecordPageResponse;
 import com.leadsgen.accounting.costreport.dto.CostRecordResponse;
+import com.leadsgen.accounting.costreport.exception.CostReportImportException;
+import java.io.IOException;
+import java.io.StringWriter;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.apache.commons.csv.CSVFormat;
+import org.apache.commons.csv.CSVPrinter;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -26,7 +34,14 @@ public class CostRecordServiceImpl implements CostRecordService {
   @Override
   @Transactional(readOnly = true)
   public CostRecordPageResponse recordsForJob(
-      UUID jobId, int page, int size, String orderId, String status, LocalDate from, LocalDate to) {
+      UUID jobId,
+      int page,
+      int size,
+      String orderId,
+      String packageId,
+      String status,
+      LocalDate from,
+      LocalDate to) {
     Pageable pageable = PageRequest.of(page, size);
     // payment_date là LocalDateTime → from = đầu ngày, to = đầu ngày kế tiếp (mốc loại trừ, bao trọn
     // ngày to).
@@ -34,7 +49,13 @@ public class CostRecordServiceImpl implements CostRecordService {
     LocalDateTime toDt = to == null ? null : to.plusDays(1).atStartOfDay();
     Page<CostRecord> result =
         recordRepository.findByImportJobId(
-            jobId, blankToNull(orderId), parseStatus(status), fromDt, toDt, pageable);
+            jobId,
+            blankToNull(orderId),
+            blankToNull(packageId),
+            parseStatus(status),
+            fromDt,
+            toDt,
+            pageable);
     List<CostRecordResponse> items =
         result.getContent().stream().map(CostRecordResponse::from).toList();
     return new CostRecordPageResponse(
@@ -43,6 +64,93 @@ public class CostRecordServiceImpl implements CostRecordService {
         result.getSize(),
         result.getTotalElements(),
         result.getTotalPages());
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public byte[] exportCsv(
+      UUID jobId, String orderId, String packageId, String status, LocalDate from, LocalDate to) {
+    LocalDateTime fromDt = from == null ? null : from.atStartOfDay();
+    LocalDateTime toDt = to == null ? null : to.plusDays(1).atStartOfDay();
+    List<CostRecord> records =
+        recordRepository
+            .findByImportJobId(
+                jobId,
+                blankToNull(orderId),
+                blankToNull(packageId),
+                parseStatus(status),
+                fromDt,
+                toDt,
+                Pageable.unpaged())
+            .getContent();
+    return writeCsv(records);
+  }
+
+  /** CSV 1 dòng/package (đối soát theo package): cột như bảng FE. UTF-8 + BOM cho Excel tiếng Việt. */
+  private static byte[] writeCsv(List<CostRecord> records) {
+    StringWriter sw = new StringWriter();
+    sw.write('﻿'); // BOM UTF-8
+    CSVFormat fmt = CSVFormat.DEFAULT.builder().setRecordSeparator("\r\n").build();
+    try (CSVPrinter csv = new CSVPrinter(sw, fmt)) {
+      csv.printRecord(
+          "S_ORDER_ID",
+          "PACKAGE_ID",
+          "Partner",
+          "Invoice no.",
+          "Tổng base CMS",
+          "Base xưởng",
+          "Chênh lệch base",
+          "Tổng ship CMS",
+          "Shipping xưởng",
+          "Chênh lệch ship",
+          "Tổng CMS",
+          "Tổng xưởng",
+          "Chênh lệch tổng",
+          "Trạng thái");
+      String prevKey = null;
+      for (CostRecord r : records) {
+        String key = r.getOrderId() + "|" + r.getPackageId();
+        if (key.equals(prevKey)) {
+          continue; // 1 dòng / package (số liệu đối soát ở cấp package)
+        }
+        prevKey = key;
+        csv.printRecord(
+            r.getOrderId(),
+            r.getPackageId(),
+            r.getPartner(),
+            r.getInvoiceNo(),
+            money(r.getPkgBaseCms()),
+            money(r.getBaseCost()),
+            money(r.getBaseDiff()),
+            money(r.getPkgShipCms()),
+            money(r.getShippingFee()),
+            money(r.getShipDiff()),
+            money(r.getTotalCms()),
+            money(r.getTotalAmount()),
+            money(r.getTotalDiff()),
+            statusLabel(r.getReconStatus()));
+      }
+    } catch (IOException e) {
+      throw new CostReportImportException("Không tạo được file CSV đối soát giá vốn.", e);
+    }
+    return sw.toString().getBytes(StandardCharsets.UTF_8);
+  }
+
+  /** BigDecimal → chuỗi 2 số thập phân; null → rỗng (Excel hiện ô trống). */
+  private static String money(BigDecimal v) {
+    return v == null ? "" : v.setScale(2, RoundingMode.HALF_UP).toPlainString();
+  }
+
+  /** Nhãn tiếng Việt cho trạng thái (khớp FE). */
+  private static String statusLabel(ReconStatus status) {
+    if (status == null) {
+      return "";
+    }
+    return switch (status) {
+      case MATCHED -> "Khớp";
+      case MISMATCH -> "Lệch";
+      case NO_INFO -> "Không có thông tin";
+    };
   }
 
   private static String blankToNull(String s) {

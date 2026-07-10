@@ -10,6 +10,7 @@ public record ParsedCostRow(
     String packageId,
     String burgerSku,
     String supSku,
+    String shippingSeq,
     BigDecimal supCost,
     BigDecimal supShippingFee,
     LocalDateTime paymentDate) {}

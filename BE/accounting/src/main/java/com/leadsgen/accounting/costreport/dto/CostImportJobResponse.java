@@ -18,6 +18,8 @@ public record CostImportJobResponse(
     Integer workshopMatched,
     Integer workshopUnmatched,
     String workshopConflicts,
+    boolean completed,
+    Instant completedAt,
     Instant createdAt,
     Instant startedAt,
     Instant finishedAt) {
@@ -36,6 +38,8 @@ public record CostImportJobResponse(
         job.getWorkshopMatched(),
         job.getWorkshopUnmatched(),
         job.getWorkshopConflicts(),
+        job.isCompleted(),
+        job.getCompletedAt(),
         job.getCreatedAt(),
         job.getStartedAt(),
         job.getFinishedAt());

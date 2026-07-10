@@ -1,16 +1,26 @@
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  keepPreviousData,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
-import {
+  completeCostReportImport,
+  exportCostRecordsCsv,
   fetchCostRecords,
   fetchCostReportImports,
   getCostReportImportJob,
+  reopenCostReportImport,
   submitCostReportImport,
   supplementWorkshopCosts,
 } from "../api/cost-import-api";
+
+/** Kích hoạt tải file Blob trên trình duyệt (tạo object URL tạm rồi click thẻ a ẩn). */
+function triggerBlobDownload(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
 
 /** Upload file report (kèm file xưởng tùy chọn) → trả job PENDING (component lưu jobId rồi poll). */
 export function useSubmitCostReportImport() {
@@ -44,12 +54,31 @@ export function useCostReportImportJob(jobId: string | null) {
   });
 }
 
-/** Lịch sử import giá vốn phân trang + lọc khoảng ngày. */
-export function useCostImportHistory(page: number, size: number, from: string, to: string) {
+/** Lịch sử import giá vốn phân trang + lọc khoảng ngày + tab đã/chưa hoàn thành. */
+export function useCostImportHistory(
+  page: number,
+  size: number,
+  from: string,
+  to: string,
+  completed: boolean,
+) {
   return useQuery({
-    queryKey: ["cost-import-history", page, size, from, to],
-    queryFn: () => fetchCostReportImports(page, size, from, to),
+    queryKey: ["cost-import-history", page, size, from, to, completed],
+    queryFn: () => fetchCostReportImports(page, size, from, to, completed),
     placeholderData: keepPreviousData,
+  });
+}
+
+/** Đánh dấu hoàn thành / đưa lại chưa hoàn thành 1 lần đối soát giá vốn → refresh lịch sử. */
+export function useSetCostImportCompleted() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ jobId, completed }: { jobId: string; completed: boolean }) =>
+      completed ? completeCostReportImport(jobId) : reopenCostReportImport(jobId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["cost-import-history"] });
+      void queryClient.invalidateQueries({ queryKey: ["cost-import-job"] });
+    },
   });
 }
 
@@ -58,12 +87,36 @@ export function useCostRecords(
   jobId: string,
   page: number,
   size: number,
-  filters?: { orderId?: string; status?: string; from?: string; to?: string },
+  filters?: { orderId?: string; packageId?: string; status?: string; from?: string; to?: string },
 ) {
-  const { orderId = "", status = "", from = "", to = "" } = filters ?? {};
+  const { orderId = "", packageId = "", status = "", from = "", to = "" } = filters ?? {};
   return useQuery({
-    queryKey: ["cost-records", jobId, page, size, orderId, status, from, to],
-    queryFn: () => fetchCostRecords(jobId, page, size, { orderId, status, from, to }),
+    queryKey: ["cost-records", jobId, page, size, orderId, packageId, status, from, to],
+    queryFn: () => fetchCostRecords(jobId, page, size, { orderId, packageId, status, from, to }),
     placeholderData: keepPreviousData,
+  });
+}
+
+/** Tải CSV dữ liệu giá vốn theo bộ lọc (status=MISMATCH → chỉ package lệch). Tự kích hoạt download. */
+export function useExportCostRecords(jobId: string) {
+  return useMutation({
+    mutationFn: async (filters: {
+      orderId?: string;
+      packageId?: string;
+      status?: string;
+      from?: string;
+      to?: string;
+    }) => {
+      const { blob, filename } = await exportCostRecordsCsv(jobId, filters);
+      if (blob.size === 0) {
+        return { exported: false };
+      }
+      const mismatchOnly = filters.status === "MISMATCH";
+      triggerBlobDownload(
+        blob,
+        filename ?? `doi-soat-gia-von${mismatchOnly ? "-lech" : "-tat-ca"}.csv`,
+      );
+      return { exported: true };
+    },
   });
 }

@@ -19,8 +19,13 @@ public interface CostRecordRepository extends JpaRepository<CostRecord, Long> {
    * Upsert theo TỪNG JOB: re-import file giống nhau tạo JOB mới → bộ dòng riêng, KHÔNG ghi đè job
    * cũ (giữ lịch sử từng lần import).
    */
-  Optional<CostRecord> findByImportJobIdAndOrderIdAndPackageIdAndBurgerSkuAndSupSku(
-      UUID importJobId, String orderId, String packageId, String burgerSku, String supSku);
+  Optional<CostRecord> findByImportJobIdAndOrderIdAndPackageIdAndBurgerSkuAndSupSkuAndShippingSeq(
+      UUID importJobId,
+      String orderId,
+      String packageId,
+      String burgerSku,
+      String supSku,
+      String shippingSeq);
 
   /** Toàn bộ dòng của 1 job — để bổ sung dữ liệu xưởng (khớp theo PackageID). */
   List<CostRecord> findByImportJobId(UUID importJobId);
@@ -32,6 +37,7 @@ public interface CostRecordRepository extends JpaRepository<CostRecord, Long> {
   @Query(
       "select r from CostRecord r where r.importJobId = :jobId"
           + " and (:orderId is null or lower(r.orderId) like lower(concat('%', :orderId, '%')))"
+          + " and (:packageId is null or lower(r.packageId) like lower(concat('%', :packageId, '%')))"
           + " and (:status is null or r.reconStatus = :status)"
           + " and (:from is null or r.paymentDate >= :from)"
           + " and (:to is null or r.paymentDate < :to)"
@@ -39,6 +45,7 @@ public interface CostRecordRepository extends JpaRepository<CostRecord, Long> {
   Page<CostRecord> findByImportJobId(
       @Param("jobId") UUID jobId,
       @Param("orderId") String orderId,
+      @Param("packageId") String packageId,
       @Param("status") ReconStatus status,
       @Param("from") LocalDateTime from,
       @Param("to") LocalDateTime to,

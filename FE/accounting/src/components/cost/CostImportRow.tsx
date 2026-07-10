@@ -1,10 +1,11 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import type {
-  CostImportJob,
-  CostImportStatus,
-} from "@/features/cost/schemas/cost-import-schema";
+import { useState } from "react";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { useSetCostImportCompleted } from "@/features/cost/hooks/use-cost-import";
+import type { CostImportJob, CostImportStatus } from "@/features/cost/schemas/cost-import-schema";
+import { useToastStore } from "@/stores/toast-store";
 
 const DATE_FMT = new Intl.DateTimeFormat("vi-VN", {
   dateStyle: "short",
@@ -27,41 +28,105 @@ const STATUS_BADGE: Record<CostImportStatus, { label: string; cls: string }> = {
   PENDING: { label: "Chờ xử lý", cls: "bg-zinc-100 text-zinc-600" },
 };
 
-/** 1 dòng lịch sử import giá vốn: tóm tắt + nút "Xem" → trang chi tiết dữ liệu đã lưu. */
+/** 1 dòng lịch sử import giá vốn: tóm tắt + nút "Xem" + đánh dấu hoàn thành / đưa lại. */
 export function CostImportRow({ job }: { job: CostImportJob }) {
   const router = useRouter();
   const badge = STATUS_BADGE[job.status];
   const canView = job.status === "SUCCEEDED" && job.jobId != null;
+  const setCompleted = useSetCostImportCompleted();
+  const showToast = useToastStore((s) => s.show);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const busy = setCompleted.isPending;
+
+  const confirmToggle = () => {
+    if (job.jobId == null) {
+      return;
+    }
+    const target = !job.completed; // true = hoàn thành, false = đưa lại
+    setCompleted.mutate(
+      { jobId: job.jobId, completed: target },
+      {
+        onSuccess: () => {
+          setConfirmOpen(false);
+          showToast(
+            target ? "Đã hoàn thành đối soát." : "Đã đưa lại tab CHƯA HOÀN THÀNH.",
+            "success",
+          );
+        },
+      },
+    );
+  };
 
   return (
-    <div className="flex items-center gap-3 rounded-md border border-zinc-200 bg-white px-4 py-3">
-      <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2">
-          <span className="truncate font-medium text-brand-navy">
-            {job.sourceFile ?? "(không tên)"}
-          </span>
-          <span className={`shrink-0 rounded px-2 py-0.5 text-xs font-medium ${badge.cls}`}>
-            {badge.label}
-          </span>
+    <>
+      <div className="flex items-center gap-3 rounded-md border border-zinc-200 bg-white px-4 py-3">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2">
+            <span className="truncate font-medium text-brand-navy">
+              {job.sourceFile ?? "(không tên)"}
+            </span>
+            <span className={`shrink-0 rounded px-2 py-0.5 text-xs font-medium ${badge.cls}`}>
+              {badge.label}
+            </span>
+          </div>
+          <p className="mt-0.5 text-xs text-zinc-500">
+            {formatDate(job.createdAt)} ·{" "}
+            <span className="text-zinc-600">
+              {job.rowsTotal} dòng · {job.rowsImported} đã lưu · {job.rowsSkipped} bỏ qua
+            </span>
+            {job.status === "FAILED" && job.errorMessage ? (
+              <span className="text-red-600"> · {job.errorMessage}</span>
+            ) : null}
+          </p>
         </div>
-        <p className="mt-0.5 text-xs text-zinc-500">
-          {formatDate(job.createdAt)} ·{" "}
-          <span className="text-zinc-600">
-            {job.rowsTotal} dòng · {job.rowsImported} đã lưu · {job.rowsSkipped} bỏ qua
-          </span>
-          {job.status === "FAILED" && job.errorMessage ? (
-            <span className="text-red-600"> · {job.errorMessage}</span>
-          ) : null}
-        </p>
+        <button
+          type="button"
+          disabled={!canView}
+          onClick={() => router.push(`/dashboard/cost/import-report/${job.jobId}`)}
+          className="shrink-0 rounded-md border border-zinc-300 px-3 py-1.5 text-sm font-medium text-zinc-700 transition-colors hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          Xem
+        </button>
+        {job.completed ? (
+          <button
+            type="button"
+            disabled={busy || job.jobId == null}
+            onClick={() => setConfirmOpen(true)}
+            title="Đưa lại tab CHƯA HOÀN THÀNH"
+            className="shrink-0 rounded-md border border-zinc-300 px-3 py-1.5 text-sm font-medium text-zinc-700 transition-colors hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            ↩ Đưa lại
+          </button>
+        ) : (
+          <button
+            type="button"
+            disabled={busy || !canView}
+            onClick={() => setConfirmOpen(true)}
+            title={
+              canView
+                ? "Đánh dấu đã hoàn thành đối soát"
+                : "Chỉ hoàn thành được job import thành công"
+            }
+            className="shrink-0 rounded-md border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-sm font-medium text-emerald-800 transition-colors hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            ✓ Hoàn thành
+          </button>
+        )}
       </div>
-      <button
-        type="button"
-        disabled={!canView}
-        onClick={() => router.push(`/dashboard/cost/import-report/${job.jobId}`)}
-        className="shrink-0 rounded-md border border-zinc-300 px-3 py-1.5 text-sm font-medium text-zinc-700 transition-colors hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-40"
-      >
-        Xem
-      </button>
-    </div>
+
+      <ConfirmDialog
+        open={confirmOpen}
+        title={job.completed ? "Đưa lại CHƯA HOÀN THÀNH" : "Hoàn thành đối soát"}
+        message={
+          job.completed
+            ? `Đưa lần đối soát "${job.sourceFile ?? ""}" về tab CHƯA HOÀN THÀNH?`
+            : `Đánh dấu lần đối soát "${job.sourceFile ?? ""}" ĐÃ HOÀN THÀNH? Nó sẽ chuyển sang tab đã hoàn thành.`
+        }
+        confirmLabel={job.completed ? "Đưa lại" : "Hoàn thành"}
+        loading={busy}
+        onConfirm={confirmToggle}
+        onCancel={() => setConfirmOpen(false)}
+      />
+    </>
   );
 }

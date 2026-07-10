@@ -118,6 +118,7 @@ public class CostReportParser {
         g(rec, "PACKAGE_ID"),
         burgerSku,
         g(rec, "SUP_SKU"),
+        g(rec, "SHIPPING_SEQ"),
         parseDecimal(g(rec, "SUP_COST")),
         parseDecimal(g(rec, "SUP_SHIPPING_FEE")),
         parseDateTime(g(rec, "PAYMENT_DATE")));

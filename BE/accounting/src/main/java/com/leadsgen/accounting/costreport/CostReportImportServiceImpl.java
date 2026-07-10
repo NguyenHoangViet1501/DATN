@@ -13,11 +13,14 @@ import com.leadsgen.accounting.costreport.parse.WorkshopCostParser;
 import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -57,6 +60,9 @@ public class CostReportImportServiceImpl implements CostReportImportService {
       List<ParsedCostRow> chunk = rows.subList(from, Math.min(from + CHUNK_SIZE, rows.size()));
       tx.executeWithoutResult(status -> imported[0] += processChunk(chunk, sourceFile, jobId));
     }
+    // Sau khi upsert hết: tính TỔNG CMS theo PACKAGE (cần đủ item của package) — chưa có số xưởng nên
+    // chênh lệch/trạng thái = NO_INFO cho tới khi áp file xưởng.
+    tx.executeWithoutResult(status -> recomputePackages(recordRepository.findByImportJobId(jobId)));
     log.info(
         "Hoàn tất import giá vốn: {} dòng upsert, {} dòng bỏ qua ({} ms)",
         imported[0],
@@ -83,26 +89,73 @@ public class CostReportImportServiceImpl implements CostReportImportService {
   }
 
   private void upsert(ParsedCostRow row, String sourceFile, UUID jobId) {
+    String shippingSeq = row.shippingSeq() == null ? "" : row.shippingSeq();
     CostRecord record =
         recordRepository
-            .findByImportJobIdAndOrderIdAndPackageIdAndBurgerSkuAndSupSku(
-                jobId, row.orderId(), row.packageId(), row.burgerSku(), row.supSku())
+            .findByImportJobIdAndOrderIdAndPackageIdAndBurgerSkuAndSupSkuAndShippingSeq(
+                jobId, row.orderId(), row.packageId(), row.burgerSku(), row.supSku(), shippingSeq)
             .orElseGet(CostRecord::new);
     record.setOrderId(row.orderId());
     record.setPackageId(row.packageId());
     record.setBurgerSku(row.burgerSku());
     record.setSupSku(row.supSku());
+    record.setShippingSeq(shippingSeq);
     record.setSupCost(row.supCost());
     record.setSupShippingFee(row.supShippingFee());
     record.setPaymentDate(row.paymentDate());
-    // Tổng CMS chỉ phụ thuộc số report → tính ngay khi import. null nếu thiếu cả hai (FE hiện "—").
-    record.setTotalCms(sumOrNull(row.supCost(), row.supShippingFee()));
-    // Re-import không đụng số xưởng → suy lại trạng thái từ chênh lệch hiện có (NO_INFO nếu chưa áp).
-    record.setReconStatus(
-        ReconStatus.of(record.getBaseDiff(), record.getShipDiff(), record.getTotalDiff()));
     record.setImportJobId(jobId);
     record.setSourceFile(sourceFile);
+    // Tổng CMS theo package + chênh lệch/trạng thái tính ở recomputePackages (cần đủ item của package).
     recordRepository.save(record);
+  }
+
+  /**
+   * Tính lại các trường THEO PACKAGE cho toàn bộ dòng của 1 job: tổng CMS (base/ship/tổng) = Σ theo
+   * package; chênh lệch = tổng CMS package − số xưởng package (đã gán ở {@link #applyWorkshopCosts},
+   * giống nhau mọi dòng của package); trạng thái suy từ 3 chênh lệch. Giá trị package lặp trên mọi
+   * dòng của package (FE hiển thị 1 lần ở dòng đầu). Chưa áp xưởng → chênh lệch null, trạng thái
+   * NO_INFO.
+   */
+  private void recomputePackages(List<CostRecord> records) {
+    Map<String, List<CostRecord>> byPackage =
+        records.stream()
+            .collect(Collectors.groupingBy(CostRecord::getPackageId, LinkedHashMap::new,
+                Collectors.toList()));
+    for (List<CostRecord> group : byPackage.values()) {
+      BigDecimal pkgBase = sumField(group, CostRecord::getSupCost);
+      BigDecimal pkgShip = sumField(group, CostRecord::getSupShippingFee);
+      BigDecimal pkgTotal = sumOrNull(pkgBase, pkgShip);
+      CostRecord rep = group.get(0);
+      boolean hasWorkshop =
+          rep.getBaseCost() != null || rep.getShippingFee() != null || rep.getTotalAmount() != null;
+      BigDecimal baseDiff = hasWorkshop ? diffOrNull(pkgBase, rep.getBaseCost()) : null;
+      BigDecimal shipDiff = hasWorkshop ? diffOrNull(pkgShip, rep.getShippingFee()) : null;
+      BigDecimal totalDiff = hasWorkshop ? diffOrNull(pkgTotal, rep.getTotalAmount()) : null;
+      ReconStatus status = ReconStatus.of(baseDiff, shipDiff, totalDiff);
+      for (CostRecord r : group) {
+        r.setPkgBaseCms(pkgBase);
+        r.setPkgShipCms(pkgShip);
+        r.setTotalCms(pkgTotal);
+        r.setBaseDiff(baseDiff);
+        r.setShipDiff(shipDiff);
+        r.setTotalDiff(totalDiff);
+        r.setReconStatus(status);
+      }
+    }
+    recordRepository.saveAll(records);
+  }
+
+  /** Σ 1 trường số của nhóm; null nếu mọi dòng đều null (để FE hiện "—"). */
+  private static BigDecimal sumField(
+      List<CostRecord> group, Function<CostRecord, BigDecimal> field) {
+    BigDecimal sum = null;
+    for (CostRecord r : group) {
+      BigDecimal v = field.apply(r);
+      if (v != null) {
+        sum = sum == null ? v : sum.add(v);
+      }
+    }
+    return sum;
   }
 
   @Override
@@ -122,20 +175,13 @@ public class CostReportImportServiceImpl implements CostReportImportService {
       if (ws == null) {
         continue; // package này không có trong file xưởng → giữ nguyên
       }
-      // Vẫn áp giá theo invoice ĐẦU (dòng "đã đối soát"); chỉ cảnh báo nếu package có invoice khác.
+      // Số xưởng theo PACKAGE — gán cho MỌI dòng của package (chênh lệch tính theo package ở
+      // recomputePackages). Vẫn áp giá theo invoice ĐẦU; chỉ cảnh báo nếu package có invoice khác.
       record.setPartner(ws.partner());
       record.setBaseCost(ws.baseCost());
       record.setShippingFee(ws.shippingFee());
       record.setTotalAmount(ws.totalAmount());
       record.setInvoiceNo(ws.invoiceNo());
-      // Chênh lệch = số CMS (report) − số xưởng. null khi thiếu để FE hiện "—".
-      record.setBaseDiff(diffOrNull(record.getSupCost(), ws.baseCost()));
-      record.setShipDiff(diffOrNull(record.getSupShippingFee(), ws.shippingFee()));
-      // Chênh lệch tổng = tổng CMS − total amount (xưởng). null khi thiếu để FE hiện "—".
-      record.setTotalDiff(diffOrNull(record.getTotalCms(), ws.totalAmount()));
-      // Đã có số xưởng → khớp/lệch theo 3 chênh lệch.
-      record.setReconStatus(
-          ReconStatus.of(record.getBaseDiff(), record.getShipDiff(), record.getTotalDiff()));
       matched++;
 
       List<String> invoices = conflictInvoices.get(record.getPackageId());
@@ -147,9 +193,9 @@ public class CostReportImportServiceImpl implements CostReportImportService {
                     record.getOrderId(), record.getPackageId(), String.join(", ", invoices)));
       }
     }
-    if (matched > 0) {
-      recordRepository.saveAll(records);
-    }
+    // Tính lại tổng CMS + chênh lệch + trạng thái THEO PACKAGE (so tổng CMS package vs số xưởng
+    // package), rồi lưu toàn bộ.
+    recomputePackages(records);
     int total = records.size();
     log.info(
         "Bổ sung dữ liệu xưởng cho job {}: khớp {}/{} dòng (không khớp {}, cảnh báo trùng invoice {})",

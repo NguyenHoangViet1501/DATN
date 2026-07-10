@@ -1,4 +1,4 @@
-import { ApiError, apiFetch } from "@/lib/api/client";
+import { ApiError, apiDownload, apiFetch, type DownloadResult } from "@/lib/api/client";
 import { apiEnvelope } from "@/lib/api/envelope";
 import {
   costImportHistoryPageSchema,
@@ -67,14 +67,22 @@ export async function getCostReportImportJob(jobId: string): Promise<CostImportJ
   return res.data;
 }
 
-/** GET /api/v1/cost-report-imports — lịch sử import phân trang, lọc theo khoảng ngày (yyyy-MM-dd). */
+/**
+ * GET /api/v1/cost-report-imports — lịch sử import phân trang, lọc theo khoảng ngày (yyyy-MM-dd) và
+ * trạng thái hoàn thành (completed=true → tab đã hoàn thành).
+ */
 export async function fetchCostReportImports(
   page: number,
   size: number,
   from: string,
   to: string,
+  completed: boolean,
 ): Promise<CostImportHistoryPage> {
-  const params = new URLSearchParams({ page: String(page), size: String(size) });
+  const params = new URLSearchParams({
+    page: String(page),
+    size: String(size),
+    completed: String(completed),
+  });
   if (from) {
     params.set("from", from);
   }
@@ -90,6 +98,20 @@ export async function fetchCostReportImports(
   return res.data;
 }
 
+/** PUT /api/v1/cost-report-imports/{jobId}/complete — đánh dấu đối soát ĐÃ hoàn thành. */
+export async function completeCostReportImport(jobId: string): Promise<void> {
+  await apiFetch(`/api/v1/cost-report-imports/${encodeURIComponent(jobId)}/complete`, {
+    method: "PUT",
+  });
+}
+
+/** PUT /api/v1/cost-report-imports/{jobId}/reopen — đưa đối soát VỀ chưa hoàn thành. */
+export async function reopenCostReportImport(jobId: string): Promise<void> {
+  await apiFetch(`/api/v1/cost-report-imports/${encodeURIComponent(jobId)}/reopen`, {
+    method: "PUT",
+  });
+}
+
 /**
  * GET /api/v1/cost-report-imports/{jobId}/records — dữ liệu giá vốn đã lưu (phân trang phẳng). Lọc
  * theo orderId, trạng thái đối soát (MATCHED/MISMATCH/NO_INFO), và khoảng payment_date (yyyy-MM-dd).
@@ -98,11 +120,14 @@ export async function fetchCostRecords(
   jobId: string,
   page: number,
   size: number,
-  filters?: { orderId?: string; status?: string; from?: string; to?: string },
+  filters?: { orderId?: string; packageId?: string; status?: string; from?: string; to?: string },
 ): Promise<CostRecordPage> {
   const params = new URLSearchParams({ page: String(page), size: String(size) });
   if (filters?.orderId) {
     params.set("orderId", filters.orderId);
+  }
+  if (filters?.packageId) {
+    params.set("packageId", filters.packageId);
   }
   if (filters?.status) {
     params.set("status", filters.status);
@@ -121,4 +146,34 @@ export async function fetchCostRecords(
     throw new ApiError(500, "Không lấy được dữ liệu import");
   }
   return res.data;
+}
+
+/**
+ * GET /api/v1/cost-report-imports/{jobId}/records/export — tải CSV dữ liệu giá vốn (1 dòng/package)
+ * theo bộ lọc. status=MISMATCH → chỉ package lệch.
+ */
+export async function exportCostRecordsCsv(
+  jobId: string,
+  filters?: { orderId?: string; packageId?: string; status?: string; from?: string; to?: string },
+): Promise<DownloadResult> {
+  const params = new URLSearchParams();
+  if (filters?.orderId) {
+    params.set("orderId", filters.orderId);
+  }
+  if (filters?.packageId) {
+    params.set("packageId", filters.packageId);
+  }
+  if (filters?.status) {
+    params.set("status", filters.status);
+  }
+  if (filters?.from) {
+    params.set("from", filters.from);
+  }
+  if (filters?.to) {
+    params.set("to", filters.to);
+  }
+  const qs = params.toString();
+  return apiDownload(
+    `/api/v1/cost-report-imports/${encodeURIComponent(jobId)}/records/export${qs ? `?${qs}` : ""}`,
+  );
 }

@@ -22,7 +22,9 @@ import org.springframework.stereotype.Component;
 /**
  * Parse file XƯỞNG trả về (template) cho đối soát giá vốn — đọc theo TÊN cột (không phụ thuộc thứ
  * tự). Cột bắt buộc: PackageID. Lấy thêm: Base cost, Shipping fee, Total amount, Invoice no.,
- * Partner. Trả map theo {@code PackageID} (khớp report). Dòng trùng PackageID → giữ dòng đầu.
+ * Partner. Trả map theo {@code PackageID} (khớp report). Dòng TRÙNG PackageID → CỘNG TỔNG base/ship/
+ * total (1 package nhiều item), Partner/Invoice giữ giá trị đầu; để so tổng-xưởng-package với
+ * tổng-CMS-package.
  */
 @Component
 public class WorkshopCostParser {
@@ -51,6 +53,8 @@ public class WorkshopCostParser {
             .setIgnoreHeaderCase(true)
             .setTrim(true)
             .build();
+    // Gộp nhiều dòng cùng PackageID → cộng tổng base/ship/total (1 package nhiều item).
+    Map<String, PkgAcc> accByPackage = new LinkedHashMap<>();
     try (Reader reader = new StringReader(text);
         CSVParser parser = CSVParser.parse(reader, fmt)) {
       validateHeaders(parser);
@@ -60,15 +64,14 @@ public class WorkshopCostParser {
           continue; // không có khóa → bỏ qua
         }
         String invoiceNo = nullIfEmpty(g(rec, "Invoice no."));
-        out.putIfAbsent(
-            packageId,
-            new ParsedWorkshopRow(
-                packageId,
+        accByPackage
+            .computeIfAbsent(packageId, PkgAcc::new)
+            .add(
                 nullIfEmpty(g(rec, "Partner")),
                 parseDecimal(g(rec, "Base cost")),
                 parseDecimal(g(rec, "Shipping fee")),
                 parseDecimal(g(rec, "Total amount")),
-                invoiceNo));
+                invoiceNo);
         if (invoiceNo != null) {
           invoicesByPackage.computeIfAbsent(packageId, k -> new LinkedHashSet<>()).add(invoiceNo);
         }
@@ -76,6 +79,7 @@ public class WorkshopCostParser {
     } catch (IOException e) {
       throw new CostReportImportException("Không đọc được file xưởng (template).", e);
     }
+    accByPackage.forEach((pkg, acc) -> out.put(pkg, acc.toRow()));
     // Conflict = package có ≥2 invoice khác nhau trong cùng file (đã đối soát với invoice khác).
     Map<String, List<String>> conflictInvoices = new LinkedHashMap<>();
     invoicesByPackage.forEach(
@@ -120,6 +124,44 @@ public class WorkshopCostParser {
 
   private static String nullIfEmpty(String s) {
     return (s == null || s.isEmpty()) ? null : s;
+  }
+
+  /** Bộ cộng dồn 1 package: cộng tổng base/ship/total; Partner/Invoice giữ giá trị đầu (khác null). */
+  private static final class PkgAcc {
+    private final String packageId;
+    private String partner;
+    private String invoiceNo;
+    private BigDecimal baseCost;
+    private BigDecimal shippingFee;
+    private BigDecimal totalAmount;
+
+    PkgAcc(String packageId) {
+      this.packageId = packageId;
+    }
+
+    void add(String partner, BigDecimal base, BigDecimal ship, BigDecimal total, String invoiceNo) {
+      if (this.partner == null) {
+        this.partner = partner;
+      }
+      if (this.invoiceNo == null) {
+        this.invoiceNo = invoiceNo;
+      }
+      this.baseCost = addNullable(this.baseCost, base);
+      this.shippingFee = addNullable(this.shippingFee, ship);
+      this.totalAmount = addNullable(this.totalAmount, total);
+    }
+
+    ParsedWorkshopRow toRow() {
+      return new ParsedWorkshopRow(packageId, partner, baseCost, shippingFee, totalAmount, invoiceNo);
+    }
+  }
+
+  /** Cộng 2 số, giữ null nếu cả hai đều null (để tổng giữ "—" khi mọi dòng đều rỗng). */
+  private static BigDecimal addNullable(BigDecimal sum, BigDecimal value) {
+    if (value == null) {
+      return sum;
+    }
+    return sum == null ? value : sum.add(value);
   }
 
   private static BigDecimal parseDecimal(String raw) {

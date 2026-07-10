@@ -8,5 +8,19 @@ import java.util.UUID;
 public interface CostRecordService {
 
   CostRecordPageResponse recordsForJob(
-      UUID jobId, int page, int size, String orderId, String status, LocalDate from, LocalDate to);
+      UUID jobId,
+      int page,
+      int size,
+      String orderId,
+      String packageId,
+      String status,
+      LocalDate from,
+      LocalDate to);
+
+  /**
+   * Xuất CSV dữ liệu giá vốn (1 dòng/package, UTF-8 có BOM) theo cùng bộ lọc bảng. {@code status} =
+   * MISMATCH → chỉ package lệch.
+   */
+  byte[] exportCsv(
+      UUID jobId, String orderId, String packageId, String status, LocalDate from, LocalDate to);
 }

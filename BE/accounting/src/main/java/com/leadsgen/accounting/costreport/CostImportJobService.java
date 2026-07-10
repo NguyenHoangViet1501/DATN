@@ -20,7 +20,11 @@ public interface CostImportJobService {
 
   CostImportJob get(UUID id);
 
-  CostImportJobPageResponse listJobs(int page, int size, LocalDate from, LocalDate to);
+  CostImportJobPageResponse listJobs(
+      int page, int size, LocalDate from, LocalDate to, boolean completed);
+
+  /** Đánh dấu đối soát đã hoàn thành (true) hoặc đưa lại chưa hoàn thành (false). */
+  void setCompleted(UUID id, boolean completed);
 
   void markRunning(UUID id);
 

@@ -8,6 +8,7 @@ import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVPrinter;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.DataFormatter;
+import org.apache.poi.ss.usermodel.FormulaEvaluator;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
@@ -46,12 +47,15 @@ public final class SpreadsheetBytes {
     StringWriter sw = new StringWriter();
     try (Workbook wb = WorkbookFactory.create(new ByteArrayInputStream(content));
         CSVPrinter printer = new CSVPrinter(sw, CSVFormat.DEFAULT)) {
+      // Evaluate cong thuc (vd cot "Total amount" = C2+D2+E2+F2) → lay GIA TRI, khong lay chuoi
+      // cong thuc. Thieu evaluator thi formatCellValue tra ve chinh cong thuc → parse that bai.
+      FormulaEvaluator evaluator = wb.getCreationHelper().createFormulaEvaluator();
       Sheet sheet = wb.getSheetAt(0);
       int lastCol = maxColumns(sheet);
       for (Row row : sheet) {
         for (int c = 0; c < lastCol; c++) {
           Cell cell = row.getCell(c, Row.MissingCellPolicy.RETURN_BLANK_AS_NULL);
-          printer.print(cell == null ? "" : formatter.formatCellValue(cell).trim());
+          printer.print(cell == null ? "" : formatCell(formatter, evaluator, cell));
         }
         printer.println();
       }
@@ -59,6 +63,19 @@ public final class SpreadsheetBytes {
       throw new IllegalStateException("Khong doc duoc file xlsx.", e);
     }
     return sw.toString();
+  }
+
+  /**
+   * Format 1 ô: evaluate cong thuc → gia tri. Cong thuc POI khong danh gia duoc (vd ham chua ho tro)
+   * → fallback ve format khong evaluate de khong lam hong ca file.
+   */
+  private static String formatCell(
+      DataFormatter formatter, FormulaEvaluator evaluator, Cell cell) {
+    try {
+      return formatter.formatCellValue(cell, evaluator).trim();
+    } catch (RuntimeException e) {
+      return formatter.formatCellValue(cell).trim();
+    }
   }
 
   /** Số cột rộng nhất trong sheet (để in CSV đều cột, tránh lệch header). */

@@ -12,8 +12,10 @@ export default function CostImportReportPage() {
   const [page, setPage] = useState(0);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
+  // Tab: đối soát chưa hoàn thành (mặc định) / đã hoàn thành. Đổi tab reset về trang 0.
+  const [tab, setTab] = useState<"pending" | "completed">("pending");
 
-  const history = useCostImportHistory(page, PAGE_SIZE, from, to);
+  const history = useCostImportHistory(page, PAGE_SIZE, from, to, tab === "completed");
   const data = history.data;
   const totalPages = data?.totalPages ?? 0;
   const filtering = from !== "" || to !== "";
@@ -31,6 +33,10 @@ export default function CostImportReportPage() {
     setTo("");
     setPage(0);
   };
+  const changeTab = (next: "pending" | "completed") => {
+    setTab(next);
+    setPage(0);
+  };
 
   return (
     <div className="flex flex-col gap-4">
@@ -38,8 +44,8 @@ export default function CostImportReportPage() {
         <div>
           <h1 className="text-xl font-bold text-brand-navy">Đối soát giá vốn · Import report</h1>
           <p className="mt-1 text-sm text-zinc-500">
-            Import file report (CSV) và xem lịch sử các lần import. Hệ thống chỉ lưu các cột giá vốn:{" "}
-            <b>S_ORDER_ID, PACKAGE_ID, BURGER_SKU, SUP_SKU, SUP_COST, SUP_SHIPPING_FEE</b>. Bấm{" "}
+            Import file report (CSV) và xem lịch sử các lần import. Hệ thống chỉ lưu các cột giá
+            vốn: <b>S_ORDER_ID, PACKAGE_ID, BURGER_SKU, SUP_SKU, SUP_COST, SUP_SHIPPING_FEE</b>. Bấm{" "}
             <b>Xem</b> để xem dữ liệu đã lưu.
           </p>
         </div>
@@ -53,6 +59,15 @@ export default function CostImportReportPage() {
       </div>
 
       <ImportCostReportDialog open={importOpen} onClose={() => setImportOpen(false)} />
+
+      <div className="flex gap-1 border-b border-zinc-200">
+        <TabButton active={tab === "pending"} onClick={() => changeTab("pending")}>
+          Đối soát chưa hoàn thành
+        </TabButton>
+        <TabButton active={tab === "completed"} onClick={() => changeTab("completed")}>
+          Đối soát đã hoàn thành
+        </TabButton>
+      </div>
 
       <div className="flex flex-wrap items-end gap-3">
         <Field label="Từ ngày">
@@ -99,7 +114,11 @@ export default function CostImportReportPage() {
         </div>
       ) : !data || data.items.length === 0 ? (
         <p className="text-sm text-zinc-500">
-          {filtering ? "Không có bản ghi nào trong khoảng ngày đã chọn." : "Chưa có lần import nào."}
+          {filtering
+            ? "Không có bản ghi nào trong khoảng ngày đã chọn."
+            : tab === "completed"
+              ? "Chưa có đối soát nào được đánh dấu hoàn thành."
+              : "Chưa có lần import nào."}
         </p>
       ) : (
         <>
@@ -125,6 +144,30 @@ export default function CostImportReportPage() {
         </>
       )}
     </div>
+  );
+}
+
+function TabButton({
+  active,
+  onClick,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`-mb-px border-b-2 px-4 py-2 text-sm font-semibold transition-colors ${
+        active
+          ? "border-brand text-brand-navy"
+          : "border-transparent text-zinc-500 hover:text-zinc-700"
+      }`}
+    >
+      {children}
+    </button>
   );
 }
 

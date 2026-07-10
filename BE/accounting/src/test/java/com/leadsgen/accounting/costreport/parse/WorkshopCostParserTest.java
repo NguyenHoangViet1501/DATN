@@ -37,7 +37,7 @@ class WorkshopCostParserTest {
   }
 
   @Test
-  void parse_skipsRowsMissingPackageIdAndDedupsKeepingFirst() {
+  void parse_skipsRowsMissingPackageIdAndSumsSamePackage() {
     String csv =
         "PackageID,Base cost,Partner\n" + "PKG1,5.00,TSC\n" + ",9.99,GM\n" + "PKG1,7.00,GM\n";
 
@@ -45,7 +45,9 @@ class WorkshopCostParserTest {
         parser.parse(csv.getBytes(StandardCharsets.UTF_8)).byPackage();
 
     assertThat(out).containsOnlyKeys("PKG1");
-    assertThat(out.get("PKG1").baseCost()).isEqualByComparingTo("5.00");
+    // 2 dòng cùng PKG1 → cộng tổng base (5.00 + 7.00); Partner giữ giá trị đầu (TSC).
+    assertThat(out.get("PKG1").baseCost()).isEqualByComparingTo("12.00");
+    assertThat(out.get("PKG1").partner()).isEqualTo("TSC");
   }
 
   @Test

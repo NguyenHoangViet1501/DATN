@@ -64,7 +64,6 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -163,7 +162,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     }
     PriceCtx ctx = loadPrices(records);
     Map<String, BigDecimal> euTaxRates = loadEuTaxRates();
-    TaxSurchargeCtx taxSurchargeCtx = loadTaxSurchargeCtx();
+    Map<String, BigDecimal> importTaxByVariant = loadImportTaxPackageByVariantId();
     Set<String> exemptSellerIds = vatExemptSellerRepository.findByState("approved").stream()
         .map(VatExemptSeller::getId)
         .collect(Collectors.toSet());
@@ -176,7 +175,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       List<String> chunk = orderIds.subList(from, Math.min(from + PERSIST_CHUNK, orderIds.size()));
       List<OrderReconResponse> recon =
           chunk.stream()
-              .map(id -> reconcileOrder(id, byOrder.get(id), ctx, euTaxRates, taxSurchargeCtx, exemptSellerIds, locationsMap))
+              .map(id -> reconcileOrder(id, byOrder.get(id), ctx, euTaxRates, importTaxByVariant, exemptSellerIds, locationsMap))
               .toList();
       resultRepository.saveAll(recon.stream().map(o -> toEntity(jobId, o)).toList());
       List<OrderReconciliationLineResult> lineRows =
@@ -1171,7 +1170,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
             jobId, orderIds);
     PriceCtx ctx = loadPrices(records);
     Map<String, BigDecimal> euTaxRates = loadEuTaxRates();
-    TaxSurchargeCtx taxSurchargeCtx = loadTaxSurchargeCtx();
+    Map<String, BigDecimal> importTaxByVariant = loadImportTaxPackageByVariantId();
     Set<String> exemptSellerIds = vatExemptSellerRepository.findByState("approved").stream()
         .map(VatExemptSeller::getId)
         .collect(Collectors.toSet());
@@ -1183,7 +1182,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     List<OrderReconResponse> out = new ArrayList<>(byOrder.size());
     byOrder.forEach(
         (orderId, lines) ->
-            out.add(reconcileOrder(orderId, lines, ctx, euTaxRates, taxSurchargeCtx, exemptSellerIds, locationsMap)));
+            out.add(reconcileOrder(orderId, lines, ctx, euTaxRates, importTaxByVariant, exemptSellerIds, locationsMap)));
     return out;
   }
 
@@ -1237,7 +1236,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     PriceCtx ctx = loadPrices(records);
     ctx.forceTier(sellerId, targetTier);
     Map<String, BigDecimal> euTaxRates = loadEuTaxRates();
-    TaxSurchargeCtx taxSurchargeCtx = loadTaxSurchargeCtx();
+    Map<String, BigDecimal> importTaxByVariant = loadImportTaxPackageByVariantId();
     Set<String> exemptSellerIds = vatExemptSellerRepository.findByState("approved").stream()
         .map(VatExemptSeller::getId)
         .collect(Collectors.toSet());
@@ -1249,7 +1248,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     List<OrderReconResponse> out = new ArrayList<>(byOrder.size());
     byOrder.forEach(
         (orderId, lines) ->
-            out.add(reconcileOrder(orderId, lines, ctx, euTaxRates, taxSurchargeCtx, exemptSellerIds, locationsMap)));
+            out.add(reconcileOrder(orderId, lines, ctx, euTaxRates, importTaxByVariant, exemptSellerIds, locationsMap)));
     return out;
   }
 
@@ -1321,80 +1320,60 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         .collect(Collectors.toMap(EuTaxRate::getCode, EuTaxRate::getRate));
   }
 
-  // Phụ phí tax theo PACKAGE cho một số xưởng, áp dụng cho đơn có payment_date TỪ ngày này đến hết
-  // TAX_SURCHARGE_TO.
-  private static final LocalDate TAX_SURCHARGE_FROM = LocalDate.of(2026, 7, 1);
-  private static final LocalDate TAX_SURCHARGE_TO = LocalDate.of(2026, 7, 10);
-  // Trong khoảng này thuế nhập khẩu tính theo PACKAGE (cột tax_eu của bảng Import Tax), chưa dùng
-  // quantity.
+  // Thuế nhập khẩu vào EU (cột tax_eu, calc_type=package của bảng Import Tax): áp cho đơn có
+  // payment_date trong [IMPORT_TAX_FROM, IMPORT_TAX_TO] (hết 24h ngày 10/7). Sau 10/7 sẽ có công thức
+  // thuế mới (làm sau). Report gộp khoản này vào cột TAX nên phải cộng vào tax tính để KHỚP.
+  private static final LocalDate IMPORT_TAX_FROM = LocalDate.of(2026, 7, 1);
+  private static final LocalDate IMPORT_TAX_TO = LocalDate.of(2026, 7, 10);
+  // Giai đoạn hiện tại thuế nhập khẩu tính theo PACKAGE (lưu ở cột tax_eu), chưa dùng quantity.
   private static final String IMPORT_TAX_CALC_TYPE = "package";
-  // Tag location → phụ phí MẶC ĐỊNH (fallback) khi variant CHƯA có thuế nhập khẩu package trong bảng
-  // Import Tax. Spire (GearLaunch) +$3, Helia (US Print Factory) +$3.5. Report từ 1/7 đã gộp khoản
-  // này vào cột TAX nên phải cộng vào tax tính để KHỚP.
-  private static final Map<String, BigDecimal> TAX_SURCHARGE_BY_TAG =
-      Map.of("Spire", new BigDecimal("3.00"), "Helia", new BigDecimal("3.50"));
 
   /**
-   * Bối cảnh phụ phí tax nạp 1 lần/đối soát: {@code fallbackByPartner} = phụ phí mặc định theo xưởng
-   * (Spire/Helia); {@code importTaxByVariantId} = thuế nhập khẩu package (tax_eu) thật theo variant
-   * để ưu tiên dùng thay giá trị mặc định.
+   * Map variant_id → thuế nhập khẩu package (tax_eu) từ bảng Import Tax (chỉ bản đang hoạt động). Nạp
+   * 1 lần/đối soát. CHỈ variant có trong map mới bị cộng thuế nhập khẩu; variant không có → không cộng
+   * (không còn giá trị mặc định cố định).
    */
-  private record TaxSurchargeCtx(
-      Map<String, BigDecimal> fallbackByPartner, Map<String, BigDecimal> importTaxByVariantId) {
-
-    boolean isEmpty() {
-      return fallbackByPartner.isEmpty();
-    }
-  }
-
-  /**
-   * Nạp bối cảnh phụ phí tax: (1) map partner_name (chuẩn hoá) → phụ phí mặc định từ bảng locations
-   * (xưởng tag Spire → $3, Helia → $3.5, gồm biến thể "... TTS"); (2) map variant_id → thuế nhập
-   * khẩu package (tax_eu) từ bảng Import Tax. Rỗng partner → bỏ qua toàn bộ tính phụ phí.
-   */
-  private TaxSurchargeCtx loadTaxSurchargeCtx() {
-    Map<String, BigDecimal> fallbackByPartner = new HashMap<>();
-    for (Location loc : locationRepository.findByTagIsNotNullOrderByTagAscNameAsc()) {
-      BigDecimal fee = TAX_SURCHARGE_BY_TAG.get(loc.getTag());
-      if (fee != null && loc.getName() != null) {
-        fallbackByPartner.put(normalizePartner(loc.getName()), fee);
-      }
-    }
-    Map<String, BigDecimal> importTaxByVariantId = new HashMap<>();
+  private Map<String, BigDecimal> loadImportTaxPackageByVariantId() {
+    Map<String, BigDecimal> out = new HashMap<>();
     for (VariantImportTax t : variantImportTaxRepository.findByCalcTypeAndDeletedFalse(
         IMPORT_TAX_CALC_TYPE)) {
       if (t.getTaxEu() != null) {
-        importTaxByVariantId.put(t.getVariantId(), t.getTaxEu());
+        out.put(t.getVariantId(), t.getTaxEu());
       }
     }
-    return new TaxSurchargeCtx(fallbackByPartner, importTaxByVariantId);
+    return out;
   }
 
-  /** Chuẩn hoá tên xưởng để so khớp partner_name ⟷ tên location: bỏ ký tự đặc biệt + hậu tố "tts". */
-  private static String normalizePartner(String s) {
-    if (s == null) {
-      return "";
-    }
-    String lower = s.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
-    return lower.endsWith("tts") ? lower.substring(0, lower.length() - 3) : lower;
+  /** Xưởng của dòng có ở EU không (theo location_id dòng, fallback location của variant). */
+  private static boolean workshopInEu(
+      SaleReportRecord r, ProductVariant variant, Map<String, Location> locationsMap) {
+    String locationId = r.getLocationId() != null && !r.getLocationId().isBlank()
+        ? r.getLocationId()
+        : (variant != null ? variant.getLocationId() : null);
+    Location location = locationId != null ? locationsMap.get(locationId) : null;
+    return location != null && location.isEu();
   }
 
   /**
-   * Phụ phí tax theo PACKAGE cho xưởng Spire/Helia: CHỈ đơn có payment_date từ {@link
-   * #TAX_SURCHARGE_FROM} đến hết {@link #TAX_SURCHARGE_TO} VÀ report dòng CÓ tax (systemTax != 0). Thu
-   * 1 LẦN mỗi package — gắn toàn bộ phụ phí vào dòng CÓ tax ĐẦU TIÊN của package (các dòng còn lại 0)
-   * để tax hiển thị per-line vẫn cộng đúng tổng order.
+   * Thuế nhập khẩu vào EU theo PACKAGE — CÙNG CƠ CHẾ với IOSS (hàng NGOÀI nhập vào EU): CHỈ áp khi đơn
+   * ship đến EU ({@code isShipToEu}) VÀ xưởng của dòng KHÔNG ở EU VÀ variant CÓ thuế nhập khẩu package
+   * trong bảng Import Tax VÀ report dòng CÓ tax (systemTax != 0) VÀ payment_date trong [{@link
+   * #IMPORT_TAX_FROM}, {@link #IMPORT_TAX_TO}] (hết 24h ngày 10/7). Thu 1 LẦN mỗi package — gắn vào
+   * dòng thoả điều kiện ĐẦU TIÊN của package (các dòng còn lại 0) để tax per-line vẫn cộng đúng tổng
+   * order.
    *
-   * <p>Số tiền = thuế nhập khẩu package (tax_eu) của variant dòng đầu package trong bảng Import Tax;
-   * nếu variant chưa có trong bảng thì fallback về phụ phí mặc định của xưởng ($3 Spire / $3.5
-   * Helia).
+   * <p>Số tiền = tax_eu của variant trong bảng Import Tax. Variant KHÔNG có trong bảng → KHÔNG cộng.
    *
    * <p>Bỏ qua dòng report tax = 0: đồng nhất với cổng {@code hasReportTax} của công thức thuế EU —
-   * KHÔNG tự thêm phụ phí vào đơn/package vốn report không có tax (trước đây gây lệch).
+   * KHÔNG tự thêm vào đơn/package vốn report không có tax (trước đây gây lệch).
    */
-  private static Map<SaleReportRecord, BigDecimal> perLineTaxSurcharge(
-      List<SaleReportRecord> lines, TaxSurchargeCtx taxSurchargeCtx, PriceCtx ctx) {
-    if (taxSurchargeCtx.isEmpty()) {
+  private static Map<SaleReportRecord, BigDecimal> perLineImportTax(
+      List<SaleReportRecord> lines,
+      Map<String, BigDecimal> importTaxByVariantId,
+      boolean isShipToEu,
+      Map<String, Location> locationsMap,
+      PriceCtx ctx) {
+    if (importTaxByVariantId.isEmpty() || !isShipToEu) {
       return Map.of();
     }
     Map<SaleReportRecord, BigDecimal> out = new HashMap<>();
@@ -1405,31 +1384,29 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         continue;
       }
       LocalDate pdDate = pd.toLocalDate();
-      if (pdDate.isBefore(TAX_SURCHARGE_FROM) || pdDate.isAfter(TAX_SURCHARGE_TO)) {
+      if (pdDate.isBefore(IMPORT_TAX_FROM) || pdDate.isAfter(IMPORT_TAX_TO)) {
         continue;
       }
-      // Report dòng không có tax → không cộng phụ phí (chỉ package có tax mới bị tính).
+      // Report dòng không có tax → không cộng (chỉ package có tax mới bị tính).
       if (r.getSystemTax() == null || r.getSystemTax().signum() == 0) {
         continue;
       }
-      BigDecimal fallback = taxSurchargeCtx.fallbackByPartner().get(normalizePartner(r.getPartnerName()));
-      if (fallback == null) {
-        continue; // partner không thuộc Spire/Helia
-      }
-      String pkg = r.getPackageId() == null ? "" : r.getPackageId();
-      if (!chargedPackages.add(pkg)) {
+      ProductVariant variant = ctx.variantOf(r.getSku(), r.getFfSku(), r.getLocationId());
+      if (variant == null) {
         continue;
       }
-      // Ưu tiên thuế nhập khẩu package thật của variant dòng đầu package; thiếu → fallback mặc định.
-      BigDecimal fee = fallback;
-      ProductVariant variant = ctx.variantOf(r.getSku(), r.getFfSku(), r.getLocationId());
-      if (variant != null) {
-        BigDecimal imp = taxSurchargeCtx.importTaxByVariantId().get(variant.getId());
-        if (imp != null) {
-          fee = imp;
-        }
+      BigDecimal fee = importTaxByVariantId.get(variant.getId());
+      if (fee == null) {
+        continue; // variant chưa cấu hình thuế nhập khẩu → không cộng
       }
-      out.put(r, fee);
+      // Chỉ hàng NGOÀI EU nhập vào EU (giống IOSS): xưởng ở EU thì không phải nhập khẩu.
+      if (workshopInEu(r, variant, locationsMap)) {
+        continue;
+      }
+      String pkg = r.getPackageId() == null ? "" : r.getPackageId();
+      if (chargedPackages.add(pkg)) {
+        out.put(r, fee);
+      }
     }
     return out;
   }
@@ -1439,7 +1416,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       List<SaleReportRecord> lines,
       PriceCtx ctx,
       Map<String, BigDecimal> euTaxRates,
-      TaxSurchargeCtx taxSurchargeCtx,
+      Map<String, BigDecimal> importTaxByVariant,
       Set<String> exemptSellerIds,
       Map<String, Location> locationsMap) {
     SaleReportRecord head = lines.get(0);
@@ -1493,9 +1470,10 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     // phí.
     Map<SaleReportRecord, BigDecimal> lineScan = perLineScan(lines, ctx);
 
-    // Phụ phí tax theo package (Spire +$3 / Helia +$3.5) cho đơn payment_date từ 2026-07-01 — 1 lần
-    // mỗi package, gắn vào dòng đầu của package (xem perLineTaxSurcharge).
-    Map<SaleReportRecord, BigDecimal> lineTaxSurcharge = perLineTaxSurcharge(lines, taxSurchargeCtx, ctx);
+    // Thuế nhập khẩu vào EU (hàng ngoài nhập vào EU, giống IOSS) cho đơn payment_date từ 2026-07-01
+    // trở đi — 1 lần mỗi package, gắn vào dòng thoả điều kiện đầu tiên (xem perLineImportTax).
+    Map<SaleReportRecord, BigDecimal> lineImportTax =
+        perLineImportTax(lines, importTaxByVariant, isShipToEu, locationsMap, ctx);
 
     for (SaleReportRecord r : lines) {
       sellerPaid = sellerPaid.add(nz(r.getSellerPaid()));
@@ -1518,20 +1496,16 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         if (c.tierDiffT6T0() != null) {
           tierDiffTotal = tierDiffTotal.add(c.tierDiffT6T0());
         }
-        // Phụ phí tax cố định theo package (Spire/Helia, từ 1/7) — report GỘP khoản này vào cột TAX.
-        taxSurcharge = lineTaxSurcharge.getOrDefault(r, BigDecimal.ZERO);
+        // Thuế nhập khẩu vào EU (hàng ngoài → EU, từ 1/7) — report GỘP khoản này vào cột TAX.
+        taxSurcharge = lineImportTax.getOrDefault(r, BigDecimal.ZERO);
         // CHỈ tính VAT khi report dòng CÓ tax (systemTax != 0).
         boolean hasReportTax = r.getSystemTax() != null && r.getSystemTax().signum() != 0;
         BigDecimal vatLine = BigDecimal.ZERO;
         if (hasReportTax && taxRate != null) {
           if (inWindow) {
             if (isShipToEu) {
-              String locationId = r.getLocationId() != null && !r.getLocationId().isBlank()
-                  ? r.getLocationId()
-                  : (variant != null ? variant.getLocationId() : null);
-              Location location = locationId != null ? locationsMap.get(locationId) : null;
-              boolean isWorkshopInEu = location != null && location.isEu();
-              
+              boolean isWorkshopInEu = workshopInEu(r, variant, locationsMap);
+
               if (isWorkshopInEu) {
                 // VAT EU Case
                 if (!isSellerVatExempt) {

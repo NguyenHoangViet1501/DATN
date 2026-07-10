@@ -77,6 +77,14 @@ public class CostImportJob {
   @Column(name = "workshop_conflicts", length = 4000)
   private String workshopConflicts;
 
+  /** Đánh dấu đối soát đã hoàn thành → tách tab đã/chưa hoàn thành ở FE. */
+  @Builder.Default
+  @Column(nullable = false)
+  private boolean completed = false;
+
+  @Column(name = "completed_at")
+  private Instant completedAt;
+
   @Version private Long version;
 
   @CreationTimestamp

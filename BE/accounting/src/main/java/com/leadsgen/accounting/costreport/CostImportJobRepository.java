@@ -12,4 +12,8 @@ public interface CostImportJobRepository extends JpaRepository<CostImportJob, UU
   /** List job theo khoảng [from, toExclusive) trên created_at. */
   Page<CostImportJob> findByCreatedAtGreaterThanEqualAndCreatedAtLessThan(
       Instant from, Instant toExclusive, Pageable pageable);
+
+  /** List job theo trạng thái hoàn thành + khoảng [from, toExclusive) trên created_at. */
+  Page<CostImportJob> findByCompletedAndCreatedAtGreaterThanEqualAndCreatedAtLessThan(
+      boolean completed, Instant from, Instant toExclusive, Pageable pageable);
 }

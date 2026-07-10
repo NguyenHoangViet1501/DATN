@@ -8,15 +8,18 @@ import com.leadsgen.accounting.costreport.dto.WorkshopApplyResult;
 import com.leadsgen.accounting.shared.web.ApiResponse;
 import java.io.IOException;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -44,9 +47,24 @@ public class CostReportImportController {
       @RequestParam(defaultValue = "0") int page,
       @RequestParam(defaultValue = "10") int size,
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
-      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+      @RequestParam(defaultValue = "false") boolean completed) {
     int safeSize = Math.min(Math.max(size, 1), MAX_SIZE);
-    return ApiResponse.ok(jobService.listJobs(Math.max(page, 0), safeSize, from, to));
+    return ApiResponse.ok(jobService.listJobs(Math.max(page, 0), safeSize, from, to, completed));
+  }
+
+  /** PUT /{jobId}/complete — đánh dấu đối soát ĐÃ hoàn thành. */
+  @PutMapping("/{jobId}/complete")
+  public ApiResponse<Void> completeReconciliation(@PathVariable UUID jobId) {
+    jobService.setCompleted(jobId, true);
+    return ApiResponse.ok(null);
+  }
+
+  /** PUT /{jobId}/reopen — đưa đối soát VỀ chưa hoàn thành. */
+  @PutMapping("/{jobId}/reopen")
+  public ApiResponse<Void> reopenReconciliation(@PathVariable UUID jobId) {
+    jobService.setCompleted(jobId, false);
+    return ApiResponse.ok(null);
   }
 
   @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -93,11 +111,34 @@ public class CostReportImportController {
       @RequestParam(defaultValue = "0") int page,
       @RequestParam(defaultValue = "20") int size,
       @RequestParam(required = false) String orderId,
+      @RequestParam(required = false) String packageId,
       @RequestParam(required = false) String status,
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
     int safeSize = Math.min(Math.max(size, 1), MAX_SIZE);
     return ApiResponse.ok(
-        recordService.recordsForJob(jobId, Math.max(page, 0), safeSize, orderId, status, from, to));
+        recordService.recordsForJob(
+            jobId, Math.max(page, 0), safeSize, orderId, packageId, status, from, to));
+  }
+
+  /**
+   * Xuất CSV dữ liệu giá vốn (1 dòng/package) theo cùng bộ lọc bảng. status=MISMATCH → chỉ package
+   * lệch.
+   */
+  @GetMapping("/{jobId}/records/export")
+  public ResponseEntity<byte[]> exportRecords(
+      @PathVariable UUID jobId,
+      @RequestParam(required = false) String orderId,
+      @RequestParam(required = false) String packageId,
+      @RequestParam(required = false) String status,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+    byte[] csv = recordService.exportCsv(jobId, orderId, packageId, status, from, to);
+    boolean mismatchOnly = "MISMATCH".equalsIgnoreCase(status);
+    String filename = "doi-soat-gia-von" + (mismatchOnly ? "-lech" : "-tat-ca") + ".csv";
+    return ResponseEntity.ok()
+        .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
+        .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
+        .body(csv);
   }
 }

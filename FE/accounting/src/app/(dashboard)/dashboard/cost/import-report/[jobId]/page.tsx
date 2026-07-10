@@ -6,12 +6,17 @@ import { type ReactNode, useRef, useState } from "react";
 import { CostRecordsTable } from "@/components/cost/CostRecordsTable";
 import {
   useCostRecords,
+  useExportCostRecords,
   useSupplementWorkshopCosts,
+  useCostReportImportJob,
+  useSetCostImportCompleted,
 } from "@/features/cost/hooks/use-cost-import";
 import {
   COST_RECON_STATUSES,
   type CostReconStatus,
 } from "@/features/cost/schemas/cost-import-schema";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { useToastStore } from "@/stores/toast-store";
 
 const PAGE_SIZE = 50;
 
@@ -27,19 +32,66 @@ export default function CostImportRecordsPage() {
   const jobId = params.jobId;
   const [page, setPage] = useState(0);
   const [orderId, setOrderId] = useState("");
+  const [packageId, setPackageId] = useState("");
   const [status, setStatus] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const workshopInputRef = useRef<HTMLInputElement>(null);
 
+  // Trạng thái hoàn thành của lần đối soát (để hiện badge + nút Hoàn thành/Đưa lại ở đầu trang).
+  const jobQuery = useCostReportImportJob(jobId);
+  const completed = jobQuery.data?.completed ?? false;
+  const sourceFile = jobQuery.data?.sourceFile ?? "";
+  const setCompleted = useSetCostImportCompleted();
+  const showToast = useToastStore((s) => s.show);
+  const [completeConfirmOpen, setCompleteConfirmOpen] = useState(false);
+  const completeBusy = setCompleted.isPending;
+  const confirmToggleCompleted = () => {
+    const target = !completed; // true = hoàn thành, false = đưa lại
+    setCompleted.mutate(
+      { jobId, completed: target },
+      {
+        onSuccess: () => {
+          setCompleteConfirmOpen(false);
+          // Hook đã invalidate query job → badge trạng thái tự cập nhật.
+          showToast(
+            target ? "Đã hoàn thành đối soát." : "Đã đưa lại tab CHƯA HOÀN THÀNH.",
+            "success",
+          );
+        },
+      },
+    );
+  };
+
   // Chuỗi rỗng = không lọc (api/hook bỏ qua giá trị falsy) → khỏi cần undefined.
-  const records = useCostRecords(jobId, page, PAGE_SIZE, { orderId, status, from, to });
+  const records = useCostRecords(jobId, page, PAGE_SIZE, { orderId, packageId, status, from, to });
   const supplement = useSupplementWorkshopCosts(jobId);
+  const exportMismatch = useExportCostRecords(jobId);
   const data = records.data;
   const totalPages = data?.totalPages ?? 0;
 
+  // Xuất CSV các package LỆCH (theo cùng bộ lọc order/package/ngày đang xem).
+  const handleExportMismatch = () => {
+    exportMismatch.mutate(
+      { orderId, packageId, status: "MISMATCH", from, to },
+      {
+        onSuccess: (r) => {
+          if (!r.exported) {
+            window.alert("Không có package nào ở trạng thái Lệch để xuất.");
+          }
+        },
+        onError: () => window.alert("Không xuất được file CSV. Vui lòng thử lại."),
+      },
+    );
+  };
+
   const handleOrderIdChange = (value: string) => {
     setOrderId(value);
+    setPage(0);
+  };
+
+  const handlePackageIdChange = (value: string) => {
+    setPackageId(value);
     setPage(0);
   };
 
@@ -70,13 +122,41 @@ export default function CostImportRecordsPage() {
     <div className="flex flex-col gap-4">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-brand-navy">Đối soát giá vốn</h1>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-xl font-bold text-brand-navy">Đối soát giá vốn</h1>
+            <span
+              className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                completed ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"
+              }`}
+            >
+              {completed ? "● Đã hoàn thành" : "○ Chưa hoàn thành"}
+            </span>
+          </div>
           <p className="mt-1 text-sm text-zinc-500">
             Số CMS từ report; số xưởng + chênh lệch từ file template (khớp theo PackageID).
             {data ? <> · {data.totalElements} dòng</> : null}
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
+          {completed ? (
+            <button
+              type="button"
+              onClick={() => setCompleteConfirmOpen(true)}
+              disabled={completeBusy}
+              className="rounded-md border border-zinc-300 px-3 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              ↩ Đưa lại
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setCompleteConfirmOpen(true)}
+              disabled={completeBusy}
+              className="rounded-md border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm font-medium text-emerald-800 hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              ✓ Hoàn thành
+            </button>
+          )}
           <input
             ref={workshopInputRef}
             type="file"
@@ -92,6 +172,14 @@ export default function CostImportRecordsPage() {
           >
             {supplement.isPending ? "Đang import..." : "+ Import bổ sung (xưởng)"}
           </button>
+          <button
+            type="button"
+            onClick={handleExportMismatch}
+            disabled={exportMismatch.isPending}
+            className="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm font-medium text-red-700 transition-colors hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {exportMismatch.isPending ? "Đang xuất..." : "Xuất CSV (lệch)"}
+          </button>
           <Link
             href="/dashboard/cost/import-report"
             className="rounded-md border border-zinc-300 px-3 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-100"
@@ -100,6 +188,20 @@ export default function CostImportRecordsPage() {
           </Link>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={completeConfirmOpen}
+        title={completed ? "Đưa lại CHƯA HOÀN THÀNH" : "Hoàn thành đối soát"}
+        message={
+          completed
+            ? `Đưa lần đối soát "${sourceFile}" về tab CHƯA HOÀN THÀNH?`
+            : `Đánh dấu lần đối soát "${sourceFile}" ĐÃ HOÀN THÀNH? Nó sẽ chuyển sang tab đã hoàn thành.`
+        }
+        confirmLabel={completed ? "Đưa lại" : "Hoàn thành"}
+        loading={completeBusy}
+        onConfirm={confirmToggleCompleted}
+        onCancel={() => setCompleteConfirmOpen(false)}
+      />
 
       {supplement.isSuccess ? (
         supplement.data.matched === 0 ? (
@@ -138,6 +240,15 @@ export default function CostImportRecordsPage() {
             value={orderId}
             placeholder="Nhập order id..."
             onChange={(e) => handleOrderIdChange(e.target.value)}
+            className="rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
+          />
+        </Field>
+        <Field label="Tìm theo PACKAGE_ID">
+          <input
+            type="text"
+            value={packageId}
+            placeholder="Nhập package id..."
+            onChange={(e) => handlePackageIdChange(e.target.value)}
             className="rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
           />
         </Field>
@@ -190,7 +301,7 @@ export default function CostImportRecordsPage() {
         </div>
       ) : !data || data.items.length === 0 ? (
         <p className="text-sm text-zinc-500">
-          {orderId || status || from || to
+          {orderId || packageId || status || from || to
             ? "Không có dòng nào khớp bộ lọc."
             : "Lần import này chưa có dữ liệu."}
         </p>

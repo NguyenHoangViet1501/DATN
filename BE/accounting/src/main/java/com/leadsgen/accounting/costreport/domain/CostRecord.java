@@ -55,6 +55,11 @@ public class CostRecord {
   @Column(name = "sup_sku", nullable = false, length = 64)
   private String supSku = "";
 
+  /** Phân biệt 2 kiện cùng (order, package, burger_sku, sup_sku) — nằm trong khóa upsert. */
+  @Builder.Default
+  @Column(name = "shipping_seq", nullable = false, length = 16)
+  private String shippingSeq = "";
+
   @Column(name = "sup_cost", precision = 18, scale = 4)
   private BigDecimal supCost;
 
@@ -82,19 +87,27 @@ public class CostRecord {
   @Column(name = "invoice_no", length = 128)
   private String invoiceNo;
 
-  /** Chênh lệch base = sup_cost (CMS) − base_cost (xưởng). */
+  /** Chênh lệch base THEO PACKAGE = pkg_base_cms (CMS package) − base_cost (xưởng package). */
   @Column(name = "base_diff", precision = 18, scale = 4)
   private BigDecimal baseDiff;
 
-  /** Chênh lệch ship = sup_shipping_fee (CMS) − shipping_fee (xưởng). */
+  /** Chênh lệch ship THEO PACKAGE = pkg_ship_cms (CMS package) − shipping_fee (xưởng package). */
   @Column(name = "ship_diff", precision = 18, scale = 4)
   private BigDecimal shipDiff;
 
-  /** Tổng CMS = sup_cost (CMS) + sup_shipping_fee (CMS). */
+  /** Tổng base CMS THEO PACKAGE = Σ sup_cost các item cùng package. Lặp trên mọi dòng của package. */
+  @Column(name = "pkg_base_cms", precision = 18, scale = 4)
+  private BigDecimal pkgBaseCms;
+
+  /** Tổng ship CMS THEO PACKAGE = Σ sup_shipping_fee các item cùng package. */
+  @Column(name = "pkg_ship_cms", precision = 18, scale = 4)
+  private BigDecimal pkgShipCms;
+
+  /** Tổng CMS THEO PACKAGE = pkg_base_cms + pkg_ship_cms. */
   @Column(name = "total_cms", precision = 18, scale = 4)
   private BigDecimal totalCms;
 
-  /** Chênh lệch tổng = total_cms (CMS) − total_amount (xưởng). */
+  /** Chênh lệch tổng THEO PACKAGE = total_cms (CMS package) − total_amount (xưởng package). */
   @Column(name = "total_diff", precision = 18, scale = 4)
   private BigDecimal totalDiff;
 

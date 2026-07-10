@@ -67,14 +67,15 @@ public class CostImportJobServiceImpl implements CostImportJobService {
 
   @Override
   @Transactional(readOnly = true)
-  public CostImportJobPageResponse listJobs(int page, int size, LocalDate from, LocalDate to) {
+  public CostImportJobPageResponse listJobs(
+      int page, int size, LocalDate from, LocalDate to, boolean completed) {
     Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"));
     Instant fromInstant = (from == null ? MIN_DATE : from).atStartOfDay(VN_ZONE).toInstant();
     Instant toExclusive =
         (to == null ? MAX_DATE : to).plusDays(1).atStartOfDay(VN_ZONE).toInstant();
     Page<CostImportJob> result =
-        jobRepository.findByCreatedAtGreaterThanEqualAndCreatedAtLessThan(
-            fromInstant, toExclusive, pageable);
+        jobRepository.findByCompletedAndCreatedAtGreaterThanEqualAndCreatedAtLessThan(
+            completed, fromInstant, toExclusive, pageable);
     List<CostImportJobResponse> items =
         result.getContent().stream().map(CostImportJobResponse::from).toList();
     return new CostImportJobPageResponse(
@@ -83,6 +84,15 @@ public class CostImportJobServiceImpl implements CostImportJobService {
         result.getSize(),
         result.getTotalElements(),
         result.getTotalPages());
+  }
+
+  @Override
+  @Transactional
+  public void setCompleted(UUID id, boolean completed) {
+    CostImportJob job = get(id);
+    job.setCompleted(completed);
+    job.setCompletedAt(completed ? Instant.now() : null);
+    jobRepository.save(job);
   }
 
   @Override
