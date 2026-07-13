@@ -40,6 +40,8 @@ import com.leadsgen.accounting.tax.eu.EuTaxRateRepository;
 import com.leadsgen.accounting.location.domain.Location;
 import com.leadsgen.accounting.tax.vat.VatExemptSellerRepository;
 import com.leadsgen.accounting.tax.eu.domain.EuTaxRate;
+import com.leadsgen.accounting.tax.importtax.VariantImportTaxRepository;
+import com.leadsgen.accounting.tax.importtax.domain.VariantImportTax;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
@@ -82,12 +84,14 @@ class RevenueReconciliationServiceImplTest {
   @Mock private SellerSummaryNoteRepository sellerNoteRepository;
   @Mock private LocationRepository locationRepository;
   @Mock private VatExemptSellerRepository vatExemptSellerRepository;
+  @Mock private VariantImportTaxRepository variantImportTaxRepository;
   @InjectMocks private RevenueReconciliationServiceImpl service;
 
   @org.junit.jupiter.api.BeforeEach
   void setUp() {
     when(vatExemptSellerRepository.findByState(any())).thenReturn(List.of());
     when(locationRepository.findAll()).thenReturn(List.of());
+    when(variantImportTaxRepository.findByCalcTypeAndDeletedFalse(any())).thenReturn(List.of());
   }
 
   private SaleReportRecord line(String orderId, String sku, String sellerPaid) {
@@ -2021,5 +2025,72 @@ class RevenueReconciliationServiceImplTest {
     OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
 
     assertThat(o.taxSelf()).isEqualByComparingTo("1.95");
+  }
+
+  private void stubImportTax(String variantId, String amount) {
+    when(variantImportTaxRepository.findByCalcTypeAndDeletedFalse("package"))
+        .thenReturn(
+            List.of(
+                VariantImportTax.builder()
+                    .variantId(variantId)
+                    .calcType("package")
+                    .taxEu(new BigDecimal(amount))
+                    .deleted(false)
+                    .build()));
+  }
+
+  @Test
+  void euOrder_fromJuly11_workshopNotInEu_notExemptFromIoss_iossCalculatedWithImportTaxInBase() {
+    LocalDateTime paymentDate = LocalDateTime.of(2026, 7, 12, 0, 0, 0);
+    SaleReportRecord r = customLine("O-DE", "Germany", "A_NOT_EXEMPT", paymentDate, "2.52", "1.00", "L_US", null);
+    stubPage(List.of("O-DE"), List.of(r));
+    stubEuVariant("5.75");
+    stubImportTax("vEU", "3.00");
+    stubEuTax();
+    when(locationRepository.findAll()).thenReturn(List.of(location("L_US", false)));
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    // base 5.50 + ship 5.75 - discount 1.00 + importTax 3.00 = base 13.25
+    // 13.25 * 0.19 = 2.5175 -> 2.52 (totalTax = 2.52)
+    assertThat(o.taxSelf()).isEqualByComparingTo("2.52");
+    assertThat(o.lines().get(0).taxSurchargeSelf()).isEqualByComparingTo("3.00");
+  }
+
+  @Test
+  void euOrder_fromJuly11_workshopInEu_sellerNotExempt_vatCalculatedWithImportTaxInBase() {
+    LocalDateTime paymentDate = LocalDateTime.of(2026, 7, 12, 0, 0, 0);
+    SaleReportRecord r = customLine("O-DE", "Germany", "A_NOT_EXEMPT", paymentDate, "1.95", "1.00", "L_EU", null);
+    stubPage(List.of("O-DE"), List.of(r));
+    stubEuVariant("5.75");
+    stubImportTax("vEU", "3.00");
+    stubEuTax();
+    when(locationRepository.findAll()).thenReturn(List.of(location("L_EU", true)));
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    // Xưởng EU thì không chịu thuế nhập khẩu -> import tax = 0
+    // base 5.50 + ship 5.75 - discount 1.00 = base 10.25
+    // 10.25 * 0.19 = 1.9475 -> 1.95 (totalTax = 1.95)
+    assertThat(o.taxSelf()).isEqualByComparingTo("1.95");
+    assertThat(o.lines().get(0).taxSurchargeSelf()).isEqualByComparingTo("0.00");
+  }
+
+  @Test
+  void ukOrder_fromJuly11_sellerNotExempt_vatUkCalculated() {
+    LocalDateTime paymentDate = LocalDateTime.of(2026, 7, 12, 0, 0, 0);
+    SaleReportRecord r = customLine("O-GB", "United Kingdom", "A_NOT_EXEMPT", paymentDate, "2.05", "1.00", "L_US", null);
+    stubPage(List.of("O-GB"), List.of(r));
+    stubEuVariant("5.75");
+    stubImportTax("vEU", "3.00");
+    stubEuTax();
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    // UK không chịu thuế nhập khẩu EU -> import tax = 0
+    // base 5.50 + ship 5.75 - discount 1.00 = base 10.25
+    // 10.25 * 0.20 = 2.05 (totalTax = 2.05)
+    assertThat(o.taxSelf()).isEqualByComparingTo("2.05");
+    assertThat(o.lines().get(0).taxSurchargeSelf()).isEqualByComparingTo("0.00");
   }
 }
