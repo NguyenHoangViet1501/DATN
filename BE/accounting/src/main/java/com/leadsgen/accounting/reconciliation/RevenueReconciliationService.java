@@ -8,7 +8,9 @@ import com.leadsgen.accounting.reconciliation.dto.PaymentDateRange;
 import com.leadsgen.accounting.reconciliation.dto.ReconciliationResponse;
 import com.leadsgen.accounting.reconciliation.dto.SellerSummaryResponse;
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /** Tính doanh thu + đối soát từng order (B1) cho 1 lần import Sale report. */
@@ -16,6 +18,12 @@ public interface RevenueReconciliationService {
 
   /** Tính LIVE (kèm chi tiết line) — dùng cho đối soát nhanh. */
   ReconciliationResponse reconcile(UUID jobId, int page, int size);
+
+  /**
+   * Đếm số ĐƠN theo trạng thái đối soát cho tập job (job_id → status → count) — cho thẻ lịch sử
+   * import hiển thị bao nhiêu khớp/lệch. Job chưa đối soát → không có trong map.
+   */
+  Map<UUID, Map<String, Long>> countStatusByJob(Collection<UUID> jobIds);
 
   /**
    * Tính TẤT CẢ order của job rồi GHI snapshot vào order_reconciliation_results (đóng băng kết

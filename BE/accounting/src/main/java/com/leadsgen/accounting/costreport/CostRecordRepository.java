@@ -31,6 +31,16 @@ public interface CostRecordRepository extends JpaRepository<CostRecord, Long> {
   List<CostRecord> findByImportJobId(UUID importJobId);
 
   /**
+   * Đếm số PACKAGE (distinct order+package) theo trạng thái đối soát cho tập job — 1 query cho cả
+   * trang lịch sử (tránh N+1). Mỗi phần tử: [import_job_id (UUID), recon_status (ReconStatus), count].
+   */
+  @Query(
+      "select r.importJobId, r.reconStatus, count(distinct concat(r.orderId, '|', r.packageId)) "
+          + "from CostRecord r where r.importJobId in :jobIds "
+          + "group by r.importJobId, r.reconStatus")
+  List<Object[]> countPackagesByStatus(@Param("jobIds") java.util.Collection<UUID> jobIds);
+
+  /**
    * Dòng giá vốn của 1 job (phân trang phẳng), sắp ổn định để hiển thị. Lọc theo order id (chứa),
    * trạng thái đối soát, và khoảng payment_date [from, to). Tham số null → bỏ qua điều kiện đó.
    */

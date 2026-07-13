@@ -15,6 +15,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
@@ -119,8 +120,17 @@ public class SaleReportImportJobServiceImpl implements SaleReportImportJobServic
     Page<SaleReportImportJob> result =
         jobRepository.findByCompletedAndCreatedAtGreaterThanEqualAndCreatedAtLessThan(
             completed, fromInstant, toExclusive, pageable);
+    List<SaleReportImportJob> jobs = result.getContent();
+    // Số đơn theo trạng thái đối soát cho các job của trang — 1 query batch (tránh N+1).
+    Map<UUID, Map<String, Long>> countsByJob =
+        reconciliationService.countStatusByJob(jobs.stream().map(SaleReportImportJob::getId).toList());
     List<SaleReportImportJobResponse> items =
-        result.getContent().stream().map(SaleReportImportJobResponse::from).toList();
+        jobs.stream()
+            .map(
+                j ->
+                    SaleReportImportJobResponse.from(
+                        j, countsByJob.getOrDefault(j.getId(), Map.of())))
+            .toList();
     return new SaleReportImportJobPageResponse(
         items,
         result.getNumber(),

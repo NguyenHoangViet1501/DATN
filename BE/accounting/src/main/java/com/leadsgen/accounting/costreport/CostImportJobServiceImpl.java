@@ -2,6 +2,7 @@ package com.leadsgen.accounting.costreport;
 
 import com.leadsgen.accounting.costreport.domain.CostImportJob;
 import com.leadsgen.accounting.costreport.domain.CostImportStatus;
+import com.leadsgen.accounting.costreport.domain.ReconStatus;
 import com.leadsgen.accounting.costreport.dto.CostImportJobPageResponse;
 import com.leadsgen.accounting.costreport.dto.CostImportJobResponse;
 import com.leadsgen.accounting.costreport.dto.CostImportSummary;
@@ -10,7 +11,9 @@ import com.leadsgen.accounting.costreport.exception.CostImportJobNotFoundExcepti
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
@@ -37,6 +40,7 @@ public class CostImportJobServiceImpl implements CostImportJobService {
   private static final LocalDate MAX_DATE = LocalDate.of(9999, 12, 31);
 
   private final CostImportJobRepository jobRepository;
+  private final CostRecordRepository recordRepository;
   private final ApplicationEventPublisher eventPublisher;
 
   @Override
@@ -76,8 +80,12 @@ public class CostImportJobServiceImpl implements CostImportJobService {
     Page<CostImportJob> result =
         jobRepository.findByCompletedAndCreatedAtGreaterThanEqualAndCreatedAtLessThan(
             completed, fromInstant, toExclusive, pageable);
+    List<CostImportJob> jobs = result.getContent();
+    Map<UUID, Map<String, Long>> countsByJob = statusCountsByJob(jobs);
     List<CostImportJobResponse> items =
-        result.getContent().stream().map(CostImportJobResponse::from).toList();
+        jobs.stream()
+            .map(j -> CostImportJobResponse.from(j, countsByJob.getOrDefault(j.getId(), Map.of())))
+            .toList();
     return new CostImportJobPageResponse(
         items,
         result.getNumber(),
@@ -93,6 +101,22 @@ public class CostImportJobServiceImpl implements CostImportJobService {
     job.setCompleted(completed);
     job.setCompletedAt(completed ? Instant.now() : null);
     jobRepository.save(job);
+  }
+
+  /** Map job_id → (trạng thái → số package) cho tập job (1 query batch, tránh N+1). */
+  private Map<UUID, Map<String, Long>> statusCountsByJob(List<CostImportJob> jobs) {
+    List<UUID> ids = jobs.stream().map(CostImportJob::getId).toList();
+    Map<UUID, Map<String, Long>> out = new HashMap<>();
+    if (ids.isEmpty()) {
+      return out;
+    }
+    for (Object[] row : recordRepository.countPackagesByStatus(ids)) {
+      UUID jobId = (UUID) row[0];
+      ReconStatus status = (ReconStatus) row[1];
+      long count = ((Number) row[2]).longValue();
+      out.computeIfAbsent(jobId, k -> new HashMap<>()).put(status.name(), count);
+    }
+    return out;
   }
 
   @Override

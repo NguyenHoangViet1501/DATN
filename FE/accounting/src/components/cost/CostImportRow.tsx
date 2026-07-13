@@ -28,6 +28,31 @@ const STATUS_BADGE: Record<CostImportStatus, { label: string; cls: string }> = {
   PENDING: { label: "Chờ xử lý", cls: "bg-zinc-100 text-zinc-600" },
 };
 
+// Số PACKAGE theo trạng thái đối soát (hiện theo thứ tự cố định, chỉ hiện loại có count > 0).
+const RECON_COUNT_META: { key: string; label: string; cls: string }[] = [
+  { key: "MATCHED", label: "khớp", cls: "text-emerald-700" },
+  { key: "MISMATCH", label: "lệch", cls: "text-red-600 font-semibold" },
+  { key: "NO_INFO", label: "chưa có TT", cls: "text-zinc-500" },
+];
+
+/** Dòng thống kê số package theo trạng thái đối soát (khớp/lệch/chưa có TT). Rỗng → không hiện. */
+function ReconCounts({ counts }: { counts: Record<string, number> }) {
+  const shown = RECON_COUNT_META.filter((m) => (counts[m.key] ?? 0) > 0);
+  if (shown.length === 0) {
+    return null;
+  }
+  return (
+    <p className="mt-0.5 text-xs">
+      {shown.map((m, i) => (
+        <span key={m.key} className={m.cls}>
+          {i > 0 ? " · " : ""}
+          {counts[m.key]} {m.label}
+        </span>
+      ))}
+    </p>
+  );
+}
+
 /** 1 dòng lịch sử import giá vốn: tóm tắt + nút "Xem" + đánh dấu hoàn thành / đưa lại. */
 export function CostImportRow({ job }: { job: CostImportJob }) {
   const router = useRouter();
@@ -78,6 +103,7 @@ export function CostImportRow({ job }: { job: CostImportJob }) {
               <span className="text-red-600"> · {job.errorMessage}</span>
             ) : null}
           </p>
+          <ReconCounts counts={job.statusCounts} />
         </div>
         <button
           type="button"

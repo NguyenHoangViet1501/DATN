@@ -2,6 +2,7 @@ package com.leadsgen.accounting.costreport.dto;
 
 import com.leadsgen.accounting.costreport.domain.CostImportJob;
 import java.time.Instant;
+import java.util.Map;
 
 /** Trạng thái + kết quả 1 job import giá vốn (client poll GET). JSON key → snake_case. */
 public record CostImportJobResponse(
@@ -22,9 +23,15 @@ public record CostImportJobResponse(
     Instant completedAt,
     Instant createdAt,
     Instant startedAt,
-    Instant finishedAt) {
+    Instant finishedAt,
+    // Số PACKAGE theo trạng thái đối soát (MATCHED/MISMATCH/NO_INFO). Rỗng nếu chưa áp file xưởng.
+    Map<String, Long> statusCounts) {
 
   public static CostImportJobResponse from(CostImportJob job) {
+    return from(job, Map.of());
+  }
+
+  public static CostImportJobResponse from(CostImportJob job, Map<String, Long> statusCounts) {
     return new CostImportJobResponse(
         job.getId() == null ? null : job.getId().toString(),
         job.getStatus() == null ? null : job.getStatus().name(),
@@ -42,6 +49,7 @@ public record CostImportJobResponse(
         job.getCompletedAt(),
         job.getCreatedAt(),
         job.getStartedAt(),
-        job.getFinishedAt());
+        job.getFinishedAt(),
+        statusCounts);
   }
 }

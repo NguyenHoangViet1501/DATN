@@ -97,6 +97,15 @@ public interface OrderReconciliationResultRepository
       @Param("from") LocalDateTime from,
       @Param("to") LocalDateTime to);
 
+  /**
+   * Đếm số ĐƠN theo trạng thái đối soát cho tập job — 1 query cho cả trang lịch sử (tránh N+1). Mỗi
+   * phần tử: [job_id (UUID), status (String), count].
+   */
+  @Query(
+      "select r.jobId, r.status, count(r) from OrderReconciliationResult r"
+          + " where r.jobId in :jobIds group by r.jobId, r.status")
+  List<Object[]> countByStatus(@Param("jobIds") Collection<UUID> jobIds);
+
   interface ReconciliationSummaryProjection {
     BigDecimal getBuyerPaidSelfTotal();
 

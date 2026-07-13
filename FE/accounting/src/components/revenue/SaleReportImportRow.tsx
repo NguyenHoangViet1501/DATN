@@ -31,6 +31,32 @@ const STATUS_BADGE: Record<SaleReportImportStatus, { label: string; cls: string 
   PENDING: { label: "Chờ xử lý", cls: "bg-zinc-100 text-zinc-600" },
 };
 
+// Số ĐƠN theo trạng thái đối soát (thứ tự cố định, chỉ hiện loại có count > 0).
+const RECON_COUNT_META: { key: string; label: string; cls: string }[] = [
+  { key: "MATCHED", label: "khớp", cls: "text-emerald-700" },
+  { key: "MISMATCH", label: "lệch", cls: "text-red-600 font-semibold" },
+  { key: "MISSING_PRICE", label: "thiếu giá", cls: "text-zinc-500" },
+  { key: "NO_PAYMENT", label: "chưa TT", cls: "text-zinc-500" },
+];
+
+/** Dòng thống kê số đơn theo trạng thái đối soát. Rỗng → không hiện. */
+function ReconCounts({ counts }: { counts: Record<string, number> }) {
+  const shown = RECON_COUNT_META.filter((m) => (counts[m.key] ?? 0) > 0);
+  if (shown.length === 0) {
+    return null;
+  }
+  return (
+    <p className="mt-0.5 text-xs">
+      {shown.map((m, i) => (
+        <span key={m.key} className={m.cls}>
+          {i > 0 ? " · " : ""}
+          {counts[m.key]} {m.label}
+        </span>
+      ))}
+    </p>
+  );
+}
+
 /** 1 dòng lịch sử import Sale report: tóm tắt + nút "Xem" → trang chi tiết dữ liệu đã lưu. */
 export function SaleReportImportRow({ job }: { job: SaleReportImportJob }) {
   const router = useRouter();
@@ -63,70 +89,75 @@ export function SaleReportImportRow({ job }: { job: SaleReportImportJob }) {
 
   return (
     <>
-    <div className="flex items-center gap-3 rounded-md border border-zinc-200 bg-white px-4 py-3">
-      <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2">
-          <span className="truncate font-medium text-brand-navy">
-            {job.sourceFile ?? "(không tên)"}
-          </span>
-          <span className={`shrink-0 rounded px-2 py-0.5 text-xs font-medium ${badge.cls}`}>
-            {badge.label}
-          </span>
+      <div className="flex items-center gap-3 rounded-md border border-zinc-200 bg-white px-4 py-3">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2">
+            <span className="truncate font-medium text-brand-navy">
+              {job.sourceFile ?? "(không tên)"}
+            </span>
+            <span className={`shrink-0 rounded px-2 py-0.5 text-xs font-medium ${badge.cls}`}>
+              {badge.label}
+            </span>
+          </div>
+          <p className="mt-0.5 text-xs text-zinc-500">
+            {formatDate(job.createdAt)} ·{" "}
+            <span className="text-zinc-600">
+              {job.rowsTotal} dòng · {job.rowsImported} đã lưu · {job.rowsSkipped} bỏ qua
+            </span>
+            {job.status === "FAILED" && job.errorMessage ? (
+              <span className="text-red-600"> · {job.errorMessage}</span>
+            ) : null}
+          </p>
+          <ReconCounts counts={job.statusCounts} />
         </div>
-        <p className="mt-0.5 text-xs text-zinc-500">
-          {formatDate(job.createdAt)} ·{" "}
-          <span className="text-zinc-600">
-            {job.rowsTotal} dòng · {job.rowsImported} đã lưu · {job.rowsSkipped} bỏ qua
-          </span>
-          {job.status === "FAILED" && job.errorMessage ? (
-            <span className="text-red-600"> · {job.errorMessage}</span>
-          ) : null}
-        </p>
-      </div>
-      <button
-        type="button"
-        disabled={!canView}
-        onClick={() => router.push(`/dashboard/revenue/import-report/${job.jobId}`)}
-        className="shrink-0 rounded-md border border-zinc-300 px-3 py-1.5 text-sm font-medium text-zinc-700 transition-colors hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-40"
-      >
-        Xem
-      </button>
-      {job.completed ? (
         <button
           type="button"
-          disabled={busy || job.jobId == null}
-          onClick={() => setConfirmOpen(true)}
-          title="Đưa lại tab CHƯA HOÀN THÀNH"
+          disabled={!canView}
+          onClick={() => router.push(`/dashboard/revenue/import-report/${job.jobId}`)}
           className="shrink-0 rounded-md border border-zinc-300 px-3 py-1.5 text-sm font-medium text-zinc-700 transition-colors hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-40"
         >
-          ↩ Đưa lại
+          Xem
         </button>
-      ) : (
-        <button
-          type="button"
-          disabled={busy || !canView}
-          onClick={() => setConfirmOpen(true)}
-          title={canView ? "Đánh dấu đã hoàn thành đối soát" : "Chỉ hoàn thành được job import thành công"}
-          className="shrink-0 rounded-md border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-sm font-medium text-emerald-800 transition-colors hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          ✓ Hoàn thành
-        </button>
-      )}
-    </div>
+        {job.completed ? (
+          <button
+            type="button"
+            disabled={busy || job.jobId == null}
+            onClick={() => setConfirmOpen(true)}
+            title="Đưa lại tab CHƯA HOÀN THÀNH"
+            className="shrink-0 rounded-md border border-zinc-300 px-3 py-1.5 text-sm font-medium text-zinc-700 transition-colors hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            ↩ Đưa lại
+          </button>
+        ) : (
+          <button
+            type="button"
+            disabled={busy || !canView}
+            onClick={() => setConfirmOpen(true)}
+            title={
+              canView
+                ? "Đánh dấu đã hoàn thành đối soát"
+                : "Chỉ hoàn thành được job import thành công"
+            }
+            className="shrink-0 rounded-md border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-sm font-medium text-emerald-800 transition-colors hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            ✓ Hoàn thành
+          </button>
+        )}
+      </div>
 
-    <ConfirmDialog
-      open={confirmOpen}
-      title={job.completed ? "Đưa lại CHƯA HOÀN THÀNH" : "Hoàn thành đối soát"}
-      message={
-        job.completed
-          ? `Đưa lần đối soát "${job.sourceFile ?? ""}" về tab CHƯA HOÀN THÀNH?`
-          : `Đánh dấu lần đối soát "${job.sourceFile ?? ""}" ĐÃ HOÀN THÀNH? Nó sẽ chuyển sang tab đã hoàn thành.`
-      }
-      confirmLabel={job.completed ? "Đưa lại" : "Hoàn thành"}
-      loading={busy}
-      onConfirm={confirmToggle}
-      onCancel={() => setConfirmOpen(false)}
-    />
+      <ConfirmDialog
+        open={confirmOpen}
+        title={job.completed ? "Đưa lại CHƯA HOÀN THÀNH" : "Hoàn thành đối soát"}
+        message={
+          job.completed
+            ? `Đưa lần đối soát "${job.sourceFile ?? ""}" về tab CHƯA HOÀN THÀNH?`
+            : `Đánh dấu lần đối soát "${job.sourceFile ?? ""}" ĐÃ HOÀN THÀNH? Nó sẽ chuyển sang tab đã hoàn thành.`
+        }
+        confirmLabel={job.completed ? "Đưa lại" : "Hoàn thành"}
+        loading={busy}
+        onConfirm={confirmToggle}
+        onCancel={() => setConfirmOpen(false)}
+      />
     </>
   );
 }

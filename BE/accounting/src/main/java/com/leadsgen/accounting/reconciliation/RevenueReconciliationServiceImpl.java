@@ -59,6 +59,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -145,6 +146,22 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
   @Transactional(readOnly = true)
   public ReconciliationResponse reconcile(UUID jobId, int page, int size) {
     return new ReconciliationResponse(buildRevenue(jobId), buildOrders(jobId, page, size));
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public Map<UUID, Map<String, Long>> countStatusByJob(Collection<UUID> jobIds) {
+    Map<UUID, Map<String, Long>> out = new HashMap<>();
+    if (jobIds == null || jobIds.isEmpty()) {
+      return out;
+    }
+    for (Object[] row : resultRepository.countByStatus(jobIds)) {
+      UUID jobId = (UUID) row[0];
+      String status = (String) row[1];
+      long count = ((Number) row[2]).longValue();
+      out.computeIfAbsent(jobId, k -> new HashMap<>()).put(status, count);
+    }
+    return out;
   }
 
   @Override

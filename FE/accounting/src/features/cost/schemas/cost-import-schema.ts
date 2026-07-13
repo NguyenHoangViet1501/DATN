@@ -22,10 +22,12 @@ export const costImportJobSchema = z
     created_at: z.string().nullish(),
     started_at: z.string().nullish(),
     finished_at: z.string().nullish(),
+    status_counts: z.record(z.string(), z.number()).default({}),
   })
   .transform((j) => ({
     jobId: j.job_id ?? null,
     status: j.status as CostImportStatus,
+    statusCounts: j.status_counts,
     sourceFile: j.source_file ?? null,
     rowsTotal: j.rows_total,
     rowsImported: j.rows_imported,
