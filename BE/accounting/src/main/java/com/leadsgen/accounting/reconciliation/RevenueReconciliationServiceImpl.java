@@ -120,6 +120,8 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
   private static final String TIER6_CASHBACK_NOTE = "cashback tier 6";
   private static final String REMAKE_NOTE = "remake";
   private static final String TIER_EDIT_NOTE = "sửa tier";
+  /** Chỉ áp giới hạn apply_to của giá KM khi apply_to rơi từ mốc này trở đi (dữ liệu cũ hơn bỏ qua). */
+  private static final LocalDate PROMO_APPLY_TO_FROM = LocalDate.of(2026, 7, 1);
   private static final Pattern INT_FIELD = Pattern.compile("\"(front|back|other)\"\\s*:\\s*(\\d+)");
 
   private final SaleReportRecordRepository recordRepository;
@@ -2942,7 +2944,8 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     // không
     // có KM). tier/side/addon/shipping ở trên là bản "hiệu lực" (KM đè nếu có). factoryWindows:
     // variant_id → danh sách window, resolve theo payment_date (xem resolveFactoryWindow).
-    // tier6Factory: TIER_6 (base seller) KHÔNG theo window. promoWindow: cửa sổ KM (gate đang tắt).
+    // tier6Factory: TIER_6 (base seller) KHÔNG theo window. promoWindow: cửa sổ KM [apply_from,
+    // apply_to] — gate KM theo payment_date (apply_to chỉ áp khi >= PROMO_APPLY_TO_FROM; xem usePromo).
     private final Map<String, List<FactoryPriceWindow>> factoryWindows;
     private final Map<String, BigDecimal> tier6Factory;
     private final Map<String, LocalDate[]> promoWindow;
@@ -3013,9 +3016,11 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
 
     /**
      * Có dùng giá KM cho variant này với đơn thanh toán ngày {@code paymentDate} không? KM áp khi:
-     * variant CÓ giá KM VÀ (KM không có apply_from HOẶC {@code payment_date >= apply_from}). CHỈ dùng
-     * điều kiện apply_from — BỎ QUA apply_to (KM không giới hạn ngày kết thúc). So ở mức NGÀY, BAO GỒM
-     * đúng ngày apply_from. Thiếu payment_date (mà KM có apply_from) → dùng giá xưởng.
+     * variant CÓ giá KM VÀ payment_date NẰM TRONG cửa sổ [apply_from, apply_to]. So ở mức NGÀY, BAO
+     * GỒM cả ngày apply_from lẫn CẢ NGÀY apply_to (đơn thanh toán bất kỳ giờ nào trong ngày apply_to
+     * vẫn áp — tức {@code payment_date < 00:00 ngày sau apply_to}). apply_from null = không giới hạn
+     * đầu; apply_to null = không giới hạn cuối; cả hai null = luôn áp. Có giới hạn ngày mà thiếu
+     * payment_date → dùng giá xưởng.
      */
     boolean usePromo(String variantId, LocalDateTime paymentDate) {
       if (effectiveSource.getOrDefault(variantId, PriceSource.FACTORY) != PriceSource.PROMOTION) {
@@ -3023,14 +3028,26 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       }
       LocalDate[] w = promoWindow.get(variantId);
       LocalDate from = w == null ? null : w[0];
-      if (from == null) {
-        return true; // KM không có apply_from → luôn áp
+      // apply_to CHỈ áp khi rơi từ 1/7/2026 trở đi; apply_to tháng 6 đổ về trước là dữ liệu cũ/không
+      // tin được → bỏ qua (chỉ gate theo apply_from). VD apply_to = 9/7 → KM hết sau 9/7 (đơn thanh
+      // toán trong ngày 9/7 vẫn áp, tức < 00h 10/7).
+      LocalDate to =
+          (w == null || w[1] == null || w[1].isBefore(PROMO_APPLY_TO_FROM)) ? null : w[1];
+      if (from == null && to == null) {
+        return true; // KM không giới hạn ngày (hiệu lực) → luôn áp
       }
       if (paymentDate == null) {
-        return false; // không có payment_date để so với apply_from → dùng giá xưởng
+        return false; // có giới hạn ngày nhưng thiếu payment_date → dùng giá xưởng
       }
-      // payment_date >= apply_from (gồm đúng ngày apply_from); apply_to bị bỏ qua.
-      return !paymentDate.toLocalDate().isBefore(from);
+      LocalDate pay = paymentDate.toLocalDate();
+      if (from != null && pay.isBefore(from)) {
+        return false; // trước ngày bắt đầu KM
+      }
+      // Sau ngày kết thúc: CẢ NGÀY apply_to vẫn áp → chỉ loại khi pay > apply_to (qua hẳn ngày sau).
+      if (to != null && pay.isAfter(to)) {
+        return false;
+      }
+      return true;
     }
 
     UUID factoryBatchOf(String variantId, LocalDateTime paymentDate) {
