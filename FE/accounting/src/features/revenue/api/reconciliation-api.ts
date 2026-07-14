@@ -292,6 +292,22 @@ export async function importRefunds(jobId: string, file: File): Promise<number> 
   return res.data ?? 0;
 }
 
+/**
+ * POST /api/v1/sale-report-imports/{jobId}/remakes — import file "Order Remake List" (Order ID + Old
+ * FF ID): loại package cũ bị remade khỏi đối soát của job (cộng dồn). Trả số package remade đã lưu.
+ */
+export async function importRemakes(jobId: string, file: File): Promise<number> {
+  const formData = new FormData();
+  formData.append("file", file);
+  const res = await apiFetch(`/api/v1/sale-report-imports/${encodeURIComponent(jobId)}/remakes`, {
+    method: "POST",
+    body: formData,
+    schema: countEnvelope,
+    timeoutMs: 60_000,
+  });
+  return res.data ?? 0;
+}
+
 /** Khoảng payment_date (min–max, YYYY-MM-DD) của job; null khi job chưa có đơn có payment_date. */
 export type PaymentDateRange = { min: string | null; max: string | null };
 

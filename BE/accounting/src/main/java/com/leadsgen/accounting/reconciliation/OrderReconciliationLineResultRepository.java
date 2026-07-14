@@ -7,6 +7,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.transaction.annotation.Transactional;
@@ -65,9 +66,24 @@ public interface OrderReconciliationLineResultRepository
     BigDecimal getTierDiffT6T0();
   }
 
-  /** Xoá snapshot dòng cũ của job trước khi ghi lại (idempotent). */
+  /**
+   * Xoá snapshot dòng cũ của job trước khi ghi lại (idempotent). Bulk DML (chạy ngay) để DELETE thực
+   * thi TRƯỚC các INSERT khi tính lại trên job đã có snapshot (tránh đụng khoá trùng).
+   */
+  @Modifying
   @Transactional
-  void deleteByJobId(UUID jobId);
+  @Query("delete from OrderReconciliationLineResult r where r.jobId = :jobId")
+  void deleteByJobId(@Param("jobId") UUID jobId);
+
+  /**
+   * Xoá dòng snapshot của MỘT SỐ order trong job (bulk DML) — dùng khi tính lại phạm vi hẹp (remake)
+   * để không đụng dòng/sửa tay của order khác và tránh xoá toàn bộ.
+   */
+  @Modifying
+  @Transactional
+  @Query("delete from OrderReconciliationLineResult r where r.jobId = :jobId and r.orderId in :orderIds")
+  void deleteByJobIdAndOrderIdIn(
+      @Param("jobId") UUID jobId, @Param("orderIds") Collection<String> orderIds);
 
   @Query(
       "select r.partnerName as partnerName, sum(l.qty) as totalQuantity "

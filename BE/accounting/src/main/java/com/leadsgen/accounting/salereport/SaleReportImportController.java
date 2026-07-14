@@ -268,6 +268,16 @@ public class SaleReportImportController {
     return ApiResponse.ok(reconciliationService.importLineCorrections(jobId, file.getBytes()));
   }
 
+  /**
+   * Import file "Order Remake List" (cột Order ID + Old FF ID): loại package CŨ bị remade khỏi đối
+   * soát của job (cộng dồn) rồi tính lại. Trả số package remade thuộc kỳ đã lưu.
+   */
+  @PostMapping(path = "/{jobId}/remakes", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+  public ApiResponse<Integer> importRemakes(
+      @PathVariable UUID jobId, @RequestParam("file") MultipartFile file) throws IOException {
+    return ApiResponse.ok(reconciliationService.importRemakes(jobId, file.getBytes()));
+  }
+
   /** Đọc báo cáo Seller của job. Lọc theo payment_date khi {@code from}/{@code to} != null. */
   @GetMapping("/{jobId}/seller-summaries")
   public ApiResponse<List<SellerSummaryResponse>> sellerSummaries(

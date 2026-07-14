@@ -16,6 +16,7 @@ import {
   exportCheckDetailXlsx,
   saveCheckDetailNote,
   importRefunds,
+  importRemakes,
   type SellerDateRange,
 } from "../api/reconciliation-api";
 import type { CheckDetailPage, SellerSummaryList } from "../schemas/reconciliation-schema";
@@ -286,6 +287,26 @@ export function useImportRefunds(jobId: string | null) {
     mutationFn: (file: File) => importRefunds(jobId ?? "", file),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["sale-report-factory-summaries"] });
+    },
+  });
+}
+
+/**
+ * Import file "Order Remake List" → loại package cũ bị remade + tính lại snapshot. Refetch mọi báo
+ * cáo đọc từ snapshot (giống import sửa đối soát) để bảng/thống kê cập nhật ngay.
+ */
+export function useImportRemakes(jobId: string | null) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (file: File) => importRemakes(jobId ?? "", file),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["sale-report-recon-results"] });
+      void queryClient.invalidateQueries({ queryKey: ["sale-report-recon-line-results"] });
+      void queryClient.invalidateQueries({ queryKey: ["sale-report-orders"] });
+      void queryClient.invalidateQueries({ queryKey: ["sale-report-seller-summaries"] });
+      void queryClient.invalidateQueries({ queryKey: ["sale-report-factory-summaries"] });
+      void queryClient.invalidateQueries({ queryKey: ["sale-report-check-detail"] });
+      void queryClient.invalidateQueries({ queryKey: ["sale-report-tier-diff-preview"] });
     },
   });
 }

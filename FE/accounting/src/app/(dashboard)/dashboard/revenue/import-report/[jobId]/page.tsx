@@ -21,6 +21,7 @@ import {
   useExportCheckDetail,
   useSaveCheckDetailNote,
   useImportRefunds,
+  useImportRemakes,
 } from "@/features/revenue/hooks/use-reconciliation";
 import { FactorySummaryTable } from "@/components/revenue/FactorySummaryTable";
 import { CheckDetailTable } from "@/components/revenue/CheckDetailTable";
@@ -191,6 +192,17 @@ export default function ImportRecordsPage() {
     e.target.value = "";
     if (file) {
       correctionMutation.mutate(file);
+    }
+  };
+
+  // Import file "Order Remake List": loại package cũ bị remade khỏi đối soát → tính lại snapshot.
+  const remakeInputRef = useRef<HTMLInputElement>(null);
+  const remakeMutation = useImportRemakes(jobId);
+  const handleRemakeSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (file) {
+      remakeMutation.mutate(file);
     }
   };
 
@@ -595,6 +607,22 @@ export default function ImportRecordsPage() {
             >
               {correctionMutation.isPending ? "Đang sửa..." : "Import sửa đối soát"}
             </button>
+            <input
+              ref={remakeInputRef}
+              type="file"
+              accept=".csv"
+              className="hidden"
+              onChange={handleRemakeSelected}
+            />
+            <button
+              type="button"
+              onClick={() => remakeInputRef.current?.click()}
+              disabled={remakeMutation.isPending}
+              title="Tải file Order Remake List (Order ID + Old FF ID) để loại package cũ bị làm lại khỏi đối soát"
+              className="rounded-md border border-purple-300 bg-purple-50 px-3 py-2 text-sm font-medium text-purple-800 transition-colors hover:bg-purple-100 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {remakeMutation.isPending ? "Đang xử lý remake..." : "Import remake"}
+            </button>
           </div>
         </div>
       ) : activeTab === "sellers" ? (
@@ -799,6 +827,20 @@ export default function ImportRecordsPage() {
         <p className="text-sm text-red-600">
           Không import được file sửa đối soát (kiểm tra đúng file xuất từ &quot;Xuất đơn chưa
           khớp&quot;).
+        </p>
+      ) : null}
+      {remakeMutation.isSuccess ? (
+        <p className="text-sm text-purple-700">
+          Đã loại {remakeMutation.data} package remade khỏi đối soát (cộng dồn) và tính lại. Bảng đã
+          cập nhật.
+        </p>
+      ) : null}
+      {remakeMutation.isError ? (
+        <p className="text-sm text-red-600">
+          {apiErrorMessage(
+            remakeMutation.error,
+            "Không import được file remake (cần cột Order ID + Old FF ID, đúng kỳ đối soát).",
+          )}
         </p>
       ) : null}
 

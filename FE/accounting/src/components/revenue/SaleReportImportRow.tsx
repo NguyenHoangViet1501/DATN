@@ -33,27 +33,29 @@ const STATUS_BADGE: Record<SaleReportImportStatus, { label: string; cls: string 
 
 // Số ĐƠN theo trạng thái đối soát (thứ tự cố định, chỉ hiện loại có count > 0).
 const RECON_COUNT_META: { key: string; label: string; cls: string }[] = [
-  { key: "MATCHED", label: "khớp", cls: "text-emerald-700" },
-  { key: "MISMATCH", label: "lệch", cls: "text-red-600 font-semibold" },
-  { key: "MISSING_PRICE", label: "thiếu giá", cls: "text-zinc-500" },
-  { key: "NO_PAYMENT", label: "chưa TT", cls: "text-zinc-500" },
+  { key: "MATCHED", label: "khớp", cls: "bg-emerald-100 text-emerald-700" },
+  { key: "MISMATCH", label: "lệch", cls: "bg-red-100 text-red-700 font-semibold" },
+  { key: "MISSING_PRICE", label: "thiếu giá", cls: "bg-zinc-100 text-zinc-600" },
+  { key: "NO_PAYMENT", label: "chưa TT", cls: "bg-zinc-100 text-zinc-600" },
 ];
 
-/** Dòng thống kê số đơn theo trạng thái đối soát. Rỗng → không hiện. */
+/** Chip thống kê số đơn theo trạng thái đối soát (nền màu như badge). Rỗng → không hiện. */
 function ReconCounts({ counts }: { counts: Record<string, number> }) {
   const shown = RECON_COUNT_META.filter((m) => (counts[m.key] ?? 0) > 0);
   if (shown.length === 0) {
     return null;
   }
   return (
-    <p className="mt-0.5 text-xs">
-      {shown.map((m, i) => (
-        <span key={m.key} className={m.cls}>
-          {i > 0 ? " · " : ""}
+    <div className="mt-1 flex flex-wrap gap-1">
+      {shown.map((m) => (
+        <span
+          key={m.key}
+          className={"inline-block rounded px-2 py-0.5 text-xs font-medium " + m.cls}
+        >
           {counts[m.key]} {m.label}
         </span>
       ))}
-    </p>
+    </div>
   );
 }
 

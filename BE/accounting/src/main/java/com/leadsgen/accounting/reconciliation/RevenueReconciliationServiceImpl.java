@@ -25,6 +25,7 @@ import com.leadsgen.accounting.product.domain.ProductVariant;
 import com.leadsgen.accounting.reconciliation.domain.OrderReconciliationLineResult;
 import com.leadsgen.accounting.reconciliation.domain.OrderReconciliationResult;
 import com.leadsgen.accounting.reconciliation.domain.RefundRecord;
+import com.leadsgen.accounting.reconciliation.domain.RemadePackage;
 import com.leadsgen.accounting.reconciliation.domain.SellerSummaryNote;
 import com.leadsgen.accounting.reconciliation.dto.FactorySummaryResponse;
 import com.leadsgen.accounting.reconciliation.dto.LineCorrection;
@@ -52,6 +53,7 @@ import com.leadsgen.accounting.tax.vat.VatExemptSellerRepository;
 import com.leadsgen.accounting.tax.vat.domain.VatExemptSeller;
 import java.util.function.Function;
 import java.io.IOException;
+import java.io.StringReader;
 import java.io.StringWriter;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -73,7 +75,9 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.csv.CSVFormat;
+import org.apache.commons.csv.CSVParser;
 import org.apache.commons.csv.CSVPrinter;
+import org.apache.commons.csv.CSVRecord;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -114,6 +118,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
   // Nhãn ghi chú khi đơn tier6 KHỚP theo rule (chênh tier0 đúng bằng cashback tier6). Chỉ để hiển
   // thị (sửa tay được) — KHÔNG dùng làm cờ logic.
   private static final String TIER6_CASHBACK_NOTE = "cashback tier 6";
+  private static final String REMAKE_NOTE = "remake";
   private static final Pattern INT_FIELD = Pattern.compile("\"(front|back|other)\"\\s*:\\s*(\\d+)");
 
   private final SaleReportRecordRepository recordRepository;
@@ -139,6 +144,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
   private final LocationRepository locationRepository;
   private final VatExemptSellerRepository vatExemptSellerRepository;
   private final VariantImportTaxRepository variantImportTaxRepository;
+  private final RemadePackageRepository remadePackageRepository;
 
   private static final int PERSIST_CHUNK = 200;
 
@@ -173,7 +179,9 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     // lại computeOrders→loadPrices (~8 query bảng giá/chunk) → với 6000 dòng (~30 chunk) là ~240
     // query lặp trên cùng catalog. Giờ chỉ ~8 query, rồi chỉ chia chunk cho phần GHI (saveAll).
     List<SaleReportRecord> records =
-        recordRepository.findByImportJobIdOrderByOrderIdAscPackageIdAscShippingSeqAsc(jobId);
+        excludeRemade(
+            jobId,
+            recordRepository.findByImportJobIdOrderByOrderIdAscPackageIdAscShippingSeqAsc(jobId));
     if (records.isEmpty()) {
       return;
     }
@@ -376,6 +384,215 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     }
     return priceImportJobRepository.findAllById(ids).stream()
         .collect(Collectors.toMap(PriceImportJob::getId, j -> j));
+  }
+
+  // ----- Import danh sách REMAKE (loại package cũ khỏi đối soát) -----
+
+  @Override
+  @Transactional
+  public int importRemakes(UUID jobId, byte[] content) {
+    // Parse (order_id, old_ff_id) từ file "Order Remake List". Chỉ giữ remake thuộc job này (order_id
+    // có trong report) → tránh lưu rác + phát hiện upload nhầm file kỳ khác.
+    Set<String> jobOrderIds = new HashSet<>(recordRepository.findOrderIdsByImportJobId(jobId));
+    List<String[]> pairs = parseRemakes(content); // mỗi phần tử = {order_id, old_ff_id (package cũ)}
+    int stored = 0;
+    for (String[] pair : pairs) {
+      String orderId = pair[0];
+      String oldPackage = pair[1];
+      if (!jobOrderIds.contains(orderId)) {
+        continue; // remake của order không thuộc kỳ này → bỏ qua
+      }
+      // Cộng dồn: chỉ thêm khi chưa có (job, order, package).
+      if (!remadePackageRepository.existsByJobIdAndOrderIdAndPackageId(jobId, orderId, oldPackage)) {
+        remadePackageRepository.save(
+            RemadePackage.builder().jobId(jobId).orderId(orderId).packageId(oldPackage).build());
+      }
+      stored++;
+    }
+    if (!jobOrderIds.isEmpty() && stored == 0) {
+      throw new ReconciliationException(
+          "File remake không có đơn nào thuộc kỳ đối soát này (có thể là file kỳ khác).");
+    }
+    log.info("Import remake job {}: {} package remade thuộc kỳ (đã cộng dồn).", jobId, stored);
+    // CHỈ tính lại các order có package remade (giữ payment + sửa tay của phần còn lại), KHÔNG
+    // recompute toàn job để tránh mất "sửa đối soát"/payment và xoá hàng loạt (an toàn khi song song).
+    Set<String> affectedOrders =
+        remadePackageRepository.findByJobId(jobId).stream()
+            .map(RemadePackage::getOrderId)
+            .collect(Collectors.toSet());
+    applyRemakeToOrders(jobId, affectedOrders);
+    return stored;
+  }
+
+  /**
+   * Áp remake vào snapshot CHỈ cho các order bị ảnh hưởng: tính lại (system + self) từ record đã loại
+   * package cũ, GIỮ NGUYÊN buyer_paid_actual (payment) và các ô đã sửa tay của dòng còn lại.
+   */
+  private void applyRemakeToOrders(UUID jobId, Set<String> orderIds) {
+    if (orderIds.isEmpty()) {
+      return;
+    }
+    List<String> orderIdList = new ArrayList<>(orderIds);
+    // Giữ ô đã sửa tay của các dòng CÒN LẠI (theo line key) để đắp lại sau khi tính lại.
+    Map<String, LineEdit> editsByKey = new HashMap<>();
+    for (OrderReconciliationLineResult l :
+        lineResultRepository.findByJobIdAndOrderIdInOrderByOrderIdAscPackageIdAscShippingSeqAsc(
+            jobId, orderIds)) {
+      if (l.isManuallyEdited()) {
+        editsByKey.put(
+            lineKey(l.getOrderId(), l.getPackageId(), l.getShippingSeq(), l.getSku()),
+            new LineEdit(
+                l.isBaseEdited(), l.getBaseSelf(),
+                l.isShipEdited(), l.getShipSelf(),
+                l.isTaxEdited(), l.getTaxSelf(),
+                l.isScanEdited(), l.getScanSelf(),
+                l.getNote()));
+      }
+    }
+    // Tính lại (đã loại package remade qua excludeRemade trong computeOrders).
+    List<OrderReconResponse> recon = computeOrders(jobId, orderIdList);
+    Map<String, OrderReconResponse> reconByOrder =
+        recon.stream().collect(Collectors.toMap(OrderReconResponse::orderId, r -> r, (a, b) -> a));
+    // Ghi lại DÒNG của các order này: xoá dòng cũ (scoped) rồi insert dòng mới + đắp lại sửa tay.
+    lineResultRepository.deleteByJobIdAndOrderIdIn(jobId, orderIds);
+    Map<String, List<OrderReconciliationLineResult>> newLinesByOrder = new HashMap<>();
+    List<OrderReconciliationLineResult> newLines = new ArrayList<>();
+    for (OrderReconResponse o : recon) {
+      for (LineReconResponse lr : o.lines()) {
+        OrderReconciliationLineResult e = toLineEntity(jobId, lr);
+        carryEdits(
+            e,
+            editsByKey.get(
+                lineKey(e.getOrderId(), e.getPackageId(), e.getShippingSeq(), e.getSku())));
+        newLines.add(e);
+        newLinesByOrder.computeIfAbsent(e.getOrderId(), k -> new ArrayList<>()).add(e);
+      }
+    }
+    lineResultRepository.saveAll(newLines);
+    // Cập nhật ORDER tại chỗ: system side từ bản tính lại, self side + status từ dòng (đã đắp sửa
+    // tay); GIỮ buyer_paid_actual để không mất payment.
+    List<OrderReconciliationResult> existing =
+        resultRepository.findByJobId(jobId).stream()
+            .filter(o -> orderIds.contains(o.getOrderId()))
+            .toList();
+    for (OrderReconciliationResult o : existing) {
+      OrderReconResponse fresh = reconByOrder.get(o.getOrderId());
+      if (fresh == null) {
+        continue;
+      }
+      o.setBaseSystem(fresh.baseSystem());
+      o.setShipSystem(fresh.shipSystem());
+      o.setTaxSystem(fresh.taxSystem());
+      o.setSellerPaidSystem(fresh.sellerPaidSystem());
+      o.setDiscount(fresh.discount());
+      o.setTierDiffT6T0(fresh.tierDiffT6T0());
+      o.setSellerPaidOnly(fresh.sellerPaidOnly());
+      recomputeOrder(o, newLinesByOrder.getOrDefault(o.getOrderId(), List.of()));
+      // Đánh dấu đơn đã remake ở cột Ghi chú (không nhân đôi khi import lại).
+      if (o.getNote() == null || !o.getNote().contains(REMAKE_NOTE)) {
+        o.setNote(appendNote(o.getNote(), REMAKE_NOTE));
+      }
+    }
+    resultRepository.saveAll(existing);
+  }
+
+  /** Ô đã sửa tay cần bảo toàn khi tính lại dòng (remake). */
+  private record LineEdit(
+      boolean baseEdited,
+      BigDecimal baseSelf,
+      boolean shipEdited,
+      BigDecimal shipSelf,
+      boolean taxEdited,
+      BigDecimal taxSelf,
+      boolean scanEdited,
+      BigDecimal scanSelf,
+      String note) {}
+
+  /** Đắp lại các ô đã sửa tay từ snapshot cũ vào dòng vừa tính lại (giữ "sửa đối soát"). */
+  private static void carryEdits(OrderReconciliationLineResult fresh, LineEdit edit) {
+    if (edit == null) {
+      return;
+    }
+    if (edit.baseEdited()) {
+      fresh.setBaseSelf(edit.baseSelf());
+      fresh.setBaseEdited(true);
+    }
+    if (edit.shipEdited()) {
+      fresh.setShipSelf(edit.shipSelf());
+      fresh.setShipEdited(true);
+    }
+    if (edit.taxEdited()) {
+      fresh.setTaxSelf(edit.taxSelf());
+      fresh.setTaxEdited(true);
+    }
+    if (edit.scanEdited()) {
+      fresh.setScanSelf(edit.scanSelf());
+      fresh.setScanEdited(true);
+    }
+    fresh.setLineTotal(
+        scale2(nz(fresh.getBaseSelf()).add(nz(fresh.getShipSelf())).add(nz(fresh.getTaxSelf()))));
+    fresh.setPriced(fresh.getBaseSelf() != null);
+    fresh.setManuallyEdited(true);
+    fresh.setNote(edit.note());
+  }
+
+  /** Parse file Order Remake List → danh sách cặp {order_id, Old FF ID}. Dedupe; bỏ dòng thiếu cột. */
+  private static List<String[]> parseRemakes(byte[] content) {
+    String text = new String(content, StandardCharsets.UTF_8);
+    if (!text.isEmpty() && text.charAt(0) == '﻿') {
+      text = text.substring(1); // bỏ BOM UTF-8
+    }
+    CSVFormat fmt =
+        CSVFormat.DEFAULT
+            .builder()
+            .setHeader()
+            .setSkipHeaderRecord(true)
+            .setAllowMissingColumnNames(true)
+            .setAllowDuplicateHeaderNames(true)
+            .setTrim(true)
+            .setIgnoreEmptyLines(true)
+            .build();
+    Map<String, String[]> deduped = new LinkedHashMap<>();
+    try (CSVParser parser = CSVParser.parse(new StringReader(text), fmt)) {
+      for (CSVRecord r : parser) {
+        String orderId = csvCol(r, "Order ID");
+        String oldFf = csvCol(r, "Old FF ID");
+        if (orderId.isEmpty() || oldFf.isEmpty()) {
+          continue;
+        }
+        deduped.putIfAbsent(orderId + "|" + oldFf, new String[] {orderId, oldFf}); // tránh nhân đôi dòng trùng
+      }
+    } catch (IOException e) {
+      throw new ReconciliationException("Không đọc được file remake.");
+    }
+    return new ArrayList<>(deduped.values());
+  }
+
+  /** Lấy cột CSV theo tên (an toàn khi thiếu); trim, "" nếu không có. */
+  private static String csvCol(CSVRecord r, String name) {
+    if (!r.isMapped(name) || !r.isSet(name)) {
+      return "";
+    }
+    String v = r.get(name);
+    return v == null ? "" : v.trim();
+  }
+
+  /**
+   * Loại các dòng thuộc package CŨ đã remade (Old FF ID) khỏi tập record của job trước khi đối soát:
+   * đơn 2 package (1 cũ bị huỷ + 1 mới) chỉ còn tính package mới. Không có remake → trả nguyên list.
+   */
+  private List<SaleReportRecord> excludeRemade(UUID jobId, List<SaleReportRecord> records) {
+    List<RemadePackage> remade = remadePackageRepository.findByJobId(jobId);
+    if (remade.isEmpty() || records.isEmpty()) {
+      return records;
+    }
+    Set<String> excluded =
+        remade.stream()
+            .map(rp -> rp.getOrderId() + "|" + rp.getPackageId())
+            .collect(Collectors.toSet());
+    return records.stream()
+        .filter(r -> !excluded.contains(r.getOrderId() + "|" + r.getPackageId()))
+        .toList();
   }
 
   // ----- Import file sửa đối soát (override từng dòng) -----
@@ -804,9 +1021,10 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     List<SaleReportRecord> records =
         orderIds.isEmpty()
             ? List.of()
-            : recordRepository
-                .findByImportJobIdAndOrderIdInOrderByOrderIdAscPackageIdAscShippingSeqAsc(
-                    jobId, orderIds);
+            : excludeRemade(
+                jobId,
+                recordRepository.findByImportJobIdAndOrderIdInOrderByOrderIdAscPackageIdAscShippingSeqAsc(
+                    jobId, orderIds));
     List<OrderReconciliationLineResult> lineList =
         orderIds.isEmpty()
             ? List.of()
@@ -1183,8 +1401,10 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
 
   private List<OrderReconResponse> computeOrders(UUID jobId, List<String> orderIds) {
     List<SaleReportRecord> records =
-        recordRepository.findByImportJobIdAndOrderIdInOrderByOrderIdAscPackageIdAscShippingSeqAsc(
-            jobId, orderIds);
+        excludeRemade(
+            jobId,
+            recordRepository.findByImportJobIdAndOrderIdInOrderByOrderIdAscPackageIdAscShippingSeqAsc(
+                jobId, orderIds));
     PriceCtx ctx = loadPrices(records);
     Map<String, BigDecimal> euTaxRates = loadEuTaxRates();
     ImportTaxCtx importTaxCtx = loadImportTaxCtx();
@@ -1248,8 +1468,10 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
   private List<OrderReconResponse> computeOrdersWithTierOverride(
       UUID jobId, List<String> orderIds, String sellerId, int targetTier) {
     List<SaleReportRecord> records =
-        recordRepository.findByImportJobIdAndOrderIdInOrderByOrderIdAscPackageIdAscShippingSeqAsc(
-            jobId, orderIds);
+        excludeRemade(
+            jobId,
+            recordRepository.findByImportJobIdAndOrderIdInOrderByOrderIdAscPackageIdAscShippingSeqAsc(
+                jobId, orderIds));
     PriceCtx ctx = loadPrices(records);
     ctx.forceTier(sellerId, targetTier);
     Map<String, BigDecimal> euTaxRates = loadEuTaxRates();
@@ -1346,8 +1568,13 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
   private static final String IMPORT_TAX_CALC_TYPE = "package";
   // Thuế nhập khẩu US tính theo QUANTITY (lưu ở cột tax_us) — hàng từ xưởng NGOÀI US nhập vào US.
   private static final String IMPORT_TAX_US_CALC_TYPE = "quantity";
-  // Thuế nhập khẩu US chỉ bắt đầu áp cho đơn có payment_date TỪ 11/7 trở đi.
-  private static final LocalDate IMPORT_TAX_US_FROM = LocalDate.of(2026, 7, 11);
+  // Thuế nhập khẩu US áp cho đơn có payment_date TỪ 1/7 trở đi.
+  private static final LocalDate IMPORT_TAX_US_FROM = LocalDate.of(2026, 7, 1);
+  // Mốc bắt đầu công thức thuế VAT/IOSS MỚI (cộng thuế nhập khẩu vào base rồi mới ×rate): đơn có
+  // payment_date >= 10/7 10:00:00 dùng công thức mới; trước đó dùng công thức cũ (cửa sổ 1/7).
+  private static final LocalDateTime NEW_TAX_FROM = LocalDateTime.of(2026, 7, 10, 10, 0, 0);
+  // Mốc bắt đầu cửa sổ tính thuế theo công thức 2026 (1/7).
+  private static final LocalDateTime TAX_WINDOW_START = LocalDateTime.of(2026, 7, 1, 0, 0, 0);
 
   /** Map thuế nhập khẩu nạp 1 lần/đối soát: EU (tax_eu, package) + US (tax_us, quantity). */
   private record ImportTaxCtx(
@@ -1497,8 +1724,12 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     boolean isShipToUk = iso2 != null && iso2.equals("GB");
     boolean isShipToUs = isShipToUs(head.getCountry(), iso2);
     LocalDate paymentDate = head.getPaymentDate() != null ? head.getPaymentDate().toLocalDate() : null;
-    boolean inWindow = paymentDate != null && !paymentDate.isBefore(LocalDate.of(2026, 7, 1)) && !paymentDate.isAfter(LocalDate.of(2026, 7, 10));
-    boolean fromJuly11 = paymentDate != null && paymentDate.isAfter(LocalDate.of(2026, 7, 10));
+    LocalDateTime paymentAt = head.getPaymentDate();
+    // Công thức MỚI (VAT/IOSS cộng thuế nhập khẩu vào base) áp từ 10/7 10:00; trước đó (từ 1/7) dùng
+    // công thức cũ; trước 1/7 dùng công thức legacy (nhánh else).
+    boolean fromNewTax = paymentAt != null && !paymentAt.isBefore(NEW_TAX_FROM);
+    boolean inWindow =
+        paymentAt != null && !paymentAt.isBefore(TAX_WINDOW_START) && paymentAt.isBefore(NEW_TAX_FROM);
     boolean isSellerVatExempt = exemptSellerIds.contains(head.getSellerId());
 
     // Ship tính theo TỪNG DÒNG (mỗi shipping group: 1 dòng "first" = first+adding*(qty-1), còn lại
@@ -1581,7 +1812,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
                 vatLine = scale2(taxRate.multiply(taxBase));
               }
             }
-          } else if (fromJuly11) {
+          } else if (fromNewTax) {
             if (isShipToEu) {
               boolean isWorkshopInEu = workshopInEu(r, variant, locationsMap);
 
@@ -1607,14 +1838,15 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
               }
             }
           } else {
-            // Công thức cũ (ngoài khoảng 1/7/2026 - 10/7/2026 và trước 11/7/2026, tức trước 1/7/2026)
+            // Legacy: đơn TRƯỚC 1/7/2026 (hoặc thiếu payment_date) — công thức cũ, không gate
+            // EU/IOSS/UK, không cộng thuế nhập khẩu.
             BigDecimal taxBase = c.baseLine.add(shipLine).subtract(nz(r.getDiscount()));
             vatLine = scale2(taxRate.multiply(taxBase));
           }
         }
         // Thuế nhập khẩu US: hàng từ xưởng NGOÀI US nhập vào US → tax_us (calc_type=quantity) × qty.
         // US KHÔNG có VAT/IOSS (taxRate null) nên đây là thuế duy nhất. Chỉ khi report dòng CÓ tax VÀ
-        // payment_date từ IMPORT_TAX_US_FROM (11/7) trở đi.
+        // payment_date từ IMPORT_TAX_US_FROM (1/7) trở đi.
         BigDecimal usImportTax = BigDecimal.ZERO;
         if (isShipToUs
             && hasReportTax
@@ -1856,11 +2088,15 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
    * Ship tính RIÊNG cho TỪNG dòng theo quy trình B1 (TSC - Quy trình đối soát doanh thu.csv) + công
    * thức cột L (Tổng hợp.csv):
    *
-   * <p>"Sắp xếp sao cho với 1 đơn hàng cùng SHIPPING GROUP, tổng giá ship đạt CAO NHẤT. Mỗi
-   * shipping group: Shipping fee = Fee 1st + adding*(n-1)". Gom theo SHIPPING GROUP (xem
+   * <p>Mỗi shipping group: Shipping fee = Fee 1st + adding*(n-1). Gom theo SHIPPING GROUP (xem
    * {@link #shipmentKey} — cùng group là 1 shipment kể cả khác package) — mỗi group tính phí first 1
-   * lần ở dòng MAXIMIZE (max(first−adding)) để tổng ship lớn nhất; các dòng còn lại adding×qty. Dòng
-   * first = `first + adding*(qty-1)`.
+   * lần ở dòng "first"; các dòng còn lại adding×qty. Dòng first = `first + adding*(qty-1)`.
+   *
+   * <p>Chọn dòng "first" = dòng mà SHIP REPORT / ĐƠN VỊ ({@code systemShippingFee / qty}) LỚN HƠN
+   * adding (phí đơn thứ 2+). Dòng first: report = first + adding×(qty−1) → /qty > adding; dòng thường:
+   * report = adding×qty → /qty = adding. Phải chia qty vì ship report là tổng theo quantity. Mục
+   * đích: phân bổ ship per-line khớp report (base thuế mỗi dòng đúng → giảm lệch tax). Không xác định
+   * được (report ship <= 0 hoặc mọi dòng = adding) → fallback dòng (first−adding) lớn nhất (như cũ).
    *
    * <p>Dòng không tra được giá ship → bỏ qua (0).
    */
@@ -1914,14 +2150,45 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         }
         priced.put(r, new BigDecimal[] {nz(pair[0]), nz(pair[1])});
       }
-      // Dòng "first" = dòng có (first − adding) lớn nhất ⇒ tổng ship của shipment cao nhất.
+      // Dòng "first": ƯU TIÊN dòng có SHIP REPORT (systemShippingFee) cao nhất → phân bổ ship per-line
+      // KHỚP report (base thuế mỗi dòng đúng → giảm lệch tax). Hoà ship report → tie-break bằng
+      // (first−adding) lớn nhất. Nếu MỌI dòng report ship <= 0 (thiếu/lỗi file) → fallback cách cũ:
+      // dòng (first−adding) lớn nhất (maximize tổng ship).
+      // Dòng "first" = dòng mà ship report / ĐƠN VỊ > adding (phí đơn thứ 2 trở đi). Vì:
+      //   - dòng first: report ship = first + adding×(qty−1) → /qty = adding + (first−adding)/qty > adding
+      //   - dòng thường: report ship = adding×qty → /qty = adding (BẰNG adding → không phải first)
+      // Ship report là tổng theo qty nên PHẢI chia qty rồi mới so với adding. Hoà (nhiều dòng > adding)
+      // → chọn dòng có phần vượt (perUnit−adding) lớn nhất.
       SaleReportRecord firstLine = null;
-      BigDecimal bestDelta = null;
+      BigDecimal bestExcess = null;
       for (Map.Entry<SaleReportRecord, BigDecimal[]> e : priced.entrySet()) {
-        BigDecimal delta = e.getValue()[0].subtract(e.getValue()[1]);
-        if (bestDelta == null || delta.compareTo(bestDelta) > 0) {
-          bestDelta = delta;
-          firstLine = e.getKey();
+        SaleReportRecord rec = e.getKey();
+        BigDecimal rawShip = nz(rec.getSystemShippingFee());
+        if (rawShip.signum() <= 0) {
+          continue;
+        }
+        int qty = rec.getQty() == null ? 1 : Math.max(rec.getQty(), 1);
+        BigDecimal perUnit = rawShip.divide(BigDecimal.valueOf(qty), 6, RoundingMode.HALF_UP);
+        BigDecimal adding = e.getValue()[1];
+        BigDecimal excess = perUnit.subtract(adding);
+        if (excess.signum() <= 0) {
+          continue; // perUnit = adding → dòng nhận giá adding, KHÔNG phải first
+        }
+        if (bestExcess == null || excess.compareTo(bestExcess) > 0) {
+          bestExcess = excess;
+          firstLine = rec;
+        }
+      }
+      if (firstLine == null) {
+        // Không xác định được first từ report (report ship <= 0, hoặc mọi dòng = adding) → cách cũ:
+        // dòng (first−adding) lớn nhất (maximize tổng ship).
+        BigDecimal bestDelta = null;
+        for (Map.Entry<SaleReportRecord, BigDecimal[]> e : priced.entrySet()) {
+          BigDecimal delta = e.getValue()[0].subtract(e.getValue()[1]);
+          if (bestDelta == null || delta.compareTo(bestDelta) > 0) {
+            bestDelta = delta;
+            firstLine = e.getKey();
+          }
         }
       }
       for (Map.Entry<SaleReportRecord, BigDecimal[]> e : priced.entrySet()) {
@@ -2588,41 +2855,25 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     }
 
     /**
-     * Có dùng giá KM cho variant này với đơn thanh toán ngày {@code paymentDate} không? KM chỉ áp
-     * khi: variant CÓ giá KM VÀ (không có cửa sổ ngày HOẶC payment_date NẰM TRONG cửa sổ). Cửa sổ
-     * gate theo PAYMENT_DATE (không dùng d_accepted nữa): cần {@code payment_date > apply_from} VÀ
-     * {@code payment_date < apply_to}; nếu chỉ có apply_from (không có apply_to) thì chỉ cần {@code
-     * payment_date > apply_from}. Ngoài cửa sổ / thiếu payment_date → dùng giá xưởng. So sánh ở mức
-     * NGÀY và LOẠI TRỪ 2 mốc (đúng ngày apply_from/apply_to không tính là trong cửa sổ).
+     * Có dùng giá KM cho variant này với đơn thanh toán ngày {@code paymentDate} không? KM áp khi:
+     * variant CÓ giá KM VÀ (KM không có apply_from HOẶC {@code payment_date >= apply_from}). CHỈ dùng
+     * điều kiện apply_from — BỎ QUA apply_to (KM không giới hạn ngày kết thúc). So ở mức NGÀY, BAO GỒM
+     * đúng ngày apply_from. Thiếu payment_date (mà KM có apply_from) → dùng giá xưởng.
      */
     boolean usePromo(String variantId, LocalDateTime paymentDate) {
-      // TẠM BỎ gate theo ngày: cứ variant CÓ giá KM thì dùng KM, không thì xưởng (như cũ).
-      // Lý do tắt: note apply_from/apply_to trong file CTKM CHƯA thống nhất (KM đã kết thúc nhưng
-      // report vẫn còn dùng) → gate theo ngày gây lệch nhiều. KHI note chuẩn lại: BỎ COMMENT khối
-      // bên dưới (gate theo PAYMENT_DATE) thay cho dòng return này. Call site đã truyền
-      // payment_date
-      // sẵn nên bật lại là chạy đúng ngay.
-      return effectiveSource.getOrDefault(variantId, PriceSource.FACTORY) == PriceSource.PROMOTION;
-      /*
       if (effectiveSource.getOrDefault(variantId, PriceSource.FACTORY) != PriceSource.PROMOTION) {
-        return false; // variant không có giá KM → luôn dùng giá xưởng
+        return false; // variant không có giá KM → dùng giá xưởng
       }
       LocalDate[] w = promoWindow.get(variantId);
-      if (w == null) {
-        return true; // KM không giới hạn ngày → luôn áp
+      LocalDate from = w == null ? null : w[0];
+      if (from == null) {
+        return true; // KM không có apply_from → luôn áp
       }
       if (paymentDate == null) {
-        return false; // không có payment_date để đối chiếu cửa sổ → giá xưởng
+        return false; // không có payment_date để so với apply_from → dùng giá xưởng
       }
-      LocalDate d = paymentDate.toLocalDate();
-      if (w[0] != null && !d.isAfter(w[0])) {
-        return false; // cần payment_date > apply_from (đúng ngày apply_from không tính)
-      }
-      if (w[1] != null && !d.isBefore(w[1])) {
-        return false; // cần payment_date < apply_to (đúng ngày apply_to không tính)
-      }
-      return true;
-      */
+      // payment_date >= apply_from (gồm đúng ngày apply_from); apply_to bị bỏ qua.
+      return !paymentDate.toLocalDate().isBefore(from);
     }
 
     UUID factoryBatchOf(String variantId, LocalDateTime paymentDate) {

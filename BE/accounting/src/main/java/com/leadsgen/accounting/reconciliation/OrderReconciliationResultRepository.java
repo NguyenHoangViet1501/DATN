@@ -9,6 +9,7 @@ import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.transaction.annotation.Transactional;
@@ -73,9 +74,15 @@ public interface OrderReconciliationResultRepository
           + " where r.jobId = :jobId and r.paymentDate is not null")
   List<LocalDateTime> findDistinctPaymentDates(@Param("jobId") UUID jobId);
 
-  /** Xoá snapshot cũ của job trước khi ghi lại (idempotent khi tính lại). */
+  /**
+   * Xoá snapshot cũ của job trước khi ghi lại (idempotent khi tính lại). Bulk DML (chạy ngay) thay vì
+   * derived delete — derived delete xếp hàng trong persistence context và Hibernate flush INSERT
+   * TRƯỚC DELETE → đụng khoá trùng uk_order_recon_job_order khi tính lại trên job đã có snapshot.
+   */
+  @Modifying
   @Transactional
-  void deleteByJobId(UUID jobId);
+  @Query("delete from OrderReconciliationResult r where r.jobId = :jobId")
+  void deleteByJobId(@Param("jobId") UUID jobId);
 
   @Query(
       "select sum(case when r.buyerPaidActual is not null then r.buyerPaidSelf else 0 end) as buyerPaidSelfTotal,"

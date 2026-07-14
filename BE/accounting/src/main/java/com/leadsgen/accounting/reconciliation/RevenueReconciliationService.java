@@ -109,6 +109,12 @@ public interface RevenueReconciliationService {
   LineCorrectionSummary importLineCorrections(UUID jobId, byte[] content);
 
   /**
+   * Import file "Order Remake List" (cột Order ID + Old FF ID) → lưu package CŨ (Old FF ID) cần LOẠI
+   * khỏi đối soát của job (cộng dồn), rồi tính lại snapshot. Trả số package remade thuộc job đã lưu.
+   */
+  int importRemakes(UUID jobId, byte[] content);
+
+  /**
    * Đọc báo cáo theo từng Seller của job, kèm note kế toán. Lọc theo payment_date khi {@code from}/
    * {@code to} != null (đơn không có payment_date bị loại khi có áp khoảng).
    */
