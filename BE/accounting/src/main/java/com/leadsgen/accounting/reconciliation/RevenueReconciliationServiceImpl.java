@@ -1729,8 +1729,8 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
   // Thuế nhập khẩu US áp cho đơn có payment_date TỪ 1/7 trở đi.
   private static final LocalDate IMPORT_TAX_US_FROM = LocalDate.of(2026, 7, 1);
   // Mốc bắt đầu công thức thuế VAT/IOSS MỚI (cộng thuế nhập khẩu vào base rồi mới ×rate): đơn có
-  // payment_date >= 10/7 10:00:00 dùng công thức mới; trước đó dùng công thức cũ (cửa sổ 1/7).
-  private static final LocalDateTime NEW_TAX_FROM = LocalDateTime.of(2026, 7, 10, 10, 0, 0);
+  // payment_date >= 00:00 ngày 10/7 dùng công thức mới; trước đó dùng công thức cũ (cửa sổ 1/7).
+  private static final LocalDateTime NEW_TAX_FROM = LocalDateTime.of(2026, 7, 10, 0, 0, 0);
   // Mốc bắt đầu cửa sổ tính thuế theo công thức 2026 (1/7).
   private static final LocalDateTime TAX_WINDOW_START = LocalDateTime.of(2026, 7, 1, 0, 0, 0);
 
