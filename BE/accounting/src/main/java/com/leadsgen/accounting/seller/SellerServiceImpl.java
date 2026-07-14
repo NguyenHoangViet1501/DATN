@@ -8,6 +8,8 @@ import com.leadsgen.accounting.seller.dto.SellerTierResponse;
 import com.leadsgen.accounting.seller.dto.SellerTierRow;
 import com.leadsgen.accounting.seller.parse.SellerTierParser;
 import com.leadsgen.accounting.seller.parse.SellerTierParser.ParsedSellerSheet;
+import com.leadsgen.accounting.shared.error.ErrorCode;
+import com.leadsgen.accounting.shared.exception.BusinessException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -85,6 +87,17 @@ public class SellerServiceImpl implements SellerService {
   public SellerImportResultResponse importSellersFromOracle() {
     // Query lại Oracle (như luồng CSV: parse ra ParsedSellerSheet) rồi dùng CHUNG logic update.
     return applyParsedSheet(oracleSellerTierSource.query(), true);
+  }
+
+  @Override
+  @Transactional
+  public void softDeleteTier(Long id) {
+    SellerTierHistory entity =
+        repository
+            .findById(id)
+            .orElseThrow(() -> new BusinessException(ErrorCode.SELLER_TIER_NOT_FOUND));
+    entity.setDeleted(true);
+    repository.save(entity);
   }
 
   /** Logic update chung cho cả nguồn CSV lẫn Oracle: upsert theo (sellerId, effectiveFrom). */
@@ -168,6 +181,7 @@ public class SellerServiceImpl implements SellerService {
         entity.setTier(row.tier());
         entity.setEffectiveTo(row.effectiveTo());
         entity.setEffectiveFrom(row.effectiveFrom());
+        entity.setDeleted(false); // import lại đúng → hồi sinh kỳ tier từng bị xoá mềm
         updated++;
         if (entities.size() > 1) {
           toDelete.addAll(entities.subList(1, entities.size()));

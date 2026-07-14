@@ -2709,7 +2709,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     Map<String, List<SellerTierHistory>> tierHistory =
         sellerIds.isEmpty()
             ? Map.of()
-            : tierHistoryRepository.findBySellerIdIn(sellerIds).stream()
+            : tierHistoryRepository.findBySellerIdInAndDeletedFalse(sellerIds).stream()
                 .collect(Collectors.groupingBy(SellerTierHistory::getSellerId));
 
     Map<String, String> categoryByShortcode = new HashMap<>();

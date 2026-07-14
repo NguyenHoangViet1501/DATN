@@ -17,8 +17,11 @@ public interface SellerTierHistoryRepository extends JpaRepository<SellerTierHis
   /** Mọi kỳ tier của 1 seller (sắp xếp/chọn kỳ để resolver xử lý sau). */
   List<SellerTierHistory> findBySellerId(String sellerId);
 
-  /** Mọi kỳ tier của 1 tập seller (batch cho đối soát theo lô order). */
+  /** Mọi kỳ tier của 1 tập seller GỒM CẢ đã xoá mềm — dùng cho upsert (hồi sinh + tránh đụng khoá). */
   List<SellerTierHistory> findBySellerIdIn(Collection<String> sellerIds);
+
+  /** Kỳ tier CÒN HIỆU LỰC (chưa xoá mềm) của 1 tập seller — dùng khi đối soát chọn tier. */
+  List<SellerTierHistory> findBySellerIdInAndDeletedFalse(Collection<String> sellerIds);
 
   /**
    * Trang quản lý seller: tìm theo seller_id / tên / email (q null = không lọc) + lọc tier (tier
@@ -33,6 +36,7 @@ public interface SellerTierHistoryRepository extends JpaRepository<SellerTierHis
           + " or lower(s.sellerName) like lower(concat('%', :q, '%'))"
           + " or lower(s.sellerEmail) like lower(concat('%', :q, '%')))"
           + " and (:tier is null or s.tier = :tier)"
+          + " and s.deleted = false"
           + " and (:monthStart is null"
           + " or (s.effectiveFrom < :monthEndExclusive"
           + " and (s.effectiveTo is null or s.effectiveTo >= :monthStart)))")

@@ -42,7 +42,7 @@ export function ConfirmDialog({
       }}
     >
       <div
-        className="w-full max-w-sm overflow-hidden rounded-lg bg-white p-6 shadow-xl"
+        className="w-full max-w-md overflow-hidden rounded-lg bg-white p-6 shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
         <h2 className="text-base font-bold text-brand-navy">{title}</h2>

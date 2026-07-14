@@ -27,4 +27,10 @@ public interface SellerService {
 
   /** Cập nhật tier seller lấy trực tiếp từ Oracle (dùng chung logic update với import CSV). */
   SellerImportResultResponse importSellersFromOracle();
+
+  /**
+   * Xoá mềm 1 kỳ tier seller (import tay sai) theo id: đặt {@code deleted = true} → ẩn khỏi danh
+   * sách + đối soát. Import lại đúng (seller_id, effective_from) sẽ hồi sinh. Ném lỗi nếu id không có.
+   */
+  void softDeleteTier(Long id);
 }

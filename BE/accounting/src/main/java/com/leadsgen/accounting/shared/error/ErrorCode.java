@@ -35,6 +35,9 @@ public enum ErrorCode {
   ORACLE_NOT_CONFIGURED(HttpStatus.SERVICE_UNAVAILABLE, "Kết nối Oracle chưa được cấu hình"),
   ORACLE_QUERY_FAILED(HttpStatus.SERVICE_UNAVAILABLE, "Truy vấn Oracle thất bại"),
 
+  // Seller tier
+  SELLER_TIER_NOT_FOUND(HttpStatus.NOT_FOUND, "Không tìm thấy kỳ tier seller"),
+
   // Seller miễn VAT
   VAT_EXEMPT_SELLER_NOT_FOUND(HttpStatus.NOT_FOUND, "Không tìm thấy seller miễn VAT"),
   VAT_EXEMPT_SELLER_USER_EXISTS(

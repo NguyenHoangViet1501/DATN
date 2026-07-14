@@ -7,7 +7,9 @@ import com.leadsgen.accounting.shared.web.ApiResponse;
 import java.io.IOException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.MediaType;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -59,5 +61,12 @@ public class SellerController {
   @PostMapping("/oracle")
   public ApiResponse<SellerImportResultResponse> importOracle() {
     return ApiResponse.ok(sellerService.importSellersFromOracle());
+  }
+
+  /** DELETE /{id} — xoá mềm 1 kỳ tier seller (import tay sai); ẩn khỏi danh sách + đối soát. */
+  @DeleteMapping("/{id}")
+  public ApiResponse<Void> softDelete(@PathVariable Long id) {
+    sellerService.softDeleteTier(id);
+    return ApiResponse.ok(null);
   }
 }

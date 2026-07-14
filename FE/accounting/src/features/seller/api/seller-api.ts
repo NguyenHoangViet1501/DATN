@@ -72,6 +72,11 @@ export async function previewOracleSellerTiers(): Promise<OracleSellerTierPrevie
   return res.data;
 }
 
+/** DELETE /api/v1/sellers/{id} — xoá mềm 1 kỳ tier seller (ẩn khỏi danh sách + đối soát). */
+export async function deleteSellerTier(id: number): Promise<void> {
+  await apiFetch(`/api/v1/sellers/${id}`, { method: "DELETE" });
+}
+
 /** POST /api/v1/sellers/oracle — cập nhật tier seller lấy trực tiếp từ Oracle (đồng bộ). */
 export async function importOracleSellerTiers(): Promise<SellerImportResult> {
   const res = await apiFetch("/api/v1/sellers/oracle", {

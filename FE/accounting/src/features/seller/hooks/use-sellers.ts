@@ -1,5 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  deleteSellerTier,
   fetchSellers,
   importOracleSellerTiers,
   previewOracleSellerTiers,
@@ -26,6 +27,17 @@ export function useSubmitSellerTierImport() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (file: File) => submitSellerTierImport(file),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["sellers"] });
+    },
+  });
+}
+
+/** Xoá mềm 1 kỳ tier seller → refetch danh sách sau khi xong. */
+export function useDeleteSellerTier() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => deleteSellerTier(id),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["sellers"] });
     },

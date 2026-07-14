@@ -3,8 +3,10 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { AutoSellerTierUpdateDialog } from "@/components/seller/AutoSellerTierUpdateDialog";
 import { ImportSellerTierDialog } from "@/components/seller/ImportSellerTierDialog";
-import { useSellers } from "@/features/seller/hooks/use-sellers";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { useDeleteSellerTier, useSellers } from "@/features/seller/hooks/use-sellers";
 import type { SellerTier } from "@/features/seller/schemas/seller-schema";
+import { useToastStore } from "@/stores/toast-store";
 
 const PAGE_SIZE = 20;
 
@@ -52,6 +54,24 @@ export default function SellersPage() {
   });
   const [importOpen, setImportOpen] = useState(false);
   const [autoOpen, setAutoOpen] = useState(false);
+  // Kỳ tier đang chờ xác nhận xoá (dialog render ở cấp trang, KHÔNG trong bảng — tránh bị cắt bởi
+  // overflow-x-auto của bảng).
+  const [deleteTarget, setDeleteTarget] = useState<SellerTier | null>(null);
+  const del = useDeleteSellerTier();
+  const showToast = useToastStore((s) => s.show);
+
+  const confirmDelete = () => {
+    if (!deleteTarget) {
+      return;
+    }
+    del.mutate(deleteTarget.id, {
+      onSuccess: () => {
+        setDeleteTarget(null);
+        showToast("Đã xoá kỳ tier seller.", "success");
+      },
+      onError: () => showToast("Xoá kỳ tier thất bại.", "error"),
+    });
+  };
 
   // Debounce ô tìm kiếm 300ms → đổi appliedQ + về trang đầu.
   useEffect(() => {
@@ -104,6 +124,23 @@ export default function SellersPage() {
 
       <ImportSellerTierDialog open={importOpen} onClose={() => setImportOpen(false)} />
       <AutoSellerTierUpdateDialog open={autoOpen} onClose={() => setAutoOpen(false)} />
+
+      <ConfirmDialog
+        open={deleteTarget != null}
+        title="Xoá kỳ tier seller"
+        message={
+          deleteTarget
+            ? `Xoá kỳ tier của ${deleteTarget.sellerId} (Tier ${deleteTarget.tier}, hiệu lực ${fmtDate(
+                deleteTarget.effectiveFrom,
+              )})? Kỳ này sẽ bị ẩn khỏi danh sách và đối soát. Import lại đúng sẽ khôi phục.`
+            : ""
+        }
+        confirmLabel="Xoá"
+        danger
+        loading={del.isPending}
+        onConfirm={confirmDelete}
+        onCancel={() => setDeleteTarget(null)}
+      />
 
 
       <div className="flex flex-wrap items-center gap-3">
@@ -189,11 +226,12 @@ export default function SellersPage() {
                   <Th>Tier</Th>
                   <Th>Hiệu lực từ</Th>
                   <Th>Đến</Th>
+                  <Th> </Th>
                 </tr>
               </thead>
               <tbody>
                 {data.items.map((s) => (
-                  <SellerRow key={s.id} seller={s} />
+                  <SellerRow key={s.id} seller={s} onDelete={setDeleteTarget} />
                 ))}
               </tbody>
             </table>
@@ -218,7 +256,13 @@ export default function SellersPage() {
   );
 }
 
-function SellerRow({ seller }: { seller: SellerTier }) {
+function SellerRow({
+  seller,
+  onDelete,
+}: {
+  seller: SellerTier;
+  onDelete: (s: SellerTier) => void;
+}) {
   return (
     <tr className="border-b border-zinc-100 last:border-0 hover:bg-zinc-50">
       <Td mono>{seller.sellerId}</Td>
@@ -231,6 +275,16 @@ function SellerRow({ seller }: { seller: SellerTier }) {
       </Td>
       <Td>{fmtDate(seller.effectiveFrom)}</Td>
       <Td>{fmtDate(seller.effectiveTo)}</Td>
+      <Td>
+        <button
+          type="button"
+          onClick={() => onDelete(seller)}
+          title="Xoá kỳ tier này (import tay sai) — ẩn khỏi danh sách + đối soát"
+          className="rounded-md border border-red-200 px-2 py-1 text-xs font-medium text-red-600 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          Xoá
+        </button>
+      </Td>
     </tr>
   );
 }
