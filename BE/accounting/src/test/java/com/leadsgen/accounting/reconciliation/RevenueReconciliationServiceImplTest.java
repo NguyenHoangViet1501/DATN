@@ -32,6 +32,8 @@ import com.leadsgen.accounting.reconciliation.domain.OrderReconciliationLineResu
 import com.leadsgen.accounting.reconciliation.domain.OrderReconciliationResult;
 import com.leadsgen.accounting.reconciliation.dto.OrderReconResponse;
 import com.leadsgen.accounting.reconciliation.dto.ReconciliationResponse;
+import com.leadsgen.accounting.reconciliation.dto.LineCorrection;
+import com.leadsgen.accounting.reconciliation.dto.LineCorrectionSummary;
 import com.leadsgen.accounting.salereport.SaleReportRecordRepository;
 import com.leadsgen.accounting.salereport.domain.SaleReportRecord;
 import com.leadsgen.accounting.salereport.parse.PaymentHistoryParser;
@@ -85,6 +87,8 @@ class RevenueReconciliationServiceImplTest {
   @Mock private LocationRepository locationRepository;
   @Mock private VatExemptSellerRepository vatExemptSellerRepository;
   @Mock private VariantImportTaxRepository variantImportTaxRepository;
+  @Mock private RemadePackageRepository remadePackageRepository;
+  @Mock private ReconciliationCorrectionParser correctionParser;
   @InjectMocks private RevenueReconciliationServiceImpl service;
 
   @org.junit.jupiter.api.BeforeEach
@@ -92,6 +96,7 @@ class RevenueReconciliationServiceImplTest {
     when(vatExemptSellerRepository.findByState(any())).thenReturn(List.of());
     when(locationRepository.findAll()).thenReturn(List.of());
     when(variantImportTaxRepository.findByCalcTypeAndDeletedFalse(any())).thenReturn(List.of());
+    when(remadePackageRepository.findByJobId(any())).thenReturn(List.of());
   }
 
   private SaleReportRecord line(String orderId, String sku, String sellerPaid) {
@@ -2052,8 +2057,9 @@ class RevenueReconciliationServiceImplTest {
     OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
 
     // base 5.50 + ship 5.75 - discount 1.00 + importTax 3.00 = base 13.25
-    // 13.25 * 0.19 = 2.5175 -> 2.52 (totalTax = 2.52)
-    assertThat(o.taxSelf()).isEqualByComparingTo("2.52");
+    // 13.25 * 0.19 = 2.5175 -> 2.52
+    // totalTax = vatLine + taxSurcharge = 2.52 + 3.00 = 5.52
+    assertThat(o.taxSelf()).isEqualByComparingTo("5.52");
     assertThat(o.lines().get(0).taxSurchargeSelf()).isEqualByComparingTo("3.00");
   }
 
@@ -2092,5 +2098,45 @@ class RevenueReconciliationServiceImplTest {
     // 10.25 * 0.20 = 2.05 (totalTax = 2.05)
     assertThat(o.taxSelf()).isEqualByComparingTo("2.05");
     assertThat(o.lines().get(0).taxSurchargeSelf()).isEqualByComparingTo("0.00");
+  }
+
+  @Test
+  void importLineCorrections_skipsMatchedOrders() {
+    byte[] content = "dummy-content".getBytes();
+    LineCorrection c1 = new LineCorrection("O1", "P1", "1", "S1", new BigDecimal("10.00"), null, null, null, null, null);
+    LineCorrection c2 = new LineCorrection("O2", "P1", "1", "S1", new BigDecimal("20.00"), null, null, null, null, null);
+    when(correctionParser.parse(content)).thenReturn(List.of(c1, c2));
+
+    OrderReconciliationResult res1 = OrderReconciliationResult.builder()
+        .orderId("O1")
+        .status("MATCHED")
+        .sellerTier(1)
+        .build();
+    OrderReconciliationResult res2 = OrderReconciliationResult.builder()
+        .orderId("O2")
+        .status("MISMATCH")
+        .sellerTier(1)
+        .build();
+    when(resultRepository.findByJobIdAndOrderIdIn(any(), any())).thenReturn(List.of(res1, res2));
+
+    OrderReconciliationLineResult line2 = OrderReconciliationLineResult.builder()
+        .orderId("O2")
+        .packageId("P1")
+        .shippingSeq("1")
+        .sku("S1")
+        .baseSelf(new BigDecimal("15.00"))
+        .priced(true)
+        .build();
+    when(lineResultRepository.findByJobIdAndOrderIdInOrderByOrderIdAscPackageIdAscShippingSeqAsc(any(), any()))
+        .thenReturn(List.of(line2));
+    when(resultRepository.findByJobId(any())).thenReturn(List.of(res2));
+
+    LineCorrectionSummary summary = service.importLineCorrections(JOB, content);
+
+    // Only O2 is active since O1 is MATCHED.
+    // 2 total lines in file, 1 line edited (O2 base 15 -> 10), 1 order affected.
+    assertThat(summary.rowsInFile()).isEqualTo(2);
+    assertThat(summary.linesEdited()).isEqualTo(1);
+    assertThat(summary.ordersAffected()).isEqualTo(1);
   }
 }

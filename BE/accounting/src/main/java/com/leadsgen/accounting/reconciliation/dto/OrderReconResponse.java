@@ -35,4 +35,6 @@ public record OrderReconResponse(
     // Rule tier6: tổng chênh T6→T0 của order (Σ (giá tier0 − giá tier6) × qty). null nếu không phải
     // tier6.
     BigDecimal tierDiffT6T0,
+    // Seller tier đã được sửa tay (import file sửa đối soát, đổi cột Seller tier) → FE hiện icon ✎.
+    boolean tierEdited,
     List<LineReconResponse> lines) {}

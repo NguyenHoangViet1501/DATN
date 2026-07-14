@@ -119,6 +119,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
   // thị (sửa tay được) — KHÔNG dùng làm cờ logic.
   private static final String TIER6_CASHBACK_NOTE = "cashback tier 6";
   private static final String REMAKE_NOTE = "remake";
+  private static final String TIER_EDIT_NOTE = "sửa tier";
   private static final Pattern INT_FIELD = Pattern.compile("\"(front|back|other)\"\\s*:\\s*(\\d+)");
 
   private final SaleReportRecordRepository recordRepository;
@@ -432,7 +433,25 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     if (orderIds.isEmpty()) {
       return;
     }
-    List<String> orderIdList = new ArrayList<>(orderIds);
+    List<OrderReconResponse> recon = computeOrders(jobId, new ArrayList<>(orderIds));
+    recomputeAndPersistOrders(jobId, orderIds, recon, REMAKE_NOTE, false);
+  }
+
+  /**
+   * Ghi đè snapshot của {@code orderIds} bằng bản tính lại {@code recon} (system + self), GIỮ
+   * buyer_paid_actual (payment) và đắp lại các ô đã sửa tay của dòng còn lại; thêm {@code noteTag}
+   * vào Ghi chú order (null → không thêm). Xoá/ghi lại CHỈ dòng của các order này (không đụng order
+   * khác → an toàn khi có op song song).
+   */
+  private void recomputeAndPersistOrders(
+      UUID jobId,
+      Set<String> orderIds,
+      List<OrderReconResponse> recon,
+      String noteTag,
+      boolean markTierEdited) {
+    if (orderIds.isEmpty()) {
+      return;
+    }
     // Giữ ô đã sửa tay của các dòng CÒN LẠI (theo line key) để đắp lại sau khi tính lại.
     Map<String, LineEdit> editsByKey = new HashMap<>();
     for (OrderReconciliationLineResult l :
@@ -449,8 +468,6 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
                 l.getNote()));
       }
     }
-    // Tính lại (đã loại package remade qua excludeRemade trong computeOrders).
-    List<OrderReconResponse> recon = computeOrders(jobId, orderIdList);
     Map<String, OrderReconResponse> reconByOrder =
         recon.stream().collect(Collectors.toMap(OrderReconResponse::orderId, r -> r, (a, b) -> a));
     // Ghi lại DÒNG của các order này: xoá dòng cũ (scoped) rồi insert dòng mới + đắp lại sửa tay.
@@ -469,17 +486,17 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       }
     }
     lineResultRepository.saveAll(newLines);
-    // Cập nhật ORDER tại chỗ: system side từ bản tính lại, self side + status từ dòng (đã đắp sửa
-    // tay); GIỮ buyer_paid_actual để không mất payment.
+    // Cập nhật ORDER tại chỗ: system side + tier từ bản tính lại, self side + status từ dòng (đã đắp
+    // sửa tay); GIỮ buyer_paid_actual để không mất payment.
     List<OrderReconciliationResult> existing =
-        resultRepository.findByJobId(jobId).stream()
-            .filter(o -> orderIds.contains(o.getOrderId()))
-            .toList();
+        resultRepository.findByJobIdAndOrderIdIn(jobId, orderIds);
     for (OrderReconciliationResult o : existing) {
       OrderReconResponse fresh = reconByOrder.get(o.getOrderId());
       if (fresh == null) {
         continue;
       }
+      o.setSellerTier(fresh.sellerTier());
+      o.setTierEdited(markTierEdited);
       o.setBaseSystem(fresh.baseSystem());
       o.setShipSystem(fresh.shipSystem());
       o.setTaxSystem(fresh.taxSystem());
@@ -488,12 +505,50 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       o.setTierDiffT6T0(fresh.tierDiffT6T0());
       o.setSellerPaidOnly(fresh.sellerPaidOnly());
       recomputeOrder(o, newLinesByOrder.getOrDefault(o.getOrderId(), List.of()));
-      // Đánh dấu đơn đã remake ở cột Ghi chú (không nhân đôi khi import lại).
-      if (o.getNote() == null || !o.getNote().contains(REMAKE_NOTE)) {
-        o.setNote(appendNote(o.getNote(), REMAKE_NOTE));
+      // Đánh dấu ở Ghi chú (không nhân đôi khi áp lại).
+      if (noteTag != null && (o.getNote() == null || !o.getNote().contains(noteTag))) {
+        o.setNote(appendNote(o.getNote(), noteTag));
       }
     }
     resultRepository.saveAll(existing);
+  }
+
+  /**
+   * Áp SỬA TIER cho các đơn lệch: tính lại đơn theo tier mới (base/ship/tax theo bảng giá tier đó),
+   * GIỮ payment + các ô đã sửa tay. Gom theo (seller, tier) vì {@link #computeOrdersWithTierOverride}
+   * ép 1 seller mỗi lần. Đánh dấu Ghi chú "sửa tier".
+   */
+  private void applyTierCorrections(UUID jobId, Map<String, Integer> tierByOrder) {
+    if (tierByOrder.isEmpty()) {
+      return;
+    }
+    Set<String> orderIds = tierByOrder.keySet();
+    Map<String, String> sellerByOrder =
+        resultRepository.findByJobIdAndOrderIdIn(jobId, orderIds).stream()
+            .filter(o -> o.getSellerId() != null)
+            .collect(
+                Collectors.toMap(
+                    OrderReconciliationResult::getOrderId,
+                    OrderReconciliationResult::getSellerId,
+                    (a, b) -> a));
+    Map<String, List<String>> byGroup = new LinkedHashMap<>(); // "sellerId|tier" → orderIds
+    for (String orderId : orderIds) {
+      String sellerId = sellerByOrder.get(orderId);
+      if (sellerId == null) {
+        continue; // order không có trong snapshot (chưa đối soát) → bỏ qua
+      }
+      byGroup
+          .computeIfAbsent(sellerId + "|" + tierByOrder.get(orderId), k -> new ArrayList<>())
+          .add(orderId);
+    }
+    List<OrderReconResponse> recon = new ArrayList<>();
+    for (Map.Entry<String, List<String>> g : byGroup.entrySet()) {
+      int sep = g.getKey().lastIndexOf('|');
+      String sellerId = g.getKey().substring(0, sep);
+      int tier = Integer.parseInt(g.getKey().substring(sep + 1));
+      recon.addAll(computeOrdersWithTierOverride(jobId, g.getValue(), sellerId, tier));
+    }
+    recomputeAndPersistOrders(jobId, orderIds, recon, TIER_EDIT_NOTE, true);
   }
 
   /** Ô đã sửa tay cần bảo toàn khi tính lại dòng (remake). */
@@ -606,36 +661,134 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     }
     Set<String> fileOrderIds =
         corrections.stream().map(LineCorrection::orderId).collect(Collectors.toSet());
-    List<OrderReconciliationLineResult> lines =
+    List<OrderReconciliationResult> storedResults =
+        resultRepository.findByJobIdAndOrderIdIn(jobId, fileOrderIds);
+    Set<String> matchedOrderIds = storedResults.stream()
+        .filter(o -> "MATCHED".equals(o.getStatus()))
+        .map(OrderReconciliationResult::getOrderId)
+        .collect(Collectors.toSet());
+
+    List<LineCorrection> activeCorrections = corrections.stream()
+        .filter(c -> !matchedOrderIds.contains(c.orderId()))
+        .toList();
+
+    if (activeCorrections.isEmpty()) {
+      return new LineCorrectionSummary(corrections.size(), 0, 0, 0);
+    }
+
+    // Snapshot HIỆN TẠI (trước mọi thay đổi) để so sánh "đã đổi": tier theo order + dòng theo line
+    // key. Cột "Seller tier"/base/ship/tax trong file xuất đều PRE-FILL số đang lưu → chỉ coi là sửa
+    // khi giá trị KHÁC snapshot (giống differs của base/ship/tax).
+    Map<String, Integer> storedTierByOrder =
+        storedResults.stream()
+            .filter(o -> o.getSellerTier() != null)
+            .collect(
+                Collectors.toMap(
+                    OrderReconciliationResult::getOrderId,
+                    OrderReconciliationResult::getSellerTier,
+                    (a, b) -> a));
+    List<OrderReconciliationLineResult> storedLines =
         lineResultRepository.findByJobIdAndOrderIdInOrderByOrderIdAscPackageIdAscShippingSeqAsc(
             jobId, fileOrderIds);
-    Map<String, List<OrderReconciliationLineResult>> byKey = new HashMap<>();
-    for (OrderReconciliationLineResult l : lines) {
-      byKey
+    Map<String, List<OrderReconciliationLineResult>> storedByKey = new HashMap<>();
+    for (OrderReconciliationLineResult l : storedLines) {
+      storedByKey
           .computeIfAbsent(
               lineKey(l.getOrderId(), l.getPackageId(), l.getShippingSeq(), l.getSku()),
               k -> new ArrayList<>())
           .add(l);
     }
 
+    // Phân loại từng dòng: đổi TIER (khác tier snapshot) và/hoặc đổi SỐ (base/ship/tax/scan khác dòng
+    // snapshot). 1 dòng KHÔNG được đổi cả hai; 1 order KHÔNG vừa đổi tier vừa đổi số trong cùng file.
+    Map<String, Integer> tierByOrder = new LinkedHashMap<>();
+    Set<String> numericOrders = new HashSet<>();
+    for (LineCorrection c : activeCorrections) {
+      Integer storedTier = storedTierByOrder.get(c.orderId());
+      boolean tierChanged = c.tier() != null && storedTier != null && !c.tier().equals(storedTier);
+      boolean numChanged = false;
+      String key = lineKey(c.orderId(), c.packageId(), c.shippingSeq(), c.sku());
+      for (OrderReconciliationLineResult l : storedByKey.getOrDefault(key, List.of())) {
+        if (numericDiffers(l, c)) {
+          numChanged = true;
+          break;
+        }
+      }
+      if (tierChanged && numChanged) {
+        throw new ReconciliationException(
+            "Order "
+                + c.orderId()
+                + " (SKU "
+                + c.sku()
+                + "): 1 dòng chỉ đổi Seller tier HOẶC base/ship/tax, không cả hai.");
+      }
+      if (tierChanged) {
+        Integer prev = tierByOrder.putIfAbsent(c.orderId(), c.tier());
+        if (prev != null && !prev.equals(c.tier())) {
+          throw new ReconciliationException(
+              "Order " + c.orderId() + " có nhiều Seller tier khác nhau trong file.");
+        }
+      }
+      if (numChanged) {
+        numericOrders.add(c.orderId());
+      }
+    }
+    for (String orderId : tierByOrder.keySet()) {
+      if (numericOrders.contains(orderId)) {
+        throw new ReconciliationException(
+            "Order "
+                + orderId
+                + ": 1 lần chỉ sửa TIER hoặc base/ship/tax, không cả hai — tách thành 2 lần import.");
+      }
+    }
+
+    // 1) SỬA TIER: tính lại đơn theo tier mới (giữ payment + ô đã sửa tay).
+    if (!tierByOrder.isEmpty()) {
+      applyTierCorrections(jobId, tierByOrder);
+    }
+
+    // 2) SỬA SỐ (chỉ order KHÔNG đổi tier; dùng lại dòng snapshot đã load — dòng order tier đã bị
+    // xoá/ghi lại ở bước 1 nên KHÔNG đụng vào để tránh ghi đè bản tính-lại-theo-tier).
     int editedLines = 0;
     Set<String> touchedOrders = new HashSet<>();
-    for (LineCorrection c : corrections) {
+    for (LineCorrection c : activeCorrections) {
+      if (tierByOrder.containsKey(c.orderId())) {
+        continue;
+      }
       String key = lineKey(c.orderId(), c.packageId(), c.shippingSeq(), c.sku());
-      for (OrderReconciliationLineResult l : byKey.getOrDefault(key, List.of())) {
+      for (OrderReconciliationLineResult l : storedByKey.getOrDefault(key, List.of())) {
         if (applyCorrection(l, c)) {
           editedLines++;
           touchedOrders.add(l.getOrderId());
         }
       }
     }
-    if (editedLines == 0) {
+    if (editedLines > 0) {
+      lineResultRepository.saveAll(
+          storedLines.stream().filter(l -> !tierByOrder.containsKey(l.getOrderId())).toList());
+      recomputeTouchedOrders(jobId, touchedOrders);
+    }
+
+    if (editedLines == 0 && tierByOrder.isEmpty()) {
       return new LineCorrectionSummary(corrections.size(), 0, 0, 0);
     }
-    lineResultRepository.saveAll(lines);
-    int matched = recomputeTouchedOrders(jobId, touchedOrders);
-    return new LineCorrectionSummary(
-        corrections.size(), editedLines, touchedOrders.size(), matched);
+    // Order bị ảnh hưởng = order sửa số + order sửa tier; đếm lại số order đã KHỚP.
+    Set<String> affected = new HashSet<>(touchedOrders);
+    affected.addAll(tierByOrder.keySet());
+    int matched =
+        (int)
+            resultRepository.findByJobIdAndOrderIdIn(jobId, affected).stream()
+                .filter(o -> "MATCHED".equals(o.getStatus()))
+                .count();
+    return new LineCorrectionSummary(corrections.size(), editedLines, affected.size(), matched);
+  }
+
+  /** True nếu dòng file có ô base/ship/tax/scan KHÁC số đang lưu (dùng nhận diện "sửa số"). */
+  private static boolean numericDiffers(OrderReconciliationLineResult l, LineCorrection c) {
+    return (c.baseSelf() != null && differs(l.getBaseSelf(), c.baseSelf()))
+        || (c.shipSelf() != null && differs(l.getShipSelf(), c.shipSelf()))
+        || (c.taxSelf() != null && differs(l.getTaxSelf(), c.taxSelf()))
+        || (c.scanSelf() != null && differs(l.getScanSelf(), c.scanSelf()));
   }
 
   /** Ghi đè các ô có giá trị KHÁC số đang lưu; trả true nếu dòng thực sự đổi. */
@@ -1328,6 +1481,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         .note(o.note())
         .sellerPaidOnly(o.sellerPaidOnly())
         .tierDiffT6T0(o.tierDiffT6T0())
+        .tierEdited(o.tierEdited())
         .build();
   }
 
@@ -1356,6 +1510,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         e.getNote(),
         e.isSellerPaidOnly(),
         e.getTierDiffT6T0(),
+        e.isTierEdited(),
         List.of());
   }
 
@@ -1548,6 +1703,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         o.note(),
         o.sellerPaidOnly(),
         o.tierDiffT6T0(),
+        o.tierEdited(),
         o.lines());
   }
 
@@ -2000,6 +2156,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         note,
         sellerPaidOnly,
         orderTierDiff,
+        false, // tính mới → chưa sửa tier tay
         lineResults);
   }
 

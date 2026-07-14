@@ -8,6 +8,26 @@ import type { SellerTier } from "@/features/seller/schemas/seller-schema";
 
 const PAGE_SIZE = 20;
 
+/**
+ * Tạo & tải file CSV mẫu để import tier seller. Cột đúng theo parser BE (S_USER_ID, S_NAME, S_EMAIL,
+ * N_TIER, D_CREATE, D_EXPIRE); ngày dạng yyyy-MM-dd HH:mm:ss. Có BOM để Excel đọc UTF-8.
+ */
+function downloadTierTemplate() {
+  const header = "S_USER_ID,S_NAME,S_EMAIL,N_TIER,D_CREATE,D_EXPIRE";
+  const rows = [
+    "A36124,Nguyen Van A,sellera@example.com,3,2026-07-01 00:00:00,2026-12-31 23:59:59",
+    "A36125,Tran Thi B,sellerb@example.com,5,2026-07-01 00:00:00,",
+  ];
+  const csv = "﻿" + [header, ...rows].join("\r\n") + "\r\n";
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "mau_import_tier_seller.csv";
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 /** Nhãn bậc tier 0–6 (0–5 = Starter→Diamond; 6 = Tier 6). */
 const TIER_LABEL: Record<number, string> = {
   0: "Starter",
@@ -57,6 +77,14 @@ export default function SellersPage() {
           </p>
         </div>
         <div className="flex shrink-0 gap-2">
+          <button
+            type="button"
+            onClick={downloadTierTemplate}
+            title="Tải file CSV mẫu để import tier seller"
+            className="rounded-md border border-zinc-300 px-3 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-100"
+          >
+            ⬇ Tải mẫu file
+          </button>
           <button
             type="button"
             onClick={() => setAutoOpen(true)}

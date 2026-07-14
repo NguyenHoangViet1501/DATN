@@ -602,7 +602,7 @@ export default function ImportRecordsPage() {
               type="button"
               onClick={() => correctionInputRef.current?.click()}
               disabled={correctionMutation.isPending}
-              title="Tải file đơn chưa khớp đã sửa lại số tự tính (Base/Ship/Tax/Scan) để ghi đè + tính lại trạng thái"
+              title="Tải file đơn chưa khớp đã sửa: đổi cột Base/Ship/Tax/Scan để ghi đè số, HOẶC đổi cột 'Seller tier' để tính lại đơn theo tier mới. 1 dòng chỉ đổi 1 loại (không vừa tier vừa số)."
               className="rounded-md border border-sky-300 bg-sky-50 px-3 py-2 text-sm font-medium text-sky-800 transition-colors hover:bg-sky-100 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {correctionMutation.isPending ? "Đang sửa..." : "Import sửa đối soát"}
@@ -813,7 +813,10 @@ export default function ImportRecordsPage() {
       ) : null}
       {supplementMutation.isError ? (
         <p className="text-sm text-red-600">
-          Không bổ sung được payment_history. Vui lòng thử lại.
+          {apiErrorMessage(
+            supplementMutation.error,
+            "Không bổ sung được payment_history. Vui lòng thử lại."
+          )}
         </p>
       ) : null}
       {correctionMutation.isSuccess ? (
@@ -825,8 +828,10 @@ export default function ImportRecordsPage() {
       ) : null}
       {correctionMutation.isError ? (
         <p className="text-sm text-red-600">
-          Không import được file sửa đối soát (kiểm tra đúng file xuất từ &quot;Xuất đơn chưa
-          khớp&quot;).
+          {apiErrorMessage(
+            correctionMutation.error,
+            "Không import được file sửa đối soát (kiểm tra đúng file xuất từ \"Xuất đơn chưa khớp\")."
+          )}
         </p>
       ) : null}
       {remakeMutation.isSuccess ? (

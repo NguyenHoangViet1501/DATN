@@ -132,6 +132,11 @@ public class OrderReconciliationResult {
   @Column(name = "tier_diff_t6_t0", precision = 12, scale = 2)
   private BigDecimal tierDiffT6T0;
 
+  /** Seller tier đã được sửa tay (import file sửa đối soát, đổi cột Seller tier) → FE hiện icon ✎. */
+  @Builder.Default
+  @Column(name = "tier_edited", nullable = false)
+  private boolean tierEdited = false;
+
   @CreationTimestamp
   @Column(updatable = false)
   private Instant createdAt;

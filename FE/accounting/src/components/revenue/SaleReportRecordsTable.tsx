@@ -43,7 +43,19 @@ const PINNED: PinnedCol[] = [
     key: "seller_tier",
     label: "Seller tier",
     width: 80,
-    get: (_o, _l, r) => (r?.sellerTier == null ? null : `Tier ${r.sellerTier}`),
+    get: (_o, _l, r) => {
+      if (r?.sellerTier == null) {
+        return null;
+      }
+      const text = `Tier ${r.sellerTier}`;
+      return r.tierEdited ? (
+        <span title="Đã sửa tier tay (import file sửa đối soát)" className="font-medium text-sky-700">
+          ✎ {text}
+        </span>
+      ) : (
+        text
+      );
+    },
   },
   { key: "product_name", label: "Product", width: 150, wrap: true, get: (_o, l) => l.productName },
   { key: "sku", label: "SKU", width: 175, mono: true, wrap: true, get: (_o, l) => l.sku },

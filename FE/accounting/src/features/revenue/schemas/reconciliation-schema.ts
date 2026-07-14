@@ -115,6 +115,7 @@ export const orderReconSchema = z
     status: z.string(),
     note: z.string().nullish(),
     seller_paid_only: z.boolean().default(false),
+    tier_edited: z.boolean().default(false),
     lines: z.array(lineReconSchema).default([]),
   })
   .transform((o) => ({
@@ -139,6 +140,7 @@ export const orderReconSchema = z
     status: o.status as ReconStatus,
     note: o.note ?? null,
     sellerPaidOnly: o.seller_paid_only,
+    tierEdited: o.tier_edited,
     lines: o.lines,
   }));
 export type OrderRecon = z.infer<typeof orderReconSchema>;

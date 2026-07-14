@@ -33,6 +33,9 @@ public class ReconciliationCorrectionParser {
   private static final String COL_SEQ = "Ship seq";
   private static final String COL_SKU = "SKU";
   private static final String COL_SHIP = "Ship (tính)";
+  // Sửa TIER ngay trên cột "Seller tier" của file xuất: đổi giá trị khác tier đang lưu = yêu cầu
+  // tính lại đơn theo tier mới (service so sánh với tier snapshot để biết có đổi hay không).
+  private static final String COL_TIER = "Seller tier";
   private static final String COL_NOTE = "Ghi chú";
   // Tax SỬA = tax TỔNG (VAT + phụ phí). File mới tách cột: đọc "Tổng tax (tính)"; KHÔNG đọc "Tax VAT
   // (tính)"/"Tax nhập khẩu (tính)" (chỉ hiển thị). File cũ chỉ có "Tax (tính)" = tax tổng → fallback.
@@ -76,6 +79,7 @@ public class ReconciliationCorrectionParser {
                 parseAmount(g(rec, COL_SHIP)),
                 parseAmount(gByHeader(rec, COL_TAX)),
                 parseAmount(gByHeader(rec, COL_SCAN)),
+                parseTier(g(rec, COL_TIER)),
                 emptyToNull(g(rec, COL_NOTE))));
       }
     } catch (IOException e) {
@@ -123,6 +127,24 @@ public class ReconciliationCorrectionParser {
 
   private static String emptyToNull(String s) {
     return s == null || s.isEmpty() ? null : s;
+  }
+
+  /** Seller tier (0..6). Trống/không phải số → null (không đọc tier). Ngoài 0..6 → ném lỗi rõ ràng. */
+  private static Integer parseTier(String raw) {
+    String t = raw == null ? "" : raw.trim();
+    if (t.isEmpty()) {
+      return null;
+    }
+    int tier;
+    try {
+      tier = Integer.parseInt(t);
+    } catch (NumberFormatException e) {
+      throw new ReconciliationException("Seller tier không phải số nguyên: '" + raw + "'.");
+    }
+    if (tier < 0 || tier > 6) {
+      throw new ReconciliationException("Seller tier phải trong 0..6: '" + raw + "'.");
+    }
+    return tier;
   }
 
   private static BigDecimal parseAmount(String raw) {
