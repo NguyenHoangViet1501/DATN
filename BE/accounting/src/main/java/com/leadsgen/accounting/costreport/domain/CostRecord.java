@@ -66,6 +66,14 @@ public class CostRecord {
   @Column(name = "sup_shipping_fee", precision = 18, scale = 4)
   private BigDecimal supShippingFee;
 
+  /** Label cost CMS per-line (report SUP_LABEL_COST). */
+  @Column(name = "sup_label_cost", precision = 18, scale = 4)
+  private BigDecimal supLabelCost;
+
+  /** Tax cost CMS per-line (report SUP_TAX_COST). */
+  @Column(name = "sup_tax_cost", precision = 18, scale = 4)
+  private BigDecimal supTaxCost;
+
   /** Payment date từ file report (cột PAYMENT_DATE) — dùng để hiển thị + lọc theo ngày. */
   @Column(name = "payment_date")
   private LocalDateTime paymentDate;
@@ -81,6 +89,14 @@ public class CostRecord {
   @Column(name = "shipping_fee", precision = 18, scale = 4)
   private BigDecimal shippingFee;
 
+  /** Label fee xưởng theo package (file template, cột "Label fee"). */
+  @Column(name = "label_fee", precision = 18, scale = 4)
+  private BigDecimal labelFee;
+
+  /** Tax xưởng theo package (file template, cột "Tax"). */
+  @Column(name = "tax_cost", precision = 18, scale = 4)
+  private BigDecimal taxCost;
+
   @Column(name = "total_amount", precision = 18, scale = 4)
   private BigDecimal totalAmount;
 
@@ -95,6 +111,14 @@ public class CostRecord {
   @Column(name = "ship_diff", precision = 18, scale = 4)
   private BigDecimal shipDiff;
 
+  /** Chênh lệch label THEO PACKAGE = pkg_label_cms − label_fee (xưởng package). */
+  @Column(name = "label_diff", precision = 18, scale = 4)
+  private BigDecimal labelDiff;
+
+  /** Chênh lệch tax THEO PACKAGE = pkg_tax_cms − tax_cost (xưởng package). */
+  @Column(name = "tax_diff", precision = 18, scale = 4)
+  private BigDecimal taxDiff;
+
   /** Tổng base CMS THEO PACKAGE = Σ sup_cost các item cùng package. Lặp trên mọi dòng của package. */
   @Column(name = "pkg_base_cms", precision = 18, scale = 4)
   private BigDecimal pkgBaseCms;
@@ -103,7 +127,15 @@ public class CostRecord {
   @Column(name = "pkg_ship_cms", precision = 18, scale = 4)
   private BigDecimal pkgShipCms;
 
-  /** Tổng CMS THEO PACKAGE = pkg_base_cms + pkg_ship_cms. */
+  /** Tổng label CMS THEO PACKAGE = Σ sup_label_cost các item cùng package. */
+  @Column(name = "pkg_label_cms", precision = 18, scale = 4)
+  private BigDecimal pkgLabelCms;
+
+  /** Tổng tax CMS THEO PACKAGE = Σ sup_tax_cost các item cùng package. */
+  @Column(name = "pkg_tax_cms", precision = 18, scale = 4)
+  private BigDecimal pkgTaxCms;
+
+  /** Tổng CMS THEO PACKAGE = pkg_base_cms + pkg_ship_cms + pkg_label_cms + pkg_tax_cms. */
   @Column(name = "total_cms", precision = 18, scale = 4)
   private BigDecimal totalCms;
 

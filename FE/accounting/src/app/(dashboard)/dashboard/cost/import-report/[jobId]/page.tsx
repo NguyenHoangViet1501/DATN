@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import { type ReactNode, useRef, useState } from "react";
 import { CostRecordsTable } from "@/components/cost/CostRecordsTable";
 import {
+  useAppendCostReport,
   useCostRecords,
   useExportCostRecords,
   useSupplementWorkshopCosts,
@@ -37,6 +38,7 @@ export default function CostImportRecordsPage() {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const workshopInputRef = useRef<HTMLInputElement>(null);
+  const reportInputRef = useRef<HTMLInputElement>(null);
 
   // Trạng thái hoàn thành của lần đối soát (để hiện badge + nút Hoàn thành/Đưa lại ở đầu trang).
   const jobQuery = useCostReportImportJob(jobId);
@@ -66,18 +68,23 @@ export default function CostImportRecordsPage() {
   // Chuỗi rỗng = không lọc (api/hook bỏ qua giá trị falsy) → khỏi cần undefined.
   const records = useCostRecords(jobId, page, PAGE_SIZE, { orderId, packageId, status, from, to });
   const supplement = useSupplementWorkshopCosts(jobId);
+  const appendReport = useAppendCostReport(jobId);
   const exportMismatch = useExportCostRecords(jobId);
   const data = records.data;
   const totalPages = data?.totalPages ?? 0;
 
-  // Xuất CSV các package LỆCH (theo cùng bộ lọc order/package/ngày đang xem).
-  const handleExportMismatch = () => {
+  // Xuất báo cáo CSV: chọn trạng thái (tất cả / khớp / lệch) trong popup rồi xác nhận. Vẫn theo bộ
+  // lọc order/package/ngày đang xem. exportStatus "" = tất cả.
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exportStatus, setExportStatus] = useState("MISMATCH");
+  const handleExport = () => {
     exportMismatch.mutate(
-      { orderId, packageId, status: "MISMATCH", from, to },
+      { orderId, packageId, status: exportStatus, from, to },
       {
         onSuccess: (r) => {
+          setExportOpen(false);
           if (!r.exported) {
-            window.alert("Không có package nào ở trạng thái Lệch để xuất.");
+            window.alert("Không có dữ liệu để xuất theo trạng thái đã chọn.");
           }
         },
         onError: () => window.alert("Không xuất được file CSV. Vui lòng thử lại."),
@@ -115,6 +122,21 @@ export default function CostImportRecordsPage() {
     e.target.value = ""; // cho phép chọn lại cùng file
     if (file) {
       supplement.mutate(file);
+    }
+  };
+
+  const onAppendReportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = ""; // cho phép chọn lại cùng file
+    if (file) {
+      appendReport.mutate(file, {
+        onSuccess: (r) =>
+          showToast(
+            `Đã bổ sung report: ${r.rowsImported} dòng (bỏ qua ${r.rowsSkipped}).`,
+            "success",
+          ),
+        onError: () => showToast("Bổ sung report thất bại (kiểm tra đúng file report).", "error"),
+      });
     }
   };
 
@@ -172,13 +194,29 @@ export default function CostImportRecordsPage() {
           >
             {supplement.isPending ? "Đang import..." : "+ Import bổ sung (xưởng)"}
           </button>
+          <input
+            ref={reportInputRef}
+            type="file"
+            accept=".csv,text/csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            onChange={onAppendReportFile}
+            className="hidden"
+          />
           <button
             type="button"
-            onClick={handleExportMismatch}
+            onClick={() => reportInputRef.current?.click()}
+            disabled={appendReport.isPending}
+            title="Bổ sung thêm file Sale report vào kỳ này: dòng chưa có thì thêm, đã có thì cập nhật số mới"
+            className="rounded-md border border-sky-300 bg-sky-50 px-3 py-2 text-sm font-medium text-sky-800 transition-colors hover:bg-sky-100 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {appendReport.isPending ? "Đang bổ sung..." : "+ Import bổ sung (report)"}
+          </button>
+          <button
+            type="button"
+            onClick={() => setExportOpen(true)}
             disabled={exportMismatch.isPending}
             className="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm font-medium text-red-700 transition-colors hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {exportMismatch.isPending ? "Đang xuất..." : "Xuất CSV (lệch)"}
+            {exportMismatch.isPending ? "Đang xuất..." : "Xuất báo cáo CSV"}
           </button>
           <Link
             href="/dashboard/cost/import-report"
@@ -202,6 +240,57 @@ export default function CostImportRecordsPage() {
         onConfirm={confirmToggleCompleted}
         onCancel={() => setCompleteConfirmOpen(false)}
       />
+
+      {exportOpen ? (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => {
+            if (!exportMismatch.isPending) setExportOpen(false);
+          }}
+        >
+          <div
+            className="w-full max-w-md rounded-lg bg-white p-6 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 className="text-base font-bold text-brand-navy">Xuất báo cáo CSV</h2>
+            <p className="mt-1 text-sm text-zinc-500">
+              Chọn trạng thái package cần xuất (vẫn theo bộ lọc order/package/ngày đang xem).
+            </p>
+            <label className="mt-4 flex flex-col gap-1 text-sm font-medium text-zinc-700">
+              Trạng thái
+              <select
+                value={exportStatus}
+                onChange={(e) => setExportStatus(e.target.value)}
+                className="rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
+              >
+                <option value="">Tất cả</option>
+                <option value="MATCHED">Khớp</option>
+                <option value="MISMATCH">Lệch</option>
+              </select>
+            </label>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setExportOpen(false)}
+                disabled={exportMismatch.isPending}
+                className="rounded-md border border-zinc-300 px-3 py-1.5 text-sm font-medium text-zinc-700 hover:bg-zinc-100 disabled:opacity-40"
+              >
+                Huỷ
+              </button>
+              <button
+                type="button"
+                onClick={handleExport}
+                disabled={exportMismatch.isPending}
+                className="rounded-md bg-brand px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-dark disabled:opacity-50"
+              >
+                {exportMismatch.isPending ? "Đang xuất..." : "Xác nhận"}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {supplement.isSuccess ? (
         supplement.data.matched === 0 ? (

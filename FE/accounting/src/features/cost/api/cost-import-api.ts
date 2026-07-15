@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { ApiError, apiDownload, apiFetch, type DownloadResult } from "@/lib/api/client";
 import { apiEnvelope } from "@/lib/api/envelope";
 import {
@@ -14,6 +15,16 @@ import {
 const jobEnvelope = apiEnvelope(costImportJobSchema);
 const historyEnvelope = apiEnvelope(costImportHistoryPageSchema);
 const recordPageEnvelope = apiEnvelope(costRecordPageSchema);
+
+/** Kết quả bổ sung report vào job đã có (chỉ cần số dòng để báo cho người dùng). */
+const appendResultSchema = z
+  .object({ rows_total: z.number(), rows_imported: z.number(), rows_skipped: z.number() })
+  .transform((r) => ({
+    rowsTotal: r.rows_total,
+    rowsImported: r.rows_imported,
+    rowsSkipped: r.rows_skipped,
+  }));
+export type CostAppendResult = z.infer<typeof appendResultSchema>;
 
 /**
  * POST /api/v1/cost-report-imports — upload CSV report (async) → trả job (PENDING). Kèm file xưởng
@@ -54,6 +65,31 @@ export async function supplementWorkshopCosts(
     throw new ApiError(500, "Phản hồi bổ sung xưởng không có dữ liệu");
   }
   return res.data;
+}
+
+/**
+ * POST /api/v1/cost-report-imports/{jobId}/append-report — bổ sung thêm file Sale report vào job đã
+ * có: dòng chưa có thì thêm, đã có thì cập nhật số mới. Trả số dòng bổ sung.
+ */
+export async function appendCostReport(jobId: string, file: File): Promise<CostAppendResult> {
+  const formData = new FormData();
+  formData.append("file", file);
+  const res = await apiFetch(
+    `/api/v1/cost-report-imports/${encodeURIComponent(jobId)}/append-report`,
+    { method: "POST", body: formData, schema: apiEnvelope(appendResultSchema), timeoutMs: 120_000 },
+  );
+  if (!res.data) {
+    throw new ApiError(500, "Phản hồi bổ sung report không có dữ liệu");
+  }
+  return res.data;
+}
+
+/** PUT /api/v1/cost-report-imports/{jobId}/name — đổi tên hiển thị của job. */
+export async function renameCostReportImport(jobId: string, name: string): Promise<void> {
+  await apiFetch(`/api/v1/cost-report-imports/${encodeURIComponent(jobId)}/name`, {
+    method: "PUT",
+    body: { name },
+  });
 }
 
 /** GET /api/v1/cost-report-imports/{jobId} — trạng thái + kết quả job (poll). */

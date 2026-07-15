@@ -3,7 +3,10 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
-import { useSetCostImportCompleted } from "@/features/cost/hooks/use-cost-import";
+import {
+  useRenameCostImport,
+  useSetCostImportCompleted,
+} from "@/features/cost/hooks/use-cost-import";
 import type { CostImportJob, CostImportStatus } from "@/features/cost/schemas/cost-import-schema";
 import { useToastStore } from "@/stores/toast-store";
 
@@ -62,9 +65,34 @@ export function CostImportRow({ job }: { job: CostImportJob }) {
   const badge = STATUS_BADGE[job.status];
   const canView = job.status === "SUCCEEDED" && job.jobId != null;
   const setCompleted = useSetCostImportCompleted();
+  const rename = useRenameCostImport();
   const showToast = useToastStore((s) => s.show);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [nameDraft, setNameDraft] = useState(job.sourceFile ?? "");
   const busy = setCompleted.isPending;
+
+  const startEdit = () => {
+    setNameDraft(job.sourceFile ?? "");
+    setEditing(true);
+  };
+  const saveName = () => {
+    const name = nameDraft.trim();
+    if (job.jobId == null || name === "" || name === job.sourceFile) {
+      setEditing(false);
+      return;
+    }
+    rename.mutate(
+      { jobId: job.jobId, name },
+      {
+        onSuccess: () => {
+          setEditing(false);
+          showToast("Đã đổi tên.", "success");
+        },
+        onError: () => showToast("Đổi tên thất bại.", "error"),
+      },
+    );
+  };
 
   const confirmToggle = () => {
     if (job.jobId == null) {
@@ -90,12 +118,54 @@ export function CostImportRow({ job }: { job: CostImportJob }) {
       <div className="flex items-center gap-3 rounded-md border border-zinc-200 bg-white px-4 py-3">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            <span className="truncate font-medium text-brand-navy">
-              {job.sourceFile ?? "(không tên)"}
-            </span>
-            <span className={`shrink-0 rounded px-2 py-0.5 text-xs font-medium ${badge.cls}`}>
-              {badge.label}
-            </span>
+            {editing ? (
+              <>
+                <input
+                  autoFocus
+                  value={nameDraft}
+                  onChange={(e) => setNameDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") saveName();
+                    if (e.key === "Escape") setEditing(false);
+                  }}
+                  disabled={rename.isPending}
+                  className="min-w-0 flex-1 rounded border border-zinc-300 px-2 py-1 text-sm focus:border-brand focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={saveName}
+                  disabled={rename.isPending}
+                  className="shrink-0 rounded border border-emerald-300 bg-emerald-50 px-2 py-1 text-xs font-medium text-emerald-800 hover:bg-emerald-100 disabled:opacity-40"
+                >
+                  Lưu
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditing(false)}
+                  disabled={rename.isPending}
+                  className="shrink-0 rounded border border-zinc-300 px-2 py-1 text-xs font-medium text-zinc-600 hover:bg-zinc-100 disabled:opacity-40"
+                >
+                  Huỷ
+                </button>
+              </>
+            ) : (
+              <>
+                <span className="truncate font-medium text-brand-navy">
+                  {job.sourceFile ?? "(không tên)"}
+                </span>
+                <button
+                  type="button"
+                  onClick={startEdit}
+                  title="Đổi tên"
+                  className="shrink-0 rounded px-1 text-xs text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
+                >
+                  ✎
+                </button>
+                <span className={`shrink-0 rounded px-2 py-0.5 text-xs font-medium ${badge.cls}`}>
+                  {badge.label}
+                </span>
+              </>
+            )}
           </div>
           <p className="mt-0.5 text-xs text-zinc-500">
             {formatDate(job.createdAt)} ·{" "}

@@ -3,9 +3,12 @@ package com.leadsgen.accounting.costreport;
 import com.leadsgen.accounting.costreport.domain.CostImportJob;
 import com.leadsgen.accounting.costreport.dto.CostImportJobPageResponse;
 import com.leadsgen.accounting.costreport.dto.CostImportJobResponse;
+import com.leadsgen.accounting.costreport.dto.CostImportSummary;
+import com.leadsgen.accounting.costreport.dto.CostJobRenameRequest;
 import com.leadsgen.accounting.costreport.dto.CostRecordPageResponse;
 import com.leadsgen.accounting.costreport.dto.WorkshopApplyResult;
 import com.leadsgen.accounting.shared.web.ApiResponse;
+import jakarta.validation.Valid;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -20,6 +23,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -102,6 +106,29 @@ public class CostReportImportController {
   }
 
   /**
+   * BỔ SUNG thêm file Sale report vào 1 job ĐÃ import (đồng bộ): upsert theo (order, package, burger,
+   * sup, seq) — dòng chưa có thì thêm, đã có thì cập nhật số mới; rồi tính lại tổng CMS/chênh lệch
+   * theo package. Trả thống kê dòng bổ sung.
+   */
+  @PostMapping(path = "/{jobId}/append-report", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+  public ApiResponse<CostImportSummary> appendReport(
+      @PathVariable UUID jobId, @RequestParam("file") MultipartFile file) throws IOException {
+    jobService.get(jobId); // 404 nếu job không tồn tại
+    CostImportSummary summary =
+        importService.importCostReport(file.getBytes(), file.getOriginalFilename(), jobId);
+    jobService.addImportedRows(jobId, summary);
+    return ApiResponse.ok(summary);
+  }
+
+  /** PUT /{jobId}/name — đổi tên hiển thị của job (mặc định lấy theo tên file import). */
+  @PutMapping("/{jobId}/name")
+  public ApiResponse<Void> rename(
+      @PathVariable UUID jobId, @Valid @RequestBody CostJobRenameRequest request) {
+    jobService.rename(jobId, request.name().trim());
+    return ApiResponse.ok(null);
+  }
+
+  /**
    * Dữ liệu giá vốn đã lưu của 1 lần import (phân trang phẳng theo line-item). Lọc theo order id,
    * trạng thái đối soát (MATCHED/MISMATCH/NO_INFO), và khoảng payment_date [from, to].
    */
@@ -134,8 +161,11 @@ public class CostReportImportController {
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
     byte[] csv = recordService.exportCsv(jobId, orderId, packageId, status, from, to);
-    boolean mismatchOnly = "MISMATCH".equalsIgnoreCase(status);
-    String filename = "doi-soat-gia-von" + (mismatchOnly ? "-lech" : "-tat-ca") + ".csv";
+    String suffix =
+        "MISMATCH".equalsIgnoreCase(status)
+            ? "-lech"
+            : "MATCHED".equalsIgnoreCase(status) ? "-khop" : "-tat-ca";
+    String filename = "doi-soat-gia-von" + suffix + ".csv";
     return ResponseEntity.ok()
         .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
         .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))

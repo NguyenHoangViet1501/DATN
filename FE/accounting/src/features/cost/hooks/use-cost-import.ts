@@ -1,10 +1,12 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  appendCostReport,
   completeCostReportImport,
   exportCostRecordsCsv,
   fetchCostRecords,
   fetchCostReportImports,
   getCostReportImportJob,
+  renameCostReportImport,
   reopenCostReportImport,
   submitCostReportImport,
   supplementWorkshopCosts,
@@ -37,6 +39,32 @@ export function useSupplementWorkshopCosts(jobId: string) {
     mutationFn: (file: File) => supplementWorkshopCosts(jobId, file),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["cost-records", jobId] });
+    },
+  });
+}
+
+/** Bổ sung thêm file report vào job đã có → refetch dữ liệu + lịch sử (số dòng đổi). */
+export function useAppendCostReport(jobId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (file: File) => appendCostReport(jobId, file),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["cost-records", jobId] });
+      void queryClient.invalidateQueries({ queryKey: ["cost-import-job", jobId] });
+      void queryClient.invalidateQueries({ queryKey: ["cost-import-history"] });
+    },
+  });
+}
+
+/** Đổi tên hiển thị của job đối soát giá vốn → refresh lịch sử + trạng thái job. */
+export function useRenameCostImport() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ jobId, name }: { jobId: string; name: string }) =>
+      renameCostReportImport(jobId, name),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["cost-import-history"] });
+      void queryClient.invalidateQueries({ queryKey: ["cost-import-job"] });
     },
   });
 }

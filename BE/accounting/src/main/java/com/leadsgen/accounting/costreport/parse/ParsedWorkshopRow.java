@@ -8,5 +8,7 @@ public record ParsedWorkshopRow(
     String partner,
     BigDecimal baseCost,
     BigDecimal shippingFee,
+    BigDecimal labelFee,
+    BigDecimal taxCost,
     BigDecimal totalAmount,
     String invoiceNo) {}

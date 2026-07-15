@@ -34,4 +34,10 @@ public interface CostImportJobService {
   void markSucceeded(UUID id, CostImportSummary summary);
 
   void markFailed(UUID id, String errorMessage);
+
+  /** Cộng dồn số dòng khi BỔ SUNG report vào job đã có (append). */
+  void addImportedRows(UUID id, CostImportSummary summary);
+
+  /** Đổi TÊN hiển thị của job (mặc định là tên file import). Ném lỗi nếu job không tồn tại. */
+  void rename(UUID id, String name);
 }

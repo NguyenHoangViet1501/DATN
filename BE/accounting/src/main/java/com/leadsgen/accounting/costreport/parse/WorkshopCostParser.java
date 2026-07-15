@@ -21,10 +21,10 @@ import org.springframework.stereotype.Component;
 
 /**
  * Parse file XƯỞNG trả về (template) cho đối soát giá vốn — đọc theo TÊN cột (không phụ thuộc thứ
- * tự). Cột bắt buộc: PackageID. Lấy thêm: Base cost, Shipping fee, Total amount, Invoice no.,
- * Partner. Trả map theo {@code PackageID} (khớp report). Dòng TRÙNG PackageID → CỘNG TỔNG base/ship/
- * total (1 package nhiều item), Partner/Invoice giữ giá trị đầu; để so tổng-xưởng-package với
- * tổng-CMS-package.
+ * tự). Cột bắt buộc: PackageID. Lấy thêm: Base cost, Shipping fee, Label fee, Tax, Total amount,
+ * Invoice no., Partner. Trả map theo {@code PackageID} (khớp report). Dòng TRÙNG PackageID → CỘNG
+ * TỔNG base/ship/label/tax/total (1 package nhiều item), Partner/Invoice giữ giá trị đầu; để so
+ * tổng-xưởng-package với tổng-CMS-package.
  */
 @Component
 public class WorkshopCostParser {
@@ -70,6 +70,8 @@ public class WorkshopCostParser {
                 nullIfEmpty(g(rec, "Partner")),
                 parseDecimal(g(rec, "Base cost")),
                 parseDecimal(g(rec, "Shipping fee")),
+                parseDecimal(g(rec, "Label fee")),
+                parseDecimal(g(rec, "Tax")),
                 parseDecimal(g(rec, "Total amount")),
                 invoiceNo);
         if (invoiceNo != null) {
@@ -133,13 +135,22 @@ public class WorkshopCostParser {
     private String invoiceNo;
     private BigDecimal baseCost;
     private BigDecimal shippingFee;
+    private BigDecimal labelFee;
+    private BigDecimal taxCost;
     private BigDecimal totalAmount;
 
     PkgAcc(String packageId) {
       this.packageId = packageId;
     }
 
-    void add(String partner, BigDecimal base, BigDecimal ship, BigDecimal total, String invoiceNo) {
+    void add(
+        String partner,
+        BigDecimal base,
+        BigDecimal ship,
+        BigDecimal label,
+        BigDecimal tax,
+        BigDecimal total,
+        String invoiceNo) {
       if (this.partner == null) {
         this.partner = partner;
       }
@@ -148,11 +159,14 @@ public class WorkshopCostParser {
       }
       this.baseCost = addNullable(this.baseCost, base);
       this.shippingFee = addNullable(this.shippingFee, ship);
+      this.labelFee = addNullable(this.labelFee, label);
+      this.taxCost = addNullable(this.taxCost, tax);
       this.totalAmount = addNullable(this.totalAmount, total);
     }
 
     ParsedWorkshopRow toRow() {
-      return new ParsedWorkshopRow(packageId, partner, baseCost, shippingFee, totalAmount, invoiceNo);
+      return new ParsedWorkshopRow(
+          packageId, partner, baseCost, shippingFee, labelFee, taxCost, totalAmount, invoiceNo);
     }
   }
 

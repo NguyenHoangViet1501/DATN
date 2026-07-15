@@ -18,13 +18,14 @@ public enum ReconStatus {
   private static final BigDecimal TOLERANCE = new BigDecimal("0.005");
 
   /**
-   * Suy trạng thái từ 3 chênh lệch: cả 3 đều {@code null} (chưa áp file xưởng) → {@link #NO_INFO};
-   * mọi chênh lệch có giá trị đều trong dung sai → {@link #MATCHED}; còn lại → {@link #MISMATCH}.
+   * Suy trạng thái từ các chênh lệch (base/ship/label/tax/tổng): tất cả {@code null} (chưa áp file
+   * xưởng) → {@link #NO_INFO}; mọi chênh lệch có giá trị đều trong dung sai → {@link #MATCHED}; còn
+   * lại → {@link #MISMATCH}.
    */
-  public static ReconStatus of(BigDecimal baseDiff, BigDecimal shipDiff, BigDecimal totalDiff) {
+  public static ReconStatus of(BigDecimal... diffs) {
     boolean allNull = true;
     boolean allWithinTolerance = true;
-    for (BigDecimal diff : new BigDecimal[] {baseDiff, shipDiff, totalDiff}) {
+    for (BigDecimal diff : diffs) {
       if (diff != null) {
         allNull = false;
         if (diff.abs().compareTo(TOLERANCE) >= 0) {

@@ -96,6 +96,12 @@ const W_FIXED = {
   pkgShipCms: 150,
   shippingFee: 160,
   shipDiff: 130,
+  pkgLabelCms: 150,
+  labelFee: 130,
+  labelDiff: 130,
+  pkgTaxCms: 150,
+  taxCost: 120,
+  taxDiff: 130,
   totalCms: 150,
   totalAmount: 150,
   totalDiff: 140,
@@ -174,6 +180,12 @@ export function CostRecordsTable({ items }: { items: readonly CostRecord[] }) {
     W_FIXED.pkgShipCms +
     W_FIXED.shippingFee +
     W_FIXED.shipDiff +
+    W_FIXED.pkgLabelCms +
+    W_FIXED.labelFee +
+    W_FIXED.labelDiff +
+    W_FIXED.pkgTaxCms +
+    W_FIXED.taxCost +
+    W_FIXED.taxDiff +
     W_FIXED.totalCms +
     W_FIXED.totalAmount +
     W_FIXED.totalDiff +
@@ -201,6 +213,12 @@ export function CostRecordsTable({ items }: { items: readonly CostRecord[] }) {
           <col style={{ width: W_FIXED.pkgShipCms }} />
           <col style={{ width: W_FIXED.shippingFee }} />
           <col style={{ width: W_FIXED.shipDiff }} />
+          <col style={{ width: W_FIXED.pkgLabelCms }} />
+          <col style={{ width: W_FIXED.labelFee }} />
+          <col style={{ width: W_FIXED.labelDiff }} />
+          <col style={{ width: W_FIXED.pkgTaxCms }} />
+          <col style={{ width: W_FIXED.taxCost }} />
+          <col style={{ width: W_FIXED.taxDiff }} />
           <col style={{ width: W_FIXED.totalCms }} />
           <col style={{ width: W_FIXED.totalAmount }} />
           <col style={{ width: W_FIXED.totalDiff }} />
@@ -250,6 +268,24 @@ export function CostRecordsTable({ items }: { items: readonly CostRecord[] }) {
             </th>
             <th style={stickyHeadStyle} className={TH_DIFF}>
               Chênh lệch ship
+            </th>
+            <th style={stickyHeadStyle} className={TH_CMS}>
+              Tổng label/pkg (CMS)
+            </th>
+            <th style={stickyHeadStyle} className={TH_WS}>
+              Label xưởng
+            </th>
+            <th style={stickyHeadStyle} className={TH_DIFF}>
+              Chênh lệch label
+            </th>
+            <th style={stickyHeadStyle} className={TH_CMS}>
+              Tổng tax/pkg (CMS)
+            </th>
+            <th style={stickyHeadStyle} className={TH_WS}>
+              Tax xưởng
+            </th>
+            <th style={stickyHeadStyle} className={TH_DIFF}>
+              Chênh lệch tax
             </th>
             <th style={stickyHeadStyle} className={TH_CMS}>
               Tổng package (CMS)
@@ -334,6 +370,22 @@ export function CostRecordsTable({ items }: { items: readonly CostRecord[] }) {
                 </td>
                 <td className={DIFF_CELL + " text-right " + (first ? diffCls(r.shipDiff) : "")}>
                   {first ? fmtNum(r.shipDiff) : ""}
+                </td>
+                {/* --- Label --- */}
+                <td className={cellCls(bg) + " text-right font-medium"}>
+                  {first ? fmtNum(r.pkgLabelCms) : ""}
+                </td>
+                <td className={cellCls(bg) + " text-right"}>{first ? fmtNum(r.labelFee) : ""}</td>
+                <td className={DIFF_CELL + " text-right " + (first ? diffCls(r.labelDiff) : "")}>
+                  {first ? fmtNum(r.labelDiff) : ""}
+                </td>
+                {/* --- Tax --- */}
+                <td className={cellCls(bg) + " text-right font-medium"}>
+                  {first ? fmtNum(r.pkgTaxCms) : ""}
+                </td>
+                <td className={cellCls(bg) + " text-right"}>{first ? fmtNum(r.taxCost) : ""}</td>
+                <td className={DIFF_CELL + " text-right " + (first ? diffCls(r.taxDiff) : "")}>
+                  {first ? fmtNum(r.taxDiff) : ""}
                 </td>
                 {/* --- Tổng --- */}
                 <td className={cellCls(bg) + " text-right font-medium"}>

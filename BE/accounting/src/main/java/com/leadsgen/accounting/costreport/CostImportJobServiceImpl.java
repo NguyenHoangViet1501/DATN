@@ -155,6 +155,24 @@ public class CostImportJobServiceImpl implements CostImportJobService {
 
   @Override
   @Transactional
+  public void addImportedRows(UUID id, CostImportSummary summary) {
+    CostImportJob job = get(id);
+    job.setRowsTotal(job.getRowsTotal() + summary.rowsTotal());
+    job.setRowsImported(job.getRowsImported() + summary.rowsImported());
+    job.setRowsSkipped(job.getRowsSkipped() + summary.rowsSkipped());
+    jobRepository.save(job);
+  }
+
+  @Override
+  @Transactional
+  public void rename(UUID id, String name) {
+    CostImportJob job = get(id);
+    job.setSourceFile(name);
+    jobRepository.save(job);
+  }
+
+  @Override
+  @Transactional
   public void markFailed(UUID id, String errorMessage) {
     CostImportJob job = get(id);
     job.setStatus(CostImportStatus.FAILED);

@@ -13,4 +13,6 @@ public record ParsedCostRow(
     String shippingSeq,
     BigDecimal supCost,
     BigDecimal supShippingFee,
+    BigDecimal supLabelCost,
+    BigDecimal supTaxCost,
     LocalDateTime paymentDate) {}

@@ -102,6 +102,8 @@ public class CostReportImportServiceImpl implements CostReportImportService {
     record.setShippingSeq(shippingSeq);
     record.setSupCost(row.supCost());
     record.setSupShippingFee(row.supShippingFee());
+    record.setSupLabelCost(row.supLabelCost());
+    record.setSupTaxCost(row.supTaxCost());
     record.setPaymentDate(row.paymentDate());
     record.setImportJobId(jobId);
     record.setSourceFile(sourceFile);
@@ -124,20 +126,34 @@ public class CostReportImportServiceImpl implements CostReportImportService {
     for (List<CostRecord> group : byPackage.values()) {
       BigDecimal pkgBase = sumField(group, CostRecord::getSupCost);
       BigDecimal pkgShip = sumField(group, CostRecord::getSupShippingFee);
-      BigDecimal pkgTotal = sumOrNull(pkgBase, pkgShip);
+      BigDecimal pkgLabel = sumField(group, CostRecord::getSupLabelCost);
+      BigDecimal pkgTax = sumField(group, CostRecord::getSupTaxCost);
+      // Tổng CMS package = base + ship + label + tax (gồm 2 cột mới). null nếu MỌI phần đều null.
+      BigDecimal pkgTotal = sumAll(pkgBase, pkgShip, pkgLabel, pkgTax);
       CostRecord rep = group.get(0);
       boolean hasWorkshop =
-          rep.getBaseCost() != null || rep.getShippingFee() != null || rep.getTotalAmount() != null;
+          rep.getBaseCost() != null
+              || rep.getShippingFee() != null
+              || rep.getLabelFee() != null
+              || rep.getTaxCost() != null
+              || rep.getTotalAmount() != null;
       BigDecimal baseDiff = hasWorkshop ? diffOrNull(pkgBase, rep.getBaseCost()) : null;
       BigDecimal shipDiff = hasWorkshop ? diffOrNull(pkgShip, rep.getShippingFee()) : null;
+      BigDecimal labelDiff = hasWorkshop ? diffOrNull(pkgLabel, rep.getLabelFee()) : null;
+      BigDecimal taxDiff = hasWorkshop ? diffOrNull(pkgTax, rep.getTaxCost()) : null;
+      // Tổng xưởng lấy từ total_amount (đã cộng dồn package); chênh lệch tổng = tổng CMS − tổng xưởng.
       BigDecimal totalDiff = hasWorkshop ? diffOrNull(pkgTotal, rep.getTotalAmount()) : null;
-      ReconStatus status = ReconStatus.of(baseDiff, shipDiff, totalDiff);
+      ReconStatus status = ReconStatus.of(baseDiff, shipDiff, labelDiff, taxDiff, totalDiff);
       for (CostRecord r : group) {
         r.setPkgBaseCms(pkgBase);
         r.setPkgShipCms(pkgShip);
+        r.setPkgLabelCms(pkgLabel);
+        r.setPkgTaxCms(pkgTax);
         r.setTotalCms(pkgTotal);
         r.setBaseDiff(baseDiff);
         r.setShipDiff(shipDiff);
+        r.setLabelDiff(labelDiff);
+        r.setTaxDiff(taxDiff);
         r.setTotalDiff(totalDiff);
         r.setReconStatus(status);
       }
@@ -180,6 +196,8 @@ public class CostReportImportServiceImpl implements CostReportImportService {
       record.setPartner(ws.partner());
       record.setBaseCost(ws.baseCost());
       record.setShippingFee(ws.shippingFee());
+      record.setLabelFee(ws.labelFee());
+      record.setTaxCost(ws.taxCost());
       record.setTotalAmount(ws.totalAmount());
       record.setInvoiceNo(ws.invoiceNo());
       matched++;
@@ -215,12 +233,15 @@ public class CostReportImportServiceImpl implements CostReportImportService {
     return nz(cms).subtract(nz(workshop));
   }
 
-  /** Tổng a + b; null nếu cả hai đều thiếu (để FE hiện "—"). */
-  private static BigDecimal sumOrNull(BigDecimal a, BigDecimal b) {
-    if (a == null && b == null) {
-      return null;
+  /** Tổng nhiều số; null nếu TẤT CẢ đều thiếu (để FE hiện "—"). */
+  private static BigDecimal sumAll(BigDecimal... values) {
+    BigDecimal sum = null;
+    for (BigDecimal v : values) {
+      if (v != null) {
+        sum = sum == null ? v : sum.add(v);
+      }
     }
-    return nz(a).add(nz(b));
+    return sum;
   }
 
   private static BigDecimal nz(BigDecimal v) {

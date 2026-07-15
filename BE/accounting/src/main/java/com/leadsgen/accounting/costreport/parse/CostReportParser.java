@@ -121,6 +121,8 @@ public class CostReportParser {
         g(rec, "SHIPPING_SEQ"),
         parseDecimal(g(rec, "SUP_COST")),
         parseDecimal(g(rec, "SUP_SHIPPING_FEE")),
+        parseDecimal(g(rec, "SUP_LABEL_COST")),
+        parseDecimal(g(rec, "SUP_TAX_COST")),
         parseDateTime(g(rec, "PAYMENT_DATE")));
   }
 
