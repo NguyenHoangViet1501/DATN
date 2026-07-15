@@ -149,6 +149,29 @@ public interface OrderReconciliationResultRepository
   List<SellerSummaryProjection> findSellerSummaries(
       @Param("jobId") UUID jobId, @Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
 
+  /**
+   * Tổng "tự tính" (buyer_paid_self) theo TỪNG NGÀY của mỗi seller (cùng bộ lọc như {@link
+   * #findSellerSummaries}: chỉ đơn có payment). Dùng dựng các cột giá theo ngày ở báo cáo Seller.
+   */
+  @Query(
+      "select r.sellerId as sellerId, cast(r.paymentDate as date) as day, "
+          + " sum(r.buyerPaidSelf) as amount "
+          + " from OrderReconciliationResult r "
+          + " where r.jobId = :jobId and r.buyerPaidActual is not null and r.paymentDate is not null "
+          + " and (:from is null or r.paymentDate >= :from) "
+          + " and (:to is null or r.paymentDate < :to) "
+          + " group by r.sellerId, cast(r.paymentDate as date)")
+  List<SellerDailyProjection> findSellerDailySelf(
+      @Param("jobId") UUID jobId, @Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
+
+  interface SellerDailyProjection {
+    String getSellerId();
+
+    java.time.LocalDate getDay();
+
+    BigDecimal getAmount();
+  }
+
   interface SellerSummaryProjection {
     String getSellerId();
 

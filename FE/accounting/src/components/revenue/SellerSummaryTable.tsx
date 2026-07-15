@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 import type { SellerSummary } from "@/features/revenue/schemas/reconciliation-schema";
 import { ClFilterDropdown } from "./CheckDetailTable";
 
@@ -105,8 +105,77 @@ export function SellerSummaryTable({
     return { self, cms, actual, tierDiffT6T0, clActualSelf: actual - self, clSelfCms: self - cms };
   }, [filteredItems]);
 
-  const stickyHeadStyle = { position: "sticky", top: 0, zIndex: 30 } as const;
-  const stickyTotalStyle = { position: "sticky", top: 36, zIndex: 20 } as const;
+  // Tập NGÀY (union) tăng dần từ TẤT CẢ seller → cột giá theo ngày cố định (không đổi khi lọc dòng).
+  const days = useMemo(() => {
+    const set = new Set<string>();
+    for (const s of items) {
+      for (const d of Object.keys(s.dailySelf ?? {})) {
+        set.add(d);
+      }
+    }
+    return Array.from(set).sort();
+  }, [items]);
+
+  // Tổng theo ngày trên tập ĐÃ LỌC (khớp dòng TỔNG CỘNG).
+  const dayTotals = useMemo(() => {
+    const out: Record<string, number> = {};
+    for (const s of filteredItems) {
+      for (const [d, v] of Object.entries(s.dailySelf ?? {})) {
+        out[d] = (out[d] ?? 0) + (v ?? 0);
+      }
+    }
+    return out;
+  }, [filteredItems, days]);
+
+  // Bề rộng cố định (px) + offset ghim trái cho 9 cột trái (đến Ghi chú). Cột ngày (DAY_W) scroll.
+  const LW = {
+    sellerId: 120,
+    email: 220,
+    self: 100,
+    cms: 100,
+    actual: 100,
+    // 3 cột chênh lệch: nới rộng để tiêu đề dài + icon bộ lọc không bị cắt.
+    clAS: 185,
+    clSC: 170,
+    tier: 135,
+    note: 240,
+  } as const;
+  const L = {
+    sellerId: 0,
+    email: LW.sellerId,
+    self: LW.sellerId + LW.email,
+    cms: LW.sellerId + LW.email + LW.self,
+    actual: LW.sellerId + LW.email + LW.self + LW.cms,
+    clAS: LW.sellerId + LW.email + LW.self + LW.cms + LW.actual,
+    clSC: LW.sellerId + LW.email + LW.self + LW.cms + LW.actual + LW.clAS,
+    tier: LW.sellerId + LW.email + LW.self + LW.cms + LW.actual + LW.clAS + LW.clSC,
+    note: LW.sellerId + LW.email + LW.self + LW.cms + LW.actual + LW.clAS + LW.clSC + LW.tier,
+  } as const;
+  const DAY_W = 110; // bề rộng cột ngày khi PHẢI scroll (≥3 ngày)
+  const leftTotalW = L.note + LW.note;
+  const tableWidth = leftTotalW + days.length * DAY_W;
+  // Luật: ≤2 cột ngày → bảng lấp đầy 100% khung (cột ngày tự chia, KHÔNG scroll); ≥3 cột ngày →
+  // width cố định (cột ngày = DAY_W) > khung → scroll ngang. 0 ngày → giữ đúng bề rộng cột trái.
+  const dayFit = days.length >= 1 && days.length <= 2;
+  const tableStyleWidth: number | string =
+    days.length === 0 ? leftTotalW : dayFit ? "100%" : tableWidth;
+
+  // Style ghim: header (top) / hàng tổng (top:36) / body; cột trái thêm left để ghim ngang.
+  const hLeft = (left: number): CSSProperties => ({ position: "sticky", top: 0, left, zIndex: 50 });
+  const hTop: CSSProperties = { position: "sticky", top: 0, zIndex: 40 };
+  const tLeft = (left: number): CSSProperties => ({
+    position: "sticky",
+    top: 36,
+    left,
+    zIndex: 45,
+  });
+  const tTop: CSSProperties = { position: "sticky", top: 36, zIndex: 35 };
+  const bLeft = (left: number): CSSProperties => ({ position: "sticky", left, zIndex: 20 });
+  /** Nhãn cột ngày: ISO "yyyy-MM-dd" → "dd/MM". */
+  const dayLabel = (d: string) => {
+    const p = d.split("-");
+    return p.length === 3 ? `${p[2]}/${p[1]}` : d;
+  };
 
   return (
     <div className="flex flex-col gap-2">
@@ -126,10 +195,30 @@ export function SellerSummaryTable({
       </div>
 
       <div className="max-h-[70vh] overflow-auto rounded-md border border-zinc-200">
-        <table className="w-full border-separate border-spacing-0 text-xs">
+        <table
+          className="border-separate border-spacing-0 text-xs"
+          style={{ tableLayout: "fixed", width: tableStyleWidth }}
+        >
+          <colgroup>
+            <col style={{ width: LW.sellerId }} />
+            <col style={{ width: LW.email }} />
+            <col style={{ width: LW.self }} />
+            <col style={{ width: LW.cms }} />
+            <col style={{ width: LW.actual }} />
+            <col style={{ width: LW.clAS }} />
+            <col style={{ width: LW.clSC }} />
+            <col style={{ width: LW.tier }} />
+            <col style={{ width: LW.note }} />
+            {/* ≤2 ngày (dayFit): cột ngày KHÔNG đặt width → table-layout fixed chia đều phần rộng còn
+                lại → lấp đầy khung, không chừa khoảng phải, không scroll. ≥3 ngày: cột ngày = DAY_W
+                cố định, tổng vượt khung → scroll ngang; cột trái vẫn ghim. */}
+            {days.map((d) => (
+              <col key={d} style={dayFit ? undefined : { width: DAY_W }} />
+            ))}
+          </colgroup>
           <thead>
             <tr style={{ height: 36 }}>
-              <th style={stickyHeadStyle} className={HEADER_TH}>
+              <th style={hLeft(L.sellerId)} className={HEADER_TH}>
                 <div className="flex items-center justify-between gap-1.5">
                   <span>Mã seller</span>
                   <ClFilterDropdown
@@ -139,7 +228,7 @@ export function SellerSummaryTable({
                   />
                 </div>
               </th>
-              <th style={stickyHeadStyle} className={HEADER_TH}>
+              <th style={hLeft(L.email)} className={HEADER_TH}>
                 <div className="flex items-center justify-between gap-1.5">
                   <span>Mail seller</span>
                   <ClFilterDropdown
@@ -149,7 +238,7 @@ export function SellerSummaryTable({
                   />
                 </div>
               </th>
-              <th style={stickyHeadStyle} className={HEADER_TH_CALC}>
+              <th style={hLeft(L.self)} className={HEADER_TH_CALC}>
                 <div className="flex items-center justify-between gap-1.5">
                   <span>Tự tính</span>
                   <ClFilterDropdown
@@ -160,7 +249,7 @@ export function SellerSummaryTable({
                   />
                 </div>
               </th>
-              <th style={stickyHeadStyle} className={HEADER_TH_REPORT}>
+              <th style={hLeft(L.cms)} className={HEADER_TH_REPORT}>
                 <div className="flex items-center justify-between gap-1.5">
                   <span>CMS</span>
                   <ClFilterDropdown
@@ -171,7 +260,7 @@ export function SellerSummaryTable({
                   />
                 </div>
               </th>
-              <th style={stickyHeadStyle} className={HEADER_TH_CALC}>
+              <th style={hLeft(L.actual)} className={HEADER_TH_CALC}>
                 <div className="flex items-center justify-between gap-1.5">
                   <span>Thực tế</span>
                   <ClFilterDropdown
@@ -182,7 +271,7 @@ export function SellerSummaryTable({
                   />
                 </div>
               </th>
-              <th style={stickyHeadStyle} className={HEADER_TH_CALC}>
+              <th style={hLeft(L.clAS)} className={HEADER_TH_CALC}>
                 <div className="flex items-center justify-between gap-1.5">
                   <span>CL Thực tế - Tự tính</span>
                   <ClFilterDropdown
@@ -192,7 +281,7 @@ export function SellerSummaryTable({
                   />
                 </div>
               </th>
-              <th style={stickyHeadStyle} className={HEADER_TH_CALC}>
+              <th style={hLeft(L.clSC)} className={HEADER_TH_CALC}>
                 <div className="flex items-center justify-between gap-1.5">
                   <span>CL Tự tính - CMS</span>
                   <ClFilterDropdown
@@ -202,7 +291,7 @@ export function SellerSummaryTable({
                   />
                 </div>
               </th>
-              <th style={stickyHeadStyle} className={HEADER_TH_CALC}>
+              <th style={hLeft(L.tier)} className={HEADER_TH_CALC}>
                 <div className="flex items-center justify-between gap-1.5">
                   <span>Lệch T6 - T0</span>
                   <ClFilterDropdown
@@ -213,7 +302,7 @@ export function SellerSummaryTable({
                   />
                 </div>
               </th>
-              <th style={stickyHeadStyle} className={HEADER_TH + " w-[260px]"}>
+              <th style={{ ...hLeft(L.note), zIndex: 55 }} className={HEADER_TH}>
                 <div className="flex items-center justify-between gap-1.5">
                   <span>Ghi chú</span>
                   <ClFilterDropdown
@@ -223,29 +312,41 @@ export function SellerSummaryTable({
                   />
                 </div>
               </th>
+              {/* Cột giá THEO NGÀY (tự tính) — không có bộ lọc; scroll ngang. */}
+              {days.map((d) => (
+                <th key={d} style={hTop} className={HEADER_TH_CALC + " text-right"}>
+                  {dayLabel(d)}
+                </th>
+              ))}
             </tr>
             {/* Dòng TỔNG CỘNG */}
             <tr className="bg-yellow-100 font-bold border-b border-zinc-300 text-zinc-900">
-              <td style={stickyTotalStyle} className={cellCls("bg-yellow-100 font-bold text-zinc-900")}>TỔNG CỘNG</td>
-              <td style={stickyTotalStyle} className={cellCls("bg-yellow-100 font-bold text-zinc-900")}>{""}</td>
-              <td style={stickyTotalStyle} className={cellCls("bg-yellow-100 font-bold text-zinc-900")}>{fmtNum(totals.self)}</td>
-              <td style={stickyTotalStyle} className={cellCls("bg-yellow-100 font-bold text-zinc-900")}>{fmtNum(totals.cms)}</td>
-              <td style={stickyTotalStyle} className={cellCls("bg-yellow-100 font-bold text-zinc-900")}>{fmtNum(totals.actual)}</td>
-              <td style={stickyTotalStyle} className={cellCls("bg-yellow-100 font-bold text-zinc-900 " + diffCls(totals.clActualSelf))}>
+              <td style={tLeft(L.sellerId)} className={cellCls("bg-yellow-100 font-bold text-zinc-900")}>TỔNG CỘNG</td>
+              <td style={tLeft(L.email)} className={cellCls("bg-yellow-100 font-bold text-zinc-900")}>{""}</td>
+              <td style={tLeft(L.self)} className={cellCls("bg-yellow-100 font-bold text-zinc-900")}>{fmtNum(totals.self)}</td>
+              <td style={tLeft(L.cms)} className={cellCls("bg-yellow-100 font-bold text-zinc-900")}>{fmtNum(totals.cms)}</td>
+              <td style={tLeft(L.actual)} className={cellCls("bg-yellow-100 font-bold text-zinc-900")}>{fmtNum(totals.actual)}</td>
+              <td style={tLeft(L.clAS)} className={cellCls("bg-yellow-100 font-bold text-zinc-900 " + diffCls(totals.clActualSelf))}>
                 {fmtDiff(totals.clActualSelf)}
               </td>
-              <td style={stickyTotalStyle} className={cellCls("bg-yellow-100 font-bold text-zinc-900 " + diffCls(totals.clSelfCms))}>
+              <td style={tLeft(L.clSC)} className={cellCls("bg-yellow-100 font-bold text-zinc-900 " + diffCls(totals.clSelfCms))}>
                 {fmtDiff(totals.clSelfCms)}
               </td>
-              <td style={stickyTotalStyle} className={cellCls("bg-yellow-100 font-bold text-zinc-900")}>{fmtNum(totals.tierDiffT6T0)}</td>
-              <td style={stickyTotalStyle} className={cellCls("bg-yellow-100 font-bold text-zinc-900")}>{""}</td>
+              <td style={tLeft(L.tier)} className={cellCls("bg-yellow-100 font-bold text-zinc-900")}>{fmtNum(totals.tierDiffT6T0)}</td>
+              <td style={{ ...tLeft(L.note), zIndex: 46 }} className={cellCls("bg-yellow-100 font-bold text-zinc-900")}>{""}</td>
+              {days.map((d) => (
+                <td key={d} style={tTop} className={cellCls("bg-yellow-100 font-bold text-zinc-900") + " text-right"}>
+                  {dayTotals[d] ? fmtNum(dayTotals[d]) : ""}
+                </td>
+              ))}
             </tr>
           </thead>
           <tbody>
 
             {/* Dữ liệu từng Seller */}
             {filteredItems.map((s, idx) => {
-              const bg = idx % 2 === 0 ? "bg-white" : "bg-zinc-50/50";
+              // Nền ĐỤC (không alpha) cho các cột ghim trái không bị lộ nội dung cuộn phía sau.
+              const bg = idx % 2 === 0 ? "bg-white" : "bg-zinc-50";
               const self = s.buyerPaidSelf ?? 0;
               const cms = s.sellerPaidSystem ?? 0;
               const actual = s.buyerPaidActual ?? 0;
@@ -254,22 +355,30 @@ export function SellerSummaryTable({
               const tierDiff = s.tierDiffT6T0 ?? 0;
 
               return (
-                <tr key={s.sellerId ?? idx} className="hover:bg-zinc-50/70">
-                  <td className={cellCls(bg) + " font-mono"}>{s.sellerId ?? "—"}</td>
-                  <td className={cellCls(bg)}>{s.sellerEmail ?? "—"}</td>
-                  <td className={cellCls(bg)}>{fmtNum(self)}</td>
-                  <td className={cellCls(bg)}>{fmtNum(cms)}</td>
-                  <td className={cellCls(bg)}>{fmtNum(actual)}</td>
-                  <td className={cellCls(bg) + " " + diffCls(clActualSelf)}>{fmtDiff(clActualSelf)}</td>
-                  <td className={cellCls(bg) + " " + diffCls(clSelfCms)}>{fmtDiff(clSelfCms)}</td>
-                  <td className={cellCls(bg) + (Math.abs(tierDiff) >= 0.005 ? " font-bold text-zinc-900" : "")}>{fmtNum(tierDiff)}</td>
-                  <td className={noteCellCls(bg)}>
+                <tr key={s.sellerId ?? idx}>
+                  <td style={bLeft(L.sellerId)} className={cellCls(bg) + " font-mono"}>{s.sellerId ?? "—"}</td>
+                  <td style={bLeft(L.email)} className={cellCls(bg)}>{s.sellerEmail ?? "—"}</td>
+                  <td style={bLeft(L.self)} className={cellCls(bg)}>{fmtNum(self)}</td>
+                  <td style={bLeft(L.cms)} className={cellCls(bg)}>{fmtNum(cms)}</td>
+                  <td style={bLeft(L.actual)} className={cellCls(bg)}>{fmtNum(actual)}</td>
+                  <td style={bLeft(L.clAS)} className={cellCls(bg) + " " + diffCls(clActualSelf)}>{fmtDiff(clActualSelf)}</td>
+                  <td style={bLeft(L.clSC)} className={cellCls(bg) + " " + diffCls(clSelfCms)}>{fmtDiff(clSelfCms)}</td>
+                  <td style={bLeft(L.tier)} className={cellCls(bg) + (Math.abs(tierDiff) >= 0.005 ? " font-bold text-zinc-900" : "")}>{fmtNum(tierDiff)}</td>
+                  <td style={{ ...bLeft(L.note), zIndex: 21 }} className={noteCellCls(bg)}>
                     <NoteCell
                       sellerId={s.sellerId}
                       note={s.note ?? ""}
                       onSave={onSaveNote}
                     />
                   </td>
+                  {days.map((d) => {
+                    const v = s.dailySelf?.[d];
+                    return (
+                      <td key={d} className={cellCls(bg) + " text-right"}>
+                        {v == null ? "" : fmtNum(v)}
+                      </td>
+                    );
+                  })}
                 </tr>
               );
             })}

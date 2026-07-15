@@ -249,6 +249,7 @@ export const sellerSummarySchema = z
     buyer_paid_actual: z.number().nullish(),
     tier_diff_t6_t0: z.number().nullish(),
     note: z.string().nullish(),
+    daily_self: z.record(z.string(), z.number()).nullish(),
   })
   .transform((s) => ({
     sellerId: s.seller_id ?? null,
@@ -258,6 +259,8 @@ export const sellerSummarySchema = z
     buyerPaidActual: s.buyer_paid_actual ?? null,
     tierDiffT6T0: s.tier_diff_t6_t0 ?? null,
     note: s.note ?? "",
+    // Giá "tự tính" theo ngày (key = ngày ISO yyyy-MM-dd). Rỗng → không có cột ngày.
+    dailySelf: s.daily_self ?? {},
   }));
 export type SellerSummary = z.infer<typeof sellerSummarySchema>;
 

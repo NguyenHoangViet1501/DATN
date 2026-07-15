@@ -3287,6 +3287,17 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
                     OrderReconciliationLineResultRepository.SellerTierDiffProjection::getSellerId,
                     p -> nz(p.getTierDiffT6T0()),
                     (a, b) -> a));
+    // Tổng "tự tính" theo (seller, ngày) → cột giá theo ngày. Key ngày = ISO yyyy-MM-dd.
+    Map<String, Map<String, BigDecimal>> dailyBySeller = new HashMap<>();
+    for (OrderReconciliationResultRepository.SellerDailyProjection d :
+        resultRepository.findSellerDailySelf(jobId, fromDt, toDt)) {
+      if (d.getSellerId() == null || d.getDay() == null) {
+        continue;
+      }
+      dailyBySeller
+          .computeIfAbsent(d.getSellerId(), k -> new HashMap<>())
+          .put(d.getDay().toString(), scale2(d.getAmount()));
+    }
     List<OrderReconciliationResultRepository.SellerSummaryProjection> list =
         resultRepository.findSellerSummaries(jobId, fromDt, toDt);
     return list.stream()
@@ -3299,7 +3310,8 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
                     scale2(p.getSellerPaidSystem()),
                     scale2(p.getBuyerPaidActual()),
                     scale2(tierDiffs.getOrDefault(p.getSellerId(), BigDecimal.ZERO)),
-                    notes.getOrDefault(p.getSellerId(), "")))
+                    notes.getOrDefault(p.getSellerId(), ""),
+                    dailyBySeller.getOrDefault(p.getSellerId(), Map.of())))
         .toList();
   }
 
@@ -3338,12 +3350,17 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     if (list.isEmpty()) {
       return new byte[0];
     }
+    // Tập NGÀY (union) tăng dần → mỗi ngày 1 cột giá "tự tính" ở BÊN PHẢI cột Ghi chú.
+    java.util.TreeSet<String> daySet = new java.util.TreeSet<>();
+    for (SellerSummaryResponse s : list) {
+      daySet.addAll(s.dailySelf().keySet());
+    }
+    List<String> days = new ArrayList<>(daySet);
     StringWriter sw = new StringWriter();
     sw.write('﻿'); // BOM UTF-8
-    CSVFormat fmt =
-        CSVFormat.DEFAULT
-            .builder()
-            .setHeader(
+    List<String> headers =
+        new ArrayList<>(
+            List.of(
                 "Mã seller",
                 "Mail seller",
                 "Tự tính",
@@ -3352,64 +3369,77 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
                 "CL Thực tế - Tự tính",
                 "CL Tự tính - CMS",
                 "Lệch T6 - T0",
-                "Ghi chú")
-            .build();
+                "Ghi chú"));
+    for (String d : days) {
+      headers.add(formatDayDdMmYyyy(d)); // cột ngày: dd/MM/yyyy
+    }
+    CSVFormat fmt =
+        CSVFormat.DEFAULT.builder().setHeader(headers.toArray(new String[0])).build();
     try (CSVPrinter csv = new CSVPrinter(sw, fmt)) {
       BigDecimal totalSelf = BigDecimal.ZERO;
       BigDecimal totalCms = BigDecimal.ZERO;
       BigDecimal totalActual = BigDecimal.ZERO;
       BigDecimal totalTierDiff = BigDecimal.ZERO;
+      Map<String, BigDecimal> dayTotals = new HashMap<>();
 
       for (SellerSummaryResponse s : list) {
-        BigDecimal self = s.buyerPaidSelf() == null ? BigDecimal.ZERO : s.buyerPaidSelf();
-        BigDecimal cms = s.sellerPaidSystem() == null ? BigDecimal.ZERO : s.sellerPaidSystem();
-        BigDecimal actual = s.buyerPaidActual() == null ? BigDecimal.ZERO : s.buyerPaidActual();
-        BigDecimal tierDiff = s.tierDiffT6T0() == null ? BigDecimal.ZERO : s.tierDiffT6T0();
-
-        totalSelf = totalSelf.add(self);
-        totalCms = totalCms.add(cms);
-        totalActual = totalActual.add(actual);
-        totalTierDiff = totalTierDiff.add(tierDiff);
+        totalSelf = totalSelf.add(nz(s.buyerPaidSelf()));
+        totalCms = totalCms.add(nz(s.sellerPaidSystem()));
+        totalActual = totalActual.add(nz(s.buyerPaidActual()));
+        totalTierDiff = totalTierDiff.add(nz(s.tierDiffT6T0()));
+        s.dailySelf()
+            .forEach((d, v) -> dayTotals.merge(d, nz(v), BigDecimal::add));
       }
 
-      BigDecimal totalClActualSelf = totalActual.subtract(totalSelf);
-      BigDecimal totalClSelfCms = totalSelf.subtract(totalCms);
-      csv.printRecord(
-          "TỔNG CỘNG",
-          "",
-          scale2(totalSelf),
-          scale2(totalCms),
-          scale2(totalActual),
-          scale2(totalClActualSelf),
-          scale2(totalClSelfCms),
-          scale2(totalTierDiff),
-          "");
+      List<Object> totalRow =
+          new ArrayList<>(
+              List.of(
+                  "TỔNG CỘNG",
+                  "",
+                  scale2(totalSelf),
+                  scale2(totalCms),
+                  scale2(totalActual),
+                  scale2(totalActual.subtract(totalSelf)),
+                  scale2(totalSelf.subtract(totalCms)),
+                  scale2(totalTierDiff),
+                  ""));
+      for (String d : days) {
+        totalRow.add(dayTotals.containsKey(d) ? scale2(dayTotals.get(d)) : "");
+      }
+      csv.printRecord(totalRow);
 
       for (SellerSummaryResponse s : list) {
-        BigDecimal self = s.buyerPaidSelf() == null ? BigDecimal.ZERO : s.buyerPaidSelf();
-        BigDecimal cms = s.sellerPaidSystem() == null ? BigDecimal.ZERO : s.sellerPaidSystem();
-        BigDecimal actual = s.buyerPaidActual() == null ? BigDecimal.ZERO : s.buyerPaidActual();
-        // CL có dấu (net): để tổng = tổng tính − tổng payment (đơn payment lớn/nhỏ hơn lúc tính bù
-        // trừ).
-        BigDecimal clActualSelf = actual.subtract(self);
-        BigDecimal clSelfCms = self.subtract(cms);
-        BigDecimal tierDiff = s.tierDiffT6T0() == null ? BigDecimal.ZERO : s.tierDiffT6T0();
-
-        csv.printRecord(
-            s.sellerId(),
-            s.sellerEmail(),
-            scale2(self),
-            scale2(cms),
-            scale2(actual),
-            scale2(clActualSelf),
-            scale2(clSelfCms),
-            scale2(tierDiff),
-            s.note() == null ? "" : s.note());
+        BigDecimal self = nz(s.buyerPaidSelf());
+        BigDecimal cms = nz(s.sellerPaidSystem());
+        BigDecimal actual = nz(s.buyerPaidActual());
+        List<Object> row =
+            new ArrayList<>(
+                List.of(
+                    s.sellerId() == null ? "" : s.sellerId(),
+                    s.sellerEmail() == null ? "" : s.sellerEmail(),
+                    scale2(self),
+                    scale2(cms),
+                    scale2(actual),
+                    scale2(actual.subtract(self)),
+                    scale2(self.subtract(cms)),
+                    scale2(nz(s.tierDiffT6T0())),
+                    s.note() == null ? "" : s.note()));
+        for (String d : days) {
+          BigDecimal v = s.dailySelf().get(d);
+          row.add(v == null ? "" : scale2(v));
+        }
+        csv.printRecord(row);
       }
     } catch (IOException e) {
       throw new IllegalStateException("Không tạo được CSV báo cáo Seller cho job " + jobId, e);
     }
     return sw.toString().getBytes(StandardCharsets.UTF_8);
+  }
+
+  /** Ngày ISO "yyyy-MM-dd" → "dd/MM/yyyy" cho header cột ngày; không parse được → giữ nguyên. */
+  private static String formatDayDdMmYyyy(String isoDay) {
+    String[] p = isoDay.split("-");
+    return p.length == 3 ? p[2] + "/" + p[1] + "/" + p[0] : isoDay;
   }
 
   /**
