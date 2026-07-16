@@ -369,7 +369,10 @@ public class RockyPriceParser {
   }
 
   static String normalizeFeeType(String colName) {
-    String s = clean(colName).replaceAll("\\(.*?\\)", " ").toUpperCase(Locale.ROOT);
+    String s = clean(colName);
+    s = s.replaceAll("(?i)\\s*[-/]?\\s*\\(?\\s*\\d{1,2}[./]\\d{1,2}(?:[./]\\d{2,4})?\\s*\\)?\\s*$", "");
+    s = s.replaceAll("(?i)\\s*-?\\s*\\(?\\s*update\\s*\\)?\\s*$", "");
+    s = s.replaceAll("\\(.*?\\)", " ").toUpperCase(Locale.ROOT);
     s = s.replaceAll("[^A-Z0-9]+", "_");
     return s.replaceAll("^_+|_+$", "");
   }
@@ -387,7 +390,10 @@ public class RockyPriceParser {
   }
 
   static ShippingMethod methodOf(String sub) {
-    String s = clean(sub).toLowerCase(Locale.ROOT).replaceAll("\\s*update\\s*$", "").trim();
+    String s = clean(sub).toLowerCase(Locale.ROOT);
+    s = s.replaceAll("(?i)\\s*[-/]?\\s*\\(?\\s*\\d{1,2}[./]\\d{1,2}(?:[./]\\d{2,4})?\\s*\\)?\\s*$", "");
+    s = s.replaceAll("(?i)\\s*-?\\s*\\(?\\s*update\\s*\\)?\\s*$", "");
+    s = s.trim();
     if (s.contains("priority express")) {
       return ShippingMethod.PRIORITY_EXPRESS;
     }
@@ -450,9 +456,10 @@ public class RockyPriceParser {
    */
   private static String stripVersion(String s) {
     String r = s;
-    r = r.replaceAll("(?i)\\s*-?\\s*\\(?\\s*update\\s*\\)?\\s*$", "");
+    r = r.replaceAll("(?i)\\s*[-/]?\\s*\\(?\\s*\\d{1,2}[./]\\d{1,2}(?:[./]\\d{2,4})?\\s*\\)?\\s*$", "");
     r = r.replaceAll("\\s*\\([\\d.\\s]+\\)\\s*$", "");
     r = r.replaceAll("\\s*-\\s*[\\d.]+\\s*$", "");
+    r = r.replaceAll("(?i)\\s*-?\\s*\\(?\\s*update\\s*\\)?\\s*$", "");
     return r.trim();
   }
 
