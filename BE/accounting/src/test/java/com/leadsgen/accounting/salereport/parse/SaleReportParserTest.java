@@ -141,4 +141,19 @@ class SaleReportParserTest {
     assertThat(sheet.skipped()).isEqualTo(1);
     assertThat(sheet.skipReasons()).hasSize(1);
   }
+
+  @Test
+  void parsesDiscountFallback() {
+    String header = "S_ORDER_ID,PACKAGE_ID,SHIPPING_SEQ,BURGER_SKU,DISCOUNT,FULFILL_DISCOUNT";
+    String row1 = "A1-CT-1,P1,1,SKU-A,1.50,2.50";
+    String row2 = "A2-CT-2,P2,1,SKU-A,,2.50";
+    String row3 = "A3-CT-3,P3,1,SKU-A,,";
+
+    ParsedSaleSheet sheet = parser.parse((header + "\n" + row1 + "\n" + row2 + "\n" + row3).getBytes(StandardCharsets.UTF_8));
+    assertThat(sheet.rows()).hasSize(3);
+
+    assertThat(sheet.rows().get(0).discount()).isEqualByComparingTo("1.50");
+    assertThat(sheet.rows().get(1).discount()).isEqualByComparingTo("2.50");
+    assertThat(sheet.rows().get(2).discount()).isNull();
+  }
 }

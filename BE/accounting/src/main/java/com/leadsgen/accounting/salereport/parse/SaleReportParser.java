@@ -109,6 +109,12 @@ public class SaleReportParser {
     if (orderId.isEmpty() || sku.isEmpty()) {
       return null; // không có khóa → bỏ qua
     }
+
+    BigDecimal discount = parseDecimal(g(rec, "DISCOUNT"));
+    if (discount == null) {
+      discount = parseDecimal(g(rec, "FULFILL_DISCOUNT"));
+    }
+
     return new ParsedSaleRow(
         rowNumber,
         orderId,
@@ -138,7 +144,7 @@ public class SaleReportParser {
         parseDecimal(g(rec, "BUYER_SHIPPING_FEE")),
         parseDecimal(g(rec, "TAX")),
         parseDecimal(g(rec, "BUYER_PAID")),
-        parseDecimal(g(rec, "DISCOUNT")),
+        discount,
         parseDateTime(g(rec, "PAYMENT_DATE")),
         parseDateTime(g(rec, "D_ORDER")),
         parseDateTime(g(rec, "D_ACCEPTED")),
