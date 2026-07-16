@@ -8,6 +8,7 @@ import {
   importLineCorrections,
   supplementPaymentHistory,
   fetchSellerSummaries,
+  fetchSellerDailySummaries,
   saveSellerNote,
   exportSellerSummariesCsv,
   fetchFactorySummaries,
@@ -17,6 +18,7 @@ import {
   saveCheckDetailNote,
   importRefunds,
   importRemakes,
+  exportSellerDailySummariesExcel,
   type SellerDateRange,
 } from "../api/reconciliation-api";
 import type { CheckDetailPage, SellerSummaryList } from "../schemas/reconciliation-schema";
@@ -211,6 +213,16 @@ export function useSellerSummaries(jobId: string | null, range: SellerDateRange 
   });
 }
 
+/** Hook lấy báo cáo Seller theo ngày cho job. */
+export function useSellerDailySummaries(jobId: string | null, range: SellerDateRange = {}) {
+  return useQuery({
+    queryKey: ["sale-report-seller-daily-summaries", jobId, range.from ?? "", range.to ?? ""],
+    queryFn: () => fetchSellerDailySummaries(jobId ?? "", range),
+    enabled: jobId !== null,
+    placeholderData: keepPreviousData,
+  });
+}
+
 /**
  * Lưu ghi chú (note) cho 1 seller với optimistic update: ghi ngay vào cache để ô không bị nháy về
  * rỗng trong lúc chờ server, lỗi thì rollback. Xong thì refetch để đồng bộ với server.
@@ -256,6 +268,20 @@ export function useExportSellerSummaries(jobId: string | null) {
         return;
       }
       triggerBlobDownload(blob, filename ?? "bao-cao-seller.csv");
+    },
+  });
+}
+
+/** Hook xuất báo cáo Seller theo ngày ra Excel (theo cùng khoảng payment_date đang lọc). */
+export function useExportSellerDailySummaries(jobId: string | null) {
+  return useMutation({
+    mutationFn: async (range: SellerDateRange = {}) => {
+      const { blob, filename } = await exportSellerDailySummariesExcel(jobId ?? "", range);
+      if (blob.size === 0) {
+        useToastStore.getState().show(EMPTY_EXPORT_MSG, "info");
+        return;
+      }
+      triggerBlobDownload(blob, filename ?? "bao-cao-seller-theo-ngay.xlsx");
     },
   });
 }

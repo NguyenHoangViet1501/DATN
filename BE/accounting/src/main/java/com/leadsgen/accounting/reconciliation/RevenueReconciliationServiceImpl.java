@@ -36,6 +36,7 @@ import com.leadsgen.accounting.reconciliation.dto.OrderReconResponse;
 import com.leadsgen.accounting.reconciliation.dto.PaymentDateRange;
 import com.leadsgen.accounting.reconciliation.dto.ReconciliationResponse;
 import com.leadsgen.accounting.reconciliation.dto.RevenueSummaryResponse;
+import com.leadsgen.accounting.reconciliation.dto.SellerDailySummaryResponse;
 import com.leadsgen.accounting.reconciliation.dto.SellerSummaryResponse;
 import com.leadsgen.accounting.reconciliation.exception.ReconciliationException;
 import com.leadsgen.accounting.salereport.SaleReportRecordRepository;
@@ -51,15 +52,16 @@ import com.leadsgen.accounting.tax.importtax.VariantImportTaxRepository;
 import com.leadsgen.accounting.tax.importtax.domain.VariantImportTax;
 import com.leadsgen.accounting.tax.vat.VatExemptSellerRepository;
 import com.leadsgen.accounting.tax.vat.domain.VatExemptSeller;
-import java.util.function.Function;
 import java.io.IOException;
 import java.io.StringReader;
 import java.io.StringWriter;
+import java.io.UncheckedIOException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
@@ -70,6 +72,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -78,6 +81,14 @@ import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVParser;
 import org.apache.commons.csv.CSVPrinter;
 import org.apache.commons.csv.CSVRecord;
+import org.apache.poi.ss.usermodel.BorderStyle;
+import org.apache.poi.ss.usermodel.CellStyle;
+import org.apache.poi.ss.usermodel.FillPatternType;
+import org.apache.poi.ss.usermodel.Font;
+import org.apache.poi.ss.usermodel.HorizontalAlignment;
+import org.apache.poi.ss.usermodel.IndexedColors;
+import org.apache.poi.ss.util.CellRangeAddress;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -3287,17 +3298,17 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
                     OrderReconciliationLineResultRepository.SellerTierDiffProjection::getSellerId,
                     p -> nz(p.getTierDiffT6T0()),
                     (a, b) -> a));
-    // Tổng "tự tính" theo (seller, ngày) → cột giá theo ngày. Key ngày = ISO yyyy-MM-dd.
-    Map<String, Map<String, BigDecimal>> dailyBySeller = new HashMap<>();
-    for (OrderReconciliationResultRepository.SellerDailyProjection d :
-        resultRepository.findSellerDailySelf(jobId, fromDt, toDt)) {
-      if (d.getSellerId() == null || d.getDay() == null) {
-        continue;
-      }
-      dailyBySeller
-          .computeIfAbsent(d.getSellerId(), k -> new HashMap<>())
-          .put(d.getDay().toString(), scale2(d.getAmount()));
-    }
+    // Không nạp giá theo ngày ở báo cáo Seller (tránh thêm 1 query aggregate mỗi lần load). Cột ngày
+    // sẽ dùng ở TAB báo cáo theo ngày riêng — gọi findSellerDailySelf khi làm tab đó.
+    Map<String, String> sellerEmails =
+        recordRepository.findSellerEmailsByJobId(jobId).stream()
+            .filter(arr -> arr[0] != null && arr[1] != null)
+            .collect(
+                Collectors.toMap(
+                    arr -> (String) arr[0],
+                    arr -> (String) arr[1],
+                    (a, b) -> a));
+
     List<OrderReconciliationResultRepository.SellerSummaryProjection> list =
         resultRepository.findSellerSummaries(jobId, fromDt, toDt);
     return list.stream()
@@ -3305,13 +3316,13 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
             p ->
                 new SellerSummaryResponse(
                     p.getSellerId(),
-                    p.getSellerEmail(),
+                    sellerEmails.getOrDefault(p.getSellerId(), ""),
                     scale2(p.getBuyerPaidSelf()),
                     scale2(p.getSellerPaidSystem()),
                     scale2(p.getBuyerPaidActual()),
                     scale2(tierDiffs.getOrDefault(p.getSellerId(), BigDecimal.ZERO)),
                     notes.getOrDefault(p.getSellerId(), ""),
-                    dailyBySeller.getOrDefault(p.getSellerId(), Map.of())))
+                    Map.of()))
         .toList();
   }
 
@@ -3350,17 +3361,12 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     if (list.isEmpty()) {
       return new byte[0];
     }
-    // Tập NGÀY (union) tăng dần → mỗi ngày 1 cột giá "tự tính" ở BÊN PHẢI cột Ghi chú.
-    java.util.TreeSet<String> daySet = new java.util.TreeSet<>();
-    for (SellerSummaryResponse s : list) {
-      daySet.addAll(s.dailySelf().keySet());
-    }
-    List<String> days = new ArrayList<>(daySet);
     StringWriter sw = new StringWriter();
     sw.write('﻿'); // BOM UTF-8
-    List<String> headers =
-        new ArrayList<>(
-            List.of(
+    CSVFormat fmt =
+        CSVFormat.DEFAULT
+            .builder()
+            .setHeader(
                 "Mã seller",
                 "Mail seller",
                 "Tự tính",
@@ -3369,77 +3375,51 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
                 "CL Thực tế - Tự tính",
                 "CL Tự tính - CMS",
                 "Lệch T6 - T0",
-                "Ghi chú"));
-    for (String d : days) {
-      headers.add(formatDayDdMmYyyy(d)); // cột ngày: dd/MM/yyyy
-    }
-    CSVFormat fmt =
-        CSVFormat.DEFAULT.builder().setHeader(headers.toArray(new String[0])).build();
+                "Ghi chú")
+            .build();
     try (CSVPrinter csv = new CSVPrinter(sw, fmt)) {
       BigDecimal totalSelf = BigDecimal.ZERO;
       BigDecimal totalCms = BigDecimal.ZERO;
       BigDecimal totalActual = BigDecimal.ZERO;
       BigDecimal totalTierDiff = BigDecimal.ZERO;
-      Map<String, BigDecimal> dayTotals = new HashMap<>();
 
       for (SellerSummaryResponse s : list) {
         totalSelf = totalSelf.add(nz(s.buyerPaidSelf()));
         totalCms = totalCms.add(nz(s.sellerPaidSystem()));
         totalActual = totalActual.add(nz(s.buyerPaidActual()));
         totalTierDiff = totalTierDiff.add(nz(s.tierDiffT6T0()));
-        s.dailySelf()
-            .forEach((d, v) -> dayTotals.merge(d, nz(v), BigDecimal::add));
       }
 
-      List<Object> totalRow =
-          new ArrayList<>(
-              List.of(
-                  "TỔNG CỘNG",
-                  "",
-                  scale2(totalSelf),
-                  scale2(totalCms),
-                  scale2(totalActual),
-                  scale2(totalActual.subtract(totalSelf)),
-                  scale2(totalSelf.subtract(totalCms)),
-                  scale2(totalTierDiff),
-                  ""));
-      for (String d : days) {
-        totalRow.add(dayTotals.containsKey(d) ? scale2(dayTotals.get(d)) : "");
-      }
-      csv.printRecord(totalRow);
+      csv.printRecord(
+          "TỔNG CỘNG",
+          "",
+          scale2(totalSelf),
+          scale2(totalCms),
+          scale2(totalActual),
+          scale2(totalActual.subtract(totalSelf)),
+          scale2(totalSelf.subtract(totalCms)),
+          scale2(totalTierDiff),
+          "");
 
       for (SellerSummaryResponse s : list) {
         BigDecimal self = nz(s.buyerPaidSelf());
         BigDecimal cms = nz(s.sellerPaidSystem());
         BigDecimal actual = nz(s.buyerPaidActual());
-        List<Object> row =
-            new ArrayList<>(
-                List.of(
-                    s.sellerId() == null ? "" : s.sellerId(),
-                    s.sellerEmail() == null ? "" : s.sellerEmail(),
-                    scale2(self),
-                    scale2(cms),
-                    scale2(actual),
-                    scale2(actual.subtract(self)),
-                    scale2(self.subtract(cms)),
-                    scale2(nz(s.tierDiffT6T0())),
-                    s.note() == null ? "" : s.note()));
-        for (String d : days) {
-          BigDecimal v = s.dailySelf().get(d);
-          row.add(v == null ? "" : scale2(v));
-        }
-        csv.printRecord(row);
+        csv.printRecord(
+            s.sellerId() == null ? "" : s.sellerId(),
+            s.sellerEmail() == null ? "" : s.sellerEmail(),
+            scale2(self),
+            scale2(cms),
+            scale2(actual),
+            scale2(actual.subtract(self)),
+            scale2(self.subtract(cms)),
+            scale2(nz(s.tierDiffT6T0())),
+            s.note() == null ? "" : s.note());
       }
     } catch (IOException e) {
       throw new IllegalStateException("Không tạo được CSV báo cáo Seller cho job " + jobId, e);
     }
     return sw.toString().getBytes(StandardCharsets.UTF_8);
-  }
-
-  /** Ngày ISO "yyyy-MM-dd" → "dd/MM/yyyy" cho header cột ngày; không parse được → giữ nguyên. */
-  private static String formatDayDdMmYyyy(String isoDay) {
-    String[] p = isoDay.split("-");
-    return p.length == 3 ? p[2] + "/" + p[1] + "/" + p[0] : isoDay;
   }
 
   /**
@@ -3533,5 +3513,219 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
             FactorySummaryResponse::partnerName,
             Comparator.nullsLast(String::compareToIgnoreCase)));
     return summaries;
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public List<SellerDailySummaryResponse> storedSellerDailySummaries(
+      UUID jobId, LocalDate from, LocalDate to) {
+    LocalDateTime fromDt = from == null ? null : from.atStartOfDay();
+    LocalDateTime toDt = to == null ? null : to.plusDays(1).atStartOfDay();
+    Map<String, String> notes =
+        sellerNoteRepository.findByJobId(jobId).stream()
+            .collect(
+                Collectors.toMap(
+                    SellerSummaryNote::getSellerId,
+                    n -> n.getNote() == null ? "" : n.getNote(),
+                    (a, b) -> a));
+    return resultRepository.findSellerDailySummaries(jobId, fromDt, toDt).stream()
+        .map(
+            p -> {
+              String sId = p.getSellerId();
+              String note = notes.getOrDefault(sId, "");
+              return new SellerDailySummaryResponse(
+                  p.getDay(),
+                  sId,
+                  scale2(p.getBuyerPaidSelf()),
+                  scale2(p.getBuyerPaidActual()),
+                  scale2(p.getDiff()),
+                  note);
+            })
+        .toList();
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public byte[] exportSellerDailySummariesExcel(
+      UUID jobId, LocalDate from, LocalDate to) {
+    List<SellerDailySummaryResponse> rows =
+        storedSellerDailySummaries(jobId, from, to);
+
+    try (var wb = new XSSFWorkbook();
+        var bos = new java.io.ByteArrayOutputStream()) {
+      var sheet = wb.createSheet("Seller theo ngày");
+
+      // ----- Styles -----
+      Font headerFont = wb.createFont();
+      headerFont.setBold(true);
+      headerFont.setFontHeightInPoints((short) 10);
+
+      CellStyle headerStyle = wb.createCellStyle();
+      headerStyle.setFont(headerFont);
+      headerStyle.setFillForegroundColor(
+          IndexedColors.GREY_25_PERCENT.getIndex());
+      headerStyle.setFillPattern(FillPatternType.SOLID_FOREGROUND);
+      headerStyle.setBorderBottom(BorderStyle.THIN);
+      headerStyle.setBorderRight(BorderStyle.THIN);
+
+      CellStyle totalStyle = wb.createCellStyle();
+      totalStyle.setFont(headerFont);
+      totalStyle.setFillForegroundColor(
+          IndexedColors.LIGHT_YELLOW.getIndex());
+      totalStyle.setFillPattern(FillPatternType.SOLID_FOREGROUND);
+      totalStyle.setBorderBottom(BorderStyle.THIN);
+      totalStyle.setBorderRight(BorderStyle.THIN);
+
+      CellStyle totalNumStyle = wb.createCellStyle();
+      totalNumStyle.cloneStyleFrom(totalStyle);
+      totalNumStyle.setAlignment(HorizontalAlignment.RIGHT);
+      totalNumStyle.setDataFormat(
+          wb.createDataFormat().getFormat("#,##0.00"));
+
+      CellStyle numStyle = wb.createCellStyle();
+      numStyle.setAlignment(HorizontalAlignment.RIGHT);
+      numStyle.setDataFormat(
+          wb.createDataFormat().getFormat("#,##0.00"));
+      numStyle.setBorderBottom(BorderStyle.THIN);
+      numStyle.setBorderRight(BorderStyle.THIN);
+
+      CellStyle textStyle = wb.createCellStyle();
+      textStyle.setBorderBottom(BorderStyle.THIN);
+      textStyle.setBorderRight(BorderStyle.THIN);
+
+      Font redFont = wb.createFont();
+      redFont.setColor(IndexedColors.RED.getIndex());
+      redFont.setBold(true);
+      redFont.setFontHeightInPoints((short) 10);
+      CellStyle redNumStyle = wb.createCellStyle();
+      redNumStyle.cloneStyleFrom(numStyle);
+      redNumStyle.setFont(redFont);
+
+      // ----- Header row -----
+      int rowIdx = 0;
+      var hRow = sheet.createRow(rowIdx++);
+      String[] headers = {"Seller", "Ngày", "Tự tính",
+          "Chênh lệch", "Ghi chú"};
+      for (int i = 0; i < headers.length; i++) {
+        var c = hRow.createCell(i);
+        c.setCellValue(headers[i]);
+        c.setCellStyle(headerStyle);
+      }
+
+      // ----- Total row -----
+      BigDecimal totalSelf = BigDecimal.ZERO;
+      BigDecimal totalDiff = BigDecimal.ZERO;
+      for (var r : rows) {
+        totalSelf = totalSelf.add(
+            r.buyerPaidSelf() != null ? r.buyerPaidSelf()
+                : BigDecimal.ZERO);
+        totalDiff = totalDiff.add(
+            r.diff() != null ? r.diff() : BigDecimal.ZERO);
+      }
+      var tRow = sheet.createRow(rowIdx++);
+      var tc0 = tRow.createCell(0);
+      tc0.setCellValue("TỔNG CỘNG");
+      tc0.setCellStyle(totalStyle);
+      var tc1 = tRow.createCell(1);
+      tc1.setCellValue("Total");
+      tc1.setCellStyle(totalStyle);
+      var tc2 = tRow.createCell(2);
+      tc2.setCellValue(totalSelf.doubleValue());
+      tc2.setCellStyle(totalNumStyle);
+      var tc3 = tRow.createCell(3);
+      tc3.setCellValue(totalDiff.doubleValue());
+      tc3.setCellStyle(totalNumStyle);
+      var tc4 = tRow.createCell(4);
+      tc4.setCellStyle(totalStyle);
+
+      // ----- Data rows grouped by seller -----
+      // Gom nhóm theo sellerId để merge ô Seller và Ghi chú.
+      List<List<SellerDailySummaryResponse>> groups = new ArrayList<>();
+      List<SellerDailySummaryResponse> current = null;
+      String prevSeller = null;
+      for (var r : rows) {
+        String sId = r.sellerId() != null ? r.sellerId() : "";
+        if (!sId.equals(prevSeller)) {
+          current = new ArrayList<>();
+          groups.add(current);
+          prevSeller = sId;
+        }
+        current.add(r);
+      }
+
+      DateTimeFormatter dayFmt =
+          DateTimeFormatter.ofPattern("dd/MM/yyyy");
+
+      for (var group : groups) {
+        int startRow = rowIdx;
+        for (int i = 0; i < group.size(); i++) {
+          var r = group.get(i);
+          var dRow = sheet.createRow(rowIdx);
+
+          // Seller column
+          var cSeller = dRow.createCell(0);
+          if (i == 0) {
+            cSeller.setCellValue(
+                r.sellerId() != null ? r.sellerId() : "");
+          }
+          cSeller.setCellStyle(textStyle);
+
+          // Day column
+          var cDay = dRow.createCell(1);
+          cDay.setCellValue(
+              r.day() != null ? r.day().format(dayFmt) : "");
+          cDay.setCellStyle(textStyle);
+
+          // Self column
+          var cSelf = dRow.createCell(2);
+          if (r.buyerPaidSelf() != null) {
+            cSelf.setCellValue(r.buyerPaidSelf().doubleValue());
+          }
+          cSelf.setCellStyle(numStyle);
+
+          // Diff column
+          var cDiff = dRow.createCell(3);
+          if (r.diff() != null) {
+            cDiff.setCellValue(r.diff().doubleValue());
+          }
+          boolean isNonZero = r.diff() != null
+              && r.diff().abs().compareTo(
+                  new BigDecimal("0.005")) >= 0;
+          cDiff.setCellStyle(
+              isNonZero ? redNumStyle : numStyle);
+
+          // Note column
+          var cNote = dRow.createCell(4);
+          if (i == 0) {
+            cNote.setCellValue(
+                r.note() != null ? r.note() : "");
+          }
+          cNote.setCellStyle(textStyle);
+
+          rowIdx++;
+        }
+
+        // Merge ô Seller và Ghi chú nếu group > 1 dòng
+        if (group.size() > 1) {
+          sheet.addMergedRegion(
+              new CellRangeAddress(
+                  startRow, rowIdx - 1, 0, 0));
+          sheet.addMergedRegion(
+              new CellRangeAddress(
+                  startRow, rowIdx - 1, 4, 4));
+        }
+      }
+
+      // Auto-size
+      for (int i = 0; i < 5; i++) {
+        sheet.autoSizeColumn(i);
+      }
+
+      wb.write(bos);
+      return bos.toByteArray();
+    } catch (IOException e) {
+      throw new UncheckedIOException(
+          "Lỗi tạo file Excel báo cáo Seller theo ngày", e);
+    }
   }
 }

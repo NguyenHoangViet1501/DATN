@@ -13,6 +13,7 @@ import com.leadsgen.accounting.reconciliation.dto.LineReconResponse;
 import com.leadsgen.accounting.reconciliation.dto.OrderReconPageResponse;
 import com.leadsgen.accounting.reconciliation.dto.PaymentDateRange;
 import com.leadsgen.accounting.reconciliation.dto.ReconciliationResponse;
+import com.leadsgen.accounting.reconciliation.dto.SellerDailySummaryResponse;
 import com.leadsgen.accounting.reconciliation.dto.SellerNoteRequest;
 import com.leadsgen.accounting.reconciliation.dto.SellerSummaryResponse;
 import com.leadsgen.accounting.salereport.domain.SaleReportImportJob;
@@ -287,6 +288,15 @@ public class SaleReportImportController {
     return ApiResponse.ok(reconciliationService.storedSellerSummaries(jobId, from, to));
   }
 
+  /** Đọc báo cáo Seller theo ngày của job. Lọc theo payment_date khi {@code from}/{@code to} != null. */
+  @GetMapping("/{jobId}/seller-daily-summaries")
+  public ApiResponse<List<SellerDailySummaryResponse>> sellerDailySummaries(
+      @PathVariable UUID jobId,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+    return ApiResponse.ok(reconciliationService.storedSellerDailySummaries(jobId, from, to));
+  }
+
   /**
    * Khoảng payment_date (min–max) của job — để FE đặt tên file khi xuất báo cáo nhóm xưởng lúc KHÔNG
    * lọc ngày (bảng đó dựng CSV client-side, không tự suy được min–max từ dữ liệu).
@@ -400,6 +410,21 @@ public class SaleReportImportController {
         .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
         .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
         .body(csv);
+  }
+
+  /** Xuất Excel báo cáo Seller theo ngày (cùng cấu trúc bảng trên FE). */
+  @GetMapping("/{jobId}/seller-daily-summaries/export")
+  public ResponseEntity<byte[]> exportSellerDailySummaries(
+      @PathVariable UUID jobId,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+    byte[] xlsx = reconciliationService.exportSellerDailySummariesExcel(jobId, from, to);
+    String filename = "bao-cao-seller-theo-ngay_" + dateSuffix(jobId, from, to) + ".xlsx";
+    return ResponseEntity.ok()
+        .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
+        .contentType(MediaType.parseMediaType(
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+        .body(xlsx);
   }
 
   private static final DateTimeFormatter FILE_DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd");

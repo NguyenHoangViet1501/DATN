@@ -93,4 +93,8 @@ public interface SaleReportRecordRepository extends JpaRepository<SaleReportReco
 
     java.math.BigDecimal getSellerPaidTotal();
   }
+
+  @Query("select distinct r.sellerId, r.sellerEmail from SaleReportRecord r"
+      + " where r.importJobId = :jobId and r.sellerId is not null and r.sellerEmail is not null")
+  List<Object[]> findSellerEmailsByJobId(@Param("jobId") UUID jobId);
 }

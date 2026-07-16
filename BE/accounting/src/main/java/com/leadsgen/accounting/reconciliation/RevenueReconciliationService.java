@@ -7,6 +7,7 @@ import com.leadsgen.accounting.reconciliation.dto.OrderReconPageResponse;
 import com.leadsgen.accounting.reconciliation.dto.PaymentDateRange;
 import com.leadsgen.accounting.reconciliation.dto.ReconciliationResponse;
 import com.leadsgen.accounting.reconciliation.dto.SellerSummaryResponse;
+import com.leadsgen.accounting.reconciliation.dto.SellerDailySummaryResponse;
 import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
@@ -128,4 +129,10 @@ public interface RevenueReconciliationService {
 
   /** Báo cáo tổng hợp theo xưởng: số lượng và doanh thu tự tính của từng xưởng trong job. */
   List<FactorySummaryResponse> getFactorySummaries(UUID jobId, LocalDate from, LocalDate to);
+
+  /** Báo cáo Seller theo ngày: tổng hợp chênh lệch tự tính vs thực tế theo từng (ngày, seller). */
+  List<SellerDailySummaryResponse> storedSellerDailySummaries(UUID jobId, LocalDate from, LocalDate to);
+
+  /** Xuất Excel báo cáo Seller theo ngày (cùng cấu trúc FE). */
+  byte[] exportSellerDailySummariesExcel(UUID jobId, LocalDate from, LocalDate to);
 }

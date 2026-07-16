@@ -7,6 +7,7 @@ import {
   lineReconListSchema,
   orderReconResultsPageSchema,
   sellerSummaryListSchema,
+  sellerDailySummaryListSchema,
   factorySummaryListSchema,
   checkDetailPageSchema,
   type ImportReconcile,
@@ -14,6 +15,7 @@ import {
   type LineReconList,
   type OrderReconResultsPage,
   type SellerSummaryList,
+  type SellerDailySummaryList,
   type FactorySummaryList,
   type CheckDetailPage,
 } from "../schemas/reconciliation-schema";
@@ -24,6 +26,7 @@ const lineResultsEnvelope = apiEnvelope(lineReconListSchema);
 const countEnvelope = apiEnvelope(z.number());
 const correctionEnvelope = apiEnvelope(lineCorrectionSummarySchema);
 const sellerSummaryEnvelope = apiEnvelope(sellerSummaryListSchema);
+const sellerDailySummaryEnvelope = apiEnvelope(sellerDailySummaryListSchema);
 const factorySummaryEnvelope = apiEnvelope(factorySummaryListSchema);
 const checkDetailEnvelope = apiEnvelope(checkDetailPageSchema);
 
@@ -249,6 +252,23 @@ export async function fetchSellerSummaries(
 }
 
 /**
+ * GET /api/v1/sale-report-imports/{jobId}/seller-daily-summaries — Báo cáo seller theo ngày.
+ * Lọc theo payment_date khi {@code range.from}/{@code range.to} có giá trị.
+ */
+export async function fetchSellerDailySummaries(
+  jobId: string,
+  range: SellerDateRange = {},
+): Promise<SellerDailySummaryList> {
+  const res = await apiFetch(
+    `/api/v1/sale-report-imports/${encodeURIComponent(jobId)}/seller-daily-summaries${sellerDateQuery(
+      range,
+    )}`,
+    { schema: sellerDailySummaryEnvelope },
+  );
+  return res.data ?? [];
+}
+
+/**
  * PUT /api/v1/sale-report-imports/{jobId}/seller-summaries/{sellerId}/note — Lưu ghi chú cho seller.
  */
 export async function saveSellerNote(jobId: string, sellerId: string, note: string): Promise<void> {
@@ -271,6 +291,18 @@ export async function exportSellerSummariesCsv(
 ): Promise<DownloadResult> {
   return apiDownload(
     `/api/v1/sale-report-imports/${encodeURIComponent(jobId)}/seller-summaries/export${sellerDateQuery(
+      range,
+    )}`,
+  );
+}
+
+/** GET /api/v1/sale-report-imports/{jobId}/seller-daily-summaries/export — Tải Excel báo cáo seller theo ngày. */
+export async function exportSellerDailySummariesExcel(
+  jobId: string,
+  range: SellerDateRange = {},
+): Promise<DownloadResult> {
+  return apiDownload(
+    `/api/v1/sale-report-imports/${encodeURIComponent(jobId)}/seller-daily-summaries/export${sellerDateQuery(
       range,
     )}`,
   );

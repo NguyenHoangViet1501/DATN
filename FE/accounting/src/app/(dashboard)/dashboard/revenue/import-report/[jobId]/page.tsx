@@ -13,8 +13,10 @@ import {
   useTierDiffPreview,
   useSupplementPaymentHistory,
   useSellerSummaries,
+  useSellerDailySummaries,
   useSaveSellerNote,
   useExportSellerSummaries,
+  useExportSellerDailySummaries,
   useFactorySummaries,
   usePaymentDateRange,
   useCheckDetail,
@@ -25,6 +27,7 @@ import {
 } from "@/features/revenue/hooks/use-reconciliation";
 import { FactorySummaryTable } from "@/components/revenue/FactorySummaryTable";
 import { CheckDetailTable } from "@/components/revenue/CheckDetailTable";
+import { SellerDailySummaryTable } from "@/components/revenue/SellerDailySummaryTable";
 import {
   useSaleReportImportJob,
   useSaleReportOrders,
@@ -89,9 +92,9 @@ export default function ImportRecordsPage() {
   // page của records/recon-results/recon-line-results vẫn khớp nhau.
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
-  // Tab hiện tại: đối soát order / báo cáo seller / nhóm xưởng / check / chênh lệch giá theo tier
+  // Tab hiện tại: đối soát order / báo cáo seller / báo cáo seller theo ngày / nhóm xưởng / check / chênh lệch giá theo tier
   const [activeTab, setActiveTab] = useState<
-    "orders" | "sellers" | "factories" | "check" | "tiers"
+    "orders" | "sellers" | "seller-daily" | "factories" | "check" | "tiers"
   >("orders");
   // Tab "Chênh lệch giá theo tier": chọn seller + tier đích (0..5) → tính lại giá what-if.
   const [tierSellerId, setTierSellerId] = useState("");
@@ -231,7 +234,9 @@ export default function ImportRecordsPage() {
   }, [reconQuery.data]);
 
   const sellerSummaryQuery = useSellerSummaries(jobId, sellerRange);
+  const sellerDailySummaryQuery = useSellerDailySummaries(jobId, sellerRange);
   const exportSellerMutation = useExportSellerSummaries(jobId);
+  const exportSellerDailyMutation = useExportSellerDailySummaries(jobId);
   const saveSellerNoteMutation = useSaveSellerNote(jobId);
   const factorySummaryQuery = useFactorySummaries(jobId, factoryRange);
   // Min–max payment_date của job → tên file CSV nhóm xưởng khi KHÔNG lọc ngày (giống các báo cáo khác).
@@ -452,6 +457,17 @@ export default function ImportRecordsPage() {
         </button>
         <button
           type="button"
+          onClick={() => setActiveTab("seller-daily")}
+          className={`px-4 py-2 font-semibold border-b-2 transition-colors ${
+            activeTab === "seller-daily"
+              ? "border-brand-navy text-brand-navy border-b-2"
+              : "border-transparent text-zinc-500 hover:text-zinc-700"
+          }`}
+        >
+          Báo cáo Seller theo ngày
+        </button>
+        <button
+          type="button"
           onClick={() => setActiveTab("factories")}
           className={`px-4 py-2 font-semibold border-b-2 transition-colors ${
             activeTab === "factories"
@@ -668,6 +684,51 @@ export default function ImportRecordsPage() {
             className="rounded-md border border-brand-navy bg-brand/5 px-3.5 py-2 text-sm font-medium text-brand-navy transition-colors hover:bg-brand/10 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {exportSellerMutation.isPending ? "Đang xuất báo cáo..." : "Xuất báo cáo Seller (CSV)"}
+          </button>
+        </div>
+      ) : activeTab === "seller-daily" ? (
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="flex flex-col gap-1 text-xs font-medium text-zinc-600">
+              Từ ngày (Payment date)
+              <input
+                type="date"
+                value={sellerFrom}
+                max={sellerTo || undefined}
+                onChange={(e) => setSellerFrom(e.target.value)}
+                className="rounded-md border border-zinc-300 px-2.5 py-1.5 text-sm text-zinc-800"
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-xs font-medium text-zinc-600">
+              Đến ngày (Payment date)
+              <input
+                type="date"
+                value={sellerTo}
+                min={sellerFrom || undefined}
+                onChange={(e) => setSellerTo(e.target.value)}
+                className="rounded-md border border-zinc-300 px-2.5 py-1.5 text-sm text-zinc-800"
+              />
+            </label>
+            {sellerFrom || sellerTo ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setSellerFrom("");
+                  setSellerTo("");
+                }}
+                className="rounded-md border border-zinc-300 px-3 py-1.5 text-sm font-medium text-zinc-600 transition-colors hover:bg-zinc-100"
+              >
+                Xoá lọc ngày
+              </button>
+            ) : null}
+          </div>
+          <button
+            type="button"
+            onClick={() => exportSellerDailyMutation.mutate(sellerRange)}
+            disabled={exportSellerDailyMutation.isPending}
+            className="rounded-md border border-brand-navy bg-brand/5 px-3.5 py-2 text-sm font-medium text-brand-navy transition-colors hover:bg-brand/10 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {exportSellerDailyMutation.isPending ? "Đang xuất báo cáo..." : "Xuất báo cáo Seller theo ngày (Excel)"}
           </button>
         </div>
       ) : activeTab === "factories" ? (
@@ -903,6 +964,14 @@ export default function ImportRecordsPage() {
             items={sellerSummaryQuery.data ?? []}
             onSaveNote={(sellerId, note) => saveSellerNoteMutation.mutate({ sellerId, note })}
           />
+        )
+      ) : activeTab === "seller-daily" ? (
+        sellerDailySummaryQuery.isLoading ? (
+          <p className="text-sm text-zinc-500">Đang tải báo cáo Seller theo ngày...</p>
+        ) : sellerDailySummaryQuery.isError ? (
+          <p className="text-sm text-red-600">Không tải được báo cáo Seller theo ngày. Vui lòng thử lại.</p>
+        ) : (
+          <SellerDailySummaryTable items={sellerDailySummaryQuery.data ?? []} />
         )
       ) : activeTab === "factories" ? (
         factorySummaryQuery.isLoading ? (

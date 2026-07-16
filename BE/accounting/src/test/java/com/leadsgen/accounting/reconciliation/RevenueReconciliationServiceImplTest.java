@@ -213,6 +213,7 @@ class RevenueReconciliationServiceImplTest {
         .thenReturn(records);
     when(recordRepository.revenueByDay(any())).thenReturn(List.of());
     when(tierHistoryRepository.findBySellerIdIn(any())).thenReturn(List.of());
+    when(tierHistoryRepository.findBySellerIdInAndDeletedFalse(any())).thenReturn(List.of());
     when(sideFeeRepository.findByVariantIdIn(any())).thenReturn(List.of());
     when(addonRepository.findByVariantIdIn(any())).thenReturn(List.of());
     when(productRepository.findByShortcodeIn(any())).thenReturn(List.of());
@@ -231,6 +232,7 @@ class RevenueReconciliationServiceImplTest {
     when(variantRepository.findBySkuIn(any())).thenReturn(List.of());
     when(euTaxRateRepository.findAll()).thenReturn(List.of());
     when(tierHistoryRepository.findBySellerIdIn(any())).thenReturn(List.of());
+    when(tierHistoryRepository.findBySellerIdInAndDeletedFalse(any())).thenReturn(List.of());
 
     service.reconcileAndPersist(JOB);
 
@@ -1611,11 +1613,6 @@ class RevenueReconciliationServiceImplTest {
           }
 
           @Override
-          public String getSellerEmail() {
-            return "seller1@test.com";
-          }
-
-          @Override
           public BigDecimal getBuyerPaidSelf() {
             return new BigDecimal("100.00");
           }
@@ -1630,6 +1627,8 @@ class RevenueReconciliationServiceImplTest {
             return new BigDecimal("100.00");
           }
         };
+    when(recordRepository.findSellerEmailsByJobId(jobId))
+        .thenReturn(List.<Object[]>of(new Object[]{"S1", "seller1@test.com"}));
     when(resultRepository.findSellerSummaries(jobId, null, null)).thenReturn(List.of(p1));
 
     List<com.leadsgen.accounting.reconciliation.dto.SellerSummaryResponse> res =
@@ -1643,6 +1642,48 @@ class RevenueReconciliationServiceImplTest {
   }
 
   @Test
+  void storedSellerDailySummaries_returnsMappedList() {
+    UUID jobId = UUID.randomUUID();
+    OrderReconciliationResultRepository.SellerDailySummaryProjection p1 =
+        new OrderReconciliationResultRepository.SellerDailySummaryProjection() {
+          @Override
+          public java.time.LocalDate getDay() {
+            return java.time.LocalDate.of(2026, 7, 6);
+          }
+
+          @Override
+          public String getSellerId() {
+            return "S1";
+          }
+
+          @Override
+          public BigDecimal getBuyerPaidSelf() {
+            return new BigDecimal("100.00");
+          }
+
+          @Override
+          public BigDecimal getBuyerPaidActual() {
+            return new BigDecimal("95.00");
+          }
+
+          @Override
+          public BigDecimal getDiff() {
+            return new BigDecimal("5.00");
+          }
+        };
+    when(resultRepository.findSellerDailySummaries(jobId, null, null)).thenReturn(List.of(p1));
+
+    List<com.leadsgen.accounting.reconciliation.dto.SellerDailySummaryResponse> res =
+        service.storedSellerDailySummaries(jobId, null, null);
+    assertThat(res).hasSize(1);
+    assertThat(res.get(0).day()).isEqualTo(java.time.LocalDate.of(2026, 7, 6));
+    assertThat(res.get(0).sellerId()).isEqualTo("S1");
+    assertThat(res.get(0).buyerPaidSelf()).isEqualByComparingTo("100.00");
+    assertThat(res.get(0).buyerPaidActual()).isEqualByComparingTo("95.00");
+    assertThat(res.get(0).diff()).isEqualByComparingTo("5.00");
+  }
+
+  @Test
   void storedSellerSummaries_mergesTierDiffT6T0BySeller() {
     UUID jobId = UUID.randomUUID();
     OrderReconciliationResultRepository.SellerSummaryProjection p1 =
@@ -1650,11 +1691,6 @@ class RevenueReconciliationServiceImplTest {
           @Override
           public String getSellerId() {
             return "S1";
-          }
-
-          @Override
-          public String getSellerEmail() {
-            return "seller1@test.com";
           }
 
           @Override
@@ -1684,6 +1720,8 @@ class RevenueReconciliationServiceImplTest {
             return new BigDecimal("12.50");
           }
         };
+    when(recordRepository.findSellerEmailsByJobId(jobId))
+        .thenReturn(List.<Object[]>of(new Object[]{"S1", "seller1@test.com"}));
     when(resultRepository.findSellerSummaries(jobId, null, null)).thenReturn(List.of(p1));
     when(lineResultRepository.findSellerTierDiffT6T0(jobId, null, null)).thenReturn(List.of(d1));
 
@@ -1721,11 +1759,6 @@ class RevenueReconciliationServiceImplTest {
           }
 
           @Override
-          public String getSellerEmail() {
-            return "seller1@test.com";
-          }
-
-          @Override
           public BigDecimal getBuyerPaidSelf() {
             return new BigDecimal("100.00");
           }
@@ -1740,6 +1773,8 @@ class RevenueReconciliationServiceImplTest {
             return new BigDecimal("95.00");
           }
         };
+    when(recordRepository.findSellerEmailsByJobId(jobId))
+        .thenReturn(List.<Object[]>of(new Object[]{"S1", "seller1@test.com"}));
     when(resultRepository.findSellerSummaries(jobId, null, null)).thenReturn(List.of(p1));
 
     byte[] csv = service.exportSellerSummariesCsv(jobId, null, null);
@@ -1760,7 +1795,7 @@ class RevenueReconciliationServiceImplTest {
   void reconcile_calculatesTierDiffT6T0_forTier6Seller() {
     stubPage(List.of("O1"), List.of(line("O1", "S1", "8.00")));
 
-    when(tierHistoryRepository.findBySellerIdIn(any()))
+    when(tierHistoryRepository.findBySellerIdInAndDeletedFalse(any()))
         .thenReturn(
             List.of(
                 com.leadsgen.accounting.seller.domain.SellerTierHistory.builder()
@@ -1807,7 +1842,7 @@ class RevenueReconciliationServiceImplTest {
     // tier6 8.00, tier0 10.00 → cashback 2.00. seller_paid=7.00 → diff(tier0)=3.00, dư = 3−2 = 1.00
     // ≠ 0 → MISMATCH, note "lệch: 1.00".
     stubPage(List.of("O1"), List.of(line("O1", "S1", "7.00")));
-    when(tierHistoryRepository.findBySellerIdIn(any()))
+    when(tierHistoryRepository.findBySellerIdInAndDeletedFalse(any()))
         .thenReturn(
             List.of(
                 com.leadsgen.accounting.seller.domain.SellerTierHistory.builder()

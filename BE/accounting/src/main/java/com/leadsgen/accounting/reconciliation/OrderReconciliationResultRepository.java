@@ -136,7 +136,6 @@ public interface OrderReconciliationResultRepository
    */
   @Query(
       "select r.sellerId as sellerId, "
-          + " (select coalesce(max(rec.sellerEmail), '') from SaleReportRecord rec where rec.importJobId = r.jobId and rec.sellerId = r.sellerId) as sellerEmail, "
           + " sum(r.buyerPaidSelf) as buyerPaidSelf, "
           + " sum(coalesce(r.sellerPaidSystem, 0) + coalesce(r.scanSelf, 0)) as sellerPaidSystem, "
           + " sum(r.buyerPaidActual) as buyerPaidActual "
@@ -175,8 +174,6 @@ public interface OrderReconciliationResultRepository
   interface SellerSummaryProjection {
     String getSellerId();
 
-    String getSellerEmail();
-
     BigDecimal getBuyerPaidSelf();
 
     BigDecimal getSellerPaidSystem();
@@ -197,5 +194,31 @@ public interface OrderReconciliationResultRepository
     String getPartnerName();
 
     BigDecimal getTotalRevenue();
+  }
+
+  @Query(
+      "select cast(r.paymentDate as date) as day, r.sellerId as sellerId, "
+          + " sum(r.buyerPaidSelf) as buyerPaidSelf, "
+          + " sum(r.buyerPaidActual) as buyerPaidActual, "
+          + " sum(r.diff) as diff "
+          + " from OrderReconciliationResult r "
+          + " where r.jobId = :jobId and r.buyerPaidActual is not null and r.paymentDate is not null "
+          + " and (:from is null or r.paymentDate >= :from) "
+          + " and (:to is null or r.paymentDate < :to) "
+          + " group by cast(r.paymentDate as date), r.sellerId "
+          + " order by cast(r.paymentDate as date) asc, r.sellerId asc")
+  List<SellerDailySummaryProjection> findSellerDailySummaries(
+      @Param("jobId") UUID jobId, @Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
+
+  interface SellerDailySummaryProjection {
+    java.time.LocalDate getDay();
+
+    String getSellerId();
+
+    BigDecimal getBuyerPaidSelf();
+
+    BigDecimal getBuyerPaidActual();
+
+    BigDecimal getDiff();
   }
 }

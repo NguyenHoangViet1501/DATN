@@ -267,6 +267,29 @@ export type SellerSummary = z.infer<typeof sellerSummarySchema>;
 export const sellerSummaryListSchema = z.array(sellerSummarySchema);
 export type SellerSummaryList = z.infer<typeof sellerSummaryListSchema>;
 
+/** Báo cáo Seller theo ngày của 1 job. */
+export const sellerDailySummarySchema = z
+  .object({
+    day: z.string(),
+    seller_id: z.string().nullish(),
+    buyer_paid_self: z.number().nullish(),
+    buyer_paid_actual: z.number().nullish(),
+    diff: z.number().nullish(),
+    note: z.string().nullish(),
+  })
+  .transform((s) => ({
+    day: s.day,
+    sellerId: s.seller_id ?? null,
+    buyerPaidSelf: s.buyer_paid_self ?? null,
+    buyerPaidActual: s.buyer_paid_actual ?? null,
+    diff: s.diff ?? null,
+    note: s.note ?? "",
+  }));
+export type SellerDailySummary = z.infer<typeof sellerDailySummarySchema>;
+
+export const sellerDailySummaryListSchema = z.array(sellerDailySummarySchema);
+export type SellerDailySummaryList = z.infer<typeof sellerDailySummaryListSchema>;
+
 export const factorySummarySchema = z
   .object({
     partner_name: z.string().nullish(),
