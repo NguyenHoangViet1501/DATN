@@ -45,6 +45,12 @@ public interface VariantImportTaxRepository
   List<VariantImportTax> findByCalcTypeAndDeletedFalse(String calcType);
 
   /**
+   * Tat ca cau hinh thue dang hoat dong (moi loai tinh/vung) — nap 1 lan cho doi soat, lay rate + calc
+   * theo variant + vung (US/EU) tu chinh ban ghi.
+   */
+  List<VariantImportTax> findByDeletedFalse();
+
+  /**
    * Thu hoi 1 lan import: xoa mem (deleted=true) toan bo thue cua batch (giu lich su). Tra ve so
    * dong bi tat.
    */

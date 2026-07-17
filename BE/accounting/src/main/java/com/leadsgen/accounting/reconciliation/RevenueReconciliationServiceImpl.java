@@ -1733,36 +1733,38 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
   // thuế mới (làm sau). Report gộp khoản này vào cột TAX nên phải cộng vào tax tính để KHỚP.
   private static final LocalDate IMPORT_TAX_FROM = LocalDate.of(2026, 7, 1);
   private static final LocalDate IMPORT_TAX_TO = LocalDate.of(2026, 7, 10);
-  // Giai đoạn hiện tại thuế nhập khẩu EU tính theo PACKAGE (lưu ở cột tax_eu).
-  private static final String IMPORT_TAX_CALC_TYPE = "package";
-  // Thuế nhập khẩu US tính theo QUANTITY (lưu ở cột tax_us) — hàng từ xưởng NGOÀI US nhập vào US.
+  // calc_type = "quantity" → tính rate × qty mỗi dòng; khác (mặc định "package") → 1 lần/package.
   private static final String IMPORT_TAX_US_CALC_TYPE = "quantity";
-  // Thuế nhập khẩu US áp cho đơn có payment_date TỪ 1/7 trở đi.
-  private static final LocalDate IMPORT_TAX_US_FROM = LocalDate.of(2026, 7, 1);
   // Mốc bắt đầu công thức thuế VAT/IOSS MỚI (cộng thuế nhập khẩu vào base rồi mới ×rate): đơn có
   // payment_date >= 00:00 ngày 10/7 dùng công thức mới; trước đó dùng công thức cũ (cửa sổ 1/7).
   private static final LocalDateTime NEW_TAX_FROM = LocalDateTime.of(2026, 7, 10, 0, 0, 0);
   // Mốc bắt đầu cửa sổ tính thuế theo công thức 2026 (1/7).
   private static final LocalDateTime TAX_WINDOW_START = LocalDateTime.of(2026, 7, 1, 0, 0, 0);
 
-  /** Map thuế nhập khẩu nạp 1 lần/đối soát: EU (tax_eu, package) + US (tax_us, quantity). */
-  private record ImportTaxCtx(
-      Map<String, BigDecimal> euByVariant, Map<String, BigDecimal> usByVariant) {}
+  /** Rate + cách tính (calc_type) thuế nhập khẩu của 1 variant cho 1 vùng. */
+  private record RegionRate(BigDecimal rate, String calcType) {}
 
-  /** Nạp cả 2 map thuế nhập khẩu (EU package + US quantity) từ bảng Import Tax (bản đang hoạt động). */
+  /**
+   * Map thuế nhập khẩu nạp 1 lần/đối soát: theo variant cho vùng EU (tax_eu) và US (tax_us), kèm
+   * calc_type của CHÍNH bản ghi (linh hoạt package/quantity theo dữ liệu, không set cứng).
+   */
+  private record ImportTaxCtx(
+      Map<String, RegionRate> euByVariant, Map<String, RegionRate> usByVariant) {}
+
+  /**
+   * Nạp thuế nhập khẩu theo variant cho từng vùng từ bảng Import Tax (bản đang hoạt động). Variant có
+   * tax_eu → map EU; có tax_us → map US; calc lấy từ bản ghi. KHÔNG suy theo xưởng: variant cố định 1
+   * location nên bản thân variant đã "gói" xưởng — chỉ cần biết đơn ship đến vùng nào để lấy đúng rate.
+   */
   private ImportTaxCtx loadImportTaxCtx() {
-    Map<String, BigDecimal> eu = new HashMap<>();
-    for (VariantImportTax t : variantImportTaxRepository.findByCalcTypeAndDeletedFalse(
-        IMPORT_TAX_CALC_TYPE)) {
+    Map<String, RegionRate> eu = new HashMap<>();
+    Map<String, RegionRate> us = new HashMap<>();
+    for (VariantImportTax t : variantImportTaxRepository.findByDeletedFalse()) {
       if (t.getTaxEu() != null) {
-        eu.put(t.getVariantId(), t.getTaxEu());
+        eu.put(t.getVariantId(), new RegionRate(t.getTaxEu(), t.getCalcType()));
       }
-    }
-    Map<String, BigDecimal> us = new HashMap<>();
-    for (VariantImportTax t : variantImportTaxRepository.findByCalcTypeAndDeletedFalse(
-        IMPORT_TAX_US_CALC_TYPE)) {
       if (t.getTaxUs() != null) {
-        us.put(t.getVariantId(), t.getTaxUs());
+        us.put(t.getVariantId(), new RegionRate(t.getTaxUs(), t.getCalcType()));
       }
     }
     return new ImportTaxCtx(eu, us);
@@ -1773,13 +1775,6 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       SaleReportRecord r, ProductVariant variant, Map<String, Location> locationsMap) {
     Location location = workshopLocation(r, variant, locationsMap);
     return location != null && location.isEu();
-  }
-
-  /** Xưởng của dòng có ở US không (cờ us của location). */
-  private static boolean workshopInUs(
-      SaleReportRecord r, ProductVariant variant, Map<String, Location> locationsMap) {
-    Location location = workshopLocation(r, variant, locationsMap);
-    return location != null && location.isUs();
   }
 
   private static Location workshopLocation(
@@ -1803,39 +1798,38 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
   }
 
   /**
-   * Thuế nhập khẩu vào EU theo PACKAGE — CÙNG CƠ CHẾ với IOSS (hàng NGOÀI nhập vào EU): CHỈ áp khi đơn
-   * ship đến EU ({@code isShipToEu}) VÀ xưởng của dòng KHÔNG ở EU VÀ variant CÓ thuế nhập khẩu package
-   * trong bảng Import Tax VÀ report dòng CÓ tax (systemTax != 0) VÀ payment_date từ {@link
-   * #IMPORT_TAX_FROM} (1/7) trở đi. Thu 1 LẦN mỗi package — gắn vào dòng thoả điều kiện ĐẦU TIÊN của
-   * package (các dòng còn lại 0) để tax per-line vẫn cộng đúng tổng order. Cách CỘNG vào tax đổi theo
-   * ngày: 1–10/7 cộng RIÊNG sau VAT; từ 11/7 cộng vào BASE rồi mới nhân tax rate (xem reconcileOrder).
+   * Thuế nhập khẩu theo VÙNG ĐÍCH (EU/US) cho đơn — KHÔNG suy theo xưởng nữa: chỉ cần variant CÓ cấu
+   * hình thuế cho vùng đơn ship đến ({@code ratesByVariant} = map của vùng đó) VÀ report dòng CÓ tax
+   * (systemTax != 0) VÀ payment_date từ {@link #IMPORT_TAX_FROM} (1/7) trở đi. {@code applies} =
+   * đơn có ship đến vùng tương ứng.
    *
-   * <p>Số tiền = tax_eu của variant trong bảng Import Tax. Variant KHÔNG có trong bảng → KHÔNG cộng.
+   * <p>Cách tính lấy theo {@code calc_type} của chính bản ghi variant:
    *
-   * <p>Bỏ qua dòng report tax = 0: đồng nhất với cổng {@code hasReportTax} của công thức thuế EU —
-   * KHÔNG tự thêm vào đơn/package vốn report không có tax (trước đây gây lệch).
+   * <ul>
+   *   <li><b>quantity</b>: mỗi dòng = rate × qty.
+   *   <li><b>package</b> (mặc định): thu 1 LẦN mỗi package — gắn dòng thoả điều kiện ĐẦU TIÊN (các
+   *       dòng còn lại 0) để tax per-line vẫn cộng đúng tổng order.
+   * </ul>
+   *
+   * <p>Cách CỘNG vào tax đổi theo ngày ở {@code reconcileOrder}: 1–10/7 cộng RIÊNG sau VAT; từ 10/7
+   * cộng vào BASE rồi mới nhân tax rate (chỉ ảnh hưởng vùng EU có VAT; US không có VAT).
    */
   private static Map<SaleReportRecord, BigDecimal> perLineImportTax(
       List<SaleReportRecord> lines,
-      Map<String, BigDecimal> importTaxByVariantId,
-      boolean isShipToEu,
-      Map<String, Location> locationsMap,
+      Map<String, RegionRate> ratesByVariant,
+      boolean applies,
       PriceCtx ctx) {
-    if (importTaxByVariantId.isEmpty() || !isShipToEu) {
+    if (ratesByVariant.isEmpty() || !applies) {
       return Map.of();
     }
     Map<SaleReportRecord, BigDecimal> out = new HashMap<>();
     Set<String> chargedPackages = new HashSet<>();
     for (SaleReportRecord r : lines) {
       LocalDateTime pd = r.getPaymentDate();
-      if (pd == null) {
+      if (pd == null || pd.toLocalDate().isBefore(IMPORT_TAX_FROM)) {
         continue;
       }
-      LocalDate pdDate = pd.toLocalDate();
-      if (pdDate.isBefore(IMPORT_TAX_FROM)) {
-        continue;
-      }
-      // Report dòng không có tax → không cộng (chỉ package có tax mới bị tính).
+      // Report dòng không có tax → không cộng (chỉ dòng/package report có tax mới bị tính).
       if (r.getSystemTax() == null || r.getSystemTax().signum() == 0) {
         continue;
       }
@@ -1843,17 +1837,18 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       if (variant == null) {
         continue;
       }
-      BigDecimal fee = importTaxByVariantId.get(variant.getId());
-      if (fee == null) {
-        continue; // variant chưa cấu hình thuế nhập khẩu → không cộng
+      RegionRate rr = ratesByVariant.get(variant.getId());
+      if (rr == null || rr.rate() == null) {
+        continue; // variant chưa cấu hình thuế nhập khẩu cho vùng này → không cộng
       }
-      // Chỉ hàng NGOÀI EU nhập vào EU (giống IOSS): xưởng ở EU thì không phải nhập khẩu.
-      if (workshopInEu(r, variant, locationsMap)) {
-        continue;
-      }
-      String pkg = r.getPackageId() == null ? "" : r.getPackageId();
-      if (chargedPackages.add(pkg)) {
-        out.put(r, fee);
+      if (IMPORT_TAX_US_CALC_TYPE.equalsIgnoreCase(rr.calcType())) {
+        int qty = r.getQty() == null ? 1 : r.getQty();
+        out.put(r, scale2(rr.rate().multiply(BigDecimal.valueOf(qty))));
+      } else {
+        String pkg = r.getPackageId() == null ? "" : r.getPackageId();
+        if (chargedPackages.add(pkg)) {
+          out.put(r, rr.rate());
+        }
       }
     }
     return out;
@@ -1892,7 +1887,6 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     boolean isShipToEu = iso2 != null && !iso2.equals("GB") && euTaxRates.containsKey(iso2);
     boolean isShipToUk = iso2 != null && iso2.equals("GB");
     boolean isShipToUs = isShipToUs(head.getCountry(), iso2);
-    LocalDate paymentDate = head.getPaymentDate() != null ? head.getPaymentDate().toLocalDate() : null;
     LocalDateTime paymentAt = head.getPaymentDate();
     // Công thức MỚI (VAT/IOSS cộng thuế nhập khẩu vào base) áp từ 10/7 10:00; trước đó (từ 1/7) dùng
     // công thức cũ; trước 1/7 dùng công thức legacy (nhánh else).
@@ -1924,10 +1918,14 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     // phí.
     Map<SaleReportRecord, BigDecimal> lineScan = perLineScan(lines, ctx);
 
-    // Thuế nhập khẩu vào EU (hàng ngoài nhập vào EU, giống IOSS) cho đơn payment_date từ 2026-07-01
-    // trở đi — 1 lần mỗi package, gắn vào dòng thoả điều kiện đầu tiên (xem perLineImportTax).
+    // Thuế nhập khẩu theo VÙNG ĐÍCH: đơn ship EU → dùng rate EU; ship US → rate US (WW để sau). Lấy
+    // theo variant + calc_type (package/quantity) từ bảng Import Tax; KHÔNG suy theo xưởng.
+    Map<String, RegionRate> importRates =
+        isShipToEu
+            ? importTaxCtx.euByVariant()
+            : isShipToUs ? importTaxCtx.usByVariant() : Map.of();
     Map<SaleReportRecord, BigDecimal> lineImportTax =
-        perLineImportTax(lines, importTaxCtx.euByVariant(), isShipToEu, locationsMap, ctx);
+        perLineImportTax(lines, importRates, isShipToEu || isShipToUs, ctx);
 
     for (SaleReportRecord r : lines) {
       sellerPaid = sellerPaid.add(nz(r.getSellerPaid()));
@@ -2013,27 +2011,10 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
             vatLine = scale2(taxRate.multiply(taxBase));
           }
         }
-        // Thuế nhập khẩu US: hàng từ xưởng NGOÀI US nhập vào US → tax_us (calc_type=quantity) × qty.
-        // US KHÔNG có VAT/IOSS (taxRate null) nên đây là thuế duy nhất. Chỉ khi report dòng CÓ tax VÀ
-        // payment_date từ IMPORT_TAX_US_FROM (1/7) trở đi.
-        BigDecimal usImportTax = BigDecimal.ZERO;
-        if (isShipToUs
-            && hasReportTax
-            && paymentDate != null
-            && !paymentDate.isBefore(IMPORT_TAX_US_FROM)
-            && variant != null
-            && !workshopInUs(r, variant, locationsMap)) {
-          BigDecimal unit = importTaxCtx.usByVariant().get(variant.getId());
-          if (unit != null) {
-            int qty = r.getQty() == null ? 1 : r.getQty();
-            usImportTax = scale2(unit.multiply(BigDecimal.valueOf(qty)));
-          }
-        }
-        taxSurcharge = taxSurcharge.add(usImportTax);
-        // Tổng tax dòng = thuế tính (VAT/IOSS/UK) + thuế nhập khẩu (EU package + US), LUÔN cộng thuế
-        // nhập khẩu lên trên. Từ 11/7 import tax vừa nằm trong base của VAT (đã ×rate) VỪA cộng thêm
-        // ở đây (report yêu cầu tính 2 lần). Miễn VAT/IOSS → vatLine=0 → tổng tax = đúng thuế nhập
-        // khẩu (nếu có). taxSurcharge đã gồm cả EU lẫn US.
+        // Tổng tax dòng = thuế tính (VAT/IOSS/UK) + thuế nhập khẩu (đã tính theo vùng đích + calc ở
+        // lineImportTax, gán vào taxSurcharge phía trên). US không có VAT (taxRate null → vatLine=0)
+        // nên tổng tax = đúng thuế nhập khẩu US. Từ 10/7, import tax EU vừa nằm trong base VAT (đã
+        // ×rate) VỪA cộng thêm ở đây (report yêu cầu tính 2 lần).
         taxLine = vatLine.add(taxSurcharge);
         tax = tax.add(taxLine);
       }
