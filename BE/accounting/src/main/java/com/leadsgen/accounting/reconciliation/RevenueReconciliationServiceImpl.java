@@ -1031,6 +1031,12 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     return scale2(self.subtract(system));
   }
 
+  /** Base tính KHỚP base report (chênh 0, dung sai 0 như cột "Lệch base")? report null → coi KHÔNG khớp. */
+  private static boolean baseMatches(BigDecimal selfBase, BigDecimal reportBase) {
+    BigDecimal d = compDiff(selfBase, reportBase);
+    return d != null && d.signum() == 0;
+  }
+
   private static boolean differs(BigDecimal current, BigDecimal next) {
     BigDecimal a = current == null ? null : current.setScale(2, RoundingMode.HALF_UP);
     BigDecimal b = next.setScale(2, RoundingMode.HALF_UP);
@@ -1895,9 +1901,42 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         paymentAt != null && !paymentAt.isBefore(TAX_WINDOW_START) && paymentAt.isBefore(NEW_TAX_FROM);
     boolean isSellerVatExempt = exemptSellerIds.contains(head.getSellerId());
 
+    // CHỌN NGÀY GIÁ theo TỪNG DÒNG: mặc định payment_date. Nếu base tính (theo payment_date) LỆCH so
+    // report, thử tính lại theo ORDER_DATE (giá xưởng/KM đúng ngày đặt đơn — vd đơn thanh toán trễ đã
+    // quá hạn KM nhưng lúc ĐẶT vẫn còn KM) → base khi đó KHỚP thì DÙNG order_date cho dòng đó (base +
+    // ship + tax đều tính theo order_date). Không khớp thì giữ nguyên kết quả payment_date. Chỉ "chữa"
+    // đơn đang lệch, không đụng đơn đang khớp.
+    Map<SaleReportRecord, LocalDateTime> priceDate = new HashMap<>();
+    Map<SaleReportRecord, LineCalc> calcByLine = new HashMap<>();
+    for (SaleReportRecord r : lines) {
+      ProductVariant v = ctx.variantOf(r.getSku(), r.getFfSku(), r.getLocationId());
+      LocalDateTime payAt = r.getPaymentDate();
+      LineCalc chosen = computeLine(r, v, tierCode, ctx, payAt);
+      LocalDateTime chosenDate = payAt;
+      BigDecimal reportBase = baseReport(r);
+      if (chosen.priced()
+          && payAt != null
+          && reportBase != null
+          && !baseMatches(chosen.baseLine(), reportBase)) {
+        LocalDateTime ordAt = r.getOrderDate();
+        if (ordAt != null && !ordAt.equals(payAt)) {
+          TierCode ordTier =
+              forced != null ? tierCode : tierCodeOf(resolveTier(head.getSellerId(), ordAt, ctx));
+          LineCalc cOrd = computeLine(r, v, ordTier, ctx, ordAt);
+          if (cOrd.priced() && baseMatches(cOrd.baseLine(), reportBase)) {
+            chosen = cOrd;
+            chosenDate = ordAt;
+          }
+        }
+      }
+      calcByLine.put(r, chosen);
+      priceDate.put(r, chosenDate);
+    }
+
     // Ship tính theo TỪNG DÒNG (mỗi shipping group: 1 dòng "first" = first+adding*(qty-1), còn lại
-    // adding*qty) → hiển thị per-line như bảng tính kế toán; tổng = order ship.
-    Map<SaleReportRecord, BigDecimal> lineShip = perLineShip(lines, ctx);
+    // adding*qty) → hiển thị per-line như bảng tính kế toán; tổng = order ship. Ship theo NGÀY GIÁ đã
+    // chọn ở trên (order_date cho dòng fallback).
+    Map<SaleReportRecord, BigDecimal> lineShip = perLineShip(lines, ctx, priceDate);
 
     // Phí "Order with Label" = phụ phí SHIP theo report (cột shipping), KHÔNG vào base. Thu 1 LẦN
     // cho
@@ -1931,7 +1970,8 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       sellerPaid = sellerPaid.add(nz(r.getSellerPaid()));
       discount = discount.add(nz(r.getDiscount()));
       ProductVariant variant = ctx.variantOf(r.getSku(), r.getFfSku(), r.getLocationId());
-      LineCalc c = computeLine(r, variant, tierCode, ctx);
+      // Đã tính sẵn ở pre-pass (theo ngày giá đã chọn: payment_date hoặc order_date khi fallback).
+      LineCalc c = calcByLine.get(r);
       BigDecimal scanFee = lineScan.getOrDefault(r, BigDecimal.ZERO);
       BigDecimal shipLine = lineShip.getOrDefault(r, BigDecimal.ZERO);
       // Tax PER-LINE (EU/UK) = rate × (base dòng + ship dòng − discount dòng), làm tròn như report
@@ -2026,7 +2066,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
               scanFee,
               taxLine,
               taxSurcharge,
-              ctx.factoryBatchOf(vid, r.getPaymentDate()),
+              ctx.factoryBatchOf(vid, priceDate.getOrDefault(r, r.getPaymentDate())),
               ctx.promotionBatchOf(vid)));
     }
 
@@ -2170,12 +2210,17 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
   // ----- Tính 1 line (base + print + priority + scan) -----
 
   private LineCalc computeLine(
-      SaleReportRecord r, ProductVariant variant, TierCode tierCode, PriceCtx ctx) {
+      SaleReportRecord r,
+      ProductVariant variant,
+      TierCode tierCode,
+      PriceCtx ctx,
+      LocalDateTime accepted) {
     int qty = r.getQty() == null ? 1 : r.getQty();
     if (variant == null) {
       return LineCalc.missing("không tìm thấy variant theo SKU");
     }
-    LocalDateTime accepted = r.getPaymentDate(); // gate cửa sổ KM theo PAYMENT_DATE
+    // accepted = NGÀY GIÁ hiệu lực (mặc định payment_date; có thể là order_date khi rơi vào nhánh
+    // fallback lệch base — xem reconcileOrder). Gate cửa sổ KM + window giá xưởng theo ngày này.
     BigDecimal tierPrice = ctx.tierPrice(variant.getId(), tierCode, accepted);
     if (tierPrice == null) {
       return LineCalc.missing("chưa có giá tier cho variant");
@@ -2252,7 +2297,9 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
    * <p>Dòng không tra được giá ship → bỏ qua (0).
    */
   private Map<SaleReportRecord, BigDecimal> perLineShip(
-      List<SaleReportRecord> lines, PriceCtx ctx) {
+      List<SaleReportRecord> lines,
+      PriceCtx ctx,
+      Map<SaleReportRecord, LocalDateTime> priceDateByLine) {
     Map<SaleReportRecord, BigDecimal> out = new HashMap<>();
     // Khóa gom = shipping group + đơn giao (package, fallback order) — 1 shipment trong 1 group.
     Map<String, List<SaleReportRecord>> shipments =
@@ -2278,14 +2325,17 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
             r.getLocationId() != null && !r.getLocationId().isBlank()
                 ? r.getLocationId()
                 : variant.getLocationId();
+        // Ngày giá hiệu lực của dòng (mặc định payment_date; order_date khi rơi vào fallback lệch
+        // base) → chọn nguồn giá + giá ship theo đúng ngày đó, đồng bộ với base.
+        LocalDateTime pdate = priceDateByLine.getOrDefault(r, r.getPaymentDate());
         String zone =
             ctx.zone(
                 zoneResolver,
                 locationId,
                 r.getCountry(),
                 r.getAddState(),
-                ctx.sourceOf(variant.getId(), r.getPaymentDate()));
-        BigDecimal[] pair = ctx.shipping(variant.getId(), method, zone, r.getPaymentDate());
+                ctx.sourceOf(variant.getId(), pdate));
+        BigDecimal[] pair = ctx.shipping(variant.getId(), method, zone, pdate);
         // Zone nhóm country (vd C_GB) khai báo ở cấp tag (cả price sheet) nhưng giá ship theo TỪNG
         // variant — variant có thể không điền giá cho zone đó → fallback WW (catch-all quốc tế đã
         // có
@@ -2294,7 +2344,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
             && !ShippingZones.US.equals(zone)
             && !ShippingZones.US_STATE.equals(zone)
             && !ShippingZones.WW.equals(zone)) {
-          pair = ctx.shipping(variant.getId(), method, ShippingZones.WW, r.getPaymentDate());
+          pair = ctx.shipping(variant.getId(), method, ShippingZones.WW, pdate);
         }
         if (pair == null) {
           continue;
