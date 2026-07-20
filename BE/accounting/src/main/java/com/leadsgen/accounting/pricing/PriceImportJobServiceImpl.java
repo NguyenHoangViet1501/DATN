@@ -9,8 +9,6 @@ import com.leadsgen.accounting.pricing.dto.ImportSummaryResponse;
 import com.leadsgen.accounting.pricing.dto.PriceImportJobPageResponse;
 import com.leadsgen.accounting.pricing.dto.PriceImportJobResponse;
 import com.leadsgen.accounting.pricing.exception.PriceImportJobNotFoundException;
-import com.leadsgen.accounting.shared.error.ErrorCode;
-import com.leadsgen.accounting.shared.exception.BusinessException;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -110,13 +108,13 @@ public class PriceImportJobServiceImpl implements PriceImportJobService {
   @Transactional
   public PriceImportJobResponse revoke(UUID id) {
     PriceImportJob job = get(id);
-    if (job.getPriceSource() != PriceSource.FACTORY) {
-      throw new BusinessException(
-          ErrorCode.VALIDATION_ERROR, "Chỉ thu hồi được lần import giá xưởng (FACTORY).");
-    }
     if (job.getRevokedAt() != null) {
       return PriceImportJobResponse.from(job); // idempotent: đã thu hồi rồi → không đổi gì
     }
+    if (job.getPriceSource() == PriceSource.PROMOTION) {
+      return revokePromotion(job);
+    }
+    // FACTORY: tắt active toàn bộ giá của batch → đối soát fallback sang window khác của variant.
     int n =
         sheetRepository.deactivateByBatchId(id)
             + tierRepository.deactivateByBatchId(id)
@@ -127,6 +125,47 @@ public class PriceImportJobServiceImpl implements PriceImportJobService {
     jobRepository.save(job);
     log.info(
         "Thu hồi import giá xưởng {} ({}): tắt active {} dòng giá.", id, job.getSourceFile(), n);
+    return PriceImportJobResponse.from(job);
+  }
+
+  /**
+   * Thu hồi 1 batch KM: KM là full-replace (import mới đã tắt toàn bộ KM cũ) nên chỉ tắt batch này là
+   * KHÔNG đủ — sẽ rơi về giá xưởng. Vì vậy: (1) tắt active KM của batch này; (2) BẬT LẠI toàn bộ KM
+   * của batch KM SUCCEEDED liền trước (chưa thu hồi) để khôi phục đúng bảng KM lần trước. Không có
+   * batch trước → về giá xưởng (không bật lại gì).
+   */
+  private PriceImportJobResponse revokePromotion(PriceImportJob job) {
+    UUID id = job.getId();
+    int off =
+        sheetRepository.deactivatePromotionByBatchId(id)
+            + tierRepository.deactivatePromotionByBatchId(id)
+            + sideFeeRepository.deactivatePromotionByBatchId(id)
+            + addonRepository.deactivatePromotionByBatchId(id)
+            + shippingRepository.deactivatePromotionByBatchId(id);
+    PriceImportJob prev =
+        jobRepository
+            .findFirstByPriceSourceAndStatusAndRevokedAtIsNullAndCreatedAtLessThanOrderByCreatedAtDesc(
+                PriceSource.PROMOTION, PriceImportStatus.SUCCEEDED, job.getCreatedAt())
+            .orElse(null);
+    int on = 0;
+    if (prev != null) {
+      String prevId = prev.getId().toString();
+      on =
+          sheetRepository.reactivatePromotionByBatchId(prevId)
+              + tierRepository.reactivatePromotionByBatchId(prevId)
+              + sideFeeRepository.reactivatePromotionByBatchId(prevId)
+              + addonRepository.reactivatePromotionByBatchId(prevId)
+              + shippingRepository.reactivatePromotionByBatchId(prevId);
+    }
+    job.setRevokedAt(Instant.now());
+    jobRepository.save(job);
+    log.info(
+        "Thu hồi import giá KM {} ({}): tắt {} dòng; khôi phục KM lần trước {} ({} dòng bật lại).",
+        id,
+        job.getSourceFile(),
+        off,
+        prev == null ? "(không có → về giá xưởng)" : prev.getId(),
+        on);
     return PriceImportJobResponse.from(job);
   }
 

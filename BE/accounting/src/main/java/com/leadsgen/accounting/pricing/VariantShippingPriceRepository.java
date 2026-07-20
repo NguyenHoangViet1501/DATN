@@ -46,6 +46,27 @@ public interface VariantShippingPriceRepository extends JpaRepository<VariantShi
           + " com.leadsgen.accounting.pricing.domain.PriceSource.FACTORY and s.active = true")
   int deactivateByBatchId(java.util.UUID batchId);
 
+  /** Thu hồi KM: tắt active ship PROMOTION của batch (giữ lịch sử). */
+  @Modifying
+  @Transactional
+  @Query(
+      "update VariantShippingPrice s set s.active = false"
+          + " where s.batchId = :batchId and s.priceSource ="
+          + " com.leadsgen.accounting.pricing.domain.PriceSource.PROMOTION and s.active = true")
+  int deactivatePromotionByBatchId(java.util.UUID batchId);
+
+  /** Khôi phục KM lần trước: bật lại active ship PROMOTION của batch. NATIVE để bypass
+   * {@code @SQLRestriction("active = 1")}; batch_id BINARY(16) → UNHEX(REPLACE(uuid,'-','')). */
+  @Modifying
+  @Transactional
+  @Query(
+      value =
+          "UPDATE variant_shipping_prices SET active = 1"
+              + " WHERE batch_id = UNHEX(REPLACE(:batchId, '-', ''))"
+              + " AND price_source = 'PROMOTION' AND active = 0",
+      nativeQuery = true)
+  int reactivatePromotionByBatchId(String batchId);
+
   /** Xoá toàn bộ giá ship theo nguồn (full-replace khi import KM). */
   @Transactional
   void deleteByPriceSource(PriceSource priceSource);

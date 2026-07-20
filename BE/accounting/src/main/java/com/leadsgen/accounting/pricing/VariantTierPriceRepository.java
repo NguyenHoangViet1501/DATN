@@ -55,6 +55,30 @@ public interface VariantTierPriceRepository extends JpaRepository<VariantTierPri
           + " com.leadsgen.accounting.pricing.domain.PriceSource.FACTORY and t.active = true")
   int deactivateByBatchId(java.util.UUID batchId);
 
+  /** Thu hồi KM: tắt active tier price PROMOTION của batch (giữ lịch sử). */
+  @Modifying
+  @Transactional
+  @Query(
+      "update VariantTierPrice t set t.active = false"
+          + " where t.batchId = :batchId and t.priceSource ="
+          + " com.leadsgen.accounting.pricing.domain.PriceSource.PROMOTION and t.active = true")
+  int deactivatePromotionByBatchId(java.util.UUID batchId);
+
+  /**
+   * Khôi phục KM lần trước: bật lại active tier price PROMOTION của batch. NATIVE để bypass
+   * {@code @SQLRestriction("active = 1")} (JPQL sẽ bị nối AND active=1 → không khớp dòng active=0).
+   * batch_id là BINARY(16) → dùng UNHEX(REPLACE(uuid,'-','')) để so khớp bytes JPA lưu.
+   */
+  @Modifying
+  @Transactional
+  @Query(
+      value =
+          "UPDATE variant_tier_prices SET active = 1"
+              + " WHERE batch_id = UNHEX(REPLACE(:batchId, '-', ''))"
+              + " AND price_source = 'PROMOTION' AND active = 0",
+      nativeQuery = true)
+  int reactivatePromotionByBatchId(String batchId);
+
   /** Xoá toàn bộ giá tier theo nguồn (full-replace khi import KM). */
   @Transactional
   void deleteByPriceSource(PriceSource priceSource);

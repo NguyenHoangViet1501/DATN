@@ -59,10 +59,13 @@ export function ImportHistoryRow({ job }: { job: ImportJob }) {
   const detailQuery = usePriceImportJob(open ? job.jobId : null);
   const badge = STATUS_BADGE[job.status];
 
-  // Thu hồi: chỉ job GIÁ XƯỞNG đã thành công và chưa thu hồi (KM dùng full-replace, không thu hồi).
+  // Thu hồi: job giá XƯỞNG (fallback window khác) hoặc KM (khôi phục KM lần trước), đã thành công &
+  // chưa thu hồi.
   const revoke = useRevokeImportJob();
   const [confirmOpen, setConfirmOpen] = useState(false);
-  const canRevoke = job.priceSource === "FACTORY" && job.status === "SUCCEEDED" && !job.revokedAt;
+  const isPromo = job.priceSource === "PROMOTION";
+  const canRevoke =
+    (job.priceSource === "FACTORY" || isPromo) && job.status === "SUCCEEDED" && !job.revokedAt;
   const doRevoke = () => {
     if (!job.jobId) {
       return;
@@ -127,7 +130,11 @@ export function ImportHistoryRow({ job }: { job: ImportJob }) {
             type="button"
             onClick={() => setConfirmOpen(true)}
             disabled={revoke.isPending}
-            title="Tắt (active=0) toàn bộ giá của lần import này; đối soát tự dùng window khác."
+            title={
+              isPromo
+                ? "Thu hồi lần import KM này; khôi phục bảng KM lần trước (nếu có)."
+                : "Tắt (active=0) toàn bộ giá của lần import này; đối soát tự dùng window khác."
+            }
             className="shrink-0 rounded-md border border-red-300 px-3 py-1.5 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-40"
           >
             {revoke.isPending ? "Đang thu hồi..." : "Thu hồi"}
@@ -138,12 +145,19 @@ export function ImportHistoryRow({ job }: { job: ImportJob }) {
       <ConfirmDialog
         open={confirmOpen}
         danger
-        title="Thu hồi giá xưởng"
+        title={isPromo ? "Thu hồi giá KM" : "Thu hồi giá xưởng"}
         message={
-          <>
-            Thu hồi giá của lần import <b>{job.sourceFile ?? "(không tên)"}</b>? Toàn bộ giá của lần
-            này sẽ bị tắt; đối soát sẽ tự dùng window khác (hoặc giá nền 1/6).
-          </>
+          isPromo ? (
+            <>
+              Thu hồi lần import KM <b>{job.sourceFile ?? "(không tên)"}</b>? Giá KM của lần này sẽ bị
+              tắt và <b>khôi phục bảng KM lần trước</b> (nếu không có lần trước → về giá xưởng).
+            </>
+          ) : (
+            <>
+              Thu hồi giá của lần import <b>{job.sourceFile ?? "(không tên)"}</b>? Toàn bộ giá của lần
+              này sẽ bị tắt; đối soát sẽ tự dùng window khác (hoặc giá nền 1/6).
+            </>
+          )
         }
         confirmLabel="Thu hồi"
         loading={revoke.isPending}
