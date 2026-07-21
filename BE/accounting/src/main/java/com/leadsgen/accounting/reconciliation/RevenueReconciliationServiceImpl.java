@@ -405,21 +405,22 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
   @Override
   @Transactional
   public int importRemakes(UUID jobId, byte[] content) {
-    // Parse (order_id, old_ff_id) từ file "Order Remake List". Chỉ giữ remake thuộc job này (order_id
+    // Parse (order_id, new_ff_id) từ file "Order Remake List". Chỉ giữ remake thuộc job này (order_id
     // có trong report) → tránh lưu rác + phát hiện upload nhầm file kỳ khác.
     Set<String> jobOrderIds = new HashSet<>(recordRepository.findOrderIdsByImportJobId(jobId));
-    List<String[]> pairs = parseRemakes(content); // mỗi phần tử = {order_id, old_ff_id (package cũ)}
+    List<String[]> pairs = parseRemakes(content); // mỗi phần tử = {order_id, new_ff_id (package loại)}
     int stored = 0;
     for (String[] pair : pairs) {
       String orderId = pair[0];
-      String oldPackage = pair[1];
+      String remadePackage = pair[1];
       if (!jobOrderIds.contains(orderId)) {
         continue; // remake của order không thuộc kỳ này → bỏ qua
       }
       // Cộng dồn: chỉ thêm khi chưa có (job, order, package).
-      if (!remadePackageRepository.existsByJobIdAndOrderIdAndPackageId(jobId, orderId, oldPackage)) {
+      if (!remadePackageRepository.existsByJobIdAndOrderIdAndPackageId(
+          jobId, orderId, remadePackage)) {
         remadePackageRepository.save(
-            RemadePackage.builder().jobId(jobId).orderId(orderId).packageId(oldPackage).build());
+            RemadePackage.builder().jobId(jobId).orderId(orderId).packageId(remadePackage).build());
       }
       stored++;
     }
@@ -604,7 +605,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     fresh.setNote(edit.note());
   }
 
-  /** Parse file Order Remake List → danh sách cặp {order_id, Old FF ID}. Dedupe; bỏ dòng thiếu cột. */
+  /** Parse file Order Remake List → danh sách cặp {order_id, New FF ID}. Dedupe; bỏ dòng thiếu cột. */
   private static List<String[]> parseRemakes(byte[] content) {
     String text = new String(content, StandardCharsets.UTF_8);
     if (!text.isEmpty() && text.charAt(0) == '﻿') {
@@ -624,11 +625,12 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     try (CSVParser parser = CSVParser.parse(new StringReader(text), fmt)) {
       for (CSVRecord r : parser) {
         String orderId = csvCol(r, "Order ID");
-        String oldFf = csvCol(r, "Old FF ID");
-        if (orderId.isEmpty() || oldFf.isEmpty()) {
+        // Loại package theo cột NEW FF ID (package remake mới) khỏi đối soát — KHÔNG dùng Old FF ID.
+        String newFf = csvCol(r, "New FF ID");
+        if (orderId.isEmpty() || newFf.isEmpty()) {
           continue;
         }
-        deduped.putIfAbsent(orderId + "|" + oldFf, new String[] {orderId, oldFf}); // tránh nhân đôi dòng trùng
+        deduped.putIfAbsent(orderId + "|" + newFf, new String[] {orderId, newFf}); // tránh nhân đôi dòng trùng
       }
     } catch (IOException e) {
       throw new ReconciliationException("Không đọc được file remake.");
@@ -646,8 +648,8 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
   }
 
   /**
-   * Loại các dòng thuộc package CŨ đã remade (Old FF ID) khỏi tập record của job trước khi đối soát:
-   * đơn 2 package (1 cũ bị huỷ + 1 mới) chỉ còn tính package mới. Không có remake → trả nguyên list.
+   * Loại các dòng thuộc package REMAKE (New FF ID trong file Order Remake List) khỏi tập record của
+   * job trước khi đối soát: package làm lại không tính vào giá. Không có remake → trả nguyên list.
    */
   private List<SaleReportRecord> excludeRemade(UUID jobId, List<SaleReportRecord> records) {
     List<RemadePackage> remade = remadePackageRepository.findByJobId(jobId);
