@@ -209,7 +209,7 @@ export default function SaleReportPage() {
             disabled={!canApplyPackage || jobRunning || exporting}
             className="rounded-md bg-brand px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {jobRunning ? "Đang chạy..." : "Lấy báo cáo theo Package ID"}
+            {jobRunning ? "Đang chạy..." : "Lấy báo cáo"}
           </button>
         </div>
       )}
@@ -224,7 +224,7 @@ export default function SaleReportPage() {
         <p className="text-sm text-zinc-500">
           {mode === "DATE_RANGE"
             ? 'Chọn khoảng ngày rồi bấm "Xem báo cáo".'
-            : 'Chọn file Excel (ví dụ template(2).xlsx) rồi bấm "Lấy báo cáo theo Package ID".'}
+            : 'Chọn file Excel (ví dụ template(2).xlsx) rồi bấm "Lấy báo cáo".'}
         </p>
       ) : jobRunning ? (
         <p className="text-sm text-zinc-500">
