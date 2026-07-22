@@ -44,6 +44,12 @@ public class OracleConnectionManager implements DisposableBean {
     config.setMinimumIdle(0);
     config.setConnectionTimeout(connectionTimeoutMs);
     config.setPoolName("oracle-ro");
+    // App chạy trên virtual threads (spring.threads.virtual.enabled=true). ojdbc mặc định dùng
+    // socket NIO có thể ngắt (TimeoutSocketChannel): khi virtual thread bị interrupt giữa lúc đọc
+    // (vd query nặng bị hủy/timeout), JDK ĐÓNG channel → ORA-17002 (AsynchronousCloseException) làm
+    // hỏng connection. Tắt NIO (dùng java.net.Socket thường) để interrupt không đóng socket → query
+    // vẫn chạy đến khi có query-timeout của statement.
+    config.addDataSourceProperty("oracle.jdbc.javaNetNio", "false");
     this.dataSource = new HikariDataSource(config);
     this.jdbcTemplate = new JdbcTemplate(this.dataSource);
     // §1.11: query timeout bắt buộc — Oracle treo không giữ thread/connection vô hạn.

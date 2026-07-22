@@ -44,6 +44,10 @@ export const NAV_ITEMS: readonly NavItem[] = [
     ],
   },
   {
+    label: "Sale report",
+    children: [{ label: "Xem theo ngày", href: "/dashboard/sale-report" }],
+  },
+  {
     label: "Đối soát doanh thu",
     children: [{ label: "Import report", href: "/dashboard/revenue/import-report" }],
   },
