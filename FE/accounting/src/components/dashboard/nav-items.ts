@@ -38,7 +38,6 @@ export const NAV_ITEMS: readonly NavItem[] = [
     label: "Quản lý tax",
     children: [
       { label: "Thuế EU (IOSS)", href: "/dashboard/tax/eu" },
-      { label: "Thuế US", href: "/dashboard/tax/us" },
       { label: "Danh sách seller miễn VAT", href: "/dashboard/tax/vat-exempt" },
       { label: "Quản lý thuế nhập khẩu", href: "/dashboard/tax/import-tax" },
     ],

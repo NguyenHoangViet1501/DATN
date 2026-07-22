@@ -39,11 +39,20 @@ public class SaleReportJob {
   @GeneratedValue(strategy = GenerationType.UUID)
   private UUID id;
 
-  @Column(name = "from_date", nullable = false)
+  @Column(name = "from_date")
   private LocalDate fromDate;
 
-  @Column(name = "to_date", nullable = false)
+  @Column(name = "to_date")
   private LocalDate toDate;
+
+  @Enumerated(EnumType.STRING)
+  @Builder.Default
+  @Column(name = "query_type", nullable = false, length = 16)
+  private SaleReportQueryType queryType = SaleReportQueryType.DATE_RANGE;
+
+  @Builder.Default
+  @Column(name = "package_count", nullable = false)
+  private int packageCount = 0;
 
   @Enumerated(EnumType.STRING)
   @Column(nullable = false, length = 16)

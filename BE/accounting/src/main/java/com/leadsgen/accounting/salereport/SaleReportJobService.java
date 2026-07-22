@@ -10,6 +10,9 @@ public interface SaleReportJobService {
   /** Tạo job PENDING (commit ngay) + phát event cho worker nền. */
   SaleReportJob submit(LocalDate from, LocalDate to);
 
+  /** Tạo job PENDING cho danh sách Package ID + phát event cho worker nền. */
+  SaleReportJob submitPackageJob(java.util.List<String> packageIds);
+
   /** Lấy job (404 nếu không tồn tại). */
   SaleReportJob get(UUID id);
 

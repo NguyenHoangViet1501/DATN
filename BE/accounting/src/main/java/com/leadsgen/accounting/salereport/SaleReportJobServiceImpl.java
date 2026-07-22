@@ -37,9 +37,27 @@ public class SaleReportJobServiceImpl implements SaleReportJobService {
             SaleReportJob.builder()
                 .fromDate(from)
                 .toDate(to)
+                .queryType(com.leadsgen.accounting.salereport.domain.SaleReportQueryType.DATE_RANGE)
                 .status(SaleReportJobStatus.PENDING)
                 .build());
     eventPublisher.publishEvent(new SaleReportJobSubmittedEvent(job.getId(), from, to));
+    return job;
+  }
+
+  @Override
+  @Transactional
+  public SaleReportJob submitPackageJob(java.util.List<String> packageIds) {
+    if (packageIds == null || packageIds.isEmpty()) {
+      throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Danh sách Package ID không được rỗng.");
+    }
+    SaleReportJob job =
+        jobRepository.save(
+            SaleReportJob.builder()
+                .queryType(com.leadsgen.accounting.salereport.domain.SaleReportQueryType.PACKAGE_IDS)
+                .packageCount(packageIds.size())
+                .status(SaleReportJobStatus.PENDING)
+                .build());
+    eventPublisher.publishEvent(new SaleReportJobSubmittedEvent(job.getId(), packageIds));
     return job;
   }
 

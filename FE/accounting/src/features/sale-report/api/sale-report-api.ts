@@ -26,6 +26,21 @@ export async function submitSaleReportJob(from: string, to: string): Promise<Sal
   return res.data;
 }
 
+/** POST /api/v1/sale-report/jobs/import-packages — tạo job async lấy Sale report theo file Package IDs. */
+export async function submitPackageSaleReportJob(file: File): Promise<SaleReportJob> {
+  const body = new FormData();
+  body.append("file", file);
+  const res = await apiFetch("/api/v1/sale-report/jobs/import-packages", {
+    method: "POST",
+    body,
+    schema: jobEnvelope,
+  });
+  if (!res.data) {
+    throw new ApiError(500, "Không tạo được job Sale report theo Package ID");
+  }
+  return res.data;
+}
+
 /** GET /api/v1/sale-report/jobs/{id} — trạng thái job (poll). */
 export async function fetchSaleReportJob(jobId: string): Promise<SaleReportJob> {
   const res = await apiFetch(`/api/v1/sale-report/jobs/${encodeURIComponent(jobId)}`, {

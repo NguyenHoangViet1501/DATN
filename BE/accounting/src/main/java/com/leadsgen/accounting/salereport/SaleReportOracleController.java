@@ -23,9 +23,15 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
+import com.leadsgen.accounting.salereport.domain.SaleReportQueryType;
+import com.leadsgen.accounting.salereport.parse.PackageIdExtractor;
+import java.util.List;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.multipart.MultipartFile;
+
 /**
- * Sale report lấy từ Oracle read-only theo khoảng ngày (giống file report vẫn import). Query nặng
- * (2-3 phút) nên chạy ASYNC: POST /jobs tạo job → poll GET /jobs/{id} → khi SUCCEEDED thì lấy kết
+ * Sale report lấy từ Oracle read-only theo khoảng ngày hoặc Package IDs. Query nặng
+ * (2-3 phút) nên chạy ASYNC: POST /jobs hoặc /jobs/import-packages tạo job → poll GET /jobs/{id} → khi SUCCEEDED thì lấy kết
  * quả (/result) hoặc tải CSV (/export).
  */
 @RestController
@@ -47,6 +53,21 @@ public class SaleReportOracleController {
     URI statusUri =
         ServletUriComponentsBuilder.fromCurrentRequest()
             .path("/{id}")
+            .buildAndExpand(job.getId())
+            .toUri();
+    return ResponseEntity.accepted()
+        .location(statusUri)
+        .body(ApiResponse.ok(SaleReportJobResponse.from(job)));
+  }
+
+  @PostMapping(value = "/jobs/import-packages", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+  public ResponseEntity<ApiResponse<SaleReportJobResponse>> submitPackageJob(
+      @RequestParam("file") MultipartFile file) {
+    List<String> packageIds = PackageIdExtractor.extract(file);
+    SaleReportJob job = jobService.submitPackageJob(packageIds);
+    URI statusUri =
+        ServletUriComponentsBuilder.fromCurrentContextPath()
+            .path("/api/v1/sale-report/jobs/{id}")
             .buildAndExpand(job.getId())
             .toUri();
     return ResponseEntity.accepted()
@@ -77,7 +98,12 @@ public class SaleReportOracleController {
   public ResponseEntity<byte[]> export(@PathVariable UUID jobId) {
     SaleReportJob job = jobService.get(jobId);
     byte[] csv = jobService.exportCsv(jobId);
-    String filename = "sale-report_" + job.getFromDate() + "_" + job.getToDate() + ".csv";
+    String filename;
+    if (job.getQueryType() == SaleReportQueryType.PACKAGE_IDS) {
+      filename = "sale-report_packages_" + job.getPackageCount() + ".csv";
+    } else {
+      filename = "sale-report_" + job.getFromDate() + "_" + job.getToDate() + ".csv";
+    }
     return ResponseEntity.ok()
         .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
         .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))

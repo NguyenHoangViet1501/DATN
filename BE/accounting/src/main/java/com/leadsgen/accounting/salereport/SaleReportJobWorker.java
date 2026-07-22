@@ -37,7 +37,12 @@ public class SaleReportJobWorker {
       return;
     }
     try {
-      SaleReportRawData data = oracleSource.query(event.from(), event.to(), STORE_CAP, jobId);
+      SaleReportRawData data;
+      if (event.queryType() == com.leadsgen.accounting.salereport.domain.SaleReportQueryType.PACKAGE_IDS) {
+        data = oracleSource.queryByPackageIds(event.packageIds(), STORE_CAP, jobId);
+      } else {
+        data = oracleSource.query(event.from(), event.to(), STORE_CAP, jobId);
+      }
       jobService.markSucceeded(jobId, data, data.rows().size() >= STORE_CAP);
     } catch (BusinessException e) {
       // Có thể do hủy (Statement.cancel → ORA-01013). markFailed đã guard chỉ ghi khi còn RUNNING

@@ -4,6 +4,7 @@ import {
   exportSaleReportCsv,
   fetchSaleReportJob,
   fetchSaleReportResult,
+  submitPackageSaleReportJob,
   submitSaleReportJob,
 } from "../api/sale-report-api";
 
@@ -23,6 +24,13 @@ function triggerBlobDownload(blob: Blob, filename: string): void {
 export function useSubmitSaleReportJob() {
   return useMutation({
     mutationFn: ({ from, to }: { from: string; to: string }) => submitSaleReportJob(from, to),
+  });
+}
+
+/** Tạo job async Sale report theo file Package IDs → trả job. */
+export function useSubmitPackageSaleReportJob() {
+  return useMutation({
+    mutationFn: (file: File) => submitPackageSaleReportJob(file),
   });
 }
 

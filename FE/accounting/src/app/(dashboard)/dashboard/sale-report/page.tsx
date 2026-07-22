@@ -7,6 +7,7 @@ import {
   useExportSaleReport,
   useSaleReportJob,
   useSaleReportResult,
+  useSubmitPackageSaleReportJob,
   useSubmitSaleReportJob,
 } from "@/features/sale-report/hooks/use-sale-report";
 import { useToastStore } from "@/stores/toast-store";
@@ -14,12 +15,15 @@ import { useToastStore } from "@/stores/toast-store";
 const PAGE_SIZE = 100;
 
 export default function SaleReportPage() {
+  const [mode, setMode] = useState<"DATE_RANGE" | "PACKAGE_IDS">("DATE_RANGE");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
+  const [packageFile, setPackageFile] = useState<File | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
   const [page, setPage] = useState(0);
 
-  const submit = useSubmitSaleReportJob();
+  const submitDateJob = useSubmitSaleReportJob();
+  const submitPackageJob = useSubmitPackageSaleReportJob();
   const job = useSaleReportJob(jobId);
   const status = job.data?.status ?? null;
   const result = useSaleReportResult(jobId, status === "SUCCEEDED");
@@ -35,22 +39,21 @@ export default function SaleReportPage() {
     [rows, page],
   );
 
-  const canApply = from !== "" && to !== "" && from <= to;
+  const canApplyDate = from !== "" && to !== "" && from <= to;
+  const canApplyPackage = packageFile !== null;
   // Job coi như "đang chạy" từ lúc submit tới khi CÓ trạng thái kết thúc (SUCCEEDED/FAILED/CANCELLED).
-  // Bao gồm cả khoảng hở status=null (đã có jobId nhưng lần poll đầu chưa về) → tránh tạo job chồng.
   const jobFinished =
     status === "SUCCEEDED" || status === "FAILED" || status === "CANCELLED";
-  const jobRunning = submit.isPending || (jobId !== null && !jobFinished);
-  // Có job thật đang chạy để hủy (đã có jobId, chưa kết thúc).
-  const canCancel = jobId !== null && !jobFinished && !submit.isPending;
+  const isSubmitting = submitDateJob.isPending || submitPackageJob.isPending;
+  const jobRunning = isSubmitting || (jobId !== null && !jobFinished);
+  const canCancel = jobId !== null && !jobFinished && !isSubmitting;
   const exporting = exportCsv.isPending;
-  // Chỉ cho xuất khi ĐANG hiển thị 1 báo cáo (có dòng), không có tác vụ nào chạy — 1 trong 2.
   const hasReport = status === "SUCCEEDED" && !result.isFetching && rows.length > 0;
   const canExport = hasReport && !exporting && !jobRunning;
 
-  const handleApply = () => {
-    if (!canApply || jobRunning || exporting) return;
-    submit.mutate(
+  const handleApplyDate = () => {
+    if (!canApplyDate || jobRunning || exporting) return;
+    submitDateJob.mutate(
       { from, to },
       {
         onSuccess: (j) => {
@@ -60,6 +63,20 @@ export default function SaleReportPage() {
         onError: () => showToast("Không tạo được job. Vui lòng thử lại.", "error"),
       },
     );
+  };
+
+  const handleApplyPackage = () => {
+    if (!packageFile || jobRunning || exporting) return;
+    submitPackageJob.mutate(packageFile, {
+      onSuccess: (j) => {
+        setJobId(j.jobId);
+        setPage(0);
+      },
+      onError: (err) => {
+        const msg = err instanceof Error ? err.message : "Không đọc được file Package ID. Vui lòng thử lại.";
+        showToast(msg, "error");
+      },
+    });
   };
 
   const handleCancel = () => {
@@ -72,8 +89,12 @@ export default function SaleReportPage() {
 
   const handleExport = () => {
     if (!canExport || jobId === null) return;
+    const defaultName =
+      job.data?.queryType === "PACKAGE_IDS"
+        ? `sale-report_packages_${job.data.packageCount}.csv`
+        : `sale-report_${from}_${to}.csv`;
     exportCsv.mutate(
-      { jobId, filename: `sale-report_${from}_${to}.csv` },
+      { jobId, filename: defaultName },
       {
         onError: () => showToast("Không xuất được CSV. Vui lòng thử lại.", "error"),
         onSuccess: (r) => {
@@ -89,8 +110,8 @@ export default function SaleReportPage() {
         <div>
           <h1 className="text-xl font-bold text-brand-navy">Sale report</h1>
           <p className="mt-1 text-sm text-zinc-500">
-            Lấy trực tiếp từ Oracle theo khoảng ngày đặt hàng — cùng định dạng file report vẫn import.
-            Query nặng nên chạy nền (có thể vài phút).
+            Lấy trực tiếp từ Oracle theo khoảng ngày hoặc file danh sách Package ID (Excel/CSV).
+            Query chạy nền async.
             {status === "SUCCEEDED" && data ? <> · {rows.length} dòng</> : null}
           </p>
         </div>
@@ -117,43 +138,94 @@ export default function SaleReportPage() {
         </div>
       </div>
 
-      <div className="flex flex-wrap items-end gap-3">
-        <Field label="Từ ngày">
-          <input
-            type="date"
-            value={from}
-            max={to || undefined}
-            onChange={(e) => setFrom(e.target.value)}
-            className="rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
-          />
-        </Field>
-        <Field label="Đến ngày">
-          <input
-            type="date"
-            value={to}
-            min={from || undefined}
-            onChange={(e) => setTo(e.target.value)}
-            className="rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
-          />
-        </Field>
+      {/* Mode tabs */}
+      <div className="flex border-b border-zinc-200">
         <button
           type="button"
-          onClick={handleApply}
-          disabled={!canApply || jobRunning || exporting}
-          className="rounded-md bg-brand px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-50"
+          onClick={() => setMode("DATE_RANGE")}
+          className={`border-b-2 px-4 py-2.5 text-sm font-medium transition-colors ${
+            mode === "DATE_RANGE"
+              ? "border-brand text-brand font-semibold"
+              : "border-transparent text-zinc-500 hover:text-zinc-700"
+          }`}
         >
-          {jobRunning ? "Đang chạy..." : "Xem báo cáo"}
+          Theo khoảng ngày
+        </button>
+        <button
+          type="button"
+          onClick={() => setMode("PACKAGE_IDS")}
+          className={`border-b-2 px-4 py-2.5 text-sm font-medium transition-colors ${
+            mode === "PACKAGE_IDS"
+              ? "border-brand text-brand font-semibold"
+              : "border-transparent text-zinc-500 hover:text-zinc-700"
+          }`}
+        >
+          Theo Package ID (File Excel)
         </button>
       </div>
 
+      {mode === "DATE_RANGE" ? (
+        <div className="flex flex-wrap items-end gap-3">
+          <Field label="Từ ngày">
+            <input
+              type="date"
+              value={from}
+              max={to || undefined}
+              onChange={(e) => setFrom(e.target.value)}
+              className="rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
+            />
+          </Field>
+          <Field label="Đến ngày">
+            <input
+              type="date"
+              value={to}
+              min={from || undefined}
+              onChange={(e) => setTo(e.target.value)}
+              className="rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
+            />
+          </Field>
+          <button
+            type="button"
+            onClick={handleApplyDate}
+            disabled={!canApplyDate || jobRunning || exporting}
+            className="rounded-md bg-brand px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {jobRunning ? "Đang chạy..." : "Xem báo cáo"}
+          </button>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-end gap-3">
+          <Field label="File danh sách Package ID (.xlsx, .xls, .csv)">
+            <input
+              type="file"
+              accept=".xlsx,.xls,.csv"
+              onChange={(e) => setPackageFile(e.target.files?.[0] ?? null)}
+              className="block text-sm text-zinc-600 file:mr-3 file:rounded-md file:border-0 file:bg-zinc-100 file:px-3 file:py-2 file:text-sm file:font-medium file:text-zinc-700 hover:file:bg-zinc-200"
+            />
+          </Field>
+          <button
+            type="button"
+            onClick={handleApplyPackage}
+            disabled={!canApplyPackage || jobRunning || exporting}
+            className="rounded-md bg-brand px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {jobRunning ? "Đang chạy..." : "Lấy báo cáo theo Package ID"}
+          </button>
+        </div>
+      )}
+
       {data?.truncated ? (
         <p className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800">
-          Kết quả đã bị giới hạn {rows.length} dòng. Hãy thu hẹp khoảng ngày để lấy đủ.
+          Kết quả đã bị giới hạn {rows.length} dòng.
         </p>
       ) : null}
 
       {jobId === null ? (
-        <p className="text-sm text-zinc-500">Chọn khoảng ngày rồi bấm "Xem báo cáo".</p>
+        <p className="text-sm text-zinc-500">
+          {mode === "DATE_RANGE"
+            ? 'Chọn khoảng ngày rồi bấm "Xem báo cáo".'
+            : 'Chọn file Excel (ví dụ template(2).xlsx) rồi bấm "Lấy báo cáo theo Package ID".'}
+        </p>
       ) : jobRunning ? (
         <p className="text-sm text-zinc-500">
           Đang chạy query Oracle trên nền (có thể mất vài phút, bạn cứ chờ)...
@@ -165,7 +237,7 @@ export default function SaleReportPage() {
       ) : status === "FAILED" ? (
         <ErrorBox
           message={job.data?.errorMessage ?? "Query Sale report thất bại."}
-          onRetry={handleApply}
+          onRetry={mode === "DATE_RANGE" ? handleApplyDate : handleApplyPackage}
         />
       ) : job.isError ? (
         <ErrorBox message={describeError(job.error)} onRetry={() => void job.refetch()} />
