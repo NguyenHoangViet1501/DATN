@@ -37,9 +37,16 @@ public record CostRecordResponse(
     BigDecimal totalCms,
     BigDecimal totalDiff,
     ReconStatus reconStatus,
-    String invoiceNo) {
+    String invoiceNo,
+    String note) {
 
+  /** Không kèm note (dùng nơi chưa cần ghi chú). */
   public static CostRecordResponse from(CostRecord r) {
+    return from(r, null);
+  }
+
+  /** Kèm note theo package (map từ bảng cost_record_notes ở service). */
+  public static CostRecordResponse from(CostRecord r, String note) {
     return new CostRecordResponse(
         r.getPaymentDate(),
         r.getOrderId(),
@@ -68,6 +75,7 @@ public record CostRecordResponse(
         r.getTotalCms(),
         r.getTotalDiff(),
         r.getReconStatus(),
-        r.getInvoiceNo());
+        r.getInvoiceNo(),
+        note);
   }
 }

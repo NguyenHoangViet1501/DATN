@@ -23,4 +23,7 @@ public interface CostRecordService {
    */
   byte[] exportCsv(
       UUID jobId, String orderId, String packageId, String status, LocalDate from, LocalDate to);
+
+  /** Lưu (upsert) ghi chú kế toán cho 1 package (job, order, package). note null/rỗng → xoá nội dung. */
+  void saveNote(UUID jobId, String orderId, String packageId, String note);
 }

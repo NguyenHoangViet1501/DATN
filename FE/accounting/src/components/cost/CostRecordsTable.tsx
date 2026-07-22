@@ -1,6 +1,6 @@
 "use client";
 
-import { type CSSProperties, useMemo } from "react";
+import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 import type { CostRecord } from "@/features/cost/schemas/cost-import-schema";
 
 const TH =
@@ -23,6 +23,11 @@ function cellCls(bg: string): string {
     "overflow-hidden border-r border-b border-zinc-100 px-3 py-2 align-top text-zinc-700 text-ellipsis whitespace-nowrap " +
     bg
   );
+}
+
+/** Ô ghi chú: cho text xuống dòng (không cắt ellipsis) để đọc/sửa ghi chú dài. */
+function noteCellCls(bg: string): string {
+  return "border-r border-b border-zinc-100 px-3 py-2 align-top text-zinc-700 whitespace-normal " + bg;
 }
 
 /** Thiếu giá trị → "—" (giống bên đối soát doanh thu). */
@@ -96,9 +101,11 @@ const W_FIXED = {
   pkgShipCms: 150,
   shippingFee: 160,
   shipDiff: 130,
+  supLabelCost: 200,
   pkgLabelCms: 150,
   labelFee: 130,
   labelDiff: 130,
+  supTaxCost: 190,
   pkgTaxCms: 150,
   taxCost: 120,
   taxDiff: 130,
@@ -107,6 +114,7 @@ const W_FIXED = {
   totalDiff: 140,
   invoiceNo: 150,
   status: 160,
+  note: 260,
 } as const;
 
 function headSticky(left: number): CSSProperties {
@@ -131,7 +139,14 @@ function packageBg(colorIdx: number): string {
  * package (các dòng sau để trống, nhìn như gộp ô). Chung package tô chung 1 màu (so le giữa các
  * package). 5 cột trái ghim cứng; width order/package/burger/sup tính động theo nội dung.
  */
-export function CostRecordsTable({ items }: { items: readonly CostRecord[] }) {
+export function CostRecordsTable({
+  items,
+  onSaveNote,
+}: {
+  items: readonly CostRecord[];
+  /** Lưu ghi chú cho 1 package (gọi khi nội dung đổi). */
+  onSaveNote: (orderId: string, packageId: string, note: string) => void;
+}) {
   // Width động của 4 cột khóa — nguồn duy nhất cho <colgroup> lẫn offset ghim (khớp tuyệt đối).
   const keyW = useMemo(
     () => ({
@@ -180,9 +195,11 @@ export function CostRecordsTable({ items }: { items: readonly CostRecord[] }) {
     W_FIXED.pkgShipCms +
     W_FIXED.shippingFee +
     W_FIXED.shipDiff +
+    W_FIXED.supLabelCost +
     W_FIXED.pkgLabelCms +
     W_FIXED.labelFee +
     W_FIXED.labelDiff +
+    W_FIXED.supTaxCost +
     W_FIXED.pkgTaxCms +
     W_FIXED.taxCost +
     W_FIXED.taxDiff +
@@ -190,7 +207,8 @@ export function CostRecordsTable({ items }: { items: readonly CostRecord[] }) {
     W_FIXED.totalAmount +
     W_FIXED.totalDiff +
     W_FIXED.invoiceNo +
-    W_FIXED.status;
+    W_FIXED.status +
+    W_FIXED.note;
 
   return (
     <div className="max-h-[70vh] overflow-auto rounded-md border border-zinc-200">
@@ -213,9 +231,11 @@ export function CostRecordsTable({ items }: { items: readonly CostRecord[] }) {
           <col style={{ width: W_FIXED.pkgShipCms }} />
           <col style={{ width: W_FIXED.shippingFee }} />
           <col style={{ width: W_FIXED.shipDiff }} />
+          <col style={{ width: W_FIXED.supLabelCost }} />
           <col style={{ width: W_FIXED.pkgLabelCms }} />
           <col style={{ width: W_FIXED.labelFee }} />
           <col style={{ width: W_FIXED.labelDiff }} />
+          <col style={{ width: W_FIXED.supTaxCost }} />
           <col style={{ width: W_FIXED.pkgTaxCms }} />
           <col style={{ width: W_FIXED.taxCost }} />
           <col style={{ width: W_FIXED.taxDiff }} />
@@ -224,6 +244,7 @@ export function CostRecordsTable({ items }: { items: readonly CostRecord[] }) {
           <col style={{ width: W_FIXED.totalDiff }} />
           <col style={{ width: W_FIXED.invoiceNo }} />
           <col style={{ width: W_FIXED.status }} />
+          <col style={{ width: W_FIXED.note }} />
         </colgroup>
         <thead>
           <tr style={{ height: 36 }}>
@@ -270,6 +291,9 @@ export function CostRecordsTable({ items }: { items: readonly CostRecord[] }) {
               Chênh lệch ship
             </th>
             <th style={stickyHeadStyle} className={TH_CMS}>
+              SUP_LABEL_COST (CMS)
+            </th>
+            <th style={stickyHeadStyle} className={TH_CMS}>
               Tổng label/pkg (CMS)
             </th>
             <th style={stickyHeadStyle} className={TH_WS}>
@@ -277,6 +301,9 @@ export function CostRecordsTable({ items }: { items: readonly CostRecord[] }) {
             </th>
             <th style={stickyHeadStyle} className={TH_DIFF}>
               Chênh lệch label
+            </th>
+            <th style={stickyHeadStyle} className={TH_CMS}>
+              SUP_TAX_COST (CMS)
             </th>
             <th style={stickyHeadStyle} className={TH_CMS}>
               Tổng tax/pkg (CMS)
@@ -301,6 +328,9 @@ export function CostRecordsTable({ items }: { items: readonly CostRecord[] }) {
             </th>
             <th style={stickyHeadStyle} className={TH}>
               Trạng thái
+            </th>
+            <th style={stickyHeadStyle} className={TH}>
+              Ghi chú
             </th>
           </tr>
         </thead>
@@ -372,6 +402,7 @@ export function CostRecordsTable({ items }: { items: readonly CostRecord[] }) {
                   {first ? fmtNum(r.shipDiff) : ""}
                 </td>
                 {/* --- Label --- */}
+                <td className={cellCls(bg) + " text-right"}>{fmtNum(r.supLabelCost)}</td>
                 <td className={cellCls(bg) + " text-right font-medium"}>
                   {first ? fmtNum(r.pkgLabelCms) : ""}
                 </td>
@@ -380,6 +411,7 @@ export function CostRecordsTable({ items }: { items: readonly CostRecord[] }) {
                   {first ? fmtNum(r.labelDiff) : ""}
                 </td>
                 {/* --- Tax --- */}
+                <td className={cellCls(bg) + " text-right"}>{fmtNum(r.supTaxCost)}</td>
                 <td className={cellCls(bg) + " text-right font-medium"}>
                   {first ? fmtNum(r.pkgTaxCms) : ""}
                 </td>
@@ -403,11 +435,162 @@ export function CostRecordsTable({ items }: { items: readonly CostRecord[] }) {
                 <td className={cellCls(bg)}>
                   {first ? <StatusBadge status={r.reconStatus} /> : ""}
                 </td>
+                <td className={noteCellCls(bg)}>
+                  {first ? (
+                    <NoteCell
+                      orderId={r.orderId}
+                      packageId={r.packageId}
+                      note={r.note ?? ""}
+                      onSave={onSaveNote}
+                    />
+                  ) : (
+                    ""
+                  )}
+                </td>
               </tr>
             );
           })}
         </tbody>
       </table>
     </div>
+  );
+}
+
+/**
+ * Ô ghi chú theo package có 2 chế độ (giống bảng báo cáo seller bên doanh thu):
+ * - Xem: hiện text (tự xuống dòng) + nút bút chì để sửa.
+ * - Sửa: textarea tự co chiều cao, kèm nút ✓ (lưu, Ctrl+Enter) và ✕ (huỷ, Esc).
+ *
+ * Chỉ gọi onSave khi nội dung đổi so với gốc. Dòng không có orderId thì không cho sửa.
+ */
+function NoteCell({
+  orderId,
+  packageId,
+  note,
+  onSave,
+}: {
+  orderId: string | null;
+  packageId: string | null;
+  note: string;
+  onSave: (orderId: string, packageId: string, note: string) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(note);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (editing && el) {
+      el.style.height = "auto";
+      el.style.height = `${el.scrollHeight}px`;
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+    }
+  }, [editing, draft]);
+
+  if (orderId == null) {
+    return <span className="text-zinc-400">—</span>;
+  }
+
+  const startEdit = () => {
+    setDraft(note);
+    setEditing(true);
+  };
+
+  const cancel = () => {
+    setDraft(note);
+    setEditing(false);
+  };
+
+  const save = () => {
+    const trimmed = draft.trim();
+    if (trimmed !== note.trim()) {
+      onSave(orderId, packageId ?? "", trimmed);
+    }
+    setEditing(false);
+  };
+
+  if (editing) {
+    return (
+      <div className="flex w-full items-start gap-1">
+        <textarea
+          ref={textareaRef}
+          value={draft}
+          maxLength={2000}
+          rows={1}
+          placeholder="Nhập ghi chú…"
+          aria-label={`Ghi chú cho package ${packageId ?? orderId}`}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              cancel();
+            } else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+              save();
+            }
+          }}
+          className="min-h-[2rem] min-w-0 flex-1 resize-none overflow-hidden break-words rounded border border-brand-navy bg-white px-1.5 py-1 leading-snug text-zinc-700 focus:outline-none"
+        />
+        <button
+          type="button"
+          onClick={save}
+          title="Lưu (Ctrl+Enter)"
+          aria-label="Lưu ghi chú"
+          className="shrink-0 rounded p-1 text-emerald-600 hover:bg-emerald-50"
+        >
+          <CheckIcon />
+        </button>
+        <button
+          type="button"
+          onClick={cancel}
+          title="Huỷ (Esc)"
+          aria-label="Huỷ sửa ghi chú"
+          className="shrink-0 rounded p-1 text-red-500 hover:bg-red-50"
+        >
+          <CloseIcon />
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="group flex w-full items-start gap-1">
+      <span className="min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere] leading-snug">
+        {note ? note : <span className="text-zinc-400">Thêm ghi chú…</span>}
+      </span>
+      <button
+        type="button"
+        onClick={startEdit}
+        title="Sửa ghi chú"
+        aria-label={`Sửa ghi chú cho package ${packageId ?? orderId}`}
+        className="shrink-0 rounded p-1 text-zinc-400 opacity-0 transition-opacity hover:bg-zinc-100 hover:text-zinc-600 focus:opacity-100 group-hover:opacity-100"
+      >
+        <PencilIcon />
+      </button>
+    </div>
+  );
+}
+
+function PencilIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 20h9" />
+      <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z" />
+    </svg>
+  );
+}
+
+function CheckIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M20 6 9 17l-5-5" />
+    </svg>
+  );
+}
+
+function CloseIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M18 6 6 18M6 6l12 12" />
+    </svg>
   );
 }

@@ -5,6 +5,7 @@ import com.leadsgen.accounting.costreport.dto.CostImportJobPageResponse;
 import com.leadsgen.accounting.costreport.dto.CostImportJobResponse;
 import com.leadsgen.accounting.costreport.dto.CostImportSummary;
 import com.leadsgen.accounting.costreport.dto.CostJobRenameRequest;
+import com.leadsgen.accounting.costreport.dto.CostNoteRequest;
 import com.leadsgen.accounting.costreport.dto.CostRecordPageResponse;
 import com.leadsgen.accounting.costreport.dto.WorkshopApplyResult;
 import com.leadsgen.accounting.shared.web.ApiResponse;
@@ -146,6 +147,15 @@ public class CostReportImportController {
     return ApiResponse.ok(
         recordService.recordsForJob(
             jobId, Math.max(page, 0), safeSize, orderId, packageId, status, from, to));
+  }
+
+  /** PUT /{jobId}/records/note — lưu ghi chú kế toán cho 1 package (order + package). */
+  @PutMapping("/{jobId}/records/note")
+  public ApiResponse<Void> saveNote(
+      @PathVariable UUID jobId, @Valid @RequestBody CostNoteRequest request) {
+    recordService.saveNote(
+        jobId, request.orderId().trim(), request.packageId(), request.note());
+    return ApiResponse.ok(null);
   }
 
   /**

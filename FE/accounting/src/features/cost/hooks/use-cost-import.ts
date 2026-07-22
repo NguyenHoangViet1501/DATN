@@ -8,6 +8,7 @@ import {
   getCostReportImportJob,
   renameCostReportImport,
   reopenCostReportImport,
+  saveCostNote,
   submitCostReportImport,
   supplementWorkshopCosts,
 } from "../api/cost-import-api";
@@ -122,6 +123,25 @@ export function useCostRecords(
     queryKey: ["cost-records", jobId, page, size, orderId, packageId, status, from, to],
     queryFn: () => fetchCostRecords(jobId, page, size, { orderId, packageId, status, from, to }),
     placeholderData: keepPreviousData,
+  });
+}
+
+/** Lưu ghi chú cho 1 package (order + package) → refetch dữ liệu để hiện note mới. */
+export function useSaveCostNote(jobId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      orderId,
+      packageId,
+      note,
+    }: {
+      orderId: string;
+      packageId: string;
+      note: string;
+    }) => saveCostNote(jobId, orderId, packageId, note),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["cost-records", jobId] });
+    },
   });
 }
 

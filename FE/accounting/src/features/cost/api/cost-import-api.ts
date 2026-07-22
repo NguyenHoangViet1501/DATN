@@ -84,6 +84,22 @@ export async function appendCostReport(jobId: string, file: File): Promise<CostA
   return res.data;
 }
 
+/**
+ * PUT /api/v1/cost-report-imports/{jobId}/records/note — lưu ghi chú cho 1 package (order +
+ * package).
+ */
+export async function saveCostNote(
+  jobId: string,
+  orderId: string,
+  packageId: string,
+  note: string,
+): Promise<void> {
+  await apiFetch(`/api/v1/cost-report-imports/${encodeURIComponent(jobId)}/records/note`, {
+    method: "PUT",
+    body: { order_id: orderId, package_id: packageId, note },
+  });
+}
+
 /** PUT /api/v1/cost-report-imports/{jobId}/name — đổi tên hiển thị của job. */
 export async function renameCostReportImport(jobId: string, name: string): Promise<void> {
   await apiFetch(`/api/v1/cost-report-imports/${encodeURIComponent(jobId)}/name`, {

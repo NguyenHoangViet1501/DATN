@@ -102,6 +102,7 @@ const costRecordSchema = z
     total_diff: z.number().nullish(),
     recon_status: z.enum(COST_RECON_STATUSES).nullish(),
     invoice_no: z.string().nullish(),
+    note: z.string().nullish(),
   })
   .transform((r) => ({
     paymentDate: r.payment_date ?? null,
@@ -132,6 +133,7 @@ const costRecordSchema = z
     totalDiff: r.total_diff ?? null,
     reconStatus: r.recon_status ?? "NO_INFO",
     invoiceNo: r.invoice_no ?? null,
+    note: r.note ?? null,
   }));
 export type CostRecord = z.infer<typeof costRecordSchema>;
 

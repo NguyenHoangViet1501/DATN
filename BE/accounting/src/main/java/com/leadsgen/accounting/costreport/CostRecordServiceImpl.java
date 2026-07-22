@@ -1,6 +1,7 @@
 package com.leadsgen.accounting.costreport;
 
 import com.leadsgen.accounting.costreport.domain.CostRecord;
+import com.leadsgen.accounting.costreport.domain.CostRecordNote;
 import com.leadsgen.accounting.costreport.domain.ReconStatus;
 import com.leadsgen.accounting.costreport.dto.CostRecordPageResponse;
 import com.leadsgen.accounting.costreport.dto.CostRecordResponse;
@@ -14,7 +15,9 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVPrinter;
@@ -30,6 +33,12 @@ import org.springframework.transaction.annotation.Transactional;
 public class CostRecordServiceImpl implements CostRecordService {
 
   private final CostRecordRepository recordRepository;
+  private final CostRecordNoteRepository noteRepository;
+
+  /** Khoá map note theo package: order_id + "|" + package_id. */
+  private static String noteKey(String orderId, String packageId) {
+    return orderId + "|" + (packageId == null ? "" : packageId);
+  }
 
   @Override
   @Transactional(readOnly = true)
@@ -56,8 +65,11 @@ public class CostRecordServiceImpl implements CostRecordService {
             fromDt,
             toDt,
             pageable);
+    Map<String, String> notes = notesByPackage(jobId);
     List<CostRecordResponse> items =
-        result.getContent().stream().map(CostRecordResponse::from).toList();
+        result.getContent().stream()
+            .map(r -> CostRecordResponse.from(r, notes.get(noteKey(r.getOrderId(), r.getPackageId()))))
+            .toList();
     return new CostRecordPageResponse(
         items,
         result.getNumber(),
@@ -83,11 +95,36 @@ public class CostRecordServiceImpl implements CostRecordService {
                 toDt,
                 Pageable.unpaged())
             .getContent();
-    return writeCsv(records);
+    return writeCsv(records, notesByPackage(jobId));
+  }
+
+  @Override
+  @Transactional
+  public void saveNote(UUID jobId, String orderId, String packageId, String note) {
+    String pkg = packageId == null ? "" : packageId;
+    String trimmed = note == null ? null : note.strip();
+    CostRecordNote entity =
+        noteRepository
+            .findByJobIdAndOrderIdAndPackageId(jobId, orderId, pkg)
+            .orElseGet(
+                () -> CostRecordNote.builder().jobId(jobId).orderId(orderId).packageId(pkg).build());
+    entity.setNote(trimmed);
+    noteRepository.save(entity);
+  }
+
+  /** Map (order|package) → note của cả job (1 query) để ghép vào response/CSV, tránh N+1. */
+  private Map<String, String> notesByPackage(UUID jobId) {
+    return noteRepository.findByJobId(jobId).stream()
+        .filter(n -> n.getNote() != null && !n.getNote().isBlank())
+        .collect(
+            Collectors.toMap(
+                n -> noteKey(n.getOrderId(), n.getPackageId()),
+                CostRecordNote::getNote,
+                (a, b) -> a));
   }
 
   /** CSV 1 dòng/package (đối soát theo package): cột như bảng FE. UTF-8 + BOM cho Excel tiếng Việt. */
-  private static byte[] writeCsv(List<CostRecord> records) {
+  private static byte[] writeCsv(List<CostRecord> records, Map<String, String> notes) {
     StringWriter sw = new StringWriter();
     sw.write('﻿'); // BOM UTF-8
     CSVFormat fmt = CSVFormat.DEFAULT.builder().setRecordSeparator("\r\n").build();
@@ -112,7 +149,8 @@ public class CostRecordServiceImpl implements CostRecordService {
           "Tổng CMS",
           "Tổng xưởng",
           "Chênh lệch tổng",
-          "Trạng thái");
+          "Trạng thái",
+          "Ghi chú");
       String prevKey = null;
       for (CostRecord r : records) {
         String key = r.getOrderId() + "|" + r.getPackageId();
@@ -140,7 +178,8 @@ public class CostRecordServiceImpl implements CostRecordService {
             money(r.getTotalCms()),
             money(r.getTotalAmount()),
             money(r.getTotalDiff()),
-            statusLabel(r.getReconStatus()));
+            statusLabel(r.getReconStatus()),
+            notes.getOrDefault(noteKey(r.getOrderId(), r.getPackageId()), ""));
       }
     } catch (IOException e) {
       throw new CostReportImportException("Không tạo được file CSV đối soát giá vốn.", e);

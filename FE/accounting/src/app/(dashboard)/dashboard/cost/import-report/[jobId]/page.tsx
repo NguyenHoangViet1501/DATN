@@ -8,6 +8,7 @@ import {
   useAppendCostReport,
   useCostRecords,
   useExportCostRecords,
+  useSaveCostNote,
   useSupplementWorkshopCosts,
   useCostReportImportJob,
   useSetCostImportCompleted,
@@ -70,6 +71,7 @@ export default function CostImportRecordsPage() {
   const supplement = useSupplementWorkshopCosts(jobId);
   const appendReport = useAppendCostReport(jobId);
   const exportMismatch = useExportCostRecords(jobId);
+  const saveNote = useSaveCostNote(jobId);
   const data = records.data;
   const totalPages = data?.totalPages ?? 0;
 
@@ -396,7 +398,18 @@ export default function CostImportRecordsPage() {
         </p>
       ) : (
         <>
-          <CostRecordsTable items={data.items} />
+          <CostRecordsTable
+            items={data.items}
+            onSaveNote={(oid, pid, note) =>
+              saveNote.mutate(
+                { orderId: oid, packageId: pid, note },
+                {
+                  onSuccess: () => showToast("Đã lưu ghi chú.", "success"),
+                  onError: () => showToast("Không lưu được ghi chú. Thử lại.", "error"),
+                },
+              )
+            }
+          />
 
           <div className="flex items-center justify-between text-sm text-zinc-600">
             <span>
