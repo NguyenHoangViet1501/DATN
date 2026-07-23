@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Download } from "lucide-react";
+import { Button } from "@/components/ui/Button";
 import type { FactorySummary } from "@/features/revenue/schemas/reconciliation-schema";
 import { useToastStore } from "@/stores/toast-store";
 
@@ -88,10 +90,9 @@ export function getFactoryGroup(partnerName: string | null | undefined): GroupId
 }
 
 const GROUP_STYLES: Record<GroupId, { label: string; dotCls: string; rowCls: string }> = {
-  // rowCls = nền tô sáng dòng SUP thuộc nhóm (light của màu chấm) khi bấm chọn nhóm bên trái.
-  "3D_OTHER": { label: "3D + Other", dotCls: "bg-amber-500", rowCls: "bg-amber-100" },
-  "2D_US": { label: "2D US", dotCls: "bg-blue-500", rowCls: "bg-blue-100" },
-  "2D_EU": { label: "2D EU", dotCls: "bg-indigo-500", rowCls: "bg-indigo-100" },
+  "3D_OTHER": { label: "3D + Other", dotCls: "bg-amber-500", rowCls: "bg-amber-100/90 font-semibold" },
+  "2D_US": { label: "2D US", dotCls: "bg-blue-500", rowCls: "bg-blue-100/90 font-semibold" },
+  "2D_EU": { label: "2D EU", dotCls: "bg-indigo-500", rowCls: "bg-indigo-100/90 font-semibold" },
 };
 
 interface GroupAgg {
@@ -103,27 +104,22 @@ interface GroupAgg {
   refundAmt: number;
 }
 
-/** Tiền: 2 chữ số thập phân; 0 → "-" cho gọn. */
 function money(n: number): string {
   return n === 0
     ? "-"
     : n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
-/** Số lượng (cho phép lẻ do refund phí ship 0.5); giữ tối đa 2 số lẻ. */
 function qtyFmt(n: number): string {
   return n.toLocaleString("en-US", { maximumFractionDigits: 2 });
 }
 
-/** Bọc 1 ô CSV: luôn quote + escape dấu nháy (giá trị tiền có dấu phẩy ngăn nghìn). */
 function csvCell(value: string): string {
   return `"${value.replace(/"/g, '""')}"`;
 }
 
-/** Tải file Blob trên trình duyệt (object URL tạm + click thẻ a ẩn). */
 function triggerCsvDownload(csv: string, filename: string): void {
-  // BOM UTF-8 để Excel mở đúng tiếng Việt ("Nhóm xưởng", "TỔNG CỘNG").
-  const blob = new Blob([`﻿${csv}`], { type: "text/csv;charset=utf-8;" });
+  const blob = new Blob([`\uFEFF${csv}`], { type: "text/csv;charset=utf-8;" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
@@ -134,7 +130,6 @@ function triggerCsvDownload(csv: string, filename: string): void {
   URL.revokeObjectURL(url);
 }
 
-/** Hậu tố ngày cho tên file CSV: có from/to → "_from_den_to" (from==to → "_from"); trống → "". */
 function csvDateSuffix(from?: string, to?: string): string {
   if (from && to) {
     return from === to ? `_${from}` : `_${from}_den_${to}`;
@@ -154,7 +149,6 @@ export function FactorySummaryTable({
   to,
 }: {
   items: readonly FactorySummary[];
-  /** Khoảng payment_date đang lọc (YYYY-MM-DD) — để nhúng vào tên file CSV xuất. */
   from?: string;
   to?: string;
 }) {
@@ -177,7 +171,6 @@ export function FactorySummaryTable({
       "2D_EU": { id: "2D_EU", label: "2D EU", qty: 0, rev: 0, refundQty: 0, refundAmt: 0 },
     };
 
-    // Tên sup đã gộp ở BE (theo tag) → gom theo tên (idempotent), cộng cả refund.
     const aggregated: Record<string, FactorySummary> = {};
     for (const item of items) {
       const name = (item.partnerName ?? "").trim();
@@ -222,11 +215,9 @@ export function FactorySummaryTable({
     data.groups["2D_EU"],
   ];
 
-  // Nhóm đang chọn (bấm dòng bên trái) → tô sáng các SUP thuộc nhóm ở bảng phải. Bấm lại = bỏ chọn.
   const [selectedGroup, setSelectedGroup] = useState<GroupId | null>(null);
-  // Bấm RA NGOÀI vùng các dòng nhóm (tbody bảng trái) → tự bỏ chọn (tắt màu). Listener chỉ bật khi
-  // đang chọn để tránh gắn document listener thừa.
   const groupTbodyRef = useRef<HTMLTableSectionElement>(null);
+
   useEffect(() => {
     if (selectedGroup === null) {
       return;
@@ -240,17 +231,13 @@ export function FactorySummaryTable({
     return () => document.removeEventListener("mousedown", onDown);
   }, [selectedGroup]);
 
-  // Xuất CSV ĐÚNG như bảng "Tóm tắt theo Nhóm xưởng" (3 nhóm + TỔNG CỘNG), dùng đúng định dạng
-  // hiển thị (money/qtyFmt) để khớp từng ô trên FE.
   const handleExportCsv = (): void => {
-    // Không có xưởng nào (vd lọc ngày không có đơn) → báo + KHÔNG tải file chỉ có header/TỔNG rỗng.
     if (data.allFactories.length === 0) {
       useToastStore
         .getState()
         .show("Khoảng ngày đã chọn không có dữ liệu — không xuất được file.", "info");
       return;
     }
-    // Phần 1 — Tóm tắt theo Nhóm xưởng (3 nhóm + TỔNG CỘNG).
     const groupHeader = [
       "Nhóm xưởng",
       "Total quantity",
@@ -273,7 +260,6 @@ export function FactorySummaryTable({
       money(data.totalRefundAmt),
     ]);
 
-    // Phần 2 — Chi tiết theo SUP (đúng cột bảng bên phải).
     const supHeader = [
       "SUP",
       "Quantity",
@@ -311,7 +297,6 @@ export function FactorySummaryTable({
       "",
     ]);
 
-    // Ghép 2 bảng trong 1 file, cách nhau 1 dòng trống + tiêu đề mỗi bảng.
     const allRows: string[][] = [
       ["Tóm tắt theo Nhóm xưởng"],
       groupHeader,
@@ -338,74 +323,75 @@ export function FactorySummaryTable({
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* Bảng trái: tóm tắt theo nhóm (kèm refund) */}
         <div className="lg:col-span-5">
-          <div className="overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-sm">
-            <div className="border-b border-zinc-100 bg-zinc-50/50 px-4 py-3.5 flex items-center justify-between">
-              <h3 className="font-semibold text-brand-navy">Tóm tắt theo Nhóm xưởng</h3>
-              <button
-                type="button"
+          <div className="overflow-hidden rounded-xl border border-zinc-200/80 bg-white shadow-xs">
+            <div className="border-b border-zinc-200 bg-slate-100 px-4 py-3 flex items-center justify-between">
+              <h3 className="font-bold text-slate-800">Tóm tắt theo Nhóm xưởng</h3>
+              <Button
+                variant="outline"
+                size="sm"
+                leftIcon={<Download className="h-3.5 w-3.5" />}
                 onClick={handleExportCsv}
-                className="rounded-md border border-zinc-300 px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-100"
               >
                 Xuất CSV
-              </button>
+              </Button>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead>
-                  <tr className="border-b border-zinc-200 bg-zinc-50 font-semibold text-zinc-500">
-                    <th className="px-3 py-3">Nhóm xưởng</th>
-                    <th className="px-3 py-3 text-right">Total quantity</th>
-                    <th className="px-3 py-3 text-right">Total revenue</th>
-                    <th className="px-3 py-3 text-right">Refund quantity</th>
-                    <th className="px-3 py-3 text-right">Amount refund</th>
+                  <tr className="border-b border-zinc-200 bg-slate-50 font-bold text-slate-700">
+                    <th className="px-3 py-2.5">Nhóm xưởng</th>
+                    <th className="px-3 py-2.5 text-right">Total quantity</th>
+                    <th className="px-3 py-2.5 text-right">Total revenue</th>
+                    <th className="px-3 py-2.5 text-right">Refund quantity</th>
+                    <th className="px-3 py-2.5 text-right">Amount refund</th>
                   </tr>
                 </thead>
                 <tbody ref={groupTbodyRef} className="divide-y divide-zinc-100">
                   {groupList.map((g) => {
                     const active = selectedGroup === g.id;
                     return (
-                    <tr
-                      key={g.id}
-                      onClick={() => setSelectedGroup(active ? null : g.id)}
-                      aria-pressed={active}
-                      title="Bấm để tô sáng các SUP thuộc nhóm này ở bảng bên phải"
-                      className={`cursor-pointer ${
-                        active ? GROUP_STYLES[g.id].rowCls : "hover:bg-zinc-50/70"
-                      }`}
-                    >
-                      <td className="px-3 py-3.5">
-                        <div className="flex items-center gap-2">
-                          <span
-                            className={`h-2.5 w-2.5 rounded-full ${GROUP_STYLES[g.id].dotCls}`}
-                          />
-                          <span className="font-semibold text-zinc-800">{g.label}</span>
-                        </div>
-                      </td>
-                      <td className="px-3 py-3.5 text-right font-mono text-zinc-700">
-                        {qtyFmt(g.qty)}
-                      </td>
-                      <td className="px-3 py-3.5 text-right font-mono text-brand-navy">
-                        {money(g.rev)}
-                      </td>
-                      <td className="px-3 py-3.5 text-right font-mono text-zinc-700">
-                        {g.refundQty === 0 ? 0 : qtyFmt(g.refundQty)}
-                      </td>
-                      <td className="px-3 py-3.5 text-right font-mono text-red-600">
-                        {money(g.refundAmt)}
-                      </td>
-                    </tr>
+                      <tr
+                        key={g.id}
+                        onClick={() => setSelectedGroup(active ? null : g.id)}
+                        aria-pressed={active}
+                        title="Bấm để tô sáng các SUP thuộc nhóm này ở bảng bên phải"
+                        className={`cursor-pointer transition-colors ${
+                          active ? GROUP_STYLES[g.id].rowCls : "hover:bg-zinc-50/80"
+                        }`}
+                      >
+                        <td className="px-3 py-3">
+                          <div className="flex items-center gap-2">
+                            <span
+                              className={`h-2.5 w-2.5 rounded-full ${GROUP_STYLES[g.id].dotCls}`}
+                            />
+                            <span className="font-semibold text-zinc-800">{g.label}</span>
+                          </div>
+                        </td>
+                        <td className="px-3 py-3 text-right font-mono text-zinc-700">
+                          {qtyFmt(g.qty)}
+                        </td>
+                        <td className="px-3 py-3 text-right font-mono font-bold text-brand-navy">
+                          {money(g.rev)}
+                        </td>
+                        <td className="px-3 py-3 text-right font-mono text-zinc-700">
+                          {g.refundQty === 0 ? 0 : qtyFmt(g.refundQty)}
+                        </td>
+                        <td className="px-3 py-3 text-right font-mono font-semibold text-red-600">
+                          {money(g.refundAmt)}
+                        </td>
+                      </tr>
                     );
                   })}
-                  <tr className="border-t border-zinc-200 bg-yellow-50 font-bold text-zinc-900">
-                    <td className="px-3 py-4">TỔNG CỘNG</td>
-                    <td className="px-3 py-4 text-right font-mono">{qtyFmt(data.totalQty)}</td>
-                    <td className="px-3 py-4 text-right font-mono text-brand-navy">
+                  <tr className="border-t-2 border-zinc-300 bg-amber-100 font-bold text-slate-900">
+                    <td className="px-3 py-3.5 font-bold">TỔNG CỘNG</td>
+                    <td className="px-3 py-3.5 text-right font-mono">{qtyFmt(data.totalQty)}</td>
+                    <td className="px-3 py-3.5 text-right font-mono text-brand-navy">
                       {money(data.totalRev)}
                     </td>
-                    <td className="px-3 py-4 text-right font-mono">
+                    <td className="px-3 py-3.5 text-right font-mono">
                       {qtyFmt(data.totalRefundQty)}
                     </td>
-                    <td className="px-3 py-4 text-right font-mono text-red-600">
+                    <td className="px-3 py-3.5 text-right font-mono text-red-600">
                       {money(data.totalRefundAmt)}
                     </td>
                   </tr>
@@ -417,10 +403,10 @@ export function FactorySummaryTable({
 
         {/* Bảng phải: chi tiết TẤT CẢ SUP (như ảnh Excel) */}
         <div className="lg:col-span-7">
-          <div className="overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-sm">
-            <div className="border-b border-zinc-100 bg-zinc-50/50 px-4 py-3.5 flex items-center justify-between">
-              <h3 className="font-semibold text-brand-navy">Chi tiết theo SUP</h3>
-              <span className="text-xs text-zinc-500">{data.allFactories.length} xưởng</span>
+          <div className="overflow-hidden rounded-xl border border-zinc-200/80 bg-white shadow-xs">
+            <div className="border-b border-zinc-200 bg-slate-100 px-4 py-3 flex items-center justify-between">
+              <h3 className="font-bold text-slate-800">Chi tiết theo SUP</h3>
+              <span className="text-xs font-semibold text-zinc-500">{data.allFactories.length} xưởng</span>
             </div>
             <div className="max-h-[60vh] overflow-auto">
               <table className="w-full border-separate border-spacing-0 text-left text-xs">
@@ -439,7 +425,7 @@ export function FactorySummaryTable({
                       <th
                         key={h}
                         style={{ position: "sticky", top: 0, zIndex: 10 }}
-                        className={`border-b border-zinc-200 bg-zinc-50 px-3 py-2.5 font-semibold text-zinc-500 ${
+                        className={`border-b border-zinc-200 bg-slate-50 px-3 py-2.5 font-bold text-slate-700 ${
                           i === 0 ? "text-left" : "text-right"
                         }`}
                       >
@@ -448,50 +434,49 @@ export function FactorySummaryTable({
                     ))}
                   </tr>
                 </thead>
-                <tbody>
+                <tbody className="divide-y divide-zinc-100">
                   {data.allFactories.map((f, idx) => {
                     const qty = f.totalQuantity ?? 0;
                     const refundQty = f.refundQuantity ?? 0;
                     const rev = f.totalRevenue ?? 0;
                     const refundAmt = f.amountRefund ?? 0;
-                    // Tô sáng dòng nếu SUP thuộc nhóm đang chọn (cùng logic phân nhóm với bảng trái).
                     const group = getFactoryGroup(f.partnerName);
                     const highlight = selectedGroup !== null && group === selectedGroup;
                     return (
                       <tr
                         key={f.partnerName ?? `null-${idx}`}
-                        className={highlight ? GROUP_STYLES[group].rowCls : "hover:bg-zinc-50/60"}
+                        className={highlight ? GROUP_STYLES[group].rowCls : "hover:bg-orange-50/40 transition-colors"}
                       >
-                        <td className="border-b border-zinc-100 px-3 py-2 font-medium text-zinc-800">
+                        <td className="border-b border-zinc-200 px-3 py-2 font-medium text-zinc-800">
                           {f.partnerName ?? (
                             <span className="italic text-zinc-400">Chưa phân loại</span>
                           )}
                         </td>
-                        <td className="border-b border-zinc-100 px-3 py-2 text-right font-mono text-zinc-600">
+                        <td className="border-b border-zinc-200 px-3 py-2 text-right font-mono text-zinc-700">
                           {qtyFmt(qty)}
                         </td>
-                        <td className="border-b border-zinc-100 px-3 py-2 text-right font-mono text-zinc-600">
+                        <td className="border-b border-zinc-200 px-3 py-2 text-right font-mono text-zinc-700">
                           {refundQty === 0 ? 0 : qtyFmt(refundQty)}
                         </td>
-                        <td className="border-b border-zinc-100 px-3 py-2 text-right font-mono text-zinc-700">
+                        <td className="border-b border-zinc-200 px-3 py-2 text-right font-mono font-medium text-zinc-800">
                           {qtyFmt(qty - refundQty)}
                         </td>
-                        <td className="border-b border-zinc-100 px-3 py-2 text-right font-mono text-zinc-700">
+                        <td className="border-b border-zinc-200 px-3 py-2 text-right font-mono text-zinc-800">
                           {money(rev)}
                         </td>
-                        <td className="border-b border-zinc-100 px-3 py-2 text-right font-mono text-red-600">
+                        <td className="border-b border-zinc-200 px-3 py-2 text-right font-mono text-red-600 font-semibold">
                           {money(refundAmt)}
                         </td>
-                        <td className="border-b border-zinc-100 px-3 py-2 text-right font-mono font-medium text-brand-navy">
+                        <td className="border-b border-zinc-200 px-3 py-2 text-right font-mono font-bold text-brand-navy">
                           {money(rev - refundAmt)}
                         </td>
-                        <td className="border-b border-zinc-100 px-3 py-2" />
+                        <td className="border-b border-zinc-200 px-3 py-2" />
                       </tr>
                     );
                   })}
                 </tbody>
                 <tfoot>
-                  <tr className="font-bold text-zinc-900">
+                  <tr className="font-bold text-slate-900 border-t-2 border-zinc-300">
                     {(() => {
                       const cells = [
                         "Total",
@@ -507,9 +492,9 @@ export function FactorySummaryTable({
                         <td
                           key={i}
                           style={{ position: "sticky", bottom: 0, zIndex: 10 }}
-                          className={`border-t border-zinc-200 bg-yellow-50 px-3 py-3 font-mono ${
-                            i === 0 ? "text-left" : "text-right"
-                          } ${i === 5 ? "text-red-600" : ""}`}
+                          className={`border-t border-zinc-300 bg-amber-100 px-3 py-3 font-mono ${
+                            i === 0 ? "text-left font-bold" : "text-right"
+                          } ${i === 5 ? "text-red-600 font-bold" : ""}`}
                         >
                           {c}
                         </td>
@@ -528,11 +513,11 @@ export function FactorySummaryTable({
 
 function KpiCard({ label, value, suffix }: { label: string; value: string; suffix?: string }) {
   return (
-    <div className="rounded-xl border border-zinc-200 bg-white p-5 shadow-sm">
-      <span className="text-xs font-semibold uppercase tracking-wider text-zinc-500">{label}</span>
+    <div className="rounded-xl border border-zinc-200/80 bg-white p-5 shadow-2xs">
+      <span className="text-xs font-bold uppercase tracking-wider text-zinc-500">{label}</span>
       <div className="mt-2 flex items-baseline gap-2">
         <span className="text-2xl font-bold text-brand-navy">{value}</span>
-        {suffix ? <span className="text-sm text-zinc-500">{suffix}</span> : null}
+        {suffix ? <span className="text-sm font-semibold text-zinc-500">{suffix}</span> : null}
       </div>
     </div>
   );

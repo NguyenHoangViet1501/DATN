@@ -2,11 +2,13 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { CheckCircle2, RotateCcw } from "lucide-react";
 import type {
   SaleReportImportJob,
   SaleReportImportStatus,
 } from "@/features/revenue/schemas/sale-report-import-schema";
 import { useSetImportCompleted } from "@/features/revenue/hooks/use-sale-report-import";
+import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useToastStore } from "@/stores/toast-store";
 
@@ -112,27 +114,32 @@ export function SaleReportImportRow({ job }: { job: SaleReportImportJob }) {
           </p>
           <ReconCounts counts={job.statusCounts} />
         </div>
-        <button
-          type="button"
+        <Button
+          variant="outline"
+          size="md"
           disabled={!canView}
           onClick={() => router.push(`/dashboard/revenue/import-report/${job.jobId}`)}
-          className="shrink-0 rounded-md border border-zinc-300 px-3 py-1.5 text-sm font-medium text-zinc-700 transition-colors hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-40"
+          className="shrink-0"
         >
           Xem
-        </button>
+        </Button>
         {job.completed ? (
-          <button
-            type="button"
+          <Button
+            variant="outline"
+            size="md"
+            leftIcon={<RotateCcw className="h-4 w-4 text-zinc-600" />}
             disabled={busy || job.jobId == null}
             onClick={() => setConfirmOpen(true)}
             title="Đưa lại tab CHƯA HOÀN THÀNH"
-            className="shrink-0 rounded-md border border-zinc-300 px-3 py-1.5 text-sm font-medium text-zinc-700 transition-colors hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-40"
+            className="shrink-0"
           >
-            ↩ Đưa lại
-          </button>
+            Đưa lại
+          </Button>
         ) : (
-          <button
-            type="button"
+          <Button
+            variant="primary"
+            size="md"
+            leftIcon={<CheckCircle2 className="h-4 w-4" />}
             disabled={busy || !canView}
             onClick={() => setConfirmOpen(true)}
             title={
@@ -140,10 +147,10 @@ export function SaleReportImportRow({ job }: { job: SaleReportImportJob }) {
                 ? "Đánh dấu đã hoàn thành đối soát"
                 : "Chỉ hoàn thành được job import thành công"
             }
-            className="shrink-0 rounded-md border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-sm font-medium text-emerald-800 transition-colors hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-40"
+            className="shrink-0"
           >
-            ✓ Hoàn thành
-          </button>
+            Hoàn thành
+          </Button>
         )}
       </div>
 

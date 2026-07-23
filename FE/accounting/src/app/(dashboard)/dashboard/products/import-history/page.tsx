@@ -1,7 +1,9 @@
 "use client";
 
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
+import { Calendar, ChevronLeft, ChevronRight, History, X } from "lucide-react";
 import { ImportHistoryRow } from "@/components/product/ImportHistoryRow";
+import { Button } from "@/components/ui/Button";
 import { useImportHistory } from "@/features/product/hooks/use-price-import";
 
 const PAGE_SIZE = 10;
@@ -31,114 +33,116 @@ export default function ImportHistoryPage() {
   };
 
   return (
-    <div className="flex flex-col gap-4">
-      <div>
-        <h1 className="text-xl font-bold text-brand-navy">Lịch sử import</h1>
-        <p className="mt-1 text-sm text-zinc-500">
-          Mỗi lần import bảng giá. Bấm 1 dòng để xem product/variant tạo mới và dòng bỏ qua.
+    <div className="flex flex-col gap-5">
+      <div className="flex flex-col gap-1">
+        <div className="flex items-center gap-2">
+          <h1 className="text-2xl font-bold tracking-tight text-brand-navy">Lịch sử import bảng giá</h1>
+          {data ? (
+            <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700 border border-slate-200">
+              <History className="h-3 w-3" />
+              {data.totalElements} lượt import
+            </span>
+          ) : null}
+        </div>
+        <p className="text-sm text-zinc-500">
+          Nhật ký lưu vết mỗi lần import bảng giá xưởng/khuyến mãi. Bấm từng dòng để xem chi tiết sản phẩm tạo mới và dòng bị bỏ qua.
         </p>
       </div>
 
-      <div className="flex flex-wrap items-end gap-3">
-        <Field label="Từ ngày">
+      <div className="flex flex-wrap items-center gap-3 rounded-xl border border-zinc-200/80 bg-white p-3.5 shadow-2xs">
+        <div className="flex items-center gap-2 text-xs font-medium text-zinc-500">
+          <Calendar className="h-4 w-4 text-zinc-400 shrink-0" />
+          <span>Khoảng thời gian:</span>
+        </div>
+
+        <div className="flex items-center gap-2">
           <input
             type="date"
             value={from}
             max={to || undefined}
             onChange={(e) => onFrom(e.target.value)}
-            className="rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
+            aria-label="Lọc từ ngày"
+            className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-sm text-zinc-800 shadow-2xs hover:border-zinc-300 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 cursor-pointer"
           />
-        </Field>
-        <Field label="Đến ngày">
+          <span className="text-xs text-zinc-400">đến</span>
           <input
             type="date"
             value={to}
             min={from || undefined}
             onChange={(e) => onTo(e.target.value)}
-            className="rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
+            aria-label="Lọc đến ngày"
+            className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-sm text-zinc-800 shadow-2xs hover:border-zinc-300 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 cursor-pointer"
           />
-        </Field>
+        </div>
+
         {filtering ? (
-          <button
-            type="button"
+          <Button
+            variant="ghost"
+            size="sm"
+            leftIcon={<X className="h-3.5 w-3.5" />}
             onClick={clearFilter}
-            className="rounded-md border border-zinc-300 px-3 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-100"
           >
-            Xoá lọc
-          </button>
+            Xóa lọc ngày
+          </Button>
         ) : null}
       </div>
 
       {history.isLoading ? (
-        <p className="text-sm text-zinc-500">Đang tải lịch sử...</p>
+        <div className="flex h-32 items-center justify-center rounded-xl border border-dashed border-zinc-200 text-sm text-zinc-500">
+          Đang tải lịch sử import...
+        </div>
       ) : history.isError ? (
-        <div className="flex flex-col items-start gap-2 rounded-md bg-red-50 p-4 text-sm text-red-700">
+        <div className="flex flex-col items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
           <span>Không tải được lịch sử import.</span>
-          <button
-            type="button"
-            onClick={() => void history.refetch()}
-            className="rounded-md border border-zinc-300 px-3 py-1.5 font-medium text-zinc-700 hover:bg-zinc-100"
-          >
+          <Button variant="outline" size="sm" onClick={() => void history.refetch()}>
             Thử lại
-          </button>
+          </Button>
         </div>
       ) : !data || data.items.length === 0 ? (
-        <p className="text-sm text-zinc-500">
-          {filtering ? "Không có bản ghi nào trong khoảng ngày đã chọn." : "Chưa có lần import nào."}
-        </p>
+        <div className="flex h-32 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-zinc-200 p-6 text-center text-sm text-zinc-500">
+          <p>
+            {filtering
+              ? "Không tìm thấy bản ghi nào trong khoảng ngày đã chọn."
+              : "Chưa có lượt import bảng giá nào."}
+          </p>
+        </div>
       ) : (
-        <>
-          <div className="flex flex-col gap-2">
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-2.5">
             {data.items.map((job) => (
               <ImportHistoryRow key={job.jobId ?? job.createdAt} job={job} />
             ))}
           </div>
 
-          <div className="flex items-center justify-between text-sm text-zinc-600">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between text-xs text-zinc-500">
             <span>
-              Trang {page + 1} / {Math.max(totalPages, 1)} · {data.totalElements} lần import
+              Hiển thị trang <strong className="font-semibold text-zinc-800">{page + 1}</strong> /{" "}
+              <strong className="font-semibold text-zinc-800">{Math.max(totalPages, 1)}</strong> · Tổng số{" "}
+              <strong className="font-semibold text-zinc-800">{data.totalElements}</strong> lượt import
             </span>
-            <div className="flex gap-2">
-              <PageButton onClick={() => setPage(page - 1)} disabled={page <= 0}>
-                ← Trước
-              </PageButton>
-              <PageButton onClick={() => setPage(page + 1)} disabled={page + 1 >= totalPages}>
-                Sau →
-              </PageButton>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                leftIcon={<ChevronLeft className="h-4 w-4" />}
+                onClick={() => setPage(page - 1)}
+                disabled={page <= 0}
+              >
+                Trang trước
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                rightIcon={<ChevronRight className="h-4 w-4" />}
+                onClick={() => setPage(page + 1)}
+                disabled={page + 1 >= totalPages}
+              >
+                Trang sau
+              </Button>
             </div>
           </div>
-        </>
+        </div>
       )}
     </div>
-  );
-}
-
-function Field({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <label className="flex flex-col gap-1 text-xs font-medium text-zinc-500">
-      {label}
-      {children}
-    </label>
-  );
-}
-
-function PageButton({
-  children,
-  onClick,
-  disabled,
-}: {
-  children: ReactNode;
-  onClick: () => void;
-  disabled: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      className="rounded-md border border-zinc-300 px-3 py-1.5 font-medium text-zinc-700 transition-colors hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50"
-    >
-      {children}
-    </button>
   );
 }

@@ -1,14 +1,18 @@
 "use client";
 
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { ChevronLeft, ChevronRight, Upload } from "lucide-react";
 import { ImportImportTaxDialog } from "@/components/tax/ImportImportTaxDialog";
 import { ImportTaxCatalogTable } from "@/components/tax/ImportTaxCatalogTable";
+import { ImportTaxFilterBar } from "@/components/tax/ImportTaxFilterBar";
+import { ImportTaxTabs } from "@/components/tax/ImportTaxTabs";
 import { TaxImportHistorySection } from "@/components/tax/TaxImportHistorySection";
+import { Button } from "@/components/ui/Button";
 import { useLocations } from "@/features/location/hooks/use-locations";
 import {
+  useDeleteImportTax,
   useImportTaxes,
   useImportTaxVariants,
-  useDeleteImportTax,
   type ImportTaxVariantRowKey,
 } from "@/features/tax/hooks/use-tax-rates";
 
@@ -23,11 +27,9 @@ export default function ImportTaxPage() {
   const [tag, setTag] = useState("");
   const [importOpen, setImportOpen] = useState(false);
 
-  // Collapse/Expand state for row detail SKUs
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
   const [expandedRowKey, setExpandedRowKey] = useState<ImportTaxVariantRowKey | null>(null);
 
-  // Debounce search input by 300ms
   useEffect(() => {
     const timer = setTimeout(() => {
       setAppliedQ(search.trim());
@@ -42,7 +44,6 @@ export default function ImportTaxPage() {
   const variantsQuery = useImportTaxVariants(expandedRowKey);
   const deleteMutation = useDeleteImportTax();
 
-  // Load locations to filter by tag
   const locations = useLocations();
   const tags = useMemo(() => {
     const set = new Set((locations.data ?? []).map((l) => l.tag));
@@ -84,130 +85,73 @@ export default function ImportTaxPage() {
   };
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex items-start justify-between gap-3">
+    <div className="flex flex-col gap-5">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-xl font-bold text-brand-navy">Quản lý thuế nhập khẩu</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-brand-navy">Quản lý Thuế nhập khẩu</h1>
           <p className="mt-1 text-sm text-zinc-500">
-            Cấu hình thuế nhập khẩu US/WW/EU của từng dòng sản phẩm (được phân giải và khớp từ file
-            CSV).
+            Cấu hình thuế nhập khẩu US/WW/EU cho từng dòng sản phẩm phân giải từ file CSV.
           </p>
         </div>
         <div className="flex shrink-0 gap-2">
-          <button
-            id="btn-open-import-tax-dialog"
-            type="button"
+          <Button
+            variant="primary"
+            leftIcon={<Upload className="h-4 w-4" />}
             onClick={() => setImportOpen(true)}
-            className="rounded-md bg-brand px-3 py-2 text-sm font-medium text-white hover:bg-brand/90 transition-colors"
           >
-            + Import Thuế Nhập Khẩu
-          </button>
+            Import Thuế Nhập Khẩu
+          </Button>
         </div>
       </div>
 
       <ImportImportTaxDialog open={importOpen} onClose={() => setImportOpen(false)} />
 
-      {/* Tabs Switcher */}
-      <div className="flex border-b border-zinc-200">
-        <button
-          type="button"
-          onClick={() => {
-            setCalcType("quantity");
-            setView("config");
-            setPage(0);
-            setExpandedKey(null);
-            setExpandedRowKey(null);
-          }}
-          className={`border-b-2 px-4 py-2 text-sm font-medium transition-colors ${
-            view === "config" && calcType === "quantity"
-              ? "border-brand text-brand font-semibold"
-              : "border-transparent text-zinc-500 hover:text-zinc-700"
-          }`}
-        >
-          Tính theo Quantity (US, WW)
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setCalcType("package");
-            setView("config");
-            setPage(0);
-            setExpandedKey(null);
-            setExpandedRowKey(null);
-          }}
-          className={`border-b-2 px-4 py-2 text-sm font-medium transition-colors ${
-            view === "config" && calcType === "package"
-              ? "border-brand text-brand font-semibold"
-              : "border-transparent text-zinc-500 hover:text-zinc-700"
-          }`}
-        >
-          Tính theo Package (EU, WW)
-        </button>
-        <button
-          type="button"
-          onClick={() => setView("history")}
-          className={`border-b-2 px-4 py-2 text-sm font-medium transition-colors ${
-            view === "history"
-              ? "border-brand text-brand font-semibold"
-              : "border-transparent text-zinc-500 hover:text-zinc-700"
-          }`}
-        >
-          Lịch sử import
-        </button>
-      </div>
+      <ImportTaxTabs
+        calcType={calcType}
+        view={view}
+        onSelectConfig={(type) => {
+          setCalcType(type);
+          setView("config");
+          setPage(0);
+          setExpandedKey(null);
+          setExpandedRowKey(null);
+        }}
+        onSelectHistory={() => setView("history")}
+      />
 
       {view === "history" ? (
         <TaxImportHistorySection />
       ) : (
         <>
-          <div className="flex flex-wrap items-center gap-3">
-            <input
-              id="input-search-import-tax"
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Tìm theo tên, shortcode hoặc SKU..."
-              aria-label="Tìm theo tên sản phẩm, shortcode hoặc SKU"
-              className="w-full max-w-sm rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
-            />
-            <select
-              id="select-filter-location-tag"
-              value={tag}
-              onChange={(e) => onTagChange(e.target.value)}
-              aria-label="Lọc theo tag (location)"
-              className="rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
-            >
-              <option value="">Tất cả tag</option>
-              {tags.map((t) => (
-                <option key={t} value={t}>
-                  {t}
-                </option>
-              ))}
-            </select>
-          </div>
+          <ImportTaxFilterBar
+            search={search}
+            onSearchChange={setSearch}
+            tag={tag}
+            onTagChange={onTagChange}
+            tags={tags}
+          />
 
           {query.isLoading ? (
-            <p className="text-sm text-zinc-500">Đang tải danh sách thuế...</p>
+            <div className="flex h-32 items-center justify-center rounded-xl border border-dashed border-zinc-200 text-sm text-zinc-500">
+              Đang tải danh sách thuế nhập khẩu...
+            </div>
           ) : query.isError ? (
-            <div className="flex flex-col items-start gap-2 rounded-md bg-red-50 p-4 text-sm text-red-700">
+            <div className="flex flex-col items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
               <span>Không tải được danh sách thuế nhập khẩu.</span>
-              <button
-                id="btn-retry-load-import-tax"
-                type="button"
-                onClick={() => void query.refetch()}
-                className="rounded-md border border-zinc-300 px-3 py-1.5 font-medium text-zinc-700 hover:bg-zinc-100"
-              >
+              <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
                 Thử lại
-              </button>
+              </Button>
             </div>
           ) : !data || data.items.length === 0 ? (
-            <p className="text-sm text-zinc-500">
-              {filtering
-                ? "Không tìm thấy kết quả khớp bộ lọc."
-                : "Chưa có cấu hình thuế nhập khẩu nào."}
-            </p>
+            <div className="flex h-32 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-zinc-200 p-6 text-center text-sm text-zinc-500">
+              <p>
+                {filtering
+                  ? "Không tìm thấy kết quả khớp với bộ lọc."
+                  : "Chưa có cấu hình thuế nhập khẩu nào."}
+              </p>
+            </div>
           ) : (
-            <>
+            <div className="flex flex-col gap-4">
               <ImportTaxCatalogTable
                 groups={data.items}
                 expandedKey={expandedKey}
@@ -219,55 +163,37 @@ export default function ImportTaxPage() {
                 calcType={calcType}
               />
 
-              <div className="flex items-center justify-between text-sm text-zinc-600">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between text-xs text-zinc-500">
                 <span>
-                  Trang {page + 1} / {Math.max(totalPages, 1)} · {data.totalElements} sản phẩm
+                  Hiển thị trang <strong className="font-semibold text-zinc-800">{page + 1}</strong> /{" "}
+                  <strong className="font-semibold text-zinc-800">{Math.max(totalPages, 1)}</strong> · Tổng số{" "}
+                  <strong className="font-semibold text-zinc-800">{data.totalElements}</strong> sản phẩm
                 </span>
-                <div className="flex gap-2">
-                  <PageButton
-                    id="btn-prev-import-tax-page"
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    leftIcon={<ChevronLeft className="h-4 w-4" />}
                     onClick={() => goPage(page - 1)}
                     disabled={page <= 0}
                   >
-                    ← Trước
-                  </PageButton>
-                  <PageButton
-                    id="btn-next-import-tax-page"
+                    Trang trước
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    rightIcon={<ChevronRight className="h-4 w-4" />}
                     onClick={() => goPage(page + 1)}
                     disabled={page + 1 >= totalPages}
                   >
-                    Sau →
-                  </PageButton>
+                    Trang sau
+                  </Button>
                 </div>
               </div>
-            </>
+            </div>
           )}
         </>
       )}
     </div>
-  );
-}
-
-function PageButton({
-  id,
-  children,
-  onClick,
-  disabled,
-}: {
-  id?: string;
-  children: ReactNode;
-  onClick: () => void;
-  disabled: boolean;
-}) {
-  return (
-    <button
-      id={id}
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      className="rounded-md border border-zinc-300 px-3 py-1.5 font-medium text-zinc-700 transition-colors hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50"
-    >
-      {children}
-    </button>
   );
 }

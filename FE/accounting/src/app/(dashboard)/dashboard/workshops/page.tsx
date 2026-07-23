@@ -1,18 +1,16 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { Edit3, Filter, RefreshCw, Save, XCircle } from "lucide-react";
+import { WorkshopStats } from "@/components/location/WorkshopStats";
+import { WorkshopTable, type TagGroup } from "@/components/location/WorkshopTable";
+import { Button } from "@/components/ui/Button";
+import { SearchBar } from "@/components/ui/SearchBar";
 import {
   useLocations,
   useUpdateLocationFlags,
 } from "@/features/location/hooks/use-locations";
 import type { Location } from "@/features/location/schemas/location-schema";
-
-interface TagGroup {
-  tag: string;
-  items: Location[];
-  eu: boolean;
-  us: boolean;
-}
 
 /** Gom location theo tag. Tag thuộc EU/US khi mọi xưởng thuộc EU/US. */
 function groupByTag(locations: Location[]): TagGroup[] {
@@ -35,11 +33,9 @@ export default function WorkshopsPage() {
   const [query, setQuery] = useState("");
   const [filterType, setFilterType] = useState<"all" | "eu" | "us" | "other">("all");
 
-  // draft = null: đang xem. Khác null: đang sửa.
   const [draft, setDraft] = useState<Record<string, { eu: boolean; us: boolean }> | null>(null);
   const saveFlags = useUpdateLocationFlags();
 
-  // Cờ EU/US gốc theo tag.
   const flagsByTag = useMemo(() => {
     const map: Record<string, { eu: boolean; us: boolean }> = {};
     for (const group of groupByTag(data ?? [])) {
@@ -48,7 +44,6 @@ export default function WorkshopsPage() {
     return map;
   }, [data]);
 
-  // Lọc theo tag, tên xưởng, và khu vực (EU/US/Other) rồi gom nhóm.
   const groups = useMemo(() => {
     const q = query.trim().toLowerCase();
     let filtered = data ?? [];
@@ -79,7 +74,7 @@ export default function WorkshopsPage() {
       ...current,
       [tag]: {
         eu: checked,
-        us: checked ? false : currentUs, // Tự động bỏ US nếu tích EU
+        us: checked ? false : currentUs,
       },
     });
   };
@@ -90,7 +85,7 @@ export default function WorkshopsPage() {
     setDraft({
       ...current,
       [tag]: {
-        eu: checked ? false : currentEu, // Tự động bỏ EU nếu tích US
+        eu: checked ? false : currentEu,
         us: checked,
       },
     });
@@ -104,207 +99,137 @@ export default function WorkshopsPage() {
       .filter((tag) => {
         const d = draft[tag];
         const o = flagsByTag[tag];
-        return (d?.eu !== o?.eu) || (d?.us !== o?.us);
+        return d?.eu !== o?.eu || d?.us !== o?.us;
       })
       .map((tag) => ({
         tag,
         eu: draft[tag]?.eu ?? false,
         us: draft[tag]?.us ?? false,
       }));
+
     if (changed.length === 0) {
       setDraft(null);
       return;
     }
+
     saveFlags.mutate(changed, {
       onSuccess: () => setDraft(null),
     });
   };
 
   const hasData = !isLoading && !isError && (data?.length ?? 0) > 0;
+  const tagCount = useMemo(() => groupByTag(data ?? []).length, [data]);
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex items-center justify-between gap-3">
+    <div className="flex flex-col gap-5">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-xl font-bold text-brand-navy">Danh sách xưởng</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-brand-navy">Danh sách xưởng</h1>
           <p className="mt-1 text-sm text-zinc-500">
-            Các xưởng (location) gom theo tag. 1 tag có thể gồm nhiều location.
+            Quản lý và phân loại khu vực xưởng (EU / US) gom theo nhóm Tag.
           </p>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2.5">
           {hasData &&
             (isEditing ? (
               <>
-                <ActionButton
-                  label="Hủy"
+                <Button
+                  variant="outline"
+                  leftIcon={<XCircle className="h-4 w-4 text-zinc-500" />}
                   onClick={() => setDraft(null)}
                   disabled={saveFlags.isPending}
-                />
-                <ActionButton
-                  label={saveFlags.isPending ? "Đang lưu..." : "Lưu"}
+                >
+                  Hủy
+                </Button>
+                <Button
+                  variant="primary"
+                  leftIcon={<Save className="h-4 w-4" />}
                   onClick={handleSave}
-                  disabled={saveFlags.isPending}
-                  primary
-                />
+                  loading={saveFlags.isPending}
+                >
+                  Lưu thay đổi
+                </Button>
               </>
             ) : (
-              <ActionButton label="Sửa" onClick={() => setDraft(flagsByTag)} disabled={isFetching} />
+              <Button
+                variant="outline"
+                leftIcon={<Edit3 className="h-4 w-4 text-brand" />}
+                onClick={() => setDraft(flagsByTag)}
+                disabled={isFetching}
+              >
+                Chỉnh sửa
+              </Button>
             ))}
-          <ActionButton
-            label="Tải lại"
+          <Button
+            variant="ghost"
+            leftIcon={<RefreshCw className={`h-4 w-4 ${isFetching ? "animate-spin text-brand" : ""}`} />}
             onClick={() => void refetch()}
             disabled={isFetching || isEditing}
-          />
+          >
+            Tải lại
+          </Button>
         </div>
       </div>
 
+      {hasData ? <WorkshopStats locations={data ?? []} tagCount={tagCount} /> : null}
+
       {saveFlags.isError ? (
-        <p className="rounded-md bg-red-50 p-3 text-sm text-red-700">
-          Lưu cờ EU/US thất bại. Vui lòng thử lại.
-        </p>
+        <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+          Lưu cờ EU/US thất bại. Vui lòng kiểm tra lại kết nối và thử lại.
+        </div>
       ) : null}
 
       {hasData ? (
-        <div className="flex flex-wrap items-center gap-3">
-          <input
-            type="search"
+        <div className="flex flex-col gap-3 rounded-xl border border-zinc-200/80 bg-white p-3.5 shadow-2xs sm:flex-row sm:items-center sm:justify-between">
+          <SearchBar
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Tìm theo tag hoặc tên xưởng..."
-            aria-label="Tìm theo tag hoặc tên xưởng"
-            className="w-full max-w-sm rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
+            onChange={setQuery}
+            placeholder="Tìm theo Tag hoặc Tên xưởng..."
+            ariaLabel="Tìm theo Tag hoặc Tên xưởng"
+            className="w-full sm:max-w-xs"
           />
-          <select
-            value={filterType}
-            onChange={(e) => setFilterType(e.target.value as "all" | "eu" | "us" | "other")}
-            aria-label="Lọc theo khu vực"
-            className="rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
-          >
-            <option value="all">Tất cả khu vực</option>
-            <option value="eu">Thuộc EU</option>
-            <option value="us">Thuộc US</option>
-            <option value="other">Khu vực khác</option>
-          </select>
+          <div className="flex items-center gap-2">
+            <Filter className="h-4 w-4 text-zinc-400 shrink-0" />
+            <select
+              value={filterType}
+              onChange={(e) => setFilterType(e.target.value as "all" | "eu" | "us" | "other")}
+              aria-label="Lọc theo khu vực"
+              className="rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-700 shadow-2xs hover:border-zinc-300 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
+            >
+              <option value="all">Tất cả khu vực</option>
+              <option value="eu">Thuộc EU</option>
+              <option value="us">Thuộc US</option>
+              <option value="other">Khu vực khác</option>
+            </select>
+          </div>
         </div>
       ) : null}
 
       {isLoading ? (
-        <p className="text-sm text-zinc-500">Đang tải danh sách xưởng...</p>
+        <div className="flex h-32 items-center justify-center rounded-xl border border-dashed border-zinc-200 text-sm text-zinc-500">
+          Đang tải danh sách xưởng...
+        </div>
       ) : isError ? (
-        <div className="flex flex-col items-start gap-2 rounded-md bg-red-50 p-4 text-sm text-red-700">
+        <div className="flex flex-col items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
           <span>Không tải được danh sách xưởng.</span>
-          <ActionButton label="Thử lại" onClick={() => void refetch()} disabled={isFetching} />
+          <Button variant="outline" size="sm" onClick={() => void refetch()} disabled={isFetching}>
+            Thử lại
+          </Button>
         </div>
       ) : groups.length === 0 ? (
-        <p className="text-sm text-zinc-500">
-          {query.trim() ? `Không tìm thấy xưởng khớp "${query.trim()}".` : "Chưa có xưởng nào."}
-        </p>
-      ) : (
-        <div className="overflow-x-auto rounded-md border border-zinc-200">
-          <table className="w-full border-collapse text-sm">
-            <thead>
-              <tr className="bg-zinc-50 text-left text-zinc-600">
-                <Th>Tag</Th>
-                <Th>Thuộc EU</Th>
-                <Th>Thuộc US</Th>
-                <Th>Location ID</Th>
-                <Th>Tên xưởng</Th>
-                <Th>Thông tin</Th>
-              </tr>
-            </thead>
-            <tbody>
-              {groups.map((group) =>
-                group.items.map((loc, idx) => (
-                  <tr key={loc.id} className="border-t border-zinc-200 hover:bg-zinc-50">
-                    {idx === 0 ? (
-                      <>
-                        <td
-                          rowSpan={group.items.length}
-                          className="border-r border-zinc-200 bg-zinc-50/60 px-3 py-2 align-top font-medium text-brand-navy"
-                        >
-                          {group.tag}
-                          <span className="ml-1 text-xs font-normal text-zinc-400">
-                            ({group.items.length})
-                          </span>
-                        </td>
-                        <td
-                          rowSpan={group.items.length}
-                          className="border-r border-zinc-200 px-3 py-2 text-center align-top"
-                        >
-                          <input
-                            type="checkbox"
-                            checked={
-                              isEditing ? (draft[group.tag]?.eu ?? false) : group.eu
-                            }
-                            disabled={!isEditing || saveFlags.isPending}
-                            onChange={(e) => handleToggleEu(group.tag, e.target.checked)}
-                            aria-label={`Xưởng tag ${group.tag} thuộc EU`}
-                            className={`h-4 w-4 accent-brand ${
-                              isEditing ? "cursor-pointer opacity-100" : "opacity-40"
-                            }`}
-                          />
-                        </td>
-                        <td
-                          rowSpan={group.items.length}
-                          className="border-r border-zinc-200 px-3 py-2 text-center align-top"
-                        >
-                          <input
-                            type="checkbox"
-                            checked={
-                              isEditing ? (draft[group.tag]?.us ?? false) : group.us
-                            }
-                            disabled={!isEditing || saveFlags.isPending}
-                            onChange={(e) => handleToggleUs(group.tag, e.target.checked)}
-                            aria-label={`Xưởng tag ${group.tag} thuộc US`}
-                            className={`h-4 w-4 accent-brand ${
-                              isEditing ? "cursor-pointer opacity-100" : "opacity-40"
-                            }`}
-                          />
-                        </td>
-                      </>
-                    ) : null}
-                    <td className="border-r border-zinc-200 px-3 py-2 font-mono text-xs text-zinc-600">
-                      {loc.id}
-                    </td>
-                    <td className="border-r border-zinc-200 px-3 py-2">{loc.name}</td>
-                    <td className="px-3 py-2 text-zinc-600">{loc.info ?? "—"}</td>
-                  </tr>
-                )),
-              )}
-            </tbody>
-          </table>
+        <div className="flex h-32 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-zinc-200 p-6 text-center text-sm text-zinc-500">
+          <p>{query.trim() ? `Không tìm thấy xưởng khớp "${query.trim()}".` : "Chưa có dữ liệu xưởng nào."}</p>
         </div>
+      ) : (
+        <WorkshopTable
+          groups={groups}
+          isEditing={isEditing}
+          isSaving={saveFlags.isPending}
+          draft={draft}
+          onToggleEu={handleToggleEu}
+          onToggleUs={handleToggleUs}
+        />
       )}
     </div>
-  );
-}
-
-function Th({ children }: { children: React.ReactNode }) {
-  return <th className="border-b border-zinc-200 px-3 py-2 font-semibold">{children}</th>;
-}
-
-function ActionButton({
-  onClick,
-  disabled,
-  label,
-  primary = false,
-}: {
-  onClick: () => void;
-  disabled: boolean;
-  label: string;
-  primary?: boolean;
-}) {
-  const styles = primary
-    ? "bg-brand text-white hover:bg-brand/90 border-brand"
-    : "border-zinc-300 text-zinc-700 hover:bg-zinc-100";
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      className={`shrink-0 rounded-md border px-3 py-1.5 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${styles}`}
-    >
-      {label}
-    </button>
   );
 }

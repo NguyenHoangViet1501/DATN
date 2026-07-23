@@ -1,6 +1,11 @@
 "use client";
 
-import { type ReactNode, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
+import { AlertTriangle, Download, FileBarChart, XCircle } from "lucide-react";
+import { SaleReportFilterBar } from "@/components/sale-report/SaleReportFilterBar";
+import { SaleReportTable } from "@/components/sale-report/SaleReportTable";
+import { SaleReportTabs } from "@/components/sale-report/SaleReportTabs";
+import { Button } from "@/components/ui/Button";
 import { ApiError } from "@/lib/api/client";
 import {
   useCancelSaleReportJob,
@@ -41,7 +46,6 @@ export default function SaleReportPage() {
 
   const canApplyDate = from !== "" && to !== "" && from <= to;
   const canApplyPackage = packageFile !== null;
-  // Job coi như "đang chạy" từ lúc submit tới khi CÓ trạng thái kết thúc (SUCCEEDED/FAILED/CANCELLED).
   const jobFinished =
     status === "SUCCEEDED" || status === "FAILED" || status === "CANCELLED";
   const isSubmitting = submitDateJob.isPending || submitPackageJob.isPending;
@@ -105,196 +109,115 @@ export default function SaleReportPage() {
   };
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex items-start justify-between gap-3">
+    <div className="flex flex-col gap-5">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-xl font-bold text-brand-navy">Sale report</h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-2xl font-bold tracking-tight text-brand-navy">Sale Report</h1>
+            {status === "SUCCEEDED" && data ? (
+              <span className="inline-flex items-center gap-1 rounded-full bg-orange-50 px-2.5 py-0.5 text-xs font-semibold text-brand border border-orange-200">
+                <FileBarChart className="h-3.5 w-3.5 text-brand" />
+                {rows.length} dòng
+              </span>
+            ) : null}
+          </div>
           <p className="mt-1 text-sm text-zinc-500">
-            Lấy trực tiếp từ Oracle theo khoảng ngày hoặc file danh sách Package ID (Excel/CSV).
-            Query chạy nền async.
-            {status === "SUCCEEDED" && data ? <> · {rows.length} dòng</> : null}
+            Truy vấn dữ liệu doanh số trực tiếp từ Oracle theo khoảng ngày hoặc file Package ID (Excel/CSV).
           </p>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
+
+        <div className="flex items-center gap-2 shrink-0">
           {canCancel ? (
-            <button
-              type="button"
+            <Button
+              variant="danger"
+              leftIcon={<XCircle className="h-4 w-4" />}
               onClick={handleCancel}
               disabled={cancelJob.isPending}
-              className="rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm font-medium text-zinc-700 transition-colors hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {cancelJob.isPending ? "Đang hủy..." : "✕ Hủy"}
-            </button>
+              {cancelJob.isPending ? "Đang hủy..." : "Hủy Job"}
+            </Button>
           ) : null}
-          <button
-            type="button"
+
+          <Button
+            variant="primary"
+            leftIcon={<Download className="h-4 w-4" />}
             onClick={handleExport}
             disabled={!canExport}
-            title={hasReport ? undefined : "Cần có báo cáo hiển thị trước khi xuất CSV"}
-            className="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm font-medium text-red-700 transition-colors hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-50"
+            loading={exporting}
           >
             {exporting ? "Đang xuất..." : "Xuất CSV"}
-          </button>
+          </Button>
         </div>
       </div>
 
-      {/* Mode tabs */}
-      <div className="flex border-b border-zinc-200">
-        <button
-          type="button"
-          onClick={() => setMode("DATE_RANGE")}
-          className={`border-b-2 px-4 py-2.5 text-sm font-medium transition-colors ${
-            mode === "DATE_RANGE"
-              ? "border-brand text-brand font-semibold"
-              : "border-transparent text-zinc-500 hover:text-zinc-700"
-          }`}
-        >
-          Theo khoảng ngày
-        </button>
-        <button
-          type="button"
-          onClick={() => setMode("PACKAGE_IDS")}
-          className={`border-b-2 px-4 py-2.5 text-sm font-medium transition-colors ${
-            mode === "PACKAGE_IDS"
-              ? "border-brand text-brand font-semibold"
-              : "border-transparent text-zinc-500 hover:text-zinc-700"
-          }`}
-        >
-          Theo Package ID (File Excel)
-        </button>
-      </div>
+      <SaleReportTabs mode={mode} onSelectMode={setMode} />
 
-      {mode === "DATE_RANGE" ? (
-        <div key="date-mode" className="flex flex-wrap items-end gap-3">
-          <Field label="Từ ngày">
-            <input
-              type="date"
-              value={from}
-              max={to || undefined}
-              onChange={(e) => setFrom(e.target.value)}
-              className="rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
-            />
-          </Field>
-          <Field label="Đến ngày">
-            <input
-              type="date"
-              value={to}
-              min={from || undefined}
-              onChange={(e) => setTo(e.target.value)}
-              className="rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
-            />
-          </Field>
-          <button
-            type="button"
-            onClick={handleApplyDate}
-            disabled={!canApplyDate || jobRunning || exporting}
-            className="rounded-md bg-brand px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {jobRunning ? "Đang chạy..." : "Xem báo cáo"}
-          </button>
-        </div>
-      ) : (
-        <div key="package-mode" className="flex flex-wrap items-end gap-3">
-          <Field label="File danh sách Package ID (.xlsx, .xls, .csv)">
-            <input
-              type="file"
-              accept=".xlsx,.xls,.csv"
-              onChange={(e) => setPackageFile(e.target.files?.[0] ?? null)}
-              className="block text-sm text-zinc-600 file:mr-3 file:rounded-md file:border-0 file:bg-zinc-100 file:px-3 file:py-2 file:text-sm file:font-medium file:text-zinc-700 hover:file:bg-zinc-200"
-            />
-          </Field>
-          <button
-            type="button"
-            onClick={handleApplyPackage}
-            disabled={!canApplyPackage || jobRunning || exporting}
-            className="rounded-md bg-brand px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {jobRunning ? "Đang chạy..." : "Lấy báo cáo"}
-          </button>
-        </div>
-      )}
+      <SaleReportFilterBar
+        mode={mode}
+        from={from}
+        onFromChange={setFrom}
+        to={to}
+        onToChange={setTo}
+        packageFile={packageFile}
+        onFileChange={setPackageFile}
+        onApplyDate={handleApplyDate}
+        onApplyPackage={handleApplyPackage}
+        canApplyDate={canApplyDate}
+        canApplyPackage={canApplyPackage}
+        jobRunning={jobRunning}
+        exporting={exporting}
+      />
 
       {data?.truncated ? (
-        <p className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800">
-          Kết quả đã bị giới hạn {rows.length} dòng.
-        </p>
+        <div className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs font-medium text-amber-900 shadow-2xs">
+          <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
+          <span>Kết quả đã bị giới hạn <strong>{rows.length}</strong> dòng tối đa từ Oracle.</span>
+        </div>
       ) : null}
 
       {jobId === null ? (
-        <p className="text-sm text-zinc-500">
-          {mode === "DATE_RANGE"
-            ? 'Chọn khoảng ngày rồi bấm "Xem báo cáo".'
-            : 'Chọn file Excel (ví dụ template(2).xlsx) rồi bấm "Lấy báo cáo".'}
-        </p>
+        <div className="flex h-32 flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-zinc-200 p-6 text-center text-sm text-zinc-500">
+          <p>
+            {mode === "DATE_RANGE"
+              ? 'Vui lòng chọn từ ngày - đến ngày rồi bấm "Xem báo cáo".'
+              : 'Vui lòng chọn file Excel / CSV chứa Package ID rồi bấm "Lấy báo cáo".'}
+          </p>
+        </div>
       ) : jobRunning ? (
-        <p className="text-sm text-zinc-500">
-          Đang chạy query Oracle trên nền (có thể mất vài phút, bạn cứ chờ)...
-        </p>
+        <div className="flex h-32 items-center justify-center gap-3 rounded-xl border border-dashed border-brand/40 bg-orange-50/20 p-6 text-sm font-medium text-brand">
+          <div className="h-4 w-4 animate-spin rounded-full border-2 border-brand border-t-transparent" />
+          <span>Đang chạy truy vấn Oracle trên hệ thống (có thể mất 1-2 phút, bạn vui lòng đợi)...</span>
+        </div>
       ) : status === "CANCELLED" ? (
-        <p className="rounded-md border border-zinc-300 bg-zinc-50 p-3 text-sm text-zinc-600">
-          Đã hủy job. Chọn khoảng ngày rồi bấm "Xem báo cáo" để chạy lại.
-        </p>
+        <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-4 text-sm text-zinc-600">
+          Đã hủy truy vấn job. Hãy chọn khoảng ngày hoặc file mới để thực hiện lại.
+        </div>
       ) : status === "FAILED" ? (
         <ErrorBox
-          message={job.data?.errorMessage ?? "Query Sale report thất bại."}
+          message={job.data?.errorMessage ?? "Truy vấn Sale report thất bại."}
           onRetry={mode === "DATE_RANGE" ? handleApplyDate : handleApplyPackage}
         />
       ) : job.isError ? (
         <ErrorBox message={describeError(job.error)} onRetry={() => void job.refetch()} />
       ) : status === "SUCCEEDED" && result.isFetching ? (
-        <p className="text-sm text-zinc-500">Đang tải kết quả...</p>
+        <div className="flex h-32 items-center justify-center text-sm text-zinc-500">
+          Đang tải kết quả báo cáo...
+        </div>
       ) : status === "SUCCEEDED" && result.isError ? (
         <ErrorBox message={describeError(result.error)} onRetry={() => void result.refetch()} />
       ) : status === "SUCCEEDED" && rows.length === 0 ? (
-        <p className="text-sm text-zinc-500">Không có dòng nào trong khoảng ngày đã chọn.</p>
+        <div className="flex h-32 flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-zinc-200 p-6 text-center text-sm text-zinc-500">
+          <p>Không tìm thấy dòng báo cáo nào trong điều kiện đã chọn.</p>
+        </div>
       ) : status === "SUCCEEDED" && data ? (
-        <>
-          <div className="max-h-[70vh] overflow-auto rounded-md border border-zinc-200">
-            <table className="border-separate border-spacing-0 text-xs">
-              <thead>
-                <tr>
-                  {data.headers.map((h) => (
-                    <th
-                      key={h}
-                      className="sticky top-0 z-10 whitespace-nowrap border-r border-b border-zinc-300 bg-zinc-100 px-3 py-2 text-left font-semibold"
-                    >
-                      {h}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {pageRows.map((row, rIdx) => (
-                  <tr key={page * PAGE_SIZE + rIdx} className="hover:bg-zinc-50/60">
-                    {row.map((cell, cIdx) => (
-                      <td
-                        key={data.headers[cIdx] ?? cIdx}
-                        className="whitespace-nowrap border-r border-b border-zinc-100 bg-white px-3 py-1.5 text-zinc-700"
-                        title={cell}
-                      >
-                        {cell === "" ? "—" : cell}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          <div className="flex items-center justify-between text-sm text-zinc-600">
-            <span>
-              Trang {page + 1} / {totalPages} · {rows.length} dòng
-            </span>
-            <div className="flex gap-2">
-              <PageButton onClick={() => setPage(page - 1)} disabled={page <= 0}>
-                ← Trước
-              </PageButton>
-              <PageButton onClick={() => setPage(page + 1)} disabled={page + 1 >= totalPages}>
-                Sau →
-              </PageButton>
-            </div>
-          </div>
-        </>
+        <SaleReportTable
+          headers={data.headers}
+          pageRows={pageRows}
+          page={page}
+          totalPages={totalPages}
+          totalRows={rows.length}
+          onPageChange={setPage}
+        />
       ) : null}
     </div>
   );
@@ -302,56 +225,21 @@ export default function SaleReportPage() {
 
 function ErrorBox({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
-    <div className="flex flex-col items-start gap-2 rounded-md bg-red-50 p-4 text-sm text-red-700">
+    <div className="flex flex-col items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
       <span>{message}</span>
-      <button
-        type="button"
-        onClick={onRetry}
-        className="rounded-md border border-zinc-300 px-3 py-1.5 font-medium text-zinc-700 hover:bg-zinc-100"
-      >
+      <Button variant="outline" size="sm" onClick={onRetry}>
         Thử lại
-      </button>
+      </Button>
     </div>
   );
 }
 
-/** Thông báo lỗi thân thiện; 503 = Oracle chưa cấu hình/không phản hồi. */
 function describeError(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.status === 503) {
-      return "Chưa kết nối được Oracle (chưa cấu hình hoặc query thất bại). Liên hệ admin.";
+      return "Chưa kết nối được hệ thống Oracle (chưa cấu hình hoặc kết nối thất bại). Vui lòng liên hệ admin.";
     }
     return `Không tải được Sale report (mã ${error.status}). Vui lòng thử lại.`;
   }
   return "Không tải được Sale report. Vui lòng thử lại.";
-}
-
-function Field({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <label className="flex flex-col gap-1 text-xs font-medium text-zinc-500">
-      {label}
-      {children}
-    </label>
-  );
-}
-
-function PageButton({
-  children,
-  onClick,
-  disabled,
-}: {
-  children: ReactNode;
-  onClick: () => void;
-  disabled: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      className="rounded-md border border-zinc-300 px-3 py-1.5 font-medium text-zinc-700 transition-colors hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50"
-    >
-      {children}
-    </button>
-  );
 }

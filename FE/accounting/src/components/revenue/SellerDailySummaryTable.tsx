@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState, Fragment } from "react";
+import { Search } from "lucide-react";
 import type { SellerDailySummary } from "@/features/revenue/schemas/reconciliation-schema";
 
 interface SellerDailySummaryTableProps {
@@ -10,7 +11,6 @@ interface SellerDailySummaryTableProps {
 export function SellerDailySummaryTable({ items }: SellerDailySummaryTableProps) {
   const [sellerSearch, setSellerSearch] = useState("");
 
-  // 1. Lọc và sắp xếp các dòng dữ liệu phẳng theo Seller ID, sau đó theo Ngày
   const filteredAndSortedItems = useMemo(() => {
     let filtered = [...items];
     if (sellerSearch.trim()) {
@@ -24,7 +24,6 @@ export function SellerDailySummaryTable({ items }: SellerDailySummaryTableProps)
     });
   }, [items, sellerSearch]);
 
-  // 2. Gom nhóm theo Seller ID để phục vụ việc merge ô (rowSpan) và tô màu so le
   const sellerGroups = useMemo(() => {
     const groups: { sellerId: string; note: string; items: SellerDailySummary[] }[] = [];
     let currentGroup: { sellerId: string; note: string; items: SellerDailySummary[] } | null = null;
@@ -39,7 +38,6 @@ export function SellerDailySummaryTable({ items }: SellerDailySummaryTableProps)
     return groups;
   }, [filteredAndSortedItems]);
 
-  // 3. Tính toán tổng cộng trên tập dữ liệu đã lọc
   const totals = useMemo(() => {
     let selfSum = 0;
     let diffSum = 0;
@@ -50,7 +48,6 @@ export function SellerDailySummaryTable({ items }: SellerDailySummaryTableProps)
     return { self: selfSum, diff: diffSum };
   }, [filteredAndSortedItems]);
 
-  // Hỗ trợ hiển thị ngày dạng dd/MM/yyyy
   const formatDay = (isoDate: string) => {
     const parts = isoDate.split("-");
     return parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : isoDate;
@@ -60,77 +57,84 @@ export function SellerDailySummaryTable({ items }: SellerDailySummaryTableProps)
   const stickyTotalStyle = { position: "sticky", top: 36, zIndex: 20 } as const;
 
   return (
-    <div className="flex flex-col gap-3">
-      {/* Thanh công cụ tìm kiếm */}
-      <div className="flex items-center gap-3">
-        <label className="flex items-center gap-2 text-xs font-medium text-zinc-600">
-          Tìm Seller ID:
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-200/80 bg-white p-4 shadow-2xs">
+        <div className="relative min-w-[220px]">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-zinc-400" />
           <input
             type="search"
             value={sellerSearch}
             onChange={(e) => setSellerSearch(e.target.value)}
-            placeholder="Nhập Seller ID..."
-            className="rounded-md border border-zinc-300 px-2.5 py-1.5 text-xs text-zinc-800 w-48 focus:outline-none focus:border-brand-navy"
+            placeholder="Tìm Seller ID..."
+            className="w-full rounded-lg border border-zinc-200 bg-white pl-9 pr-3 py-1.5 text-sm text-zinc-800 shadow-2xs hover:border-zinc-300 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
           />
-        </label>
+        </div>
+
         <span className="text-xs text-zinc-500">
-          Hiển thị: <strong>{filteredAndSortedItems.length}</strong> dòng dữ liệu (<strong>{sellerGroups.length}</strong> Sellers)
+          Hiển thị: <strong className="font-semibold text-zinc-800">{filteredAndSortedItems.length}</strong> dòng dữ liệu (<strong className="font-semibold text-zinc-800">{sellerGroups.length}</strong> Sellers)
         </span>
       </div>
 
       {filteredAndSortedItems.length === 0 ? (
-        <p className="text-sm text-zinc-500">Không có dữ liệu hiển thị.</p>
+        <div className="flex h-32 flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-zinc-200 p-6 text-center text-sm text-zinc-500">
+          <p>Không có dữ liệu hiển thị.</p>
+        </div>
       ) : (
-        <div className="max-h-[70vh] overflow-auto rounded-md border border-zinc-200">
+        <div className="max-h-[72vh] overflow-auto rounded-xl border border-zinc-200/80 bg-white shadow-xs">
           <table className="w-full border-separate border-spacing-0 text-xs table-fixed">
+            <colgroup>
+              <col style={{ width: "15%" }} />
+              <col style={{ width: "15%" }} />
+              <col style={{ width: "20%" }} />
+              <col style={{ width: "20%" }} />
+              <col style={{ width: "30%" }} />
+            </colgroup>
             <thead>
-              {/* Tiêu đề cột chính: 5 cột (20% mỗi cột) */}
-              <tr className="h-[36px] bg-zinc-200 text-zinc-800 font-bold">
-                <th style={stickyHeadStyle} className="border-r border-b border-zinc-300 bg-zinc-200 px-3 py-2 text-left whitespace-nowrap w-[15%]">
+              <tr className="h-[36px] bg-slate-100 text-slate-800 font-bold">
+                <th style={stickyHeadStyle} className="border-r border-b border-zinc-200 bg-slate-100 px-3 py-2.5 text-left whitespace-nowrap shadow-2xs">
                   Seller
                 </th>
-                <th style={stickyHeadStyle} className="border-r border-b border-zinc-300 bg-zinc-200 px-3 py-2 text-left whitespace-nowrap w-[15%]">
+                <th style={stickyHeadStyle} className="border-r border-b border-zinc-200 bg-slate-100 px-3 py-2.5 text-left whitespace-nowrap shadow-2xs">
                   Ngày
                 </th>
-                <th style={stickyHeadStyle} className="border-r border-b border-zinc-300 bg-zinc-200 px-3 py-2 text-right whitespace-nowrap w-[20%]">
+                <th style={stickyHeadStyle} className="border-r border-b border-zinc-200 bg-slate-100 px-3 py-2.5 text-right whitespace-nowrap shadow-2xs">
                   Tự tính
                 </th>
-                <th style={stickyHeadStyle} className="border-r border-b border-zinc-300 bg-zinc-200 px-3 py-2 text-right whitespace-nowrap w-[20%]">
+                <th style={stickyHeadStyle} className="border-r border-b border-zinc-200 bg-slate-100 px-3 py-2.5 text-right whitespace-nowrap shadow-2xs">
                   Chênh lệch
                 </th>
-                <th style={stickyHeadStyle} className="border-r border-b border-zinc-300 bg-zinc-200 px-3 py-2 text-left whitespace-nowrap w-[30%]">
+                <th style={stickyHeadStyle} className="border-r border-b border-zinc-200 bg-slate-100 px-3 py-2.5 text-left whitespace-nowrap shadow-2xs">
                   Ghi chú
                 </th>
               </tr>
 
-              {/* Hàng tổng cộng đặt ở đầu và được fix cứng */}
-              <tr className="h-[36px] bg-yellow-100 text-zinc-900 font-bold border-b border-zinc-300">
-                <th style={stickyTotalStyle} className="border-r border-b border-zinc-300 bg-yellow-100 px-3 py-2 text-left whitespace-nowrap">
+              {/* Hàng TỔNG CỘNG nằm ngay dưới Header (Top Sticky Row 2) */}
+              <tr className="h-[36px] bg-amber-100 text-slate-900 font-bold border-b border-zinc-300">
+                <td style={stickyTotalStyle} className="border-r border-b border-zinc-300 bg-amber-100 px-3 py-2 text-left whitespace-nowrap font-bold">
                   TỔNG CỘNG
-                </th>
-                <th style={stickyTotalStyle} className="border-r border-b border-zinc-300 bg-yellow-100 px-3 py-2 text-left whitespace-nowrap">
+                </td>
+                <td style={stickyTotalStyle} className="border-r border-b border-zinc-300 bg-amber-100 px-3 py-2 text-left whitespace-nowrap font-bold">
                   Total
-                </th>
-                <th style={stickyTotalStyle} className="border-r border-b border-zinc-300 bg-yellow-100 px-3 py-2 text-right whitespace-nowrap text-emerald-800">
+                </td>
+                <td style={stickyTotalStyle} className="border-r border-b border-zinc-300 bg-amber-100 px-3 py-2 text-right whitespace-nowrap font-mono text-brand-navy">
                   {fmtNum(totals.self)}
-                </th>
-                <th
+                </td>
+                <td
                   style={stickyTotalStyle}
-                  className={`border-r border-b border-zinc-300 bg-yellow-100 px-3 py-2 text-right whitespace-nowrap ${
-                    Math.abs(totals.diff) >= 0.005 ? "text-red-600" : "text-zinc-500"
+                  className={`border-r border-b border-zinc-300 bg-amber-100 px-3 py-2 text-right whitespace-nowrap font-mono ${
+                    Math.abs(totals.diff) >= 0.005 ? "text-red-600 font-bold" : "text-zinc-500"
                   }`}
                 >
                   {fmtDiff(totals.diff)}
-                </th>
-                <th style={stickyTotalStyle} className="border-r border-b border-zinc-300 bg-yellow-100 px-3 py-2 text-left whitespace-nowrap">
-                </th>
+                </td>
+                <td style={stickyTotalStyle} className="border-r border-b border-zinc-300 bg-amber-100 px-3 py-2 text-left whitespace-nowrap">
+                </td>
               </tr>
             </thead>
-            <tbody>
-              {/* Dữ liệu các seller và ngày tương ứng */}
+            <tbody className="divide-y divide-zinc-100">
               {sellerGroups.map((group, groupIndex) => {
                 const isEvenSeller = groupIndex % 2 === 0;
-                const bgClass = isEvenSeller ? "bg-white" : "bg-zinc-50/70";
+                const bgClass = isEvenSeller ? "bg-white" : "bg-orange-50/30";
 
                 return (
                   <Fragment key={group.sellerId}>
@@ -141,36 +145,34 @@ export function SellerDailySummaryTable({ items }: SellerDailySummaryTableProps)
                       const isDiffNonZero = valDiff !== undefined && valDiff !== null && Math.abs(valDiff) >= 0.005;
 
                       return (
-                        <tr key={`${item.day}-${itemIndex}`} className="hover:bg-zinc-100/50">
-                          {/* Ô Seller: chỉ render ở dòng đầu tiên, merge toàn bộ dòng trong nhóm */}
+                        <tr key={`${item.day}-${itemIndex}`} className="hover:bg-orange-50/60 transition-colors">
                           {itemIndex === 0 && (
                             <td
                               rowSpan={group.items.length}
-                              className={`border-r border-b border-zinc-200 px-3 py-2 font-mono text-zinc-700 font-bold align-middle text-left whitespace-nowrap ${bgClass}`}
+                              className={`border-r border-b border-zinc-200 px-3 py-2 font-mono text-zinc-800 font-bold align-middle text-left whitespace-nowrap ${bgClass}`}
                             >
                               {group.sellerId}
                             </td>
                           )}
-                          <td className={`border-r border-b border-zinc-200 px-3 py-2 text-zinc-700 whitespace-nowrap ${bgClass}`}>
+                          <td className={`border-r border-b border-zinc-200 px-3 py-2 text-zinc-800 whitespace-nowrap ${bgClass}`}>
                             {formattedDayStr}
                           </td>
-                          <td className={`border-r border-b border-zinc-200 px-3 py-2 text-right text-zinc-700 whitespace-nowrap ${bgClass}`}>
+                          <td className={`border-r border-b border-zinc-200 px-3 py-2 text-right font-mono text-zinc-800 whitespace-nowrap ${bgClass}`}>
                             {valSelf !== undefined && valSelf !== null ? fmtNum(valSelf) : "—"}
                           </td>
                           <td
-                            className={`border-r border-b border-zinc-200 px-3 py-2 text-right whitespace-nowrap ${bgClass} ${
-                              isDiffNonZero ? "text-red-600 font-semibold" : "text-zinc-400"
+                            className={`border-r border-b border-zinc-200 px-3 py-2 text-right font-mono whitespace-nowrap ${bgClass} ${
+                              isDiffNonZero ? "text-red-600 font-bold" : "text-zinc-400"
                             }`}
                           >
                             {valDiff !== undefined && valDiff !== null ? (isDiffNonZero ? fmtDiff(valDiff) : "—") : "—"}
                           </td>
-                          {/* Ô Note: chỉ render ở dòng đầu tiên, merge toàn bộ dòng trong nhóm */}
                           {itemIndex === 0 && (
                             <td
                               rowSpan={group.items.length}
                               className={`border-r border-b border-zinc-200 px-3 py-2 text-zinc-600 align-top text-left whitespace-pre-wrap break-words ${bgClass}`}
                             >
-                              {group.note || <span className="text-zinc-300">—</span>}
+                              {group.note || <span className="text-zinc-300 italic">—</span>}
                             </td>
                           )}
                         </tr>

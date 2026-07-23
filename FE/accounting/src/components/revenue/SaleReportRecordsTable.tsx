@@ -15,10 +15,8 @@ import type {
 interface Col {
   key: string;
   label: string;
-  /** {@code orderRecon} mang dữ liệu cấp order (vd seller_tier đã resolve theo payment_date). */
   get: (o: SaleReportOrder, l: SaleReportLine, orderRecon?: OrderRecon) => ReactNode;
   mono?: boolean;
-  /** Cho phép xuống dòng đầy đủ (hàng tự cao) thay vì giữ 1 dòng — dùng cho cột chữ dài (product). */
   wrap?: boolean;
 }
 
@@ -29,7 +27,6 @@ interface PinnedCol extends Col {
 /** Cột ghim cứng bên trái (định danh cần thấy khi cuộn ngang). */
 const PINNED: PinnedCol[] = [
   {
-    // Hẹp lại + cho wrap: ngày và giờ tự xuống 2 dòng (1 dòng ngày, 1 dòng giờ) → tiết kiệm bề ngang.
     key: "payment_date",
     label: "Payment date",
     width: 92,
@@ -61,11 +58,12 @@ const PINNED: PinnedCol[] = [
   { key: "sku", label: "SKU", width: 175, mono: true, wrap: true, get: (_o, l) => l.sku },
   { key: "partner_name", label: "Partner", width: 96, wrap: true, get: (o) => o.partnerName },
 ];
+
 const PINNED_LEFT: number[] = PINNED.map((_, i) =>
   PINNED.slice(0, i).reduce((sum, c) => sum + c.width, 0),
 );
 
-/** Cột KHÔNG cần đối chiếu — dồn về 1 bên (cuộn ngang). 4 trường đối chiếu tách sang khối phải. */
+/** Cột KHÔNG cần đối chiếu — dồn về 1 bên (cuộn ngang). */
 const SCROLL: Col[] = [
   { key: "shipping_seq", label: "Ship seq", get: (_o, l) => l.shippingSeq },
   { key: "ff_sku", label: "FF SKU", mono: true, get: (_o, l) => l.ffSku },
@@ -86,24 +84,21 @@ const SCROLL: Col[] = [
 ];
 
 const HEADER_TH =
-  "border-r border-b border-zinc-300 bg-zinc-100 px-2 py-2 text-left font-semibold whitespace-nowrap";
+  "border-r border-b border-zinc-200 bg-slate-100 px-2 py-2 text-left font-bold text-slate-800 shadow-2xs whitespace-nowrap";
 const HEADER_TH_REPORT =
-  "border-r border-b border-emerald-300 bg-emerald-100 px-2 py-2 text-left font-semibold whitespace-nowrap";
+  "border-r border-b border-emerald-200 bg-emerald-100 px-2 py-2 text-left font-bold text-emerald-900 shadow-2xs whitespace-nowrap";
 const HEADER_TH_CALC =
-  "border-r border-b border-amber-300 bg-amber-100 px-2 py-2 text-left font-semibold whitespace-nowrap";
+  "border-r border-b border-amber-200 bg-amber-100 px-2 py-2 text-left font-bold text-amber-900 shadow-2xs whitespace-nowrap";
 const HEADER_TH_DIFF =
-  "border-r border-b border-red-300 bg-red-100 px-2 py-2 text-left font-semibold whitespace-nowrap";
+  "border-r border-b border-red-200 bg-red-100 px-2 py-2 text-left font-bold text-red-900 shadow-2xs whitespace-nowrap";
 const HEADER_TH_BLUE =
-  "border-r border-b border-sky-300 bg-sky-100 px-2 py-2 text-left font-semibold whitespace-nowrap";
+  "border-r border-b border-sky-200 bg-sky-100 px-2 py-2 text-left font-bold text-sky-900 shadow-2xs whitespace-nowrap";
 
-/** 1 thành phần đối chiếu PER-LINE: report (CSV, theo dòng) ⟷ số mình tự tính (theo dòng). */
 interface PairCol {
   key: string;
   label: string;
   report: boolean;
-  /** Cột chênh lệch (tô nền đỏ). */
   diff?: boolean;
-  /** Cột tổng/buyer paid (tô nền xanh nước biển). */
   blue?: boolean;
   get: (
     l: SaleReportLine,
@@ -114,12 +109,8 @@ interface PairCol {
 }
 
 const PAIR_COLUMNS: PairCol[] = [
-  // Base report (BUYER_COST) là giá PER-UNIT → ×qty để so cùng cơ sở với "Base (tính)" (đã ×qty).
-  // Thứ tự: base thuần → phí in → tổng base tính → base report → lệch base.
-  // Base thuần (tier×qty + priority) = tổng − phí in; phí in = FRONT_BACK + SLEEVE.
   { key: "base_pure_sf", label: "Base (tính)", report: false, get: (_l, r) => fmtNum(basePure(r)) },
   { key: "print_sf", label: "Phí in (tính)", report: false, get: (_l, r) => fmtNum(r?.printSelf) },
-  // "Tổng base tính" = base thuần + phí in (= base_self cũ); dùng để so "Lệch base" với report.
   {
     key: "base_sf",
     label: "Tổng base tính",
@@ -148,7 +139,6 @@ const PAIR_COLUMNS: PairCol[] = [
     diff: true,
     get: (l, r) => diffCell(compDiff(r?.shipSelf, l.systemShippingFee)),
   },
-  // Tax (tính) tách 3 cột: VAT tính + Tax nhập khẩu (Spire/Helia) = Tổng tax tính. VAT = taxSelf − phụ phí.
   { key: "tax_vat_sf", label: "Tax VAT/IOSS (tính)", report: false, get: (_l, r) => fmtNum(vatSelf(r)) },
   {
     key: "tax_surcharge_sf",
@@ -183,7 +173,6 @@ const PAIR_COLUMNS: PairCol[] = [
     report: true,
     get: (l) => fmtNum(l.discount),
   },
-  // Buyer paid (tính) = tổng tự tính + ProActive (giống cột BUYER_PAID của report).
   {
     key: "buyer_sf",
     label: "Buyer paid (tính)",
@@ -198,22 +187,15 @@ const PAIR_COLUMNS: PairCol[] = [
     blue: true,
     get: (l) => fmtNum(l.sellerPaid),
   },
-  // Chênh lệch giữa giá Tier 6 và giá Tier 0 (Starter)
   {
     key: "t6_t0_diff",
     label: "Lệch T6 - T0",
     report: false,
     get: (_l, r) => (r?.tierDiffT6T0 != null ? fmtNum(r.tierDiffT6T0) : "—"),
   },
-  // Phiên bản giá đã dùng khi tính dòng — file + ngày import (hover xem đầy đủ). Để sau nhìn lại
-  // biết "đối soát này tính bằng giá của file/lần import nào".
   { key: "price_ver", label: "Phiên bản giá", report: false, get: (_l, r) => priceVersion(r) },
 ];
 
-/**
- * Phiên bản giá (xưởng / KM) đã dùng: hiện ĐỦ tên file (tự xuống dòng) + ngày import nhỏ bên dưới;
- * tooltip lặp lại đầy đủ để hover xem nhanh. KHÔNG cắt giữa tên nữa (trước đây "…" nên không đọc hết).
- */
 function priceVersion(r: LineRecon | undefined): ReactNode {
   if (!r) {
     return "—";
@@ -221,7 +203,7 @@ function priceVersion(r: LineRecon | undefined): ReactNode {
   const fx = r.factoryBatchFile;
   const km = r.promotionBatchFile;
   if (!fx && !km) {
-    return "—"; // giá ghi trước khi bật versioning (batch_id null) hoặc dòng thiếu giá
+    return "—";
   }
   const title = [
     fx ? `Giá xưởng: ${fx}${r.factoryBatchAt ? ` (${fmtDateTime(r.factoryBatchAt)})` : ""}` : null,
@@ -237,7 +219,6 @@ function priceVersion(r: LineRecon | undefined): ReactNode {
   );
 }
 
-/** 1 dòng phiên bản giá: nhãn nguồn + tên file đầy đủ (xuống dòng) + ngày import nhỏ. */
 function BatchLine({
   prefix,
   file,
@@ -250,8 +231,8 @@ function BatchLine({
   accent?: boolean;
 }) {
   return (
-    <span className={"block leading-tight " + (accent ? "text-rose-600" : "")}>
-      <span className="font-medium">{prefix}:</span> {file}
+    <span className={"block leading-tight " + (accent ? "text-rose-600 font-medium" : "")}>
+      <span className="font-semibold">{prefix}:</span> {file}
       {at ? <span className="block text-[10px] text-zinc-400">{fmtDateTime(at)}</span> : null}
     </span>
   );
@@ -259,14 +240,14 @@ function BatchLine({
 
 function StatusBadge({ status }: { status: ReconStatus }) {
   const map: Record<ReconStatus, { cls: string; label: string }> = {
-    MATCHED: { cls: "bg-green-100 text-green-700", label: "Khớp" },
-    MISMATCH: { cls: "bg-red-100 text-red-700", label: "Lệch" },
-    MISSING_PRICE: { cls: "bg-zinc-200 text-zinc-600", label: "Thiếu giá" },
-    NO_PAYMENT: { cls: "bg-zinc-200 text-zinc-600", label: "Chưa TT" },
+    MATCHED: { cls: "bg-emerald-100 text-emerald-800 border border-emerald-200", label: "Khớp" },
+    MISMATCH: { cls: "bg-red-100 text-red-800 border border-red-200", label: "Lệch" },
+    MISSING_PRICE: { cls: "bg-zinc-100 text-zinc-700 border border-zinc-200", label: "Thiếu giá" },
+    NO_PAYMENT: { cls: "bg-zinc-100 text-zinc-700 border border-zinc-200", label: "Chưa TT" },
   };
   const s = map[status];
   return (
-    <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${s.cls}`}>{s.label}</span>
+    <span className={`rounded px-2 py-0.5 text-[11px] font-semibold ${s.cls}`}>{s.label}</span>
   );
 }
 
@@ -274,11 +255,6 @@ function lineKey(orderId: string, l: SaleReportLine): string {
   return `${orderId}|${l.packageId ?? ""}|${l.shippingSeq ?? ""}|${l.sku ?? ""}`;
 }
 
-/**
- * Bảng phẳng: 1 dòng = 1 line-item. Trái ghim định danh, giữa các trường KHÔNG đối chiếu, phải khối
- * "Đối soát" — mỗi dòng SO LE [report]→[tự tính] PER-LINE (Base/Ship/Tax/Tổng); Chênh lệch + trạng
- * thái là cấp ORDER (hiện ở dòng đầu mỗi order). Dòng cùng order tô nền xen kẽ.
- */
 export function SaleReportRecordsTable({
   orders,
   reconByLine,
@@ -288,13 +264,9 @@ export function SaleReportRecordsTable({
   hideStatusColumn = false,
 }: {
   orders: readonly SaleReportOrder[];
-  /** "order|package|seq|sku" → kết quả đối soát dòng (base/ship/tổng tự tính). */
   reconByLine?: ReadonlyMap<string, LineRecon>;
-  /** order_id → kết quả order-level (chênh lệch + trạng thái). */
   reconByOrder?: ReadonlyMap<string, OrderRecon>;
-  /** Vùng cuộn của bảng — để trang cha reset về đầu khi đổi trang (Trước/Sau). */
   scrollRef?: RefObject<HTMLDivElement | null>;
-  /** Tổng cộng (đối soát toàn bộ job) từ API. */
   totals?:
     | {
         buyerPaidSelfTotal: number | null;
@@ -304,10 +276,6 @@ export function SaleReportRecordsTable({
         tierDiffT6T0Total: number | null;
       }
     | undefined;
-  /**
-   * Ẩn cột "Đối soát" (badge Khớp/Lệch). Dùng cho tab xem chênh lệch giá theo tier — đó là số
-   * what-if khi đổi tier nên trạng thái đối soát không có ý nghĩa.
-   */
   hideStatusColumn?: boolean;
 }) {
   const rows = orders.flatMap((order, orderIndex) =>
@@ -315,7 +283,6 @@ export function SaleReportRecordsTable({
   );
   const showRecon = reconByLine !== undefined;
 
-  // Tính tổng cộng hiển thị (ưu tiên grand totals từ API, fallback tính tổng của trang đang xem)
   const finalTotals = useMemo(() => {
     let self = totals?.buyerPaidSelfTotal ?? null;
     let actual = totals?.buyerPaidActualTotal ?? null;
@@ -335,7 +302,6 @@ export function SaleReportRecordsTable({
             if (orderRecon.buyerPaidActual !== null) {
               pageSelf += orderRecon.buyerPaidSelf ?? 0;
               pageActual += orderRecon.buyerPaidActual ?? 0;
-              // Tổng CÓ DẤU = Σ diff (= tổng tính − tổng payment); giữ dấu để bù trừ đúng.
               pageDiff += orderRecon.diff ?? 0;
             }
           }
@@ -356,8 +322,6 @@ export function SaleReportRecordsTable({
       sellerPaidSystem = pageReport;
     }
 
-    // Lệch T6-T0: ưu tiên grand total từ API (cả report, theo bộ lọc); fallback cộng line trang hiện
-    // tại (luồng tính trực tiếp chưa có grand total).
     let t6t0Diff: number | null = totals?.tierDiffT6T0Total ?? null;
     if (t6t0Diff === null && reconByLine) {
       for (const line of reconByLine.values()) {
@@ -377,15 +341,29 @@ export function SaleReportRecordsTable({
   }, [totals, orders, reconByOrder, reconByLine]);
 
   return (
-    <div ref={scrollRef} className="max-h-[70vh] overflow-auto rounded-md border border-zinc-200">
+    <div ref={scrollRef} className="max-h-[72vh] overflow-auto rounded-xl border border-zinc-200/80 bg-white shadow-xs">
       <table className="w-max border-separate border-spacing-0 text-xs">
+        <colgroup>
+          {PINNED.map((c) => (
+            <col key={c.key} style={{ width: c.width, minWidth: c.width }} />
+          ))}
+        </colgroup>
         <thead>
-          <tr style={{ height: 36 }}>
-            {PINNED.map((c, i) => (
-              <th key={c.key} style={pinnedHeadStyle(i)} className={HEADER_TH}>
-                {c.label}
-              </th>
-            ))}
+          <tr style={{ height: 38 }}>
+            {PINNED.map((c, i) => {
+              const isLastPinned = i === PINNED.length - 1;
+              return (
+                <th
+                  key={c.key}
+                  style={pinnedHeadStyle(i)}
+                  className={
+                    HEADER_TH + (isLastPinned ? " border-r-2 border-r-slate-300" : "")
+                  }
+                >
+                  {c.label}
+                </th>
+              );
+            })}
             {SCROLL.map((c) => (
               <th
                 key={c.key}
@@ -397,18 +375,19 @@ export function SaleReportRecordsTable({
             ))}
             {showRecon ? (
               <>
-                {PAIR_COLUMNS.map((c) => (
+                {PAIR_COLUMNS.map((c, i) => (
                   <th
                     key={c.key}
                     style={{ position: "sticky", top: 0, zIndex: 20 }}
                     className={
-                      c.diff
+                      (i === 0 ? "border-l-2 border-l-slate-300 " : "") +
+                      (c.diff
                         ? HEADER_TH_DIFF
                         : c.blue
                           ? HEADER_TH_BLUE
                           : c.report
                             ? HEADER_TH_REPORT
-                            : HEADER_TH_CALC
+                            : HEADER_TH_CALC)
                     }
                   >
                     {c.label}
@@ -440,38 +419,49 @@ export function SaleReportRecordsTable({
               </>
             ) : null}
           </tr>
+
+          {/* Hàng TỔNG CỘNG đặt ngay dưới Header (Top Sticky Row 2) */}
           {showRecon ? (
-            <tr className="bg-yellow-100 font-bold border-b border-zinc-300 text-zinc-900">
-              {PINNED.map((c, i) => (
-                <td
-                  key={`total-${c.key}`}
-                  style={{
-                    position: "sticky",
-                    left: PINNED_LEFT[i],
-                    top: 36,
-                    zIndex: 30,
-                    minWidth: PINNED[i]?.width,
-                    width: PINNED[i]?.width,
-                  }}
-                  className={cellCls("bg-yellow-100 font-bold text-zinc-900")}
-                >
-                  {i === 0 ? "TỔNG CỘNG" : ""}
-                </td>
-              ))}
+            <tr className="bg-amber-100 font-bold border-b border-zinc-300 text-slate-900">
+              {PINNED.map((c, i) => {
+                const isLastPinned = i === PINNED.length - 1;
+                return (
+                  <td
+                    key={`total-${c.key}`}
+                    style={{
+                      position: "sticky",
+                      left: PINNED_LEFT[i],
+                      top: 38,
+                      zIndex: 30,
+                      minWidth: PINNED[i]?.width,
+                      width: PINNED[i]?.width,
+                    }}
+                    className={
+                      cellCls("bg-amber-100 font-bold text-slate-900") +
+                      (isLastPinned ? " border-r-2 border-r-slate-300" : "")
+                    }
+                  >
+                    {i === 0 ? "TỔNG CỘNG" : ""}
+                  </td>
+                );
+              })}
               {SCROLL.map((c) => (
                 <td
                   key={`total-${c.key}`}
-                  style={{ position: "sticky", top: 36, zIndex: 20 }}
-                  className={cellCls("bg-yellow-100 font-bold text-zinc-900")}
+                  style={{ position: "sticky", top: 38, zIndex: 20 }}
+                  className={cellCls("bg-amber-100 font-bold text-slate-900")}
                 >
                   {c.key === "buyer_paid" ? fmtNum(finalTotals.sellerPaidSystemTotal) : ""}
                 </td>
               ))}
-              {PAIR_COLUMNS.map((c) => (
+              {PAIR_COLUMNS.map((c, i) => (
                 <td
                   key={`total-${c.key}`}
-                  style={{ position: "sticky", top: 36, zIndex: 20 }}
-                  className={cellCls("bg-yellow-100 font-bold text-zinc-900")}
+                  style={{ position: "sticky", top: 38, zIndex: 20 }}
+                  className={
+                    cellCls("bg-amber-100 font-bold text-slate-900") +
+                    (i === 0 ? " border-l-2 border-l-slate-300" : "")
+                  }
                 >
                   {c.key === "buyer_sf"
                     ? fmtNum(finalTotals.buyerPaidSelfTotal)
@@ -483,110 +473,119 @@ export function SaleReportRecordsTable({
                 </td>
               ))}
               <td
-                style={{ position: "sticky", top: 36, zIndex: 20 }}
-                className={cellCls("bg-yellow-100 font-bold text-zinc-900")}
+                style={{ position: "sticky", top: 38, zIndex: 20 }}
+                className={cellCls("bg-amber-100 font-bold text-slate-900")}
               >
                 {""}
               </td>
               <td
-                style={{ position: "sticky", top: 36, zIndex: 20 }}
-                className={cellCls("bg-yellow-100 font-bold text-zinc-900")}
+                style={{ position: "sticky", top: 38, zIndex: 20 }}
+                className={cellCls("bg-amber-100 font-bold text-slate-900")}
               >
                 {fmtNum(finalTotals.buyerPaidSelfTotal)}
               </td>
               <td
-                style={{ position: "sticky", top: 36, zIndex: 20 }}
-                className={cellCls("bg-yellow-100 font-bold text-zinc-900")}
+                style={{ position: "sticky", top: 38, zIndex: 20 }}
+                className={cellCls("bg-amber-100 font-bold text-slate-900")}
               >
                 {fmtNum(finalTotals.sellerPaidSystemTotal)}
               </td>
               <td
-                style={{ position: "sticky", top: 36, zIndex: 20 }}
-                className={cellCls("bg-yellow-100 font-bold text-zinc-900")}
+                style={{ position: "sticky", top: 38, zIndex: 20 }}
+                className={cellCls("bg-amber-100 font-bold text-slate-900")}
               >
                 {fmtNum(finalTotals.buyerPaidActualTotal)}
               </td>
               <td
-                style={{ position: "sticky", top: 36, zIndex: 20 }}
-                className={cellCls("bg-yellow-100 font-bold text-zinc-900")}
+                style={{ position: "sticky", top: 38, zIndex: 20 }}
+                className={cellCls("bg-amber-100 font-bold text-slate-900")}
               >
                 {diffCell(finalTotals.diffTotal)}
               </td>
               {hideStatusColumn ? null : (
                 <td
-                  style={{ position: "sticky", top: 36, zIndex: 20 }}
-                  className={cellCls("bg-yellow-100 font-bold text-zinc-900")}
+                  style={{ position: "sticky", top: 38, zIndex: 20 }}
+                  className={cellCls("bg-amber-100 font-bold text-slate-900")}
                 >
                   {""}
                 </td>
               )}
               <td
-                style={{ position: "sticky", top: 36, zIndex: 20 }}
-                className={cellCls("bg-yellow-100 font-bold text-zinc-900")}
+                style={{ position: "sticky", top: 38, zIndex: 20 }}
+                className={cellCls("bg-amber-100 font-bold text-slate-900")}
               >
                 {""}
               </td>
             </tr>
           ) : null}
         </thead>
-        <tbody>
+        <tbody className="divide-y divide-zinc-100">
           {rows.map((r) => {
-            const bg = r.orderIndex % 2 === 0 ? "bg-white" : "bg-amber-50";
+            const isEven = r.orderIndex % 2 === 0;
+            const pinnedBg = isEven ? "bg-white" : "bg-amber-50";
+            const scrollBg = isEven ? "bg-white" : "bg-amber-50/40";
             const lineRecon = reconByLine?.get(lineKey(r.order.orderId, r.line));
             const orderRecon = reconByOrder?.get(r.order.orderId);
-            // Chênh lệch + trạng thái là cấp order → chỉ hiện ở dòng ĐẦU mỗi order.
             const firstLine = r.lineIndex === 0;
             return (
               <tr
                 key={`${r.order.orderId}-${r.line.packageId}-${r.line.shippingSeq}-${r.lineIndex}`}
+                className="hover:bg-orange-50/60 transition-colors"
               >
-                {PINNED.map((c, i) => (
-                  <td
-                    key={c.key}
-                    style={pinnedCellStyle(i)}
-                    className={cellCls(bg, c.mono, c.wrap)}
-                  >
-                    {c.get(r.order, r.line, orderRecon) ?? "—"}
-                  </td>
-                ))}
+                {PINNED.map((c, i) => {
+                  const isLastPinned = i === PINNED.length - 1;
+                  return (
+                    <td
+                      key={c.key}
+                      style={pinnedCellStyle(i)}
+                      className={
+                        cellCls(pinnedBg, c.mono, c.wrap) +
+                        (isLastPinned ? " border-r-2 border-r-slate-300" : "")
+                      }
+                    >
+                      {c.get(r.order, r.line, orderRecon) ?? "—"}
+                    </td>
+                  );
+                })}
                 {SCROLL.map((c) => (
-                  <td key={c.key} className={cellCls(bg, c.mono, c.wrap)}>
+                  <td key={c.key} className={cellCls(scrollBg, c.mono, c.wrap)}>
                     {c.get(r.order, r.line, orderRecon) ?? "—"}
                   </td>
                 ))}
                 {showRecon ? (
                   <>
-                    {PAIR_COLUMNS.map((c) => (
+                    {PAIR_COLUMNS.map((c, i) => (
                       <td
                         key={c.key}
                         className={
-                          c.diff
-                            ? cellCls("bg-red-100")
+                          (i === 0 ? "border-l-2 border-l-slate-300 " : "") +
+                          (c.diff
+                            ? cellCls("bg-red-50/80 font-mono")
                             : c.blue
-                              ? cellCls("bg-sky-100")
-                              : cellCls(bg) + (c.report ? " bg-emerald-50/50" : " bg-amber-50/50")
+                              ? cellCls("bg-sky-50/80 font-mono")
+                              : cellCls(scrollBg) + (c.report ? " bg-emerald-50/40 font-mono" : " bg-amber-50/40 font-mono"))
                         }
                       >
                         {c.get(r.line, lineRecon, orderRecon, firstLine)}
                       </td>
                     ))}
-                    <td className={cellCls(bg) + " bg-emerald-50/50"}>
+                    <td className={cellCls(scrollBg) + " bg-emerald-50/40 font-mono"}>
                       {editedCell(lineRecon?.scanFee, lineRecon?.scanEdited)}
                     </td>
-                    <td className={cellCls("bg-sky-100")}>
+                    <td className={cellCls("bg-sky-50/80 font-mono font-semibold text-slate-900")}>
                       {firstLine ? fmtNum(orderRecon?.buyerPaidSelf) : ""}
                     </td>
-                    <td className={cellCls("bg-sky-100")}>
+                    <td className={cellCls("bg-sky-50/80 font-mono font-semibold text-slate-900")}>
                       {firstLine ? fmtNum(orderRecon?.sellerPaidSystem) : ""}
                     </td>
-                    <td className={cellCls("bg-sky-100")}>
+                    <td className={cellCls("bg-sky-50/80 font-mono font-semibold text-slate-900")}>
                       {firstLine ? fmtNum(orderRecon?.buyerPaidActual) : ""}
                     </td>
-                    <td className={cellCls("bg-red-100")}>
+                    <td className={cellCls("bg-red-50/80 font-mono font-bold")}>
                       {firstLine ? diffCell(orderRecon?.diff ?? null) : ""}
                     </td>
                     {hideStatusColumn ? null : (
-                      <td className={cellCls(bg) + " bg-amber-50/50"}>
+                      <td className={cellCls(scrollBg) + " bg-amber-50/40"}>
                         {firstLine ? (
                           orderRecon ? (
                             <StatusBadge status={displayStatus(orderRecon)} />
@@ -598,7 +597,7 @@ export function SaleReportRecordsTable({
                         )}
                       </td>
                     )}
-                    <td className={cellCls(bg) + " bg-amber-50/50"}>
+                    <td className={cellCls(scrollBg) + " bg-amber-50/40 text-xs text-zinc-600"}>
                       {firstLine ? (orderRecon?.note ?? "—") : ""}
                     </td>
                   </>
@@ -613,10 +612,8 @@ export function SaleReportRecordsTable({
 }
 
 function cellCls(bg: string, mono?: boolean, wrap?: boolean): string {
-  // Cột wrap (tên sản phẩm): xuống dòng đầy đủ, KHÔNG clamp → hàng tự cao theo nội dung, không cắt
-  // chữ. Cột ghim sticky cùng hàng tự giãn theo (align-top) nên không lệch.
   return (
-    "border-r border-b border-zinc-100 px-2 py-1.5 align-top text-zinc-700 " +
+    "border-r border-b border-zinc-200 px-2.5 py-2 align-top text-xs text-zinc-800 " +
     (wrap ? "whitespace-normal break-words " : "whitespace-nowrap ") +
     bg +
     (mono ? " font-mono" : "")
@@ -628,7 +625,7 @@ function pinnedHeadStyle(i: number): CSSProperties {
     position: "sticky",
     left: PINNED_LEFT[i],
     top: 0,
-    zIndex: 30,
+    zIndex: 40,
     minWidth: PINNED[i]?.width,
     width: PINNED[i]?.width,
   };
@@ -638,13 +635,12 @@ function pinnedCellStyle(i: number): CSSProperties {
   return {
     position: "sticky",
     left: PINNED_LEFT[i],
-    zIndex: 10,
+    zIndex: 20,
     minWidth: PINNED[i]?.width,
     width: PINNED[i]?.width,
   };
 }
 
-/** LocalDateTime (không TZ) → hiển thị nguyên văn, không convert. */
 function fmtDateTime(s: string | null): string {
   if (!s) {
     return "—";
@@ -655,58 +651,37 @@ function fmtDateTime(s: string | null): string {
     .slice(0, 19);
 }
 
-/**
- * Ô cột Lệch: hiển thị chênh lệch CÓ DẤU (+/− theo fmtNum) để biết lệch hướng nào; tô ĐỎ khi khác 0;
- * 0.00 (|v|<0.005) hoặc null → bình thường ("—"). Giữ dấu để tổng = tổng tính − tổng payment.
- */
 function diffCell(v: number | null): ReactNode {
   if (v == null) {
     return "—";
   }
   const s = fmtNum(v);
-  return Math.abs(v) < 0.005 ? s : <span className="font-medium text-red-600">{s}</span>;
+  return Math.abs(v) < 0.005 ? s : <span className="font-bold text-red-600">{s}</span>;
 }
 
-/** Ô số tự tính: nếu field đã sửa tay (import file sửa đối soát) thì kèm icon ✎ + tô xanh. */
 function editedCell(value: number | null | undefined, edited: boolean | undefined): ReactNode {
   if (!edited) {
     return fmtNum(value);
   }
   return (
-    <span title="Đã sửa tay (import file sửa đối soát)" className="font-medium text-sky-700">
+    <span title="Đã sửa tay (import file sửa đối soát)" className="font-semibold text-sky-700">
       ✎ {fmtNum(value)}
     </span>
   );
 }
 
-/**
- * Base report của 1 dòng = BUYER_COST (giá PER-UNIT) × qty → cùng cơ sở với "Base (tính)" (đã ×qty).
- * Trả null khi report không có base (hiển thị "—").
- */
 function baseReport(l: SaleReportLine): number | null {
   return l.systemBaseCost == null ? null : l.systemBaseCost * (l.qty ?? 1);
 }
 
-/**
- * Base THUẦN (không gồm phí in) = tổng base tính (baseLine) − phí in (printSelf). Dòng đối soát cũ
- * (trước khi lưu print_self) → printSelf null → coi như 0 (base thuần = tổng, không vỡ hiển thị).
- */
 function basePure(r: LineRecon | undefined): number | null {
   return r?.baseLine == null ? null : r.baseLine - (r.printSelf ?? 0);
 }
 
-/**
- * VAT tính (phần thuế theo công thức, KHÔNG gồm tax nhập khẩu Spire/Helia) = taxSelf − phụ phí. taxSelf
- * null → null; phụ phí null (dòng không thuộc xưởng phụ phí / trước khi có cột) → coi như 0.
- */
 function vatSelf(r: LineRecon | undefined): number | null {
   return r?.taxSelf == null ? null : r.taxSelf - (r.taxSurcharge ?? 0);
 }
 
-/**
- * Chênh lệch 1 component = self − system. Trả null khi thiếu self/system (report không cung cấp) →
- * hiển thị "—", khớp với BE (component đó không bị đối soát chặt).
- */
 function compDiff(
   self: number | null | undefined,
   system: number | null | undefined,
@@ -721,21 +696,13 @@ function displayStatus(orderRecon: OrderRecon): ReconStatus {
   if (orderRecon.status === "MISSING_PRICE") {
     return orderRecon.status;
   }
-  // Đơn seller-paid-only (state=not processed & buyer_paid=0): đối soát theo seller_paid vs payment,
-  // KHÔNG có buyer_paid_actual theo nghĩa thường → tin status backend, không ép "Chưa TT".
   if (orderRecon.sellerPaidOnly) {
     return orderRecon.status;
   }
   return orderRecon.buyerPaidActual == null ? "NO_PAYMENT" : orderRecon.status;
 }
 
-/**
- * Định dạng số tiền 2 chữ số (handbook §1.8). KHÔNG dùng String(n): các diff tính ở FE
- * (vd buyerPaidSelf - buyerPaidActual) sinh nhiễu float như -0.010000000000001563 → phải làm tròn
- * hiển thị để khớp giá trị BE đã scale2.
- */
 function fmtNum(n: number | null | undefined): string {
-  return n == null
-    ? "—"
-    : n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  if (n == null) return "—";
+  return n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }

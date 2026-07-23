@@ -72,6 +72,7 @@ export function useSaleReportOrders(
   from?: string,
   to?: string,
   sellerId?: string,
+  enabled: boolean = true,
 ) {
   return useQuery({
     queryKey: [
@@ -88,6 +89,7 @@ export function useSaleReportOrders(
     ],
     queryFn: () =>
       fetchSaleReportOrders(jobId, page, size, partner, status, orderId, from, to, sellerId),
+    enabled,
     placeholderData: keepPreviousData,
   });
 }

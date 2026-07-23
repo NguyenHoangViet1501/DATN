@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { createPortal } from "react-dom";
+import { ChevronLeft, ChevronRight, Download, Filter, Search, X } from "lucide-react";
+import { Button } from "@/components/ui/Button";
 import type {
   CheckDetailRow,
   CheckDetailGrandTotals,
@@ -15,65 +17,69 @@ interface Col {
   kind: ColKind;
   header: "yellow" | "red";
   body?: "green";
+  width: number;
   get?: (r: CheckDetailRow) => string | number | null;
   filterable?: boolean;
-  /** Key trong grandTotals trả từ server — dùng cho hàng TỔNG. Chỉ có ở cột money. */
   totalKey?: keyof CheckDetailGrandTotals;
   filterKey?: string;
 }
 
-/** Cấu trúc cột đúng layout file kế toán (2 cột phí + Seller Profit để trống; cột đỏ = Buyer Paid tự tính). */
 const COLUMNS: Col[] = [
-  { label: "Order ID", kind: "text", header: "yellow", get: (r) => r.orderId },
-  { label: "Seller ID", kind: "text", header: "yellow", get: (r) => r.sellerId, filterable: true, filterKey: "sellerId" },
-  { label: "Buyer Paid tự tính", kind: "money", header: "yellow", get: (r) => r.buyerPaidSelf, filterable: true, totalKey: "buyerPaidSelf", filterKey: "buyerPaidSelf" },
-  { label: "Buyer Paid thực tế", kind: "money", header: "red", get: (r) => r.buyerPaidActual, filterable: true, totalKey: "buyerPaidActual", filterKey: "buyerPaidActual" },
+  { label: "Order ID", kind: "text", header: "yellow", width: 165, get: (r) => r.orderId },
+  { label: "Seller ID", kind: "text", header: "yellow", width: 105, get: (r) => r.sellerId, filterable: true, filterKey: "sellerId" },
+  { label: "Buyer Paid tự tính", kind: "money", header: "yellow", width: 130, get: (r) => r.buyerPaidSelf, filterable: true, totalKey: "buyerPaidSelf", filterKey: "buyerPaidSelf" },
+  { label: "Buyer Paid thực tế", kind: "money", header: "red", width: 130, get: (r) => r.buyerPaidActual, filterable: true, totalKey: "buyerPaidActual", filterKey: "buyerPaidActual" },
   {
     label: "CL (chỉ ps các đơn plf V3)",
     kind: "money",
     header: "yellow",
+    width: 140,
     get: (r) => r.cl,
     filterable: true,
     totalKey: "cl",
     filterKey: "cl",
   },
-  { label: "Phí cổng thanh toán", kind: "blank", header: "yellow" },
+  { label: "Phí cổng thanh toán", kind: "blank", header: "yellow", width: 120 },
   {
     label: "Trasaction fee (trả sau với seller tt qua cổng seller)",
     kind: "blank",
     header: "yellow",
+    width: 150,
   },
   {
     label: "Tổng paid tự tính đã bao gồm fee",
     kind: "money",
     header: "yellow",
     body: "green",
+    width: 150,
     get: (r) => r.totalSelfWithFee,
     filterable: true,
     totalKey: "totalSelfWithFee",
     filterKey: "totalSelfWithFee",
   },
-  { label: "Buyer Paid CMS", kind: "money", header: "red", get: (r) => r.buyerPaidCms, filterable: true, totalKey: "buyerPaidCms", filterKey: "buyerPaidCms" },
+  { label: "Buyer Paid CMS", kind: "money", header: "red", width: 130, get: (r) => r.buyerPaidCms, filterable: true, totalKey: "buyerPaidCms", filterKey: "buyerPaidCms" },
   {
     label: "Chênh lệch buyer paid tự tính - buyer paid cms",
     kind: "money",
     header: "yellow",
+    width: 160,
     get: (r) => r.diffSelfCms,
     filterable: true,
     totalKey: "diffSelfCms",
     filterKey: "diffSelfCms",
   },
-  { label: "Note", kind: "note", header: "yellow", get: (r) => r.note, filterable: true, filterKey: "note" },
-  { label: "Seller Profit tự tính", kind: "blank", header: "yellow", body: "green" },
-  { label: "Payment Date", kind: "date", header: "yellow", get: (r) => r.paymentDate, filterable: true, filterKey: "paymentDate" },
-  { label: "sup", kind: "text", header: "yellow", get: (r) => r.sup, filterable: true, filterKey: "sup" },
-  { label: "", kind: "money", header: "red", get: (r) => r.buyerPaidCms, filterable: true, totalKey: "buyerPaidCms", filterKey: "buyerPaidCms" },
-  { label: "scanlabel", kind: "money", header: "yellow", get: (r) => r.scanlabel, filterable: true, totalKey: "scanlabel", filterKey: "scanlabel" },
-  { label: "Discount", kind: "money", header: "yellow", get: (r) => r.discount, filterable: true, totalKey: "discount", filterKey: "discount" },
+  { label: "Note", kind: "note", header: "yellow", width: 220, get: (r) => r.note, filterable: true, filterKey: "note" },
+  { label: "Seller Profit tự tính", kind: "blank", header: "yellow", body: "green", width: 130 },
+  { label: "Payment Date", kind: "date", header: "yellow", width: 110, get: (r) => r.paymentDate, filterable: true, filterKey: "paymentDate" },
+  { label: "sup", kind: "text", header: "yellow", width: 100, get: (r) => r.sup, filterable: true, filterKey: "sup" },
+  { label: "", kind: "money", header: "red", width: 130, get: (r) => r.buyerPaidCms, filterable: true, totalKey: "buyerPaidCms", filterKey: "buyerPaidCms" },
+  { label: "scanlabel", kind: "money", header: "yellow", width: 110, get: (r) => r.scanlabel, filterable: true, totalKey: "scanlabel", filterKey: "scanlabel" },
+  { label: "Discount", kind: "money", header: "yellow", width: 110, get: (r) => r.discount, filterable: true, totalKey: "discount", filterKey: "discount" },
   {
     label: "Tổng Buyer Paid (report)",
     kind: "money",
     header: "yellow",
+    width: 140,
     get: (r) => r.sellerPaidReport,
     filterable: true,
     totalKey: "sellerPaidReport",
@@ -81,7 +87,6 @@ const COLUMNS: Col[] = [
   },
 ];
 
-/** Tiền: 2 chữ số thập phân, số âm hiển thị trong ngoặc (như Excel kế toán). null → "-". */
 function fmtMoney(v: number | null | undefined): string {
   if (v === null || v === undefined) {
     return "-";
@@ -93,7 +98,6 @@ function fmtMoney(v: number | null | undefined): string {
   return v < 0 ? `(${abs})` : abs;
 }
 
-/** Payment date là LocalDateTime không kèm timezone → hiển thị theo giờ đã lưu, dạng dd/MM/yyyy. */
 function fmtDate(iso: string | null | undefined): string {
   if (!iso) {
     return "-";
@@ -107,18 +111,18 @@ function fmtDate(iso: string | null | undefined): string {
 }
 
 function headerCls(col: Col): string {
-  const base = "border-r border-b border-zinc-400 px-2 py-2 text-center font-semibold align-bottom whitespace-nowrap";
+  const base = "border-r border-b border-zinc-200 px-2 py-2 text-center font-bold align-bottom whitespace-nowrap shadow-2xs";
   return col.header === "red"
     ? `${base} bg-red-500 text-white`
-    : `${base} bg-yellow-300 text-zinc-900`;
+    : `${base} bg-slate-100 text-slate-800`;
 }
 
 function bodyCls(col: Col): string {
   const align =
     col.kind === "money" ? "text-right" : col.kind === "text" ? "text-left" : "text-center";
-  const tint = col.body === "green" ? "bg-emerald-50" : "";
-  const mono = col.kind === "text" ? "font-mono" : "";
-  return `border-r border-b border-zinc-200 px-2 py-1 whitespace-nowrap ${align} ${tint} ${mono}`.trim();
+  const tint = col.body === "green" ? "bg-emerald-50/40" : "";
+  const mono = col.kind === "text" || col.kind === "money" ? "font-mono" : "";
+  return `border-r border-b border-zinc-200 px-2.5 py-1.5 whitespace-nowrap text-xs text-zinc-800 ${align} ${tint} ${mono}`.trim();
 }
 
 const PINNED_WIDTHS = [165, 105] as const;
@@ -138,8 +142,9 @@ function getHeadStyle(i: number): CSSProperties {
   return {
     position: "sticky",
     top: 0,
-    zIndex: 30,
-    minWidth: 90,
+    zIndex: 20,
+    minWidth: COLUMNS[i]?.width ?? 100,
+    width: COLUMNS[i]?.width ?? 100,
   };
 }
 
@@ -147,7 +152,7 @@ function getTotalStyle(i: number): CSSProperties {
   if (i < 2) {
     return {
       position: "sticky",
-      top: 36,
+      top: 42,
       left: PINNED_LEFTS[i],
       zIndex: 35,
       minWidth: PINNED_WIDTHS[i],
@@ -156,8 +161,10 @@ function getTotalStyle(i: number): CSSProperties {
   }
   return {
     position: "sticky",
-    top: 36,
+    top: 42,
     zIndex: 20,
+    minWidth: COLUMNS[i]?.width ?? 100,
+    width: COLUMNS[i]?.width ?? 100,
   };
 }
 
@@ -166,12 +173,15 @@ function getBodyStyle(i: number): CSSProperties {
     return {
       position: "sticky",
       left: PINNED_LEFTS[i],
-      zIndex: 10,
+      zIndex: 20,
       minWidth: PINNED_WIDTHS[i],
       width: PINNED_WIDTHS[i],
     };
   }
-  return {};
+  return {
+    minWidth: COLUMNS[i]?.width ?? 100,
+    width: COLUMNS[i]?.width ?? 100,
+  };
 }
 
 function renderCell(col: Col, r: CheckDetailRow): string {
@@ -224,15 +234,11 @@ export function CheckDetailTable({
   page: number;
   totalPages: number;
   totalElements: number;
-  /** Tổng toàn bộ orders (từ server, không theo trang) — cho hàng TỔNG. */
   grandTotals?: CheckDetailGrandTotals | undefined;
-  /** Giá trị tìm kiếm Order ID hiện tại. */
   search: string;
   onSearchChange: (v: string) => void;
-  /** Bộ lọc các cột tiền, map key là totalKey (e.g. "buyerPaidSelf") và value là Set các chuỗi lọc. */
   selectedFilters: Record<string, Set<string> | null>;
   onFilterChange: (key: string, vals: Set<string> | null) => void;
-  /** Bộ lọc các giá trị độc nhất khả dụng cho mỗi cột tiền. */
   uniqueValues: Record<string, (string | number)[]>;
   onClearAllFilters: () => void;
   onPageChange: (page: number) => void;
@@ -248,11 +254,8 @@ export function CheckDetailTable({
     });
   };
 
-  // Danh sách rows hiển thị (được server lọc và phân trang sẵn).
   const filtered = items;
 
-  // Tổng các cột tiền: ưu tiên grandTotals từ server (tính trên TOÀN BỘ orders), fallback tính từ
-  // filtered (trang hiện tại) khi server chưa trả.
   const totals = useMemo(
     () =>
       COLUMNS.map((c) => {
@@ -263,177 +266,221 @@ export function CheckDetailTable({
     [filtered, grandTotals],
   );
 
+  const filterCount = Object.values(selectedFilters)
+    .filter((s) => s !== null)
+    .reduce((acc, s) => acc + (s?.size ?? 0), 0);
+
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-end gap-3">
-        <label className="flex flex-col gap-1 text-xs font-medium text-zinc-600">
-          Từ ngày (Payment date)
-          <input
-            type="date"
-            value={from}
-            max={to || undefined}
-            onChange={(e) => onFromChange(e.target.value)}
-            className="rounded-md border border-zinc-300 px-2.5 py-1.5 text-sm text-zinc-800"
-          />
-        </label>
-        <label className="flex flex-col gap-1 text-xs font-medium text-zinc-600">
-          Đến ngày (Payment date)
-          <input
-            type="date"
-            value={to}
-            min={from || undefined}
-            onChange={(e) => onToChange(e.target.value)}
-            className="rounded-md border border-zinc-300 px-2.5 py-1.5 text-sm text-zinc-800"
-          />
-        </label>
-        {from || to ? (
-          <button
-            type="button"
-            onClick={() => {
-              onFromChange("");
-              onToChange("");
-            }}
-            className="rounded-md border border-zinc-300 px-3 py-1.5 text-sm font-medium text-zinc-600 hover:bg-zinc-100"
-          >
-            Xoá lọc ngày
-          </button>
-        ) : null}
-        <label className="flex flex-col gap-1 text-xs font-medium text-zinc-600">
-          Tìm Order ID
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => onSearchChange(e.target.value)}
-            placeholder="Nhập Order ID..."
-            className="rounded-md border border-zinc-300 px-2.5 py-1.5 text-sm text-zinc-800"
-          />
-        </label>
-        {Object.values(selectedFilters).some((s) => s !== null) ? (
-          <button
-            type="button"
-            onClick={onClearAllFilters}
-            className="rounded-md border border-amber-300 bg-amber-50 px-3 py-1.5 text-sm font-medium text-amber-800 transition-colors hover:bg-amber-100"
-          >
-            Xoá bộ lọc ({Object.values(selectedFilters).filter((s) => s !== null).reduce((acc, s) => acc + (s?.size ?? 0), 0)} giá trị)
-          </button>
-        ) : null}
-        <button
-          type="button"
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-200/80 bg-white p-4 shadow-2xs">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-2 text-xs font-medium text-zinc-600">
+            <span>Từ ngày:</span>
+            <input
+              type="date"
+              value={from}
+              max={to || undefined}
+              onChange={(e) => onFromChange(e.target.value)}
+              className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-sm text-zinc-800 shadow-2xs hover:border-zinc-300 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 cursor-pointer"
+            />
+          </div>
+
+          <div className="flex items-center gap-2 text-xs font-medium text-zinc-600">
+            <span>Đến ngày:</span>
+            <input
+              type="date"
+              value={to}
+              min={from || undefined}
+              onChange={(e) => onToChange(e.target.value)}
+              className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-sm text-zinc-800 shadow-2xs hover:border-zinc-300 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 cursor-pointer"
+            />
+          </div>
+
+          {from || to ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              leftIcon={<X className="h-3.5 w-3.5" />}
+              onClick={() => {
+                onFromChange("");
+                onToChange("");
+              }}
+            >
+              Xóa lọc ngày
+            </Button>
+          ) : null}
+
+          <div className="relative min-w-[200px]">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-zinc-400" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => onSearchChange(e.target.value)}
+              placeholder="Tìm Order ID..."
+              className="w-full rounded-lg border border-zinc-200 bg-white pl-9 pr-3 py-1.5 text-sm text-zinc-800 shadow-2xs hover:border-zinc-300 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
+            />
+          </div>
+
+          {filterCount > 0 ? (
+            <Button
+              variant="outline"
+              size="sm"
+              leftIcon={<Filter className="h-3.5 w-3.5 text-amber-600" />}
+              onClick={onClearAllFilters}
+            >
+              Xóa lọc ({filterCount} giá trị)
+            </Button>
+          ) : null}
+        </div>
+
+        <Button
+          variant="primary"
+          leftIcon={<Download className="h-4 w-4" />}
           onClick={onExport}
           disabled={exporting || items.length === 0}
-          className="ml-auto rounded-md border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-sm font-medium text-emerald-800 transition-colors hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50"
+          loading={exporting}
         >
-          {exporting ? "Đang xuất Excel..." : "Xuất Excel (.xlsx)"}
-        </button>
+          Xuất Excel (.xlsx)
+        </Button>
       </div>
 
       {loading ? (
-        <p className="text-sm text-zinc-500">Đang tải Check detail...</p>
-      ) : error ? (
-        <p className="text-sm text-red-600">Không tải được Check detail. Vui lòng thử lại.</p>
-      ) : items.length === 0 ? (
-        <p className="text-sm text-zinc-500">Không có dữ liệu cho khoảng đã chọn.</p>
-      ) : (
-        <>
-        <div className="max-h-[70vh] overflow-auto rounded-md border border-zinc-300">
-          {filtered.length === 0 ? (
-            <p className="px-3 py-2 text-sm text-zinc-500">
-              Không có order khớp &ldquo;{search}&rdquo;.
-            </p>
-          ) : null}
-          <table className="w-max border-separate border-spacing-0 text-xs">
-            <thead>
-              <tr style={{ height: 36 }}>
-                {COLUMNS.map((c, i) => (
-                  <th key={i} className={`${headerCls(c)} relative`} style={getHeadStyle(i)}>
-                    <div className="flex items-center justify-center gap-1.5">
-                      <span>{c.label}</span>
-                      {c.filterable && c.filterKey && (
-                        <ClFilterDropdown
-                          allValues={getColValues(c.filterKey)}
-                          selectedValues={selectedFilters[c.filterKey] ?? null}
-                          onApplyFilter={(vals) => onFilterChange(c.filterKey!, vals)}
-                          isMoney={c.kind === "money"}
-                        />
-                      )}
-                    </div>
-                  </th>
-                ))}
-              </tr>
-              <tr>
-                {COLUMNS.map((c, i) => (
-                  <td
-                    key={i}
-                    className={`border-r border-b border-zinc-400 bg-yellow-100 px-2 py-1.5 font-bold ${
-                      c.kind === "money" ? "text-right" : "text-center"
-                    }`}
-                    style={getTotalStyle(i)}
-                  >
-                    {c.kind === "money" ? fmtMoney(totals[i]) : i === 0 ? "TỔNG" : ""}
-                  </td>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((r, ri) => (
-                <tr key={`${r.orderId}-${ri}`} className="group hover:bg-zinc-50">
-                  {COLUMNS.map((c, ci) =>
-                    c.kind === "note" ? (
-                      <td
-                        key={ci}
-                        className="w-[220px] whitespace-normal border-r border-b border-zinc-200 px-2 py-1 align-top"
-                      >
-                        <NoteCell orderId={r.orderId} note={r.note ?? ""} onSave={onSaveNote} />
-                      </td>
-                    ) : (
-                      <td
-                        key={ci}
-                        className={`${bodyCls(c)} ${
-                          ci < 2 ? "bg-white group-hover:bg-zinc-50" : ""
-                        }`}
-                        style={getBodyStyle(ci)}
-                      >
-                        {renderCell(c, r)}
-                      </td>
-                    ),
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="flex h-32 items-center justify-center rounded-xl border border-dashed border-zinc-200 text-sm text-zinc-500">
+          Đang tải Check detail...
         </div>
+      ) : error ? (
+        <div className="flex flex-col items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+          <span>Không tải được Check detail. Vui lòng thử lại.</span>
+        </div>
+      ) : items.length === 0 ? (
+        <div className="flex h-32 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-zinc-200 p-6 text-center text-sm text-zinc-500">
+          <p>Không có dữ liệu cho khoảng ngày hoặc bộ lọc đã chọn.</p>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-4">
+          <div className="max-h-[72vh] overflow-auto rounded-xl border border-zinc-200/80 bg-white shadow-xs">
+            {filtered.length === 0 ? (
+              <p className="px-3 py-2 text-sm text-zinc-500">
+                Không có order khớp &ldquo;{search}&rdquo;.
+              </p>
+            ) : null}
+            <table className="w-max border-separate border-spacing-0 text-xs">
+              <colgroup>
+                {COLUMNS.map((c, i) => (
+                  <col key={i} style={{ width: c.width, minWidth: c.width }} />
+                ))}
+              </colgroup>
+              <thead>
+                <tr style={{ height: 42 }}>
+                  {COLUMNS.map((c, i) => {
+                    const isLastPinned = i === 1;
+                    return (
+                      <th
+                        key={i}
+                        className={`${headerCls(c)} relative ${isLastPinned ? "border-r-2 border-r-slate-300" : ""}`}
+                        style={getHeadStyle(i)}
+                      >
+                        <div className="flex items-center justify-center gap-1.5">
+                          <span>{c.label}</span>
+                          {c.filterable && c.filterKey && (
+                            <ClFilterDropdown
+                              allValues={getColValues(c.filterKey)}
+                              selectedValues={selectedFilters[c.filterKey] ?? null}
+                              onApplyFilter={(vals) => onFilterChange(c.filterKey!, vals)}
+                              isMoney={c.kind === "money"}
+                            />
+                          )}
+                        </div>
+                      </th>
+                    );
+                  })}
+                </tr>
 
-        {/* Phân trang */}
-        <div className="flex items-center justify-between text-sm text-zinc-600">
-          <span>
-            Trang {page + 1} / {Math.max(totalPages, 1)} · {totalElements} order
-          </span>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={() => onPageChange(page - 1)}
-              disabled={page <= 0}
-              className="rounded-md border border-zinc-300 px-3 py-1.5 font-medium text-zinc-700 transition-colors hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              ← Trước
-            </button>
-            <button
-              type="button"
-              onClick={() => onPageChange(page + 1)}
-              disabled={page + 1 >= totalPages}
-              className="rounded-md border border-zinc-300 px-3 py-1.5 font-medium text-zinc-700 transition-colors hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              Sau →
-            </button>
+                {/* Hàng TỔNG đặt ngay dưới Header (Top Sticky Row 2) */}
+                <tr className="bg-amber-100 font-bold border-b border-zinc-300 text-slate-900">
+                  {COLUMNS.map((c, i) => {
+                    const isLastPinned = i === 1;
+                    return (
+                      <td
+                        key={i}
+                        className={`border-r border-b border-zinc-300 bg-amber-100 px-2.5 py-2 font-bold ${
+                          c.kind === "money" ? "text-right font-mono" : "text-center font-bold"
+                        } ${isLastPinned ? "border-r-2 border-r-slate-300" : ""}`}
+                        style={getTotalStyle(i)}
+                      >
+                        {c.kind === "money" ? fmtMoney(totals[i]) : i === 0 ? "TỔNG" : ""}
+                      </td>
+                    );
+                  })}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-100">
+                {filtered.map((r, ri) => {
+                  const isEven = ri % 2 === 0;
+                  const pinnedBg = isEven ? "bg-white" : "bg-orange-50/30";
+                  return (
+                    <tr key={`${r.orderId}-${ri}`} className="hover:bg-orange-50/60 transition-colors">
+                      {COLUMNS.map((c, ci) => {
+                        const isLastPinned = ci === 1;
+                        return c.kind === "note" ? (
+                          <td
+                            key={ci}
+                            className="w-[220px] whitespace-normal border-r border-b border-zinc-200 px-2 py-1 align-top bg-white"
+                          >
+                            <NoteCell orderId={r.orderId} note={r.note ?? ""} onSave={onSaveNote} />
+                          </td>
+                        ) : (
+                          <td
+                            key={ci}
+                            className={`${bodyCls(c)} ${ci < 2 ? pinnedBg : ""} ${
+                              isLastPinned ? "border-r-2 border-r-slate-300" : ""
+                            }`}
+                            style={getBodyStyle(ci)}
+                          >
+                            {renderCell(c, r)}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between text-xs text-zinc-500">
+            <span>
+              Hiển thị trang <strong className="font-semibold text-zinc-800">{page + 1}</strong> /{" "}
+              <strong className="font-semibold text-zinc-800">{Math.max(totalPages, 1)}</strong> · Tổng số{" "}
+              <strong className="font-semibold text-zinc-800">{totalElements}</strong> order
+            </span>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                leftIcon={<ChevronLeft className="h-4 w-4" />}
+                onClick={() => onPageChange(page - 1)}
+                disabled={page <= 0}
+              >
+                Trang trước
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                rightIcon={<ChevronRight className="h-4 w-4" />}
+                onClick={() => onPageChange(page + 1)}
+                disabled={page + 1 >= totalPages}
+              >
+                Trang sau
+              </Button>
+            </div>
           </div>
         </div>
-        </>
       )}
     </div>
   );
 }
 
-/** Ô ghi chú sửa được (giống báo cáo Seller) — lưu theo orderId khi bấm ✓ hoặc Ctrl+Enter. */
 function NoteCell({
   orderId,
   note,
@@ -491,14 +538,14 @@ function NoteCell({
               save();
             }
           }}
-          className="min-h-[2rem] min-w-0 flex-1 resize-none overflow-hidden break-words rounded border border-brand-navy bg-white px-1.5 py-1 leading-snug text-zinc-700 focus:outline-none"
+          className="min-h-[2rem] min-w-0 flex-1 resize-none overflow-hidden break-words rounded-lg border border-brand bg-white px-2 py-1 text-xs text-zinc-800 focus:outline-none focus:ring-2 focus:ring-brand/20"
         />
         <button
           type="button"
           onClick={save}
           title="Lưu (Ctrl+Enter)"
           aria-label="Lưu ghi chú"
-          className="shrink-0 rounded p-1 text-emerald-600 hover:bg-emerald-50"
+          className="shrink-0 rounded-lg p-1 text-emerald-600 hover:bg-emerald-50 transition-colors"
         >
           ✓
         </button>
@@ -507,7 +554,7 @@ function NoteCell({
           onClick={cancel}
           title="Huỷ (Esc)"
           aria-label="Huỷ sửa ghi chú"
-          className="shrink-0 rounded p-1 text-red-500 hover:bg-red-50"
+          className="shrink-0 rounded-lg p-1 text-red-500 hover:bg-red-50 transition-colors"
         >
           ✕
         </button>
@@ -518,7 +565,7 @@ function NoteCell({
   return (
     <div className="group flex w-full items-start gap-1">
       <span className="min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere] leading-snug">
-        {note ? note : <span className="text-zinc-400">Thêm ghi chú…</span>}
+        {note ? note : <span className="text-zinc-400 italic">Thêm ghi chú…</span>}
       </span>
       <button
         type="button"
@@ -528,7 +575,7 @@ function NoteCell({
         }}
         title="Sửa ghi chú"
         aria-label={`Sửa ghi chú cho order ${orderId}`}
-        className="shrink-0 rounded p-1 text-zinc-400 opacity-0 transition-opacity hover:bg-zinc-100 hover:text-zinc-600 focus:opacity-100 group-hover:opacity-100"
+        className="shrink-0 rounded-lg p-1 text-zinc-400 opacity-0 transition-all hover:bg-zinc-100 hover:text-zinc-700 focus:opacity-100 group-hover:opacity-100"
       >
         ✎
       </button>
@@ -705,47 +752,44 @@ export function ClFilterDropdown({
               top: coords.top,
               left: coords.left,
             }}
-            className="w-64 rounded-md border border-zinc-300 bg-white p-3 shadow-xl z-[9999] text-xs text-zinc-700 font-normal animate-in fade-in duration-100"
+            className="w-64 rounded-xl border border-zinc-200 bg-white p-3 shadow-xl z-[9999] text-xs text-zinc-700 font-normal animate-in fade-in duration-100"
           >
-            {/* Quick options */}
-            <div className="flex flex-wrap gap-1.5 mb-2 pb-2 border-b border-zinc-200">
+            <div className="flex flex-wrap gap-1.5 mb-2 pb-2 border-b border-zinc-100">
               <button
                 type="button"
                 onClick={handleSelectAll}
-                className="px-1.5 py-0.5 rounded bg-zinc-100 hover:bg-zinc-200 text-[10px] font-medium transition-colors"
+                className="px-2 py-0.5 rounded-md bg-zinc-100 hover:bg-zinc-200 text-[10px] font-medium transition-colors"
               >
                 Tất cả
               </button>
               <button
                 type="button"
                 onClick={handleClearAll}
-                className="px-1.5 py-0.5 rounded bg-zinc-100 hover:bg-zinc-200 text-[10px] font-medium transition-colors"
+                className="px-2 py-0.5 rounded-md bg-zinc-100 hover:bg-zinc-200 text-[10px] font-medium transition-colors"
               >
                 Bỏ chọn
               </button>
               <button
                 type="button"
                 onClick={handleSelectOnlyDiff}
-                className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 text-[10px] font-semibold transition-colors"
+                className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-900 border border-amber-200 hover:bg-amber-100 text-[10px] font-semibold transition-colors"
                 title="Chỉ lọc các dòng có chênh lệch khác 0"
               >
                 Chỉ chọn lệch (≠ 0)
               </button>
             </div>
 
-            {/* Search box */}
             <input
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Tìm giá trị..."
-              className="w-full mb-2 rounded border border-zinc-300 px-2 py-1 text-sm focus:outline-none focus:border-brand-navy"
+              className="w-full mb-2 rounded-lg border border-zinc-200 px-2.5 py-1 text-xs focus:outline-none focus:border-brand"
             />
 
-            {/* Value List */}
-            <div className="max-h-40 overflow-y-auto mb-3 border border-zinc-200 rounded p-1.5 bg-zinc-50 flex flex-col gap-1">
+            <div className="max-h-40 overflow-y-auto mb-3 border border-zinc-200 rounded-lg p-1.5 bg-zinc-50 flex flex-col gap-1">
               {filteredOptions.length === 0 ? (
-                <span className="text-zinc-400 p-2 text-center">Không tìm thấy giá trị</span>
+                <span className="text-zinc-400 p-2 text-center text-xs">Không tìm thấy giá trị</span>
               ) : (
                 filteredOptions.map((val) => (
                   <label
@@ -756,7 +800,7 @@ export function ClFilterDropdown({
                       type="checkbox"
                       checked={tempSelected.has(val)}
                       onChange={() => handleToggleValue(val)}
-                      className="rounded border-zinc-300 text-emerald-600 focus:ring-emerald-500 w-3.5 h-3.5 cursor-pointer"
+                      className="rounded border-zinc-300 text-brand focus:ring-brand w-3.5 h-3.5 cursor-pointer"
                     />
                     <span className="font-mono text-zinc-800 text-[11px]">
                       {isMoney ? fmtMoney(Number(val)) : (val === "" ? "(Rỗng)" : val)}
@@ -766,22 +810,13 @@ export function ClFilterDropdown({
               )}
             </div>
 
-            {/* Footer Actions */}
-            <div className="flex justify-end gap-1.5 border-t border-zinc-200 pt-2">
-              <button
-                type="button"
-                onClick={handleCancel}
-                className="px-2.5 py-1 rounded border border-zinc-300 text-zinc-600 hover:bg-zinc-50 transition-colors"
-              >
+            <div className="flex justify-end gap-2 border-t border-zinc-100 pt-2">
+              <Button variant="ghost" size="sm" onClick={handleCancel}>
                 Hủy
-              </button>
-              <button
-                type="button"
-                onClick={handleApply}
-                className="px-2.5 py-1 rounded bg-brand-navy text-white hover:bg-brand-navy/90 font-medium transition-colors"
-              >
+              </Button>
+              <Button variant="primary" size="sm" onClick={handleApply}>
                 Áp dụng
-              </button>
+              </Button>
             </div>
           </div>,
           document.body,
