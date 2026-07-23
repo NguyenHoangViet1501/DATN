@@ -142,7 +142,7 @@ function NavLink({
         "group flex items-center gap-2.5 rounded-lg transition-all " +
         (sidebarOpen
           ? nested
-            ? "ml-6 px-3 py-1.5 text-xs text-zinc-600 "
+            ? "ml-6 px-3 py-1.5 text-sm text-zinc-600 "
             : "px-3 py-2 text-sm font-medium "
           : "justify-center p-2.5 ") +
         (active
