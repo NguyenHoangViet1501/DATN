@@ -1,9 +1,21 @@
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import {
+  fetchOracleTags,
   previewOracleProductUpdate,
   submitOracleProductUpdate,
   type OracleUpdateParams,
 } from "../api/product-oracle-update-api";
+
+/** Danh sách tag (xưởng) từ Oracle cho dropdown. Chỉ fetch khi {@code enabled} (mở dialog). */
+export function useOracleTags(enabled: boolean) {
+  return useQuery({
+    queryKey: ["oracle-product-tags"],
+    queryFn: fetchOracleTags,
+    enabled,
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+}
 
 /** Xem trước query Oracle theo shortcode + tag (đồng bộ, không poll). */
 export function usePreviewOracleProductUpdate() {

@@ -55,7 +55,8 @@ public class ProductUpdateJobServiceImpl implements ProductUpdateJobService {
 
   @Override
   public ProductUpdateJob submitOracle(String shortcode, String tag) {
-    String sourceFile = "oracle:" + shortcode + "@" + tag;
+    String sourceFile =
+        "oracle:" + (shortcode == null || shortcode.isBlank() ? "(all)" : shortcode) + "@" + tag;
     ProductUpdateJob job =
         jobRepository.save(
             ProductUpdateJob.builder()

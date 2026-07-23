@@ -10,6 +10,7 @@ import jakarta.validation.Valid;
 import java.io.IOException;
 import java.net.URI;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -37,8 +38,11 @@ public class ProductUpdateController {
 
   private static final int MAX_SIZE = 100;
 
-  /** Số dòng tối đa trả về khi xem trước (tránh payload to); job vẫn xử lý đủ toàn bộ. */
-  private static final int PREVIEW_CAP = 500;
+  /**
+   * Số dòng tối đa trả về khi XEM TRƯỚC (tránh payload to + render bảng chậm); job cập nhật vẫn xử lý
+   * ĐỦ toàn bộ dù preview bị cắt. Đặt cao để tag cỡ vừa hiện hết, vẫn chặn tag khổng lồ.
+   */
+  private static final int PREVIEW_CAP = 8000;
 
   private final ProductUpdateJobService jobService;
   private final OracleProductSource oracleProductSource;
@@ -73,7 +77,13 @@ public class ProductUpdateController {
         ProductUpdateJobResponse.from(jobService.get(jobId), jobService.details(jobId)));
   }
 
-  /** POST /oracle/preview — query Oracle theo shortcode+tag, trả kết quả để xem trước (đồng bộ). */
+  /** GET /oracle/tags — danh sách tag (xưởng) distinct từ Oracle cho dropdown chọn xưởng. */
+  @GetMapping("/oracle/tags")
+  public ApiResponse<List<String>> oracleTags() {
+    return ApiResponse.ok(oracleProductSource.queryTags());
+  }
+
+  /** POST /oracle/preview — query Oracle theo tag (+ shortcode tùy chọn), xem trước (đồng bộ). */
   @PostMapping("/oracle/preview")
   public ApiResponse<OracleProductPreviewResponse> previewOracle(
       @Valid @RequestBody OracleUpdateRequest request) {

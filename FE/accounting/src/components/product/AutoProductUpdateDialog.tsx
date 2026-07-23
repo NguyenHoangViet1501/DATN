@@ -1,11 +1,11 @@
 "use client";
 
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { authErrorMessage } from "@/features/auth/api/auth-api";
-import { useLocations } from "@/features/location/hooks/use-locations";
 import { useProductUpdateJob } from "@/features/product/hooks/use-product-update";
 import {
+  useOracleTags,
   usePreviewOracleProductUpdate,
   useSubmitOracleProductUpdate,
 } from "@/features/product/hooks/use-oracle-product-update";
@@ -32,14 +32,13 @@ export function AutoProductUpdateDialog({ open, onClose }: Props) {
   const jobQuery = useProductUpdateJob(jobId);
   const job = jobQuery.data;
 
-  const locations = useLocations();
-  const tags = useMemo(() => {
-    const set = new Set((locations.data ?? []).map((l) => l.tag));
-    return [...set].sort();
-  }, [locations.data]);
+  // Tag lấy TỪ ORACLE (tb_partner.s_tag) thay vì DB nội bộ → có cả tag mới chưa lưu ở DB mình.
+  const tagsQuery = useOracleTags(open);
+  const tags = tagsQuery.data ?? [];
 
   const running = job?.status === "PENDING" || job?.status === "RUNNING" || submitMutation.isPending;
-  const canPreview = shortcode.trim() !== "" && tag !== "";
+  // Tag BẮT BUỘC, shortcode TÙY CHỌN: có tag là đủ để xem trước / cập nhật.
+  const canPreview = tag !== "";
 
   if (!open) {
     return null;
@@ -77,7 +76,7 @@ export function AutoProductUpdateDialog({ open, onClose }: Props) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="flex max-h-[90vh] w-full max-w-4xl flex-col rounded-lg bg-white p-6 shadow-xl">
+      <div className="flex max-h-[90vh] w-full max-w-6xl flex-col rounded-lg bg-white p-6 shadow-xl">
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-lg font-bold text-brand-navy">Tự động cập nhật sản phẩm</h2>
           <button
@@ -97,29 +96,26 @@ export function AutoProductUpdateDialog({ open, onClose }: Props) {
           <div className="flex min-h-0 flex-col gap-4">
             <div className="flex flex-wrap items-end gap-3">
               <label className="flex flex-col gap-1 text-sm">
-                <span className="font-medium text-zinc-700">Shortcode</span>
+                <span className="font-medium text-zinc-700">
+                  Tag (xưởng) <span className="text-red-500">*</span>
+                </span>
+                <TagCombobox
+                  tags={tags}
+                  value={tag}
+                  onChange={setTag}
+                  loading={tagsQuery.isLoading}
+                  error={tagsQuery.isError ? authErrorMessage(tagsQuery.error) : null}
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-sm">
+                <span className="font-medium text-zinc-700">Shortcode (tùy chọn)</span>
                 <input
                   type="text"
                   value={shortcode}
                   onChange={(e) => setShortcode(e.target.value.toUpperCase())}
-                  placeholder="VD: USADCS"
+                  placeholder="Để trống = cả tag"
                   className="rounded-md border border-zinc-300 px-3 py-2 focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
                 />
-              </label>
-              <label className="flex flex-col gap-1 text-sm">
-                <span className="font-medium text-zinc-700">Tag (xưởng)</span>
-                <select
-                  value={tag}
-                  onChange={(e) => setTag(e.target.value)}
-                  className="rounded-md border border-zinc-300 px-3 py-2 focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
-                >
-                  <option value="">— Chọn tag —</option>
-                  {tags.map((t) => (
-                    <option key={t} value={t}>
-                      {t}
-                    </option>
-                  ))}
-                </select>
               </label>
               <button
                 type="button"
@@ -165,7 +161,8 @@ function PreviewBlock({ preview }: { preview: OracleProductPreview }) {
       </p>
       {preview.total === 0 ? (
         <p className="rounded-md bg-amber-50 p-3 text-sm text-amber-700">
-          Không có dòng nào khớp shortcode + tag. Kiểm tra lại giá trị nhập.
+          Không có dòng nào khớp tag{" "}
+          {"(kèm shortcode nếu có)"}. Kiểm tra lại giá trị nhập.
         </p>
       ) : (
         <div className="max-h-64 overflow-auto rounded-md border border-zinc-200">
@@ -174,6 +171,7 @@ function PreviewBlock({ preview }: { preview: OracleProductPreview }) {
               <tr className="whitespace-nowrap">
                 <th className="px-2 py-1.5">Danh mục</th>
                 <th className="px-2 py-1.5">Sản phẩm</th>
+                <th className="px-2 py-1.5">Shortcode</th>
                 <th className="px-2 py-1.5">Size</th>
                 <th className="px-2 py-1.5">Màu</th>
                 <th className="px-2 py-1.5">SKU</th>
@@ -185,6 +183,7 @@ function PreviewBlock({ preview }: { preview: OracleProductPreview }) {
                 <tr key={r.variantId} className="border-t border-zinc-100">
                   <td className="px-2 py-1.5">{r.categoryName ?? "—"}</td>
                   <td className="px-2 py-1.5">{r.productName}</td>
+                  <td className="px-2 py-1.5">{r.shortcode ?? "—"}</td>
                   <td className="px-2 py-1.5">{r.size}</td>
                   <td className="px-2 py-1.5">{r.color}</td>
                   <td className="px-2 py-1.5 font-medium text-brand-navy">{r.sku}</td>
@@ -257,6 +256,101 @@ function Stat({ label, value }: { label: string; value: number }) {
       <dt className="text-zinc-500">{label}</dt>
       <dd className="text-right font-medium text-brand-navy">{value}</dd>
     </>
+  );
+}
+
+/**
+ * Dropdown chọn tag có ô tìm kiếm (combobox): bấm mở panel, gõ để lọc, chọn 1 tag. Đóng khi bấm ra
+ * ngoài. Danh sách tag lấy từ Oracle nên có thể có tag mới chưa lưu ở DB nội bộ.
+ */
+function TagCombobox({
+  tags,
+  value,
+  onChange,
+  loading,
+  error,
+}: {
+  tags: readonly string[];
+  value: string;
+  onChange: (v: string) => void;
+  loading: boolean;
+  error: string | null;
+}) {
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+    const onDoc = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onDoc);
+    return () => document.removeEventListener("mousedown", onDoc);
+  }, [open]);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return q === "" ? tags : tags.filter((t) => t.toLowerCase().includes(q));
+  }, [tags, search]);
+
+  const select = (t: string) => {
+    onChange(t);
+    setOpen(false);
+    setSearch("");
+  };
+
+  return (
+    <div ref={ref} className="relative w-64">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        className="flex w-full items-center justify-between rounded-md border border-zinc-300 px-3 py-2 text-left focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
+      >
+        <span className={value ? "text-zinc-800" : "text-zinc-400"}>{value || "— Chọn tag —"}</span>
+        <span className="text-zinc-400">▾</span>
+      </button>
+      {open ? (
+        <div className="absolute z-10 mt-1 w-full rounded-md border border-zinc-200 bg-white shadow-lg">
+          <div className="p-2">
+            <input
+              type="text"
+              autoFocus
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Tìm tag..."
+              className="w-full rounded border border-zinc-300 px-2 py-1.5 text-sm focus:border-brand focus:outline-none"
+            />
+          </div>
+          <div className="max-h-56 overflow-auto">
+            {loading ? (
+              <p className="px-3 py-2 text-sm text-zinc-500">Đang tải tag từ Oracle...</p>
+            ) : error ? (
+              <p className="px-3 py-2 text-sm text-red-600">{error}</p>
+            ) : filtered.length === 0 ? (
+              <p className="px-3 py-2 text-sm text-zinc-500">Không có tag khớp.</p>
+            ) : (
+              filtered.map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => select(t)}
+                  className={`block w-full px-3 py-1.5 text-left text-sm hover:bg-brand/10 ${
+                    t === value ? "bg-brand/5 font-medium text-brand" : "text-zinc-700"
+                  }`}
+                >
+                  {t}
+                </button>
+              ))
+            )}
+          </div>
+        </div>
+      ) : null}
+    </div>
   );
 }
 

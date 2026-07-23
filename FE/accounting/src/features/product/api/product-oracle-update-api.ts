@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { ApiError, apiFetch } from "@/lib/api/client";
 import { apiEnvelope } from "@/lib/api/envelope";
 import { productUpdateJobSchema, type ProductUpdateJob } from "../schemas/product-update-schema";
@@ -8,11 +9,22 @@ import {
 
 const previewEnvelope = apiEnvelope(oracleProductPreviewSchema);
 const jobEnvelope = apiEnvelope(productUpdateJobSchema);
+const tagsEnvelope = apiEnvelope(z.array(z.string()));
 
-/** Tham số "Tự động cập nhật": shortcode (nhập tay) + tag xưởng (dropdown). */
+/** Tham số "Tự động cập nhật": tag xưởng (bắt buộc) + shortcode (tùy chọn, để trống = cả tag). */
 export interface OracleUpdateParams {
   shortcode: string;
   tag: string;
+}
+
+/** GET /api/v1/product-updates/oracle/tags — danh sách tag (xưởng) lấy từ Oracle. */
+export async function fetchOracleTags(): Promise<string[]> {
+  const res = await apiFetch("/api/v1/product-updates/oracle/tags", {
+    schema: tagsEnvelope,
+    // Query Oracle (distinct tag) — dữ liệu ít nhưng vẫn nới timeout phòng server bận.
+    timeoutMs: 20_000,
+  });
+  return res.data ?? [];
 }
 
 /** POST /api/v1/product-updates/oracle/preview — query Oracle xem trước (đồng bộ). */

@@ -29,10 +29,11 @@ public class OracleProductSourceImpl implements OracleProductSource {
   private static final int MAX_SKIP_REASONS = 50;
 
   /**
-   * Bind tham số shortcode + tag. b/c LEFT JOIN nhưng giữ nguyên điều kiện state như query gốc
-   * người dùng để kết quả khớp 100% file CSV họ vẫn export.
+   * Phần khung query (chưa có điều kiện shortcode/tag). Giữ nguyên JOIN + điều kiện state như query
+   * gốc người dùng để kết quả khớp 100% file CSV họ vẫn export. Điều kiện shortcode/tag nối động ở
+   * {@link #query} vì shortcode giờ TÙY CHỌN.
    */
-  private static final String QUERY =
+  private static final String BASE_QUERY =
       """
       select p.s_id as location_id, p.s_name as location_name, p.s_info as location_info,
              p.s_tag as location_tag, s.s_id as product_variant_id,
@@ -44,8 +45,12 @@ public class OracleProductSourceImpl implements OracleProductSource {
         left join psp.tb_dropship_base b on b.s_short_code = s.s_short_code
         left join psp.tb_base_catalog c on b.s_catalog_id = c.s_id
        where p.s_state = 'approved' and b.s_state = 'approved' and s.s_state = 'approved'
-         and s.s_short_code = ? and p.s_tag = ?
       """;
+
+  /** Tag distinct — nguồn cho dropdown chọn xưởng. Dữ liệu ít nên query nhanh. */
+  private static final String TAGS_QUERY =
+      "select distinct p.s_tag as location_tag from psp.tb_partner p"
+          + " where p.s_tag is not null order by p.s_tag";
 
   private final ObjectProvider<OracleConnectionManager> connectionProvider;
 
@@ -56,17 +61,30 @@ public class OracleProductSourceImpl implements OracleProductSource {
   @Override
   public ParsedProductSheet query(String shortcode, String tag) {
     JdbcTemplate jdbcTemplate = requireJdbcTemplate();
+    boolean hasShortcode = shortcode != null && !shortcode.isBlank();
+    // shortcode tùy chọn: có thì lọc thêm; không thì lấy toàn bộ sản phẩm của tag. Bind qua ? (§2.15).
+    String sql = BASE_QUERY + (hasShortcode ? " and s.s_short_code = ?" : "") + " and p.s_tag = ?";
+    Object[] args = hasShortcode ? new Object[] {shortcode, tag} : new Object[] {tag};
     log.info("Query Oracle master sản phẩm: shortcode={}, tag={}", shortcode, tag);
     List<ParsedProductRow> mapped;
     try {
-      mapped =
-          jdbcTemplate.query(
-              QUERY, (rs, rowNum) -> mapRow(rs, rowNum + 1), shortcode, tag); // rowNum 0-based
+      mapped = jdbcTemplate.query(sql, (rs, rowNum) -> mapRow(rs, rowNum + 1), args); // rowNum 0-based
     } catch (DataAccessException e) {
       log.error("Lỗi query data master từ Oracle: shortcode={}, tag={}", shortcode, tag, e);
       throw new OracleQueryException("Không query được data master từ Oracle.", e);
     }
     return toSheet(mapped);
+  }
+
+  @Override
+  public List<String> queryTags() {
+    JdbcTemplate jdbcTemplate = requireJdbcTemplate();
+    try {
+      return jdbcTemplate.queryForList(TAGS_QUERY, String.class);
+    } catch (DataAccessException e) {
+      log.error("Lỗi query danh sách tag từ Oracle", e);
+      throw new OracleQueryException("Không query được danh sách tag từ Oracle.", e);
+    }
   }
 
   private JdbcTemplate requireJdbcTemplate() {

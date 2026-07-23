@@ -165,7 +165,7 @@ export default function SaleReportPage() {
       </div>
 
       {mode === "DATE_RANGE" ? (
-        <div className="flex flex-wrap items-end gap-3">
+        <div key="date-mode" className="flex flex-wrap items-end gap-3">
           <Field label="Từ ngày">
             <input
               type="date"
@@ -194,7 +194,7 @@ export default function SaleReportPage() {
           </button>
         </div>
       ) : (
-        <div className="flex flex-wrap items-end gap-3">
+        <div key="package-mode" className="flex flex-wrap items-end gap-3">
           <Field label="File danh sách Package ID (.xlsx, .xls, .csv)">
             <input
               type="file"
