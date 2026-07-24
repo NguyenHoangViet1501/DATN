@@ -78,6 +78,7 @@ export function getFactoryGroup(partnerName: string | null | undefined): GroupId
     "snapfox",
     "240express",
     "anprints",
+    "anprints dtg",
     "kataprint",
     "printway us",
   ];
