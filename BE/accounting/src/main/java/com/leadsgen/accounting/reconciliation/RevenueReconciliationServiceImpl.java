@@ -900,22 +900,19 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     o.setTaxSelf(scale2(tax));
     o.setSelfTotal(selfTotal);
     o.setBuyerPaidSelf(buyerPaidSelf);
-    // Có Buyer Paid thực tế (đã áp payment) → so buyerPaidSelf vs thực tế. Chưa có & đang
-    // NO_PAYMENT
-    // → giữ NO_PAYMENT (chỉ cập nhật số). Chưa có & job mới reconcile → so selfTotal vs
-    // seller_paid.
+    // recomputeOrder chỉ chạy SAU import (remake/sửa đối soát/tier) → buyer_paid_actual == null
+    // nghĩa là ĐƠN CHƯA CÓ PAYMENT THỰC TẾ → luôn "Chưa TT" (NO_PAYMENT), KHÔNG được đánh
+    // MATCHED/MISMATCH khi chưa có payment (đồng bộ applyPaymentHistory + displayStatusText). Trước
+    // đây nhánh else so selfTotal vs seller_paid → đánh MATCHED sai cho đơn chưa có payment (vd đơn
+    // not processed sau khi import remake).
     if (o.getBuyerPaidActual() != null) {
       BigDecimal diff = scale2(buyerPaidSelf.subtract(o.getBuyerPaidActual()));
       o.setDiff(diff);
       o.setStatus(
           componentsMatched(o) && diff.abs().compareTo(TOLERANCE) <= 0 ? "MATCHED" : "MISMATCH");
-    } else if ("NO_PAYMENT".equals(o.getStatus())) {
-      o.setDiff(null);
     } else {
-      BigDecimal diff = scale2(selfTotal.subtract(nz(o.getSellerPaidSystem())));
-      o.setDiff(diff);
-      o.setStatus(
-          componentsMatched(o) && diff.abs().compareTo(TOLERANCE) <= 0 ? "MATCHED" : "MISMATCH");
+      o.setStatus("NO_PAYMENT");
+      o.setDiff(null);
     }
   }
 

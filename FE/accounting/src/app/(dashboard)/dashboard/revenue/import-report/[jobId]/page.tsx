@@ -108,6 +108,7 @@ export default function ImportRecordsPage() {
 
   const [sellerFrom, setSellerFrom] = useState("");
   const [sellerTo, setSellerTo] = useState("");
+  const [sellerDailySearch, setSellerDailySearch] = useState("");
   const sellerRange = useMemo(
     () => ({ from: sellerFrom || undefined, to: sellerTo || undefined }),
     [sellerFrom, sellerTo],
@@ -381,9 +382,10 @@ export default function ImportRecordsPage() {
           ) : (
             <Button
               variant="primary"
-              leftIcon={<CheckCircle2 className="h-4 w-4" />}
+              leftIcon={<CheckCircle2 className="h-4 w-4 text-white" />}
               onClick={() => setCompleteConfirmOpen(true)}
               disabled={completeBusy}
+              className="bg-emerald-600 hover:bg-emerald-700 text-white font-medium border-0 focus-visible:ring-emerald-500"
             >
               Hoàn thành
             </Button>
@@ -666,7 +668,7 @@ export default function ImportRecordsPage() {
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-200/80 bg-white p-4 shadow-2xs">
           <div className="flex flex-wrap items-center gap-3">
             <div className="flex items-center gap-2 text-xs font-medium text-zinc-600">
-              <span>Từ ngày:</span>
+              <span>Payment date:</span>
               <input
                 type="date"
                 aria-label="Từ ngày payment seller"
@@ -675,9 +677,7 @@ export default function ImportRecordsPage() {
                 onChange={(e) => setSellerFrom(e.target.value)}
                 className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs text-zinc-800 shadow-2xs hover:border-zinc-300 focus:border-brand focus:outline-none"
               />
-            </div>
-            <div className="flex items-center gap-2 text-xs font-medium text-zinc-600">
-              <span>Đến ngày:</span>
+              <span>→</span>
               <input
                 type="date"
                 aria-label="Đến ngày payment seller"
@@ -702,8 +702,9 @@ export default function ImportRecordsPage() {
             ) : null}
           </div>
           <Button
-            variant="primary"
-            leftIcon={<Download className="h-4 w-4" />}
+            variant="outline"
+            size="sm"
+            leftIcon={<Download className="h-3.5 w-3.5 text-red-600" />}
             onClick={() => exportSellerMutation.mutate(sellerRange)}
             disabled={exportSellerMutation.isPending}
             loading={exportSellerMutation.isPending}
@@ -715,7 +716,7 @@ export default function ImportRecordsPage() {
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-200/80 bg-white p-4 shadow-2xs">
           <div className="flex flex-wrap items-center gap-3">
             <div className="flex items-center gap-2 text-xs font-medium text-zinc-600">
-              <span>Từ ngày:</span>
+              <span>Payment date:</span>
               <input
                 type="date"
                 aria-label="Từ ngày payment seller daily"
@@ -724,9 +725,7 @@ export default function ImportRecordsPage() {
                 onChange={(e) => setSellerFrom(e.target.value)}
                 className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs text-zinc-800 shadow-2xs hover:border-zinc-300 focus:border-brand focus:outline-none"
               />
-            </div>
-            <div className="flex items-center gap-2 text-xs font-medium text-zinc-600">
-              <span>Đến ngày:</span>
+              <span>→</span>
               <input
                 type="date"
                 aria-label="Đến ngày payment seller daily"
@@ -749,10 +748,22 @@ export default function ImportRecordsPage() {
                 Xoá lọc ngày
               </Button>
             ) : null}
+
+            <div className="flex items-center gap-2 text-xs font-medium text-zinc-600">
+              <span>Seller ID:</span>
+              <input
+                type="search"
+                value={sellerDailySearch}
+                onChange={(e) => setSellerDailySearch(e.target.value)}
+                placeholder="Tìm Seller ID..."
+                className="w-36 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs text-zinc-800 shadow-2xs hover:border-zinc-300 focus:border-brand focus:outline-none"
+              />
+            </div>
           </div>
           <Button
-            variant="primary"
-            leftIcon={<Download className="h-4 w-4" />}
+            variant="outline"
+            size="sm"
+            leftIcon={<Download className="h-3.5 w-3.5 text-red-600" />}
             onClick={() => exportSellerDailyMutation.mutate(sellerRange)}
             disabled={exportSellerDailyMutation.isPending}
             loading={exportSellerDailyMutation.isPending}
@@ -764,7 +775,7 @@ export default function ImportRecordsPage() {
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-200/80 bg-white p-4 shadow-2xs">
           <div className="flex flex-wrap items-center gap-3">
             <div className="flex items-center gap-2 text-xs font-medium text-zinc-600">
-              <span>Từ ngày:</span>
+              <span>Payment date:</span>
               <input
                 type="date"
                 aria-label="Từ ngày payment factory"
@@ -773,9 +784,7 @@ export default function ImportRecordsPage() {
                 onChange={(e) => setFactoryFrom(e.target.value)}
                 className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs text-zinc-800 shadow-2xs hover:border-zinc-300 focus:border-brand focus:outline-none"
               />
-            </div>
-            <div className="flex items-center gap-2 text-xs font-medium text-zinc-600">
-              <span>Đến ngày:</span>
+              <span>→</span>
               <input
                 type="date"
                 aria-label="Đến ngày payment factory"
@@ -1025,7 +1034,7 @@ export default function ImportRecordsPage() {
             <span>Không tải được báo cáo Seller theo ngày. Vui lòng thử lại.</span>
           </div>
         ) : (
-          <SellerDailySummaryTable items={sellerDailySummaryQuery.data ?? []} />
+          <SellerDailySummaryTable items={sellerDailySummaryQuery.data ?? []} sellerSearch={sellerDailySearch} />
         )
       ) : activeTab === "factories" ? (
         factorySummaryQuery.isLoading ? (

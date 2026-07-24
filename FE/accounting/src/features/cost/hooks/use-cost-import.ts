@@ -3,6 +3,7 @@ import {
   appendCostReport,
   completeCostReportImport,
   exportCostRecordsCsv,
+  fetchCostInvoices,
   fetchCostRecords,
   fetchCostReportImports,
   getCostReportImportJob,
@@ -116,12 +117,12 @@ export function useCostRecords(
   jobId: string,
   page: number,
   size: number,
-  filters?: { orderId?: string; packageId?: string; status?: string; from?: string; to?: string },
+  filters?: { orderId?: string; packageId?: string; status?: string; invoiceNo?: string; from?: string; to?: string },
 ) {
-  const { orderId = "", packageId = "", status = "", from = "", to = "" } = filters ?? {};
+  const { orderId = "", packageId = "", status = "", invoiceNo = "", from = "", to = "" } = filters ?? {};
   return useQuery({
-    queryKey: ["cost-records", jobId, page, size, orderId, packageId, status, from, to],
-    queryFn: () => fetchCostRecords(jobId, page, size, { orderId, packageId, status, from, to }),
+    queryKey: ["cost-records", jobId, page, size, orderId, packageId, status, invoiceNo, from, to],
+    queryFn: () => fetchCostRecords(jobId, page, size, { orderId, packageId, status, invoiceNo, from, to }),
     placeholderData: keepPreviousData,
   });
 }
@@ -145,6 +146,15 @@ export function useSaveCostNote(jobId: string) {
   });
 }
 
+/** Danh sách invoice_no distinct của job → nguồn cho dropdown lọc hóa đơn (cache 5 phút). */
+export function useCostInvoices(jobId: string) {
+  return useQuery({
+    queryKey: ["cost-invoices", jobId],
+    queryFn: () => fetchCostInvoices(jobId),
+    staleTime: 5 * 60_000,
+  });
+}
+
 /** Tải CSV dữ liệu giá vốn theo bộ lọc (status=MISMATCH → chỉ package lệch). Tự kích hoạt download. */
 export function useExportCostRecords(jobId: string) {
   return useMutation({
@@ -152,6 +162,7 @@ export function useExportCostRecords(jobId: string) {
       orderId?: string;
       packageId?: string;
       status?: string;
+      invoiceNo?: string;
       from?: string;
       to?: string;
     }) => {

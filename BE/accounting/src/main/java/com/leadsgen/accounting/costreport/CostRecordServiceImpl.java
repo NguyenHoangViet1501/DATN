@@ -49,6 +49,7 @@ public class CostRecordServiceImpl implements CostRecordService {
       String orderId,
       String packageId,
       String status,
+      String invoiceNo,
       LocalDate from,
       LocalDate to) {
     Pageable pageable = PageRequest.of(page, size);
@@ -62,6 +63,7 @@ public class CostRecordServiceImpl implements CostRecordService {
             blankToNull(orderId),
             blankToNull(packageId),
             parseStatus(status),
+            blankToNull(invoiceNo),
             fromDt,
             toDt,
             pageable);
@@ -81,7 +83,13 @@ public class CostRecordServiceImpl implements CostRecordService {
   @Override
   @Transactional(readOnly = true)
   public byte[] exportCsv(
-      UUID jobId, String orderId, String packageId, String status, LocalDate from, LocalDate to) {
+      UUID jobId,
+      String orderId,
+      String packageId,
+      String status,
+      String invoiceNo,
+      LocalDate from,
+      LocalDate to) {
     LocalDateTime fromDt = from == null ? null : from.atStartOfDay();
     LocalDateTime toDt = to == null ? null : to.plusDays(1).atStartOfDay();
     List<CostRecord> records =
@@ -91,11 +99,18 @@ public class CostRecordServiceImpl implements CostRecordService {
                 blankToNull(orderId),
                 blankToNull(packageId),
                 parseStatus(status),
+                blankToNull(invoiceNo),
                 fromDt,
                 toDt,
                 Pageable.unpaged())
             .getContent();
     return writeCsv(records, notesByPackage(jobId));
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public List<String> invoiceNos(UUID jobId) {
+    return recordRepository.findDistinctInvoiceNos(jobId);
   }
 
   @Override

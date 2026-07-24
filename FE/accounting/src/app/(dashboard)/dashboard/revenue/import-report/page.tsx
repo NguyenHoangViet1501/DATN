@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Calendar, ChevronLeft, ChevronRight, CheckCircle2, Clock, FileText, Plus, X } from "lucide-react";
+import { ArrowUpFromLine, Calendar, ChevronLeft, ChevronRight, CheckCircle2, Clock, FileText, X } from "lucide-react";
 import { ImportSaleReportDialog } from "@/components/revenue/ImportSaleReportDialog";
 import { SaleReportImportRow } from "@/components/revenue/SaleReportImportRow";
 import { Button } from "@/components/ui/Button";
@@ -58,10 +58,11 @@ export default function ImportReportPage() {
         </div>
         <Button
           variant="primary"
-          leftIcon={<Plus className="h-4 w-4" />}
+          leftIcon={<ArrowUpFromLine className="h-4 w-4 text-white" />}
           onClick={() => setImportOpen(true)}
+          className="bg-blue-600! hover:bg-blue-700! text-white border-0 focus-visible:ring-blue-500"
         >
-          Import CSV report
+          Import report(.CSV)
         </Button>
       </div>
 

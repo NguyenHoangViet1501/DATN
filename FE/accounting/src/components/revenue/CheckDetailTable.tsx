@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { createPortal } from "react-dom";
-import { ChevronLeft, ChevronRight, Download, Filter, Search, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, Filter, X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import type {
   CheckDetailRow,
@@ -98,6 +98,22 @@ function fmtMoney(v: number | null | undefined): string {
   return v < 0 ? `(${abs})` : abs;
 }
 
+/**
+ * Parse 1 giá trị tiền về số. Giá trị truyền vào dropdown lọc có thể là số thô ("1234.56") HOẶC đã
+ * format sẵn có dấu phẩy ngăn nghìn ("1,234.56") / dấu ngoặc âm ("(1,234.56)"). Trước đây dùng thẳng
+ * Number() → chuỗi có dấu phẩy (≥1000) ra NaN. Ở đây bỏ phẩy/khoảng trắng, hiểu ngoặc = âm.
+ */
+function parseMoney(v: string): number {
+  const s = String(v).trim();
+  const negative = s.startsWith("(") && s.endsWith(")");
+  const cleaned = s.replace(/[(),\s]/g, "");
+  const n = Number(cleaned);
+  if (Number.isNaN(n)) {
+    return NaN;
+  }
+  return negative ? -n : n;
+}
+
 function fmtDate(iso: string | null | undefined): string {
   if (!iso) {
     return "-";
@@ -111,16 +127,16 @@ function fmtDate(iso: string | null | undefined): string {
 }
 
 function headerCls(col: Col): string {
-  const base = "border-r border-b border-zinc-200 px-2 py-2 text-center font-bold align-bottom whitespace-nowrap shadow-2xs";
+  const base = "border-r border-b border-zinc-400 px-2 py-2 text-center font-bold align-bottom whitespace-nowrap";
   return col.header === "red"
     ? `${base} bg-red-500 text-white`
-    : `${base} bg-slate-100 text-slate-800`;
+    : `${base} bg-yellow-300 text-zinc-900`;
 }
 
 function bodyCls(col: Col): string {
   const align =
     col.kind === "money" ? "text-right" : col.kind === "text" ? "text-left" : "text-center";
-  const tint = col.body === "green" ? "bg-emerald-50/40" : "";
+  const tint = col.body === "green" ? "bg-emerald-50" : "bg-white";
   const mono = col.kind === "text" || col.kind === "money" ? "font-mono" : "";
   return `border-r border-b border-zinc-200 px-2.5 py-1.5 whitespace-nowrap text-xs text-zinc-800 ${align} ${tint} ${mono}`.trim();
 }
@@ -275,24 +291,34 @@ export function CheckDetailTable({
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-200/80 bg-white p-4 shadow-2xs">
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-2 text-xs font-medium text-zinc-600">
-            <span>Từ ngày:</span>
+            <span>Order ID:</span>
             <input
-              type="date"
-              value={from}
-              max={to || undefined}
-              onChange={(e) => onFromChange(e.target.value)}
-              className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-sm text-zinc-800 shadow-2xs hover:border-zinc-300 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 cursor-pointer"
+              type="search"
+              value={search}
+              onChange={(e) => onSearchChange(e.target.value)}
+              placeholder="Tìm Order ID..."
+              className="w-36 rounded-lg border border-zinc-200 bg-white px-3 py-1 text-xs text-zinc-800 shadow-2xs hover:border-zinc-300 focus:border-brand focus:outline-none"
             />
           </div>
 
           <div className="flex items-center gap-2 text-xs font-medium text-zinc-600">
-            <span>Đến ngày:</span>
+            <span>Payment date:</span>
             <input
               type="date"
+              aria-label="Từ ngày payment"
+              value={from}
+              max={to || undefined}
+              onChange={(e) => onFromChange(e.target.value)}
+              className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs text-zinc-800 shadow-2xs hover:border-zinc-300 focus:border-brand focus:outline-none"
+            />
+            <span>→</span>
+            <input
+              type="date"
+              aria-label="Đến ngày payment"
               value={to}
               min={from || undefined}
               onChange={(e) => onToChange(e.target.value)}
-              className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-sm text-zinc-800 shadow-2xs hover:border-zinc-300 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 cursor-pointer"
+              className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs text-zinc-800 shadow-2xs hover:border-zinc-300 focus:border-brand focus:outline-none"
             />
           </div>
 
@@ -310,17 +336,6 @@ export function CheckDetailTable({
             </Button>
           ) : null}
 
-          <div className="relative min-w-[200px]">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-zinc-400" />
-            <input
-              type="search"
-              value={search}
-              onChange={(e) => onSearchChange(e.target.value)}
-              placeholder="Tìm Order ID..."
-              className="w-full rounded-lg border border-zinc-200 bg-white pl-9 pr-3 py-1.5 text-sm text-zinc-800 shadow-2xs hover:border-zinc-300 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
-            />
-          </div>
-
           {filterCount > 0 ? (
             <Button
               variant="outline"
@@ -334,8 +349,9 @@ export function CheckDetailTable({
         </div>
 
         <Button
-          variant="primary"
-          leftIcon={<Download className="h-4 w-4" />}
+          variant="outline"
+          size="sm"
+          leftIcon={<Download className="h-3.5 w-3.5 text-red-600" />}
           onClick={onExport}
           disabled={exporting || items.length === 0}
           loading={exporting}
@@ -417,7 +433,7 @@ export function CheckDetailTable({
               <tbody className="divide-y divide-zinc-100">
                 {filtered.map((r, ri) => {
                   const isEven = ri % 2 === 0;
-                  const pinnedBg = isEven ? "bg-white" : "bg-orange-50/30";
+                  const pinnedBg = isEven ? "bg-white" : "bg-orange-50";
                   return (
                     <tr key={`${r.orderId}-${ri}`} className="hover:bg-orange-50/60 transition-colors">
                       {COLUMNS.map((c, ci) => {
@@ -667,7 +683,7 @@ export function ClFilterDropdown({
     const q = search.trim().toLowerCase();
     if (!q) return allValues;
     return allValues.filter((v) => {
-      const displayVal = isMoney ? fmtMoney(Number(v)) : (v === "" ? "(Rỗng)" : v);
+      const displayVal = isMoney ? fmtMoney(parseMoney(v)) : (v === "" ? "(Rỗng)" : v);
       return displayVal.toLowerCase().includes(q);
     });
   }, [allValues, search, isMoney]);
@@ -692,8 +708,11 @@ export function ClFilterDropdown({
 
   const handleSelectOnlyDiff = () => {
     const diffs = allValues.filter((v) => {
-      const clean = v.replace(/[()\-]/g, "").trim();
-      return clean !== "" && parseFloat(clean) !== 0;
+      if (v.trim() === "") {
+        return false;
+      }
+      const n = parseMoney(v);
+      return !Number.isNaN(n) && n !== 0;
     });
     setTempSelected(new Set(diffs));
   };
@@ -803,7 +822,7 @@ export function ClFilterDropdown({
                       className="rounded border-zinc-300 text-brand focus:ring-brand w-3.5 h-3.5 cursor-pointer"
                     />
                     <span className="font-mono text-zinc-800 text-[11px]">
-                      {isMoney ? fmtMoney(Number(val)) : (val === "" ? "(Rỗng)" : val)}
+                      {isMoney ? fmtMoney(parseMoney(val)) : (val === "" ? "(Rỗng)" : val)}
                     </span>
                   </label>
                 ))

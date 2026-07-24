@@ -121,14 +121,19 @@ function headSticky(left: number): CSSProperties {
   return { position: "sticky", top: 0, left, zIndex: 40 };
 }
 
+function totalSticky(left: number): CSSProperties {
+  return { position: "sticky", top: 36, left, zIndex: 35 };
+}
+
 function bodySticky(left: number): CSSProperties {
   return { position: "sticky", left, zIndex: 20 };
 }
 
 const stickyHeadStyle: CSSProperties = { position: "sticky", top: 0, zIndex: 30 };
-const STICKY_EDGE = " border-r-2 border-r-zinc-300";
+const stickyTotalStyle: CSSProperties = { position: "sticky", top: 36, zIndex: 30 };
+const STICKY_EDGE = " border-r-2 border-r-slate-300";
 
-/** Nền so le THEO PACKAGE (chung package = chung màu), giống nhóm order bên đối soát doanh thu. */
+/** Nền so le THEO PACKAGE (100% đục để không bị cuộn đè chữ). */
 function packageBg(colorIdx: number): string {
   return colorIdx % 2 === 0 ? "bg-white" : "bg-sky-50";
 }
@@ -139,6 +144,21 @@ function packageBg(colorIdx: number): string {
  * package (các dòng sau để trống, nhìn như gộp ô). Chung package tô chung 1 màu (so le giữa các
  * package). 5 cột trái ghim cứng; width order/package/burger/sup tính động theo nội dung.
  */
+/** Width vừa đủ để hiển thị 1 hoặc 2 dòng cho SKU (font nhỏ, cho phép xuống 2 dòng). */
+function fitWidthSku(
+  header: string,
+  items: readonly CostRecord[],
+  get: (r: CostRecord) => string | null | undefined,
+): number {
+  let longest = header.length;
+  for (const r of items) {
+    const len = (get(r) ?? "").length;
+    const effectiveLen = len > 16 ? Math.ceil(len / 2) + 2 : len;
+    if (effectiveLen > longest) longest = effectiveLen;
+  }
+  return Math.min(220, Math.max(110, Math.round(longest * 6.5 + 32)));
+}
+
 export function CostRecordsTable({
   items,
   onSaveNote,
@@ -152,8 +172,8 @@ export function CostRecordsTable({
     () => ({
       orderId: fitWidth("S_ORDER_ID", items, (r) => r.orderId),
       packageId: fitWidth("PACKAGE_ID", items, (r) => r.packageId),
-      burgerSku: fitWidth("BURGER_SKU", items, (r) => r.burgerSku),
-      supSku: fitWidth("SUP_SKU", items, (r) => r.supSku),
+      burgerSku: fitWidthSku("BURGER_SKU", items, (r) => r.burgerSku),
+      supSku: fitWidthSku("SUP_SKU", items, (r) => r.supSku),
     }),
     [items],
   );
@@ -173,6 +193,85 @@ export function CostRecordsTable({
     }
     return out;
   }, [items]);
+
+  // Hàng TỔNG CỘNG sticky (per-item tính tổng cả dòng; package-level chỉ tính 1 lần mỗi package khi first=true).
+  const totals = useMemo(() => {
+    let supCost = 0;
+    let pkgBaseCms = 0;
+    let baseCost = 0;
+    let baseDiff = 0;
+
+    let supShippingFee = 0;
+    let pkgShipCms = 0;
+    let shippingFee = 0;
+    let shipDiff = 0;
+
+    let supLabelCost = 0;
+    let pkgLabelCms = 0;
+    let labelFee = 0;
+    let labelDiff = 0;
+
+    let supTaxCost = 0;
+    let pkgTaxCms = 0;
+    let taxCost = 0;
+    let taxDiff = 0;
+
+    let totalCms = 0;
+    let totalAmount = 0;
+    let totalDiff = 0;
+
+    items.forEach((r, idx) => {
+      supCost += r.supCost ?? 0;
+      supShippingFee += r.supShippingFee ?? 0;
+      supLabelCost += r.supLabelCost ?? 0;
+      supTaxCost += r.supTaxCost ?? 0;
+
+      const first = pkgMeta[idx]?.first;
+      if (first) {
+        pkgBaseCms += r.pkgBaseCms ?? 0;
+        baseCost += r.baseCost ?? 0;
+        baseDiff += r.baseDiff ?? 0;
+
+        pkgShipCms += r.pkgShipCms ?? 0;
+        shippingFee += r.shippingFee ?? 0;
+        shipDiff += r.shipDiff ?? 0;
+
+        pkgLabelCms += r.pkgLabelCms ?? 0;
+        labelFee += r.labelFee ?? 0;
+        labelDiff += r.labelDiff ?? 0;
+
+        pkgTaxCms += r.pkgTaxCms ?? 0;
+        taxCost += r.taxCost ?? 0;
+        taxDiff += r.taxDiff ?? 0;
+
+        totalCms += r.totalCms ?? 0;
+        totalAmount += r.totalAmount ?? 0;
+        totalDiff += r.totalDiff ?? 0;
+      }
+    });
+
+    return {
+      supCost,
+      pkgBaseCms,
+      baseCost,
+      baseDiff,
+      supShippingFee,
+      pkgShipCms,
+      shippingFee,
+      shipDiff,
+      supLabelCost,
+      pkgLabelCms,
+      labelFee,
+      labelDiff,
+      supTaxCost,
+      pkgTaxCms,
+      taxCost,
+      taxDiff,
+      totalCms,
+      totalAmount,
+      totalDiff,
+    };
+  }, [items, pkgMeta]);
 
   // Offset ghim = width cộng dồn của các cột trái đứng trước.
   const lOrder = W_FIXED.paymentDate;
@@ -211,7 +310,7 @@ export function CostRecordsTable({
     W_FIXED.note;
 
   return (
-    <div className="max-h-[70vh] overflow-auto rounded-md border border-zinc-200">
+    <div className="max-h-[72vh] overflow-auto rounded-xl border border-zinc-200/80 bg-white shadow-xs">
       <table
         className="border-separate border-spacing-0 text-xs"
         style={{ tableLayout: "fixed", width: totalWidth }}
@@ -333,18 +432,90 @@ export function CostRecordsTable({
               Ghi chú
             </th>
           </tr>
+
+          {/* Hàng TỔNG CỘNG Sticky (Top Row 2) */}
+          <tr className="bg-amber-100 font-bold border-b border-zinc-300 text-slate-900" style={{ height: 36 }}>
+            <td style={totalSticky(0)} className="border-r border-b border-zinc-300 bg-amber-100 px-3 py-2 font-bold text-center">
+              TỔNG
+            </td>
+            <td style={totalSticky(lOrder)} className="border-r border-b border-zinc-300 bg-amber-100 px-3 py-2"></td>
+            <td style={totalSticky(lPackage)} className="border-r border-b border-zinc-300 bg-amber-100 px-3 py-2"></td>
+            <td style={totalSticky(lBurger)} className="border-r border-b border-zinc-300 bg-amber-100 px-3 py-2"></td>
+            <td style={totalSticky(lSup)} className={"border-r border-b border-zinc-300 bg-amber-100 px-3 py-2" + STICKY_EDGE}></td>
+            <td style={stickyTotalStyle} className="border-r border-b border-zinc-300 bg-amber-100 px-3 py-2"></td>
+            <td style={stickyTotalStyle} className="border-r border-b border-zinc-300 bg-amber-100 px-3 py-2 text-right font-mono font-bold">
+              {fmtNum(totals.supCost)}
+            </td>
+            <td style={stickyTotalStyle} className="border-r border-b border-zinc-300 bg-amber-100 px-3 py-2 text-right font-mono font-bold">
+              {fmtNum(totals.pkgBaseCms)}
+            </td>
+            <td style={stickyTotalStyle} className="border-r border-b border-zinc-300 bg-amber-100 px-3 py-2 text-right font-mono font-bold">
+              {fmtNum(totals.baseCost)}
+            </td>
+            <td style={stickyTotalStyle} className={"border-r border-b border-zinc-300 bg-amber-100 px-3 py-2 text-right font-mono font-bold " + diffCls(totals.baseDiff)}>
+              {fmtNum(totals.baseDiff)}
+            </td>
+            <td style={stickyTotalStyle} className="border-r border-b border-zinc-300 bg-amber-100 px-3 py-2 text-right font-mono font-bold">
+              {fmtNum(totals.supShippingFee)}
+            </td>
+            <td style={stickyTotalStyle} className="border-r border-b border-zinc-300 bg-amber-100 px-3 py-2 text-right font-mono font-bold">
+              {fmtNum(totals.pkgShipCms)}
+            </td>
+            <td style={stickyTotalStyle} className="border-r border-b border-zinc-300 bg-amber-100 px-3 py-2 text-right font-mono font-bold">
+              {fmtNum(totals.shippingFee)}
+            </td>
+            <td style={stickyTotalStyle} className={"border-r border-b border-zinc-300 bg-amber-100 px-3 py-2 text-right font-mono font-bold " + diffCls(totals.shipDiff)}>
+              {fmtNum(totals.shipDiff)}
+            </td>
+            <td style={stickyTotalStyle} className="border-r border-b border-zinc-300 bg-amber-100 px-3 py-2 text-right font-mono font-bold">
+              {fmtNum(totals.supLabelCost)}
+            </td>
+            <td style={stickyTotalStyle} className="border-r border-b border-zinc-300 bg-amber-100 px-3 py-2 text-right font-mono font-bold">
+              {fmtNum(totals.pkgLabelCms)}
+            </td>
+            <td style={stickyTotalStyle} className="border-r border-b border-zinc-300 bg-amber-100 px-3 py-2 text-right font-mono font-bold">
+              {fmtNum(totals.labelFee)}
+            </td>
+            <td style={stickyTotalStyle} className={"border-r border-b border-zinc-300 bg-amber-100 px-3 py-2 text-right font-mono font-bold " + diffCls(totals.labelDiff)}>
+              {fmtNum(totals.labelDiff)}
+            </td>
+            <td style={stickyTotalStyle} className="border-r border-b border-zinc-300 bg-amber-100 px-3 py-2 text-right font-mono font-bold">
+              {fmtNum(totals.supTaxCost)}
+            </td>
+            <td style={stickyTotalStyle} className="border-r border-b border-zinc-300 bg-amber-100 px-3 py-2 text-right font-mono font-bold">
+              {fmtNum(totals.pkgTaxCms)}
+            </td>
+            <td style={stickyTotalStyle} className="border-r border-b border-zinc-300 bg-amber-100 px-3 py-2 text-right font-mono font-bold">
+              {fmtNum(totals.taxCost)}
+            </td>
+            <td style={stickyTotalStyle} className={"border-r border-b border-zinc-300 bg-amber-100 px-3 py-2 text-right font-mono font-bold " + diffCls(totals.taxDiff)}>
+              {fmtNum(totals.taxDiff)}
+            </td>
+            <td style={stickyTotalStyle} className="border-r border-b border-zinc-300 bg-amber-100 px-3 py-2 text-right font-mono font-bold">
+              {fmtNum(totals.totalCms)}
+            </td>
+            <td style={stickyTotalStyle} className="border-r border-b border-zinc-300 bg-amber-100 px-3 py-2 text-right font-mono font-bold">
+              {fmtNum(totals.totalAmount)}
+            </td>
+            <td style={stickyTotalStyle} className={"border-r border-b border-zinc-300 bg-amber-100 px-3 py-2 text-right font-mono font-bold " + diffCls(totals.totalDiff)}>
+              {fmtNum(totals.totalDiff)}
+            </td>
+            <td style={stickyTotalStyle} className="border-r border-b border-zinc-300 bg-amber-100 px-3 py-2"></td>
+            <td style={stickyTotalStyle} className="border-r border-b border-zinc-300 bg-amber-100 px-3 py-2"></td>
+            <td style={stickyTotalStyle} className="border-r border-b border-zinc-300 bg-amber-100 px-3 py-2"></td>
+          </tr>
         </thead>
         <tbody>
           {items.map((r, idx) => {
             const meta = pkgMeta[idx] ?? { first: true, colorIdx: idx };
             const first = meta.first;
             const bg = packageBg(meta.colorIdx);
-            // Cột ghim cần nền đục để che nội dung cuộn phía dưới.
+            // Cột ghim dùng màu nền 100% đục (opaque) để không bị cuộn đè chữ.
             const solidBg = bg;
             return (
               <tr
                 key={`${r.orderId}|${r.packageId}|${r.burgerSku}|${r.supSku}|${r.shippingSeq}|${idx}`}
-                className="hover:bg-zinc-50/40"
+                className="hover:bg-amber-50/50 transition-colors"
               >
                 <td style={bodySticky(0)} className={cellCls(solidBg)}>
                   {fmtDate(r.paymentDate)}
@@ -365,17 +536,28 @@ export function CostRecordsTable({
                 </td>
                 <td
                   style={bodySticky(lBurger)}
-                  className={cellCls(solidBg) + " font-mono"}
+                  className={
+                    "overflow-hidden border-r border-b border-zinc-100 px-2 py-1.5 align-top text-zinc-700 font-mono " +
+                    solidBg
+                  }
                   title={r.burgerSku ?? undefined}
                 >
-                  {fmtText(r.burgerSku)}
+                  <div className="text-[11px] leading-tight whitespace-normal break-all line-clamp-2">
+                    {fmtText(r.burgerSku)}
+                  </div>
                 </td>
                 <td
                   style={bodySticky(lSup)}
-                  className={cellCls(solidBg) + " font-mono" + STICKY_EDGE}
+                  className={
+                    "overflow-hidden border-r border-b border-zinc-100 px-2 py-1.5 align-top text-zinc-700 font-mono " +
+                    solidBg +
+                    STICKY_EDGE
+                  }
                   title={r.supSku ?? undefined}
                 >
-                  {fmtText(r.supSku)}
+                  <div className="text-[11px] leading-tight whitespace-normal break-all line-clamp-2">
+                    {fmtText(r.supSku)}
+                  </div>
                 </td>
                 {/* --- Cột theo PACKAGE: chỉ hiện ở dòng đầu package --- */}
                 <td className={cellCls(bg)} title={r.partner ?? undefined}>

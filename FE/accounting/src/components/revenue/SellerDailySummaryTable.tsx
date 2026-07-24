@@ -1,15 +1,14 @@
 "use client";
 
-import { useMemo, useState, Fragment } from "react";
-import { Search } from "lucide-react";
+import { useMemo, Fragment } from "react";
 import type { SellerDailySummary } from "@/features/revenue/schemas/reconciliation-schema";
 
 interface SellerDailySummaryTableProps {
   items: readonly SellerDailySummary[];
+  sellerSearch?: string;
 }
 
-export function SellerDailySummaryTable({ items }: SellerDailySummaryTableProps) {
-  const [sellerSearch, setSellerSearch] = useState("");
+export function SellerDailySummaryTable({ items, sellerSearch = "" }: SellerDailySummaryTableProps) {
 
   const filteredAndSortedItems = useMemo(() => {
     let filtered = [...items];
@@ -57,21 +56,10 @@ export function SellerDailySummaryTable({ items }: SellerDailySummaryTableProps)
   const stickyTotalStyle = { position: "sticky", top: 36, zIndex: 20 } as const;
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-200/80 bg-white p-4 shadow-2xs">
-        <div className="relative min-w-[220px]">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-zinc-400" />
-          <input
-            type="search"
-            value={sellerSearch}
-            onChange={(e) => setSellerSearch(e.target.value)}
-            placeholder="Tìm Seller ID..."
-            className="w-full rounded-lg border border-zinc-200 bg-white pl-9 pr-3 py-1.5 text-sm text-zinc-800 shadow-2xs hover:border-zinc-300 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
-          />
-        </div>
-
-        <span className="text-xs text-zinc-500">
-          Hiển thị: <strong className="font-semibold text-zinc-800">{filteredAndSortedItems.length}</strong> dòng dữ liệu (<strong className="font-semibold text-zinc-800">{sellerGroups.length}</strong> Sellers)
+    <div className="flex flex-col gap-3">
+      <div className="flex items-center justify-between gap-3 text-xs text-zinc-600">
+        <span>
+          Hiển thị: <strong>{filteredAndSortedItems.length}</strong> dòng dữ liệu (<strong>{sellerGroups.length}</strong> Sellers)
         </span>
       </div>
 

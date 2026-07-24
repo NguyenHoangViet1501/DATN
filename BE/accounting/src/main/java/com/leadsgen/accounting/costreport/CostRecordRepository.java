@@ -49,6 +49,7 @@ public interface CostRecordRepository extends JpaRepository<CostRecord, Long> {
           + " and (:orderId is null or lower(r.orderId) like lower(concat('%', :orderId, '%')))"
           + " and (:packageId is null or lower(r.packageId) like lower(concat('%', :packageId, '%')))"
           + " and (:status is null or r.reconStatus = :status)"
+          + " and (:invoiceNo is null or r.invoiceNo = :invoiceNo)"
           + " and (:from is null or r.paymentDate >= :from)"
           + " and (:to is null or r.paymentDate < :to)"
           + " order by r.orderId asc, r.packageId asc, r.burgerSku asc, r.supSku asc")
@@ -57,7 +58,15 @@ public interface CostRecordRepository extends JpaRepository<CostRecord, Long> {
       @Param("orderId") String orderId,
       @Param("packageId") String packageId,
       @Param("status") ReconStatus status,
+      @Param("invoiceNo") String invoiceNo,
       @Param("from") LocalDateTime from,
       @Param("to") LocalDateTime to,
       Pageable pageable);
+
+  /** Danh sách invoice_no distinct (không rỗng) của 1 job — nguồn cho dropdown lọc hóa đơn. */
+  @Query(
+      "select distinct r.invoiceNo from CostRecord r"
+          + " where r.importJobId = :jobId and r.invoiceNo is not null and r.invoiceNo <> ''"
+          + " order by r.invoiceNo asc")
+  List<String> findDistinctInvoiceNos(@Param("jobId") UUID jobId);
 }

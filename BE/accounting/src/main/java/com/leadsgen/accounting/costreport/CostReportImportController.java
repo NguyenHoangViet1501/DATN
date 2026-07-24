@@ -141,12 +141,19 @@ public class CostReportImportController {
       @RequestParam(required = false) String orderId,
       @RequestParam(required = false) String packageId,
       @RequestParam(required = false) String status,
+      @RequestParam(required = false) String invoiceNo,
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
     int safeSize = Math.min(Math.max(size, 1), MAX_SIZE);
     return ApiResponse.ok(
         recordService.recordsForJob(
-            jobId, Math.max(page, 0), safeSize, orderId, packageId, status, from, to));
+            jobId, Math.max(page, 0), safeSize, orderId, packageId, status, invoiceNo, from, to));
+  }
+
+  /** GET /{jobId}/records/invoices — danh sách invoice_no distinct của job (dropdown lọc hóa đơn). */
+  @GetMapping("/{jobId}/records/invoices")
+  public ApiResponse<java.util.List<String>> invoiceNos(@PathVariable UUID jobId) {
+    return ApiResponse.ok(recordService.invoiceNos(jobId));
   }
 
   /** PUT /{jobId}/records/note — lưu ghi chú kế toán cho 1 package (order + package). */
@@ -168,9 +175,10 @@ public class CostReportImportController {
       @RequestParam(required = false) String orderId,
       @RequestParam(required = false) String packageId,
       @RequestParam(required = false) String status,
+      @RequestParam(required = false) String invoiceNo,
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
-    byte[] csv = recordService.exportCsv(jobId, orderId, packageId, status, from, to);
+    byte[] csv = recordService.exportCsv(jobId, orderId, packageId, status, invoiceNo, from, to);
     String suffix =
         "MISMATCH".equalsIgnoreCase(status)
             ? "-lech"

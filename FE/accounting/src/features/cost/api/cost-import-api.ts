@@ -15,6 +15,7 @@ import {
 const jobEnvelope = apiEnvelope(costImportJobSchema);
 const historyEnvelope = apiEnvelope(costImportHistoryPageSchema);
 const recordPageEnvelope = apiEnvelope(costRecordPageSchema);
+const invoicesEnvelope = apiEnvelope(z.array(z.string()));
 
 /** Kết quả bổ sung report vào job đã có (chỉ cần số dòng để báo cho người dùng). */
 const appendResultSchema = z
@@ -172,7 +173,7 @@ export async function fetchCostRecords(
   jobId: string,
   page: number,
   size: number,
-  filters?: { orderId?: string; packageId?: string; status?: string; from?: string; to?: string },
+  filters?: { orderId?: string; packageId?: string; status?: string; invoiceNo?: string; from?: string; to?: string },
 ): Promise<CostRecordPage> {
   const params = new URLSearchParams({ page: String(page), size: String(size) });
   if (filters?.orderId) {
@@ -183,6 +184,9 @@ export async function fetchCostRecords(
   }
   if (filters?.status) {
     params.set("status", filters.status);
+  }
+  if (filters?.invoiceNo) {
+    params.set("invoiceNo", filters.invoiceNo);
   }
   if (filters?.from) {
     params.set("from", filters.from);
@@ -200,13 +204,22 @@ export async function fetchCostRecords(
   return res.data;
 }
 
+/** GET /api/v1/cost-report-imports/{jobId}/records/invoices — danh sách invoice_no distinct (dropdown lọc). */
+export async function fetchCostInvoices(jobId: string): Promise<string[]> {
+  const res = await apiFetch(
+    `/api/v1/cost-report-imports/${encodeURIComponent(jobId)}/records/invoices`,
+    { schema: invoicesEnvelope },
+  );
+  return res.data ?? [];
+}
+
 /**
  * GET /api/v1/cost-report-imports/{jobId}/records/export — tải CSV dữ liệu giá vốn (1 dòng/package)
  * theo bộ lọc. status=MISMATCH → chỉ package lệch.
  */
 export async function exportCostRecordsCsv(
   jobId: string,
-  filters?: { orderId?: string; packageId?: string; status?: string; from?: string; to?: string },
+  filters?: { orderId?: string; packageId?: string; status?: string; invoiceNo?: string; from?: string; to?: string },
 ): Promise<DownloadResult> {
   const params = new URLSearchParams();
   if (filters?.orderId) {
@@ -217,6 +230,9 @@ export async function exportCostRecordsCsv(
   }
   if (filters?.status) {
     params.set("status", filters.status);
+  }
+  if (filters?.invoiceNo) {
+    params.set("invoiceNo", filters.invoiceNo);
   }
   if (filters?.from) {
     params.set("from", filters.from);
