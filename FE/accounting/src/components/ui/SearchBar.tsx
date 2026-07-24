@@ -25,7 +25,7 @@ export function SearchBar({
     <div className={`relative flex items-center ${className}`}>
       <Search className="pointer-events-none absolute left-3 h-4 w-4 text-zinc-400 shrink-0" />
       <input
-        type="search"
+        type="text"
         value={value}
         onChange={handleChange}
         placeholder={placeholder}
