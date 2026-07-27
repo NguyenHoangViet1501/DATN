@@ -30,6 +30,31 @@ class CostReportParserTest {
   }
 
   @Test
+  void parse_readsCountryAndShippingMethodFromReport() {
+    String csv =
+        "S_ORDER_ID,PACKAGE_ID,BURGER_SKU,SUP_SKU,COUNTRY,S_SHIPPING_METHOD,SUP_COST\n"
+            + "O1,P1,BSKU1,SSKU1,United States,expedited,3.50\n";
+
+    ParsedCostSheet sheet = parser.parse(csv.getBytes(StandardCharsets.UTF_8));
+
+    ParsedCostRow row = sheet.rows().get(0);
+    assertThat(row.country()).isEqualTo("United States");
+    assertThat(row.shippingMethod()).isEqualTo("expedited");
+  }
+
+  @Test
+  void parse_missingCountryAndShippingMethodColumnsBecomeNull() {
+    // Report cũ không có 2 cột này — vẫn phải import được, chỉ để trống.
+    String csv = "S_ORDER_ID,PACKAGE_ID,BURGER_SKU,SUP_SKU,SUP_COST\n" + "O1,P1,BSKU1,SSKU1,3.50\n";
+
+    ParsedCostSheet sheet = parser.parse(csv.getBytes(StandardCharsets.UTF_8));
+
+    ParsedCostRow row = sheet.rows().get(0);
+    assertThat(row.country()).isNull();
+    assertThat(row.shippingMethod()).isNull();
+  }
+
+  @Test
   void parse_skipsRowsMissingOrderIdOrBurgerSku() {
     String csv =
         "S_ORDER_ID,PACKAGE_ID,BURGER_SKU,SUP_SKU,SUP_COST,SUP_SHIPPING_FEE\n"

@@ -118,6 +118,8 @@ public class CostReportParser {
         g(rec, "PACKAGE_ID"),
         burgerSku,
         g(rec, "SUP_SKU"),
+        emptyToNull(g(rec, "COUNTRY")),
+        emptyToNull(g(rec, "S_SHIPPING_METHOD")),
         g(rec, "SHIPPING_SEQ"),
         parseDecimal(g(rec, "SUP_COST")),
         parseDecimal(g(rec, "SUP_SHIPPING_FEE")),
@@ -142,6 +144,11 @@ public class CostReportParser {
     String normalized = expected.toLowerCase(Locale.ROOT);
     return headers.keySet().stream()
         .anyMatch(h -> h != null && h.trim().toLowerCase(Locale.ROOT).equals(normalized));
+  }
+
+  /** Cột không có trong file / để trống → null (cột hiển thị, không phải khóa). */
+  private static String emptyToNull(String value) {
+    return value.isEmpty() ? null : value;
   }
 
   private static String g(CSVRecord rec, String name) {

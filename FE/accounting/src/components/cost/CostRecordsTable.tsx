@@ -92,6 +92,8 @@ function fitWidth(
 // Width cố định (px) cho các cột không ghim. Các cột ghim (order/package/burger/sup) tính động.
 const W_FIXED = {
   paymentDate: 110,
+  country: 130,
+  shippingMethod: 140,
   partner: 150,
   supCost: 130,
   pkgBaseCms: 150,
@@ -285,6 +287,8 @@ export function CostRecordsTable({
     keyW.packageId +
     keyW.burgerSku +
     keyW.supSku +
+    W_FIXED.country +
+    W_FIXED.shippingMethod +
     W_FIXED.partner +
     W_FIXED.supCost +
     W_FIXED.pkgBaseCms +
@@ -321,6 +325,8 @@ export function CostRecordsTable({
           <col style={{ width: keyW.packageId }} />
           <col style={{ width: keyW.burgerSku }} />
           <col style={{ width: keyW.supSku }} />
+          <col style={{ width: W_FIXED.country }} />
+          <col style={{ width: W_FIXED.shippingMethod }} />
           <col style={{ width: W_FIXED.partner }} />
           <col style={{ width: W_FIXED.supCost }} />
           <col style={{ width: W_FIXED.pkgBaseCms }} />
@@ -361,6 +367,12 @@ export function CostRecordsTable({
             </th>
             <th style={headSticky(lSup)} className={TH + STICKY_EDGE}>
               SUP_SKU
+            </th>
+            <th style={stickyHeadStyle} className={TH}>
+              Country
+            </th>
+            <th style={stickyHeadStyle} className={TH}>
+              Shipping method
             </th>
             <th style={stickyHeadStyle} className={TH}>
               Partner
@@ -442,6 +454,8 @@ export function CostRecordsTable({
             <td style={totalSticky(lPackage)} className="border-r border-b border-zinc-300 bg-amber-100 px-3 py-2"></td>
             <td style={totalSticky(lBurger)} className="border-r border-b border-zinc-300 bg-amber-100 px-3 py-2"></td>
             <td style={totalSticky(lSup)} className={"border-r border-b border-zinc-300 bg-amber-100 px-3 py-2" + STICKY_EDGE}></td>
+            <td style={stickyTotalStyle} className="border-r border-b border-zinc-300 bg-amber-100 px-3 py-2"></td>
+            <td style={stickyTotalStyle} className="border-r border-b border-zinc-300 bg-amber-100 px-3 py-2"></td>
             <td style={stickyTotalStyle} className="border-r border-b border-zinc-300 bg-amber-100 px-3 py-2"></td>
             <td style={stickyTotalStyle} className="border-r border-b border-zinc-300 bg-amber-100 px-3 py-2 text-right font-mono font-bold">
               {fmtNum(totals.supCost)}
@@ -560,6 +574,12 @@ export function CostRecordsTable({
                   </div>
                 </td>
                 {/* --- Cột theo PACKAGE: chỉ hiện ở dòng đầu package --- */}
+                <td className={cellCls(bg)} title={r.country ?? undefined}>
+                  {first ? fmtText(r.country) : ""}
+                </td>
+                <td className={cellCls(bg)} title={r.shippingMethod ?? undefined}>
+                  {first ? fmtText(r.shippingMethod) : ""}
+                </td>
                 <td className={cellCls(bg)} title={r.partner ?? undefined}>
                   {first ? fmtText(r.partner) : ""}
                 </td>

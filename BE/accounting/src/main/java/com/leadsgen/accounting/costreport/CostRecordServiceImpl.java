@@ -147,6 +147,8 @@ public class CostRecordServiceImpl implements CostRecordService {
       csv.printRecord(
           "S_ORDER_ID",
           "PACKAGE_ID",
+          "Country",
+          "Shipping method",
           "Partner",
           "Invoice no.",
           "Tổng base CMS",
@@ -176,6 +178,8 @@ public class CostRecordServiceImpl implements CostRecordService {
         csv.printRecord(
             r.getOrderId(),
             r.getPackageId(),
+            r.getCountry(),
+            r.getShippingMethod(),
             r.getPartner(),
             r.getInvoiceNo(),
             money(r.getPkgBaseCms()),

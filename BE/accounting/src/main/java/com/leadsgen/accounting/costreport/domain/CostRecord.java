@@ -55,6 +55,14 @@ public class CostRecord {
   @Column(name = "sup_sku", nullable = false, length = 64)
   private String supSku = "";
 
+  /** Nước nhận hàng (report, cột COUNTRY) — hiển thị để đối chiếu phí ship theo tuyến. */
+  @Column(length = 64)
+  private String country;
+
+  /** Phương thức ship (report, cột S_SHIPPING_METHOD). */
+  @Column(name = "shipping_method", length = 32)
+  private String shippingMethod;
+
   /** Phân biệt 2 kiện cùng (order, package, burger_sku, sup_sku) — nằm trong khóa upsert. */
   @Builder.Default
   @Column(name = "shipping_seq", nullable = false, length = 16)

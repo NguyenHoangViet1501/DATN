@@ -99,6 +99,8 @@ public class CostReportImportServiceImpl implements CostReportImportService {
     record.setPackageId(row.packageId());
     record.setBurgerSku(row.burgerSku());
     record.setSupSku(row.supSku());
+    record.setCountry(row.country());
+    record.setShippingMethod(row.shippingMethod());
     record.setShippingSeq(shippingSeq);
     record.setSupCost(row.supCost());
     record.setSupShippingFee(row.supShippingFee());
