@@ -390,6 +390,7 @@ export function CheckDetailTable({
                 <tr style={{ height: 42 }}>
                   {COLUMNS.map((c, i) => {
                     const isLastPinned = i === 1;
+                    const fk = c.filterKey;
                     return (
                       <th
                         key={i}
@@ -398,11 +399,11 @@ export function CheckDetailTable({
                       >
                         <div className="flex items-center justify-center gap-1.5">
                           <span>{c.label}</span>
-                          {c.filterable && c.filterKey && (
+                          {c.filterable && fk && (
                             <ClFilterDropdown
-                              allValues={getColValues(c.filterKey)}
-                              selectedValues={selectedFilters[c.filterKey] ?? null}
-                              onApplyFilter={(vals) => onFilterChange(c.filterKey!, vals)}
+                              allValues={getColValues(fk)}
+                              selectedValues={selectedFilters[fk] ?? null}
+                              onApplyFilter={(vals) => onFilterChange(fk, vals)}
                               isMoney={c.kind === "money"}
                             />
                           )}
@@ -636,16 +637,26 @@ export function ClFilterDropdown({
   const containerRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
 
-  useEffect(() => {
+  const handleToggle = () => {
     if (open) {
+      setOpen(false);
+    } else {
       if (selectedValues === null) {
         setTempSelected(new Set(allValues));
       } else {
         setTempSelected(new Set(selectedValues));
       }
       setSearch("");
+      if (buttonRef.current) {
+        const rect = buttonRef.current.getBoundingClientRect();
+        setCoords({
+          top: rect.bottom + 6,
+          left: Math.max(10, rect.right - 256),
+        });
+      }
+      setOpen(true);
     }
-  }, [open, selectedValues, allValues]);
+  };
 
   useEffect(() => {
     const handleOutsideClick = (e: MouseEvent) => {
@@ -728,21 +739,6 @@ export function ClFilterDropdown({
 
   const handleCancel = () => {
     setOpen(false);
-  };
-
-  const handleToggle = () => {
-    if (open) {
-      setOpen(false);
-    } else {
-      if (buttonRef.current) {
-        const rect = buttonRef.current.getBoundingClientRect();
-        setCoords({
-          top: rect.bottom + 6,
-          left: Math.max(10, rect.right - 256),
-        });
-      }
-      setOpen(true);
-    }
   };
 
   const isFiltered = selectedValues !== null;

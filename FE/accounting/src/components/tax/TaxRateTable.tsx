@@ -88,7 +88,7 @@ export function TaxRateTable({ rows, nameHeader, type = "eu" }: TaxRateTableProp
               {filteredRows.length === 0 ? (
                 <tr>
                   <td colSpan={3} className="px-4 py-8 text-center text-sm text-zinc-500">
-                    Không tìm thấy {nameHeader.toLowerCase()} nào khớp với từ khóa "{search}".
+                    Không tìm thấy {nameHeader.toLowerCase()} nào khớp với từ khóa &quot;{search}&quot;.
                   </td>
                 </tr>
               ) : null}

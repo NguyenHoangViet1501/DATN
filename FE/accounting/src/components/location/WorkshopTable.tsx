@@ -35,7 +35,6 @@ export function WorkshopTable({
               <th className="px-4 py-3">Tag</th>
               <th className="px-4 py-3 text-center">Thuộc EU</th>
               <th className="px-4 py-3 text-center">Thuộc US</th>
-              <th className="px-4 py-3">Location ID</th>
               <th className="px-4 py-3">Tên xưởng</th>
               <th className="px-4 py-3">Thông tin</th>
             </tr>
@@ -111,9 +110,6 @@ export function WorkshopTable({
                       </td>
                     </>
                   ) : null}
-                  <td className="border-r border-zinc-100 px-4 py-2.5 font-mono text-xs text-zinc-600">
-                    {loc.id}
-                  </td>
                   <td className="border-r border-zinc-100 px-4 py-2.5 font-medium text-zinc-800">
                     {loc.name}
                   </td>
