@@ -11,6 +11,7 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeFormatterBuilder;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -42,10 +43,20 @@ public class CostReportParser {
           fmt("d/M/yyyy H:mm"),
           fmt("dd-MM-yyyy HH:mm:ss"),
           fmt("d-M-yyyy H:mm:ss"),
-          fmt("d-M-yyyy H:mm"));
+          fmt("d-M-yyyy H:mm"),
+          fmt("d/M/yy H:mm:ss"),
+          fmt("d/M/yy H:mm"));
   private static final List<DateTimeFormatter> DATE_ONLY_FORMATS =
       List.of(
-          fmt("d-MMM-yyyy"), fmt("d-MMM-yy"), fmt("d/M/yyyy"), fmt("d-M-yyyy"), fmt("dd-MM-yyyy"));
+          fmt("d-MMM-yyyy"),
+          fmt("d-MMM-yy"),
+          fmt("d/M/yyyy"),
+          fmt("d-M-yyyy"),
+          fmt("dd-MM-yyyy"),
+          // Năm 2 chữ số (04/07/26) → suy ra 20xx. Đặt SAU các pattern yyyy để không cướp mất
+          // "04/07/2026".
+          fmt("d/M/yy"),
+          fmt("d-M-yy"));
 
   private static DateTimeFormatter fmt(String pattern) {
     return new DateTimeFormatterBuilder()
@@ -75,10 +86,11 @@ public class CostReportParser {
             .build();
     try (Reader reader = new StringReader(text);
         CSVParser parser = CSVParser.parse(reader, fmt)) {
-      validateHeaders(parser);
+      Map<String, String> headers = headerLookup(parser);
+      validateHeaders(headers);
       for (CSVRecord rec : parser) {
         int rowNumber = (int) rec.getRecordNumber() + 1; // +1: dòng 1 = header
-        ParsedCostRow row = toRow(rec, rowNumber);
+        ParsedCostRow row = toRow(rec, headers, rowNumber);
         if (row != null) {
           rows.add(row);
         } else {
@@ -106,44 +118,58 @@ public class CostReportParser {
     }
   }
 
-  private ParsedCostRow toRow(CSVRecord rec, int rowNumber) {
-    String orderId = g(rec, "S_ORDER_ID");
-    String burgerSku = g(rec, "BURGER_SKU");
+  private ParsedCostRow toRow(CSVRecord rec, Map<String, String> headers, int rowNumber) {
+    String orderId = g(rec, headers, "S_ORDER_ID");
+    String burgerSku = g(rec, headers, "BURGER_SKU");
     if (orderId.isEmpty() || burgerSku.isEmpty()) {
       return null; // không có khóa → bỏ qua
     }
     return new ParsedCostRow(
         rowNumber,
         orderId,
-        g(rec, "PACKAGE_ID"),
+        g(rec, headers, "PACKAGE_ID"),
         burgerSku,
-        g(rec, "SUP_SKU"),
-        emptyToNull(g(rec, "COUNTRY")),
-        emptyToNull(g(rec, "S_SHIPPING_METHOD")),
-        g(rec, "SHIPPING_SEQ"),
-        parseDecimal(g(rec, "SUP_COST")),
-        parseDecimal(g(rec, "SUP_SHIPPING_FEE")),
-        parseDecimal(g(rec, "SUP_LABEL_COST")),
-        parseDecimal(g(rec, "SUP_TAX_COST")),
-        parseDateTime(g(rec, "PAYMENT_DATE")));
+        g(rec, headers, "SUP_SKU"),
+        emptyToNull(g(rec, headers, "COUNTRY")),
+        emptyToNull(g(rec, headers, "S_SHIPPING_METHOD")),
+        g(rec, headers, "SHIPPING_SEQ"),
+        parseDecimal(g(rec, headers, "SUP_COST")),
+        parseDecimal(g(rec, headers, "SUP_SHIPPING_FEE")),
+        parseDecimal(g(rec, headers, "SUP_LABEL_COST")),
+        parseDecimal(g(rec, headers, "SUP_TAX_COST")),
+        parseDateTime(g(rec, headers, "PAYMENT_DATE")));
+  }
+
+  /**
+   * Map tên cột đã CHUẨN HOÁ → tên cột thật trong file. Mỗi nơi xuất report đặt tên một kiểu
+   * ({@code PAYMENT_DATE}, {@code Payment Date}, {@code payment-date}) nên phải bỏ hoa/thường và mọi
+   * ký tự ngăn cách trước khi so khớp.
+   */
+  private static Map<String, String> headerLookup(CSVParser parser) {
+    Map<String, String> lookup = new HashMap<>();
+    for (String header : parser.getHeaderMap().keySet()) {
+      if (header != null && !header.isBlank()) {
+        lookup.putIfAbsent(normalizeHeader(header), header);
+      }
+    }
+    return lookup;
+  }
+
+  /** Bỏ hoa/thường + mọi ký tự không phải chữ/số: {@code "Payment Date"} → {@code "paymentdate"}. */
+  private static String normalizeHeader(String header) {
+    return header.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
   }
 
   /**
    * Kiểm tra file có đúng định dạng Sale report không: phải có cột khóa {@code S_ORDER_ID} + {@code
    * BURGER_SKU}. Thiếu → ném lỗi thân thiện (FE hiện message này thay vì raw exception).
    */
-  private static void validateHeaders(CSVParser parser) {
-    Map<String, Integer> headers = parser.getHeaderMap();
-    if (!hasHeader(headers, "S_ORDER_ID") || !hasHeader(headers, "BURGER_SKU")) {
+  private static void validateHeaders(Map<String, String> headers) {
+    if (!headers.containsKey(normalizeHeader("S_ORDER_ID"))
+        || !headers.containsKey(normalizeHeader("BURGER_SKU"))) {
       throw new CostReportImportException(
           "File sai định dạng: không phải file report (thiếu cột bắt buộc S_ORDER_ID, BURGER_SKU).");
     }
-  }
-
-  private static boolean hasHeader(Map<String, Integer> headers, String expected) {
-    String normalized = expected.toLowerCase(Locale.ROOT);
-    return headers.keySet().stream()
-        .anyMatch(h -> h != null && h.trim().toLowerCase(Locale.ROOT).equals(normalized));
   }
 
   /** Cột không có trong file / để trống → null (cột hiển thị, không phải khóa). */
@@ -151,11 +177,12 @@ public class CostReportParser {
     return value.isEmpty() ? null : value;
   }
 
-  private static String g(CSVRecord rec, String name) {
-    if (!rec.isMapped(name)) {
+  private static String g(CSVRecord rec, Map<String, String> headers, String name) {
+    String actual = headers.get(normalizeHeader(name));
+    if (actual == null || !rec.isMapped(actual)) {
       return "";
     }
-    String v = rec.get(name);
+    String v = rec.get(actual);
     return v == null ? "" : v.trim();
   }
 

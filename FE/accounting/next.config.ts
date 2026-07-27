@@ -8,6 +8,9 @@ const nextConfig: NextConfig = {
   async rewrites() {
     return [{ source: "/api/:path*", destination: `${backendUrl}/api/:path*` }];
   },
+  // Next mặc định chặn body > 10MB khi đi qua proxy (rewrites) → upload Sale report/xưởng lớn bị
+  // đứt sau 30s, BE thấy ClientAbortException. Nới theo giới hạn của BE (multipart 25MB).
+  experimental: { proxyClientMaxBodySize: "25mb" },
 };
 
 export default nextConfig;

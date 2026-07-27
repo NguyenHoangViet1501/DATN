@@ -271,13 +271,8 @@ export default function CostImportRecordsPage() {
               >
                 Huỷ
               </Button>
-              <Button
-                onClick={handleExport}
-                loading={exportMismatch.isPending}
-                className="gap-2"
-              >
-                <Download className="h-4 w-4" />
-                Xác nhận xuất
+              <Button onClick={handleExport} loading={exportMismatch.isPending}>
+                Xác nhận
               </Button>
             </div>
           </div>

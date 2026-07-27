@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.leadsgen.accounting.costreport.exception.CostReportImportException;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
 import org.junit.jupiter.api.Test;
 
 class CostReportParserTest {
@@ -79,6 +80,31 @@ class CostReportParserTest {
     ParsedCostRow row = sheet.rows().get(0);
     assertThat(row.supCost()).isNull();
     assertThat(row.supShippingFee()).isNull();
+  }
+
+  @Test
+  void parse_matchesHeadersIgnoringCaseAndSeparators() {
+    // Mỗi nơi xuất report đặt tên cột một kiểu: "payment date" phải khớp PAYMENT_DATE.
+    String csv =
+        "s order id,Package-Id,burger sku,Sup Sku,payment date\n"
+            + "O1,P1,BSKU1,SSKU1,04/07/2026\n";
+
+    ParsedCostSheet sheet = parser.parse(csv.getBytes(StandardCharsets.UTF_8));
+
+    ParsedCostRow row = sheet.rows().get(0);
+    assertThat(row.orderId()).isEqualTo("O1");
+    assertThat(row.packageId()).isEqualTo("P1");
+    assertThat(row.supSku()).isEqualTo("SSKU1");
+    assertThat(row.paymentDate()).isEqualTo(LocalDateTime.of(2026, 7, 4, 0, 0));
+  }
+
+  @Test
+  void parse_readsTwoDigitYearAsTwentyFirstCentury() {
+    String csv = "S_ORDER_ID,BURGER_SKU,PAYMENT_DATE\n" + "O1,BSKU1,04/07/26\n";
+
+    ParsedCostSheet sheet = parser.parse(csv.getBytes(StandardCharsets.UTF_8));
+
+    assertThat(sheet.rows().get(0).paymentDate()).isEqualTo(LocalDateTime.of(2026, 7, 4, 0, 0));
   }
 
   @Test
