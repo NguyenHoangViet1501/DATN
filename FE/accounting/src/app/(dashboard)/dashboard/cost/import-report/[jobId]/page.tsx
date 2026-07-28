@@ -33,6 +33,12 @@ import {
 
 const PAGE_SIZE = 50;
 
+const RECON_COUNT_META: { key: string; label: string; cls: string }[] = [
+  { key: "MATCHED", label: "khớp", cls: "bg-emerald-50 text-emerald-700 border border-emerald-200" },
+  { key: "MISMATCH", label: "lệch", cls: "bg-red-50 text-red-700 font-semibold border border-red-200" },
+  { key: "NO_INFO", label: "chưa có TT", cls: "bg-zinc-100 text-zinc-600 border border-zinc-200" },
+];
+
 /** Nhãn tiếng Việt cho từng trạng thái ở dropdown lọc. */
 const STATUS_LABELS: Record<CostReconStatus, string> = {
   MATCHED: "Khớp",
@@ -62,6 +68,7 @@ export default function CostImportRecordsPage() {
   const jobQuery = useCostReportImportJob(jobId);
   const completed = jobQuery.data?.completed ?? false;
   const sourceFile = jobQuery.data?.sourceFile ?? "";
+  const statusCounts = jobQuery.data?.statusCounts ?? {};
   const setCompleted = useSetCostImportCompleted();
   const showToast = useToastStore((s) => s.show);
   const [completeConfirmOpen, setCompleteConfirmOpen] = useState(false);
@@ -175,6 +182,14 @@ export default function CostImportRecordsPage() {
             >
               {completed ? "● Đã hoàn thành" : "○ Chưa hoàn thành"}
             </span>
+            {RECON_COUNT_META.filter((m) => (statusCounts[m.key] ?? 0) > 0).map((m) => (
+              <span
+                key={m.key}
+                className={"inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium " + m.cls}
+              >
+                {statusCounts[m.key]} {m.label}
+              </span>
+            ))}
           </div>
           <p className="mt-1 text-sm text-zinc-500">
             Số CMS từ report; số xưởng + chênh lệch từ file template (khớp theo PackageID).

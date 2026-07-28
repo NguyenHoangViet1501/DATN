@@ -56,6 +56,13 @@ import { ApiError } from "@/lib/api/client";
 
 const PAGE_SIZE = 20;
 
+const RECON_COUNT_META: { key: string; label: string; cls: string }[] = [
+  { key: "MATCHED", label: "khớp", cls: "bg-emerald-50 text-emerald-700 border border-emerald-200" },
+  { key: "MISMATCH", label: "lệch", cls: "bg-red-50 text-red-700 font-semibold border border-red-200" },
+  { key: "MISSING_PRICE", label: "thiếu giá", cls: "bg-zinc-100 text-zinc-600 border border-zinc-200" },
+  { key: "NO_PAYMENT", label: "chưa TT", cls: "bg-zinc-100 text-zinc-600 border border-zinc-200" },
+];
+
 function apiErrorMessage(err: unknown, fallback: string): string {
   if (err instanceof ApiError && err.body !== null && typeof err.body === "object") {
     const msg = (err.body as { message?: unknown }).message;
@@ -73,6 +80,7 @@ export default function ImportRecordsPage() {
   const jobQuery = useSaleReportImportJob(jobId);
   const completed = jobQuery.data?.completed ?? false;
   const sourceFile = jobQuery.data?.sourceFile ?? "";
+  const statusCounts = jobQuery.data?.statusCounts ?? {};
   const setCompleted = useSetImportCompleted();
   const showToast = useToastStore((s) => s.show);
   const [completeConfirmOpen, setCompleteConfirmOpen] = useState(false);
@@ -373,6 +381,14 @@ export default function ImportRecordsPage() {
             >
               {completed ? "● Đã hoàn thành" : "○ Chưa hoàn thành"}
             </span>
+            {RECON_COUNT_META.filter((m) => (statusCounts[m.key] ?? 0) > 0).map((m) => (
+              <span
+                key={m.key}
+                className={"inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium " + m.cls}
+              >
+                {statusCounts[m.key]} {m.label}
+              </span>
+            ))}
           </div>
           <p className="mt-1 text-sm text-zinc-500">
             Dữ liệu chi tiết từng line-item đã lưu từ file import.

@@ -93,7 +93,7 @@ public class CostReportImportController {
 
   @GetMapping("/{jobId}")
   public ApiResponse<CostImportJobResponse> status(@PathVariable UUID jobId) {
-    return ApiResponse.ok(CostImportJobResponse.from(jobService.get(jobId)));
+    return ApiResponse.ok(jobService.getJobResponse(jobId));
   }
 
   /**

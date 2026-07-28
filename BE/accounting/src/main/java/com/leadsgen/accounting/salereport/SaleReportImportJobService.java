@@ -4,6 +4,7 @@ import com.leadsgen.accounting.reconciliation.dto.ImportReconcileResponse;
 import com.leadsgen.accounting.salereport.domain.SaleReportImportJob;
 import com.leadsgen.accounting.salereport.dto.SaleReportImportJobPageResponse;
 import com.leadsgen.accounting.salereport.dto.SaleReportImportSummary;
+import com.leadsgen.accounting.salereport.dto.SaleReportImportJobResponse;
 import java.time.LocalDate;
 import java.util.UUID;
 
@@ -21,6 +22,9 @@ public interface SaleReportImportJobService {
   ImportReconcileResponse importAndReconcile(byte[] content, String sourceFile, int page, int size);
 
   SaleReportImportJob get(UUID id);
+
+  /** Lấy thông tin job kèm theo statusCounts (đếm số đơn theo từng trạng thái đối soát). */
+  SaleReportImportJobResponse getJobResponse(UUID id);
 
   SaleReportImportJobPageResponse listJobs(
       int page, int size, LocalDate from, LocalDate to, boolean completed);

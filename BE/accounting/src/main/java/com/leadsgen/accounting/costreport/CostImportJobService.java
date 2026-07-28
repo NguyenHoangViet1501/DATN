@@ -4,6 +4,7 @@ import com.leadsgen.accounting.costreport.domain.CostImportJob;
 import com.leadsgen.accounting.costreport.dto.CostImportJobPageResponse;
 import com.leadsgen.accounting.costreport.dto.CostImportSummary;
 import com.leadsgen.accounting.costreport.dto.WorkshopApplyResult;
+import com.leadsgen.accounting.costreport.dto.CostImportJobResponse;
 import java.time.LocalDate;
 import java.util.UUID;
 
@@ -19,6 +20,9 @@ public interface CostImportJobService {
   CostImportJob submit(byte[] content, String sourceFile, byte[] workshopContent);
 
   CostImportJob get(UUID id);
+
+  /** Lấy thông tin job kèm theo statusCounts (đếm số package theo từng trạng thái đối soát). */
+  CostImportJobResponse getJobResponse(UUID id);
 
   CostImportJobPageResponse listJobs(
       int page, int size, LocalDate from, LocalDate to, boolean completed);

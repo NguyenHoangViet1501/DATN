@@ -41,6 +41,8 @@ export function useSupplementWorkshopCosts(jobId: string) {
     mutationFn: (file: File) => supplementWorkshopCosts(jobId, file),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["cost-records", jobId] });
+      void queryClient.invalidateQueries({ queryKey: ["cost-import-job", jobId] });
+      void queryClient.invalidateQueries({ queryKey: ["cost-import-history"] });
     },
   });
 }

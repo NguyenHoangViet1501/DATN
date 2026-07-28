@@ -111,6 +111,15 @@ public class SaleReportImportJobServiceImpl implements SaleReportImportJobServic
 
   @Override
   @Transactional(readOnly = true)
+  public SaleReportImportJobResponse getJobResponse(UUID id) {
+    SaleReportImportJob job = get(id);
+    Map<UUID, Map<String, Long>> countsByJob = reconciliationService.countStatusByJob(List.of(id));
+    return SaleReportImportJobResponse.from(
+        job, countsByJob.getOrDefault(id, Map.of()));
+  }
+
+  @Override
+  @Transactional(readOnly = true)
   public SaleReportImportJobPageResponse listJobs(
       int page, int size, LocalDate from, LocalDate to, boolean completed) {
     Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"));

@@ -71,6 +71,14 @@ public class CostImportJobServiceImpl implements CostImportJobService {
 
   @Override
   @Transactional(readOnly = true)
+  public CostImportJobResponse getJobResponse(UUID id) {
+    CostImportJob job = get(id);
+    Map<UUID, Map<String, Long>> countsByJob = statusCountsByJob(List.of(job));
+    return CostImportJobResponse.from(job, countsByJob.getOrDefault(id, Map.of()));
+  }
+
+  @Override
+  @Transactional(readOnly = true)
   public CostImportJobPageResponse listJobs(
       int page, int size, LocalDate from, LocalDate to, boolean completed) {
     Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"));

@@ -40,6 +40,7 @@ export function useSupplementPaymentHistory(jobId: string | null) {
       void queryClient.invalidateQueries({ queryKey: ["sale-report-recon-results"] });
       void queryClient.invalidateQueries({ queryKey: ["sale-report-recon-line-results"] });
       void queryClient.invalidateQueries({ queryKey: ["sale-report-orders"] });
+      void queryClient.invalidateQueries({ queryKey: ["sale-report-import-job"] });
       // Trang danh sách import hiển thị số khớp/lệch theo job → phải refetch khi đối soát tính lại.
       void queryClient.invalidateQueries({ queryKey: ["sale-report-import-history"] });
     },
@@ -65,6 +66,7 @@ export function useImportLineCorrections(jobId: string | null) {
       void queryClient.invalidateQueries({ queryKey: ["sale-report-check-detail"] });
       // Bản what-if chênh lệch giá theo tier bù "Buyer Paid thực tế" từ snapshot → cũng refetch.
       void queryClient.invalidateQueries({ queryKey: ["sale-report-tier-diff-preview"] });
+      void queryClient.invalidateQueries({ queryKey: ["sale-report-import-job"] });
       // Trang danh sách import hiển thị số khớp/lệch theo job → phải refetch khi đối soát tính lại.
       void queryClient.invalidateQueries({ queryKey: ["sale-report-import-history"] });
     },
@@ -338,6 +340,7 @@ export function useImportRemakes(jobId: string | null) {
       void queryClient.invalidateQueries({ queryKey: ["sale-report-factory-summaries"] });
       void queryClient.invalidateQueries({ queryKey: ["sale-report-check-detail"] });
       void queryClient.invalidateQueries({ queryKey: ["sale-report-tier-diff-preview"] });
+      void queryClient.invalidateQueries({ queryKey: ["sale-report-import-job"] });
       // Trang danh sách import hiển thị số khớp/lệch theo job → phải refetch khi remake tính lại.
       void queryClient.invalidateQueries({ queryKey: ["sale-report-import-history"] });
     },
@@ -361,6 +364,7 @@ export function useRepriceReconciliation(jobId: string | null) {
       void queryClient.invalidateQueries({ queryKey: ["sale-report-factory-summaries"] });
       void queryClient.invalidateQueries({ queryKey: ["sale-report-check-detail"] });
       void queryClient.invalidateQueries({ queryKey: ["sale-report-tier-diff-preview"] });
+      void queryClient.invalidateQueries({ queryKey: ["sale-report-import-job"] });
       // Trang danh sách import hiển thị số khớp/lệch theo job → phải refetch khi tính lại giá.
       void queryClient.invalidateQueries({ queryKey: ["sale-report-import-history"] });
     },
