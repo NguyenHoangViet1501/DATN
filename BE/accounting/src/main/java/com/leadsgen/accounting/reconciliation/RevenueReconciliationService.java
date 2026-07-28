@@ -6,6 +6,7 @@ import com.leadsgen.accounting.reconciliation.dto.LineReconResponse;
 import com.leadsgen.accounting.reconciliation.dto.OrderReconPageResponse;
 import com.leadsgen.accounting.reconciliation.dto.PaymentDateRange;
 import com.leadsgen.accounting.reconciliation.dto.ReconciliationResponse;
+import com.leadsgen.accounting.reconciliation.dto.RepriceSummary;
 import com.leadsgen.accounting.reconciliation.dto.SellerSummaryResponse;
 import com.leadsgen.accounting.reconciliation.dto.SellerDailySummaryResponse;
 import java.time.LocalDate;
@@ -114,6 +115,22 @@ public interface RevenueReconciliationService {
    * khỏi đối soát của job (cộng dồn), rồi tính lại snapshot. Trả số package remade thuộc job đã lưu.
    */
   int importRemakes(UUID jobId, byte[] content);
+
+  /**
+   * ĐỐI SOÁT LẠI PHẦN LỆCH THEO BẢNG GIÁ HIỆN TẠI (dùng khi kế toán vừa bổ sung/sửa bảng giá còn
+   * thiếu). CHỈ tính lại đơn CHƯA khớp và CHƯA có dòng nào sửa tay:
+   *
+   * <ul>
+   *   <li>đơn đã KHỚP → giữ nguyên, không tính lại (kể cả đơn đã sửa tier mà khớp);
+   *   <li>đơn có dòng đã sửa tay base/ship/tax/scan → giữ nguyên số kế toán đã chốt;
+   *   <li>đơn đã SỬA TIER mà còn lệch → tính lại theo giá của ĐÚNG tier đã sửa.
+   * </ul>
+   *
+   * GIỮ {@code buyer_paid_actual} (payment) của các đơn được tính lại. Ném BusinessException khi job
+   * chưa có snapshot đối soát, hoặc khi kỳ ĐÃ HOÀN THÀNH đối soát (số đã chốt — phải đưa job về chưa
+   * hoàn thành trước).
+   */
+  RepriceSummary repriceWithCurrentPrices(UUID jobId);
 
   /**
    * Đọc báo cáo theo từng Seller của job, kèm note kế toán. Lọc theo payment_date khi {@code from}/

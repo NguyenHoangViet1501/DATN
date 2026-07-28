@@ -85,6 +85,29 @@ export const lineCorrectionSummarySchema = z
   }));
 export type LineCorrectionSummary = z.infer<typeof lineCorrectionSummarySchema>;
 
+/**
+ * Kết quả "đối soát lại phần lệch theo bảng giá hiện tại". Chỉ đơn chưa khớp & chưa sửa tay được
+ * tính lại → {@code ordersMatched} là số đơn VỪA chuyển sang khớp.
+ */
+export const repriceSummarySchema = z
+  .object({
+    orders_scanned: z.number(),
+    orders_priced_now: z.number(),
+    orders_still_missing_price: z.number(),
+    orders_changed: z.number(),
+    orders_matched: z.number(),
+    orders_skipped_manual: z.number(),
+  })
+  .transform((s) => ({
+    ordersScanned: s.orders_scanned,
+    ordersPricedNow: s.orders_priced_now,
+    ordersStillMissingPrice: s.orders_still_missing_price,
+    ordersChanged: s.orders_changed,
+    ordersMatched: s.orders_matched,
+    ordersSkippedManual: s.orders_skipped_manual,
+  }));
+export type RepriceSummary = z.infer<typeof repriceSummarySchema>;
+
 /** Danh sách kết quả đối soát PER-LINE đã lưu (cho trang chi tiết, ghép theo line key). */
 export const lineReconListSchema = z.array(lineReconSchema);
 export type LineReconList = z.infer<typeof lineReconListSchema>;

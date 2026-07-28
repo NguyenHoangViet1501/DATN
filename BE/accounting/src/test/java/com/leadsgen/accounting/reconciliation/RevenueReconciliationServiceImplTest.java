@@ -2068,7 +2068,9 @@ class RevenueReconciliationServiceImplTest {
   }
 
   private void stubImportTax(String variantId, String amount) {
-    when(variantImportTaxRepository.findByCalcTypeAndDeletedFalse("package"))
+    // loadImportTaxCtx() nạp qua findByDeletedFalse() (KHÔNG lọc calc_type). Stub sai method thì mock
+    // trả rỗng và thuế nhập khẩu bị bỏ qua âm thầm — test vẫn xanh dù không tính gì.
+    when(variantImportTaxRepository.findByDeletedFalse())
         .thenReturn(
             List.of(
                 VariantImportTax.builder()
@@ -2110,11 +2112,13 @@ class RevenueReconciliationServiceImplTest {
 
     OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
 
-    // Xưởng EU thì không chịu thuế nhập khẩu -> import tax = 0
-    // base 5.50 + ship 5.75 - discount 1.00 = base 10.25
-    // 10.25 * 0.19 = 1.9475 -> 1.95 (totalTax = 1.95)
-    assertThat(o.taxSelf()).isEqualByComparingTo("1.95");
-    assertThat(o.lines().get(0).taxSurchargeSelf()).isEqualByComparingTo("0.00");
+    // Thuế nhập khẩu đi theo VÙNG ĐÍCH + cấu hình tax_eu của variant, KHÔNG theo xưởng: variant có
+    // tax_eu thì vẫn cộng dù xưởng ở EU (thực tế variant xưởng EU không cấu hình tax_eu nên bằng 0).
+    // Nhánh xưởng EU đi VAT EU (không phải IOSS) nhưng cùng công thức nên ra cùng số.
+    // base 5.50 + ship 5.75 - discount 1.00 + importTax 3.00 = base 13.25
+    // 13.25 * 0.19 = 2.5175 -> 2.52; totalTax = 2.52 + 3.00 = 5.52
+    assertThat(o.taxSelf()).isEqualByComparingTo("5.52");
+    assertThat(o.lines().get(0).taxSurchargeSelf()).isEqualByComparingTo("3.00");
   }
 
   @Test

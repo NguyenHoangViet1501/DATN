@@ -10,6 +10,7 @@ import {
   sellerDailySummaryListSchema,
   factorySummaryListSchema,
   checkDetailPageSchema,
+  repriceSummarySchema,
   type ImportReconcile,
   type LineCorrectionSummary,
   type LineReconList,
@@ -18,6 +19,7 @@ import {
   type SellerDailySummaryList,
   type FactorySummaryList,
   type CheckDetailPage,
+  type RepriceSummary,
 } from "../schemas/reconciliation-schema";
 
 const envelope = apiEnvelope(importReconcileSchema);
@@ -29,6 +31,7 @@ const sellerSummaryEnvelope = apiEnvelope(sellerSummaryListSchema);
 const sellerDailySummaryEnvelope = apiEnvelope(sellerDailySummaryListSchema);
 const factorySummaryEnvelope = apiEnvelope(factorySummaryListSchema);
 const checkDetailEnvelope = apiEnvelope(checkDetailPageSchema);
+const repriceEnvelope = apiEnvelope(repriceSummarySchema);
 
 /**
  * POST /api/v1/sale-report-imports/{jobId}/payment-history — BỔ SUNG payment_history cho job đã đối
@@ -338,6 +341,22 @@ export async function importRemakes(jobId: string, file: File): Promise<number> 
     timeoutMs: 60_000,
   });
   return res.data ?? 0;
+}
+
+/**
+ * POST /api/v1/sale-report-imports/{jobId}/reprice — đối soát LẠI PHẦN LỆCH theo bảng giá hiện tại
+ * (sau khi bổ sung bảng giá còn thiếu). Chỉ đụng đơn chưa khớp & chưa sửa tay; giữ payment.
+ */
+export async function repriceWithCurrentPrices(jobId: string): Promise<RepriceSummary> {
+  const res = await apiFetch(`/api/v1/sale-report-imports/${encodeURIComponent(jobId)}/reprice`, {
+    method: "POST",
+    schema: repriceEnvelope,
+    timeoutMs: 120_000,
+  });
+  if (!res.data) {
+    throw new ApiError(500, "Phản hồi đối soát lại theo bảng giá không có dữ liệu");
+  }
+  return res.data;
 }
 
 /** Khoảng payment_date (min–max, YYYY-MM-DD) của job; null khi job chưa có đơn có payment_date. */

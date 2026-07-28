@@ -13,6 +13,7 @@ import com.leadsgen.accounting.reconciliation.dto.LineReconResponse;
 import com.leadsgen.accounting.reconciliation.dto.OrderReconPageResponse;
 import com.leadsgen.accounting.reconciliation.dto.PaymentDateRange;
 import com.leadsgen.accounting.reconciliation.dto.ReconciliationResponse;
+import com.leadsgen.accounting.reconciliation.dto.RepriceSummary;
 import com.leadsgen.accounting.reconciliation.dto.SellerDailySummaryResponse;
 import com.leadsgen.accounting.reconciliation.dto.SellerNoteRequest;
 import com.leadsgen.accounting.reconciliation.dto.SellerSummaryResponse;
@@ -277,6 +278,15 @@ public class SaleReportImportController {
   public ApiResponse<Integer> importRemakes(
       @PathVariable UUID jobId, @RequestParam("file") MultipartFile file) throws IOException {
     return ApiResponse.ok(reconciliationService.importRemakes(jobId, file.getBytes()));
+  }
+
+  /**
+   * ĐỐI SOÁT LẠI PHẦN LỆCH theo bảng giá hiện tại (dùng khi vừa bổ sung bảng giá còn thiếu). Chỉ
+   * đụng đơn CHƯA khớp và CHƯA sửa tay; đơn đã sửa tier còn lệch thì tính theo đúng tier đã sửa.
+   */
+  @PostMapping("/{jobId}/reprice")
+  public ApiResponse<RepriceSummary> reprice(@PathVariable UUID jobId) {
+    return ApiResponse.ok(reconciliationService.repriceWithCurrentPrices(jobId));
   }
 
   /** Đọc báo cáo Seller của job. Lọc theo payment_date khi {@code from}/{@code to} != null. */

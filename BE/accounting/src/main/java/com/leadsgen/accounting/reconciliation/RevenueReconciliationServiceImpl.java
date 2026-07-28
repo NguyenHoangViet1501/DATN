@@ -35,11 +35,14 @@ import com.leadsgen.accounting.reconciliation.dto.OrderReconPageResponse;
 import com.leadsgen.accounting.reconciliation.dto.OrderReconResponse;
 import com.leadsgen.accounting.reconciliation.dto.PaymentDateRange;
 import com.leadsgen.accounting.reconciliation.dto.ReconciliationResponse;
+import com.leadsgen.accounting.reconciliation.dto.RepriceSummary;
 import com.leadsgen.accounting.reconciliation.dto.RevenueSummaryResponse;
 import com.leadsgen.accounting.reconciliation.dto.SellerDailySummaryResponse;
 import com.leadsgen.accounting.reconciliation.dto.SellerSummaryResponse;
 import com.leadsgen.accounting.reconciliation.exception.ReconciliationException;
+import com.leadsgen.accounting.salereport.SaleReportImportJobRepository;
 import com.leadsgen.accounting.salereport.SaleReportRecordRepository;
+import com.leadsgen.accounting.salereport.domain.SaleReportImportJob;
 import com.leadsgen.accounting.salereport.domain.SaleReportRecord;
 import com.leadsgen.accounting.salereport.parse.PaymentHistoryParser;
 import com.leadsgen.accounting.seller.SellerTierHistoryRepository;
@@ -68,6 +71,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -159,8 +163,16 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
   private final VatExemptSellerRepository vatExemptSellerRepository;
   private final VariantImportTaxRepository variantImportTaxRepository;
   private final RemadePackageRepository remadePackageRepository;
+  private final SaleReportImportJobRepository importJobRepository;
 
   private static final int PERSIST_CHUNK = 200;
+
+  private static final String MISSING_PRICE = "MISSING_PRICE";
+
+  private static final String MATCHED = "MATCHED";
+
+  /** Số order mỗi lô khi đối soát lại theo bảng giá hiện tại (giới hạn RAM + độ dài mệnh đề IN). */
+  private static final int REPRICE_CHUNK = 200;
 
   @Override
   @Transactional(readOnly = true)
@@ -563,6 +575,160 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       recon.addAll(computeOrdersWithTierOverride(jobId, g.getValue(), sellerId, tier));
     }
     recomputeAndPersistOrders(jobId, orderIds, recon, TIER_EDIT_NOTE, true);
+  }
+
+  // ----- Đối soát lại theo bảng giá HIỆN TẠI (sau khi bổ sung bảng giá còn thiếu) -----
+
+  @Override
+  @Transactional
+  public RepriceSummary repriceWithCurrentPrices(UUID jobId) {
+    long startedAt = System.currentTimeMillis();
+    // Kỳ đã CHỐT (hoàn thành đối soát) thì số liệu không được đổi nữa — muốn tính lại phải đưa về
+    // "chưa hoàn thành" trước. Chặn ở BE để tránh sửa số qua API dù FE đã ẩn nút.
+    boolean completed =
+        importJobRepository.findById(jobId).map(SaleReportImportJob::isCompleted).orElse(false);
+    if (completed) {
+      throw new ReconciliationException(
+          "Lần đối soát này đã hoàn thành nên không tính lại được."
+              + " Hãy bấm \"Đưa lại\" về chưa hoàn thành trước khi đối soát lại theo bảng giá mới.");
+    }
+    List<OrderReconciliationResult> snapshot = resultRepository.findByJobId(jobId);
+    if (snapshot.isEmpty()) {
+      throw new ReconciliationException(
+          "Lần đối soát này chưa có kết quả đã lưu để tính lại theo bảng giá hiện tại.");
+    }
+    // CHỈ tính lại PHẦN LỆCH: đơn đã KHỚP là số đã chốt → không đụng vào (kể cả đơn đã sửa tier mà
+    // khớp). Đơn có dòng SỬA TAY (base/ship/tax/scan) cũng bỏ qua — kế toán đã chốt số bằng tay,
+    // giá mới không được ghi đè.
+    Set<String> manuallyEdited = new HashSet<>(lineResultRepository.findManuallyEditedOrderIds(jobId));
+    List<OrderReconciliationResult> targets =
+        snapshot.stream()
+            .filter(o -> !MATCHED.equals(o.getStatus()))
+            .filter(o -> !manuallyEdited.contains(o.getOrderId()))
+            .toList();
+    int skippedManual =
+        (int)
+            snapshot.stream()
+                .filter(o -> !MATCHED.equals(o.getStatus()))
+                .filter(o -> manuallyEdited.contains(o.getOrderId()))
+                .count();
+    if (targets.isEmpty()) {
+      return new RepriceSummary(0, 0, 0, 0, 0, skippedManual);
+    }
+    // Trạng thái + số tự tính TRƯỚC khi tính lại (entity đang managed sẽ bị ghi đè tại chỗ) → để
+    // báo đúng "bao nhiêu đơn nay đã có giá / đổi số".
+    Map<String, String> statusBefore = new HashMap<>();
+    Map<String, BigDecimal> selfBefore = new HashMap<>();
+    for (OrderReconciliationResult o : targets) {
+      statusBefore.put(o.getOrderId(), o.getStatus());
+      selfBefore.put(o.getOrderId(), o.getBuyerPaidSelf());
+    }
+    repriceOrders(jobId, targets);
+    RepriceSummary summary = summarizeReprice(targets, statusBefore, selfBefore, skippedManual);
+    log.info(
+        "repriceWithCurrentPrices job {}: {} đơn lệch tính lại ({} bỏ qua vì đã sửa tay),"
+            + " {} đơn có giá mới, {} đơn chuyển sang khớp, {} đơn vẫn thiếu giá trong {} ms",
+        jobId,
+        summary.ordersScanned(),
+        summary.ordersSkippedManual(),
+        summary.ordersPricedNow(),
+        summary.ordersMatched(),
+        summary.ordersStillMissingPrice(),
+        System.currentTimeMillis() - startedAt);
+    return summary;
+  }
+
+  /**
+   * Tính lại {@code targets} theo bảng giá hiện tại, chia lô {@link #REPRICE_CHUNK} order để không
+   * nạp cả job vào bộ nhớ và không sinh mệnh đề IN quá dài. Đơn ĐÃ SỬA TIER đi nhánh riêng để giữ
+   * tier kế toán đã chỉnh.
+   */
+  private void repriceOrders(UUID jobId, List<OrderReconciliationResult> targets) {
+    for (int from = 0; from < targets.size(); from += REPRICE_CHUNK) {
+      List<OrderReconciliationResult> chunk =
+          targets.subList(from, Math.min(from + REPRICE_CHUNK, targets.size()));
+      List<String> plain =
+          chunk.stream()
+              .filter(o -> !o.isTierEdited())
+              .map(OrderReconciliationResult::getOrderId)
+              .toList();
+      if (!plain.isEmpty()) {
+        recomputeAndPersistOrders(
+            jobId, new LinkedHashSet<>(plain), computeOrders(jobId, plain), null, false);
+      }
+      repriceTierEdited(jobId, chunk.stream().filter(OrderReconciliationResult::isTierEdited).toList());
+    }
+  }
+
+  /**
+   * Tính lại các đơn ĐÃ SỬA TIER bằng bảng giá mới nhưng ÉP lại tier đang lưu trong snapshot — nếu
+   * tính theo tier lịch sử sẽ xoá mất chỉnh tay của kế toán. Gom theo (seller, tier) vì {@link
+   * #computeOrdersWithTierOverride} ép 1 seller mỗi lần.
+   */
+  private void repriceTierEdited(UUID jobId, List<OrderReconciliationResult> tierEdited) {
+    if (tierEdited.isEmpty()) {
+      return;
+    }
+    Map<String, List<String>> byGroup = new LinkedHashMap<>(); // "sellerId|tier" → orderIds
+    for (OrderReconciliationResult o : tierEdited) {
+      if (o.getSellerId() == null || o.getSellerTier() == null) {
+        continue; // không đủ thông tin ép tier → giữ nguyên, không tính lại (an toàn hơn tính sai)
+      }
+      byGroup
+          .computeIfAbsent(o.getSellerId() + "|" + o.getSellerTier(), k -> new ArrayList<>())
+          .add(o.getOrderId());
+    }
+    for (Map.Entry<String, List<String>> g : byGroup.entrySet()) {
+      int sep = g.getKey().lastIndexOf('|');
+      String sellerId = g.getKey().substring(0, sep);
+      int tier = Integer.parseInt(g.getKey().substring(sep + 1));
+      recomputeAndPersistOrders(
+          jobId,
+          new LinkedHashSet<>(g.getValue()),
+          computeOrdersWithTierOverride(jobId, g.getValue(), sellerId, tier),
+          null,
+          true);
+    }
+  }
+
+  /**
+   * Đối chiếu trạng thái/số tự tính trước–sau của tập đơn vừa tính lại thành số liệu trả về FE. Mọi
+   * đơn trong {@code targets} đều CHƯA khớp trước khi tính lại → {@code ordersMatched} chính là số
+   * đơn VỪA chuyển sang khớp nhờ bảng giá mới.
+   */
+  private static RepriceSummary summarizeReprice(
+      List<OrderReconciliationResult> targets,
+      Map<String, String> statusBefore,
+      Map<String, BigDecimal> selfBefore,
+      int skippedManual) {
+    int pricedNow = 0;
+    int stillMissing = 0;
+    int changed = 0;
+    int matched = 0;
+    for (OrderReconciliationResult o : targets) {
+      boolean wasMissing = MISSING_PRICE.equals(statusBefore.get(o.getOrderId()));
+      if (MISSING_PRICE.equals(o.getStatus())) {
+        stillMissing++;
+      } else if (wasMissing) {
+        pricedNow++;
+      }
+      if (amountChanged(selfBefore.get(o.getOrderId()), o.getBuyerPaidSelf())) {
+        changed++;
+      }
+      if (MATCHED.equals(o.getStatus())) {
+        matched++;
+      }
+    }
+    return new RepriceSummary(
+        targets.size(), pricedNow, stillMissing, changed, matched, skippedManual);
+  }
+
+  /** So 2 số tiền có thể null (null = chưa tính được): khác nhau khi lệch quá 2 chữ số thập phân. */
+  private static boolean amountChanged(BigDecimal before, BigDecimal after) {
+    if (before == null || after == null) {
+      return before != after;
+    }
+    return scale2(before).compareTo(scale2(after)) != 0;
   }
 
   /** Ô đã sửa tay cần bảo toàn khi tính lại dòng (remake). */

@@ -10,6 +10,7 @@ import {
   CheckCircle2,
   Download,
   FileText,
+  RefreshCw,
   RotateCcw,
   Upload,
   User,
@@ -35,6 +36,7 @@ import {
   useSaveCheckDetailNote,
   useImportRefunds,
   useImportRemakes,
+  useRepriceReconciliation,
   useTierDiffPreview,
 } from "@/features/revenue/hooks/use-reconciliation";
 import { FactorySummaryTable } from "@/components/revenue/FactorySummaryTable";
@@ -194,6 +196,14 @@ export default function ImportRecordsPage() {
     if (file) {
       correctionMutation.mutate(file);
     }
+  };
+
+  // Đối soát lại PHẦN LỆCH theo bảng giá hiện tại: BE chỉ đụng đơn chưa khớp & chưa sửa tay nên
+  // không cần chọn phạm vi ở FE.
+  const [repriceOpen, setRepriceOpen] = useState(false);
+  const repriceMutation = useRepriceReconciliation(jobId);
+  const handleReprice = () => {
+    repriceMutation.mutate(undefined, { onSuccess: () => setRepriceOpen(false) });
   };
 
   const remakeInputRef = useRef<HTMLInputElement>(null);
@@ -412,6 +422,29 @@ export default function ImportRecordsPage() {
         onCancel={() => setCompleteConfirmOpen(false)}
       />
 
+      <ConfirmDialog
+        open={repriceOpen && !completed}
+        title="Đối soát lại theo bảng giá hiện tại"
+        message={
+          <div className="flex flex-col gap-3">
+            <p>
+              Tính lại Base/Ship/Thuế bằng bảng giá đang có trong hệ thống — dùng sau khi bổ sung
+              bảng giá còn thiếu. Chỉ <strong>đơn chưa khớp</strong> bị tính lại, payment thực tế
+              được giữ nguyên.
+            </p>
+            <ul className="list-disc space-y-1 pl-5 text-xs text-zinc-500">
+              <li>Đơn đã khớp: giữ nguyên, không đụng tới.</li>
+              <li>Đơn đã sửa tay Base/Ship/Thuế: giữ nguyên số kế toán đã chốt.</li>
+              <li>Đơn đã sửa tier mà còn lệch: tính theo giá của đúng tier đã sửa.</li>
+            </ul>
+          </div>
+        }
+        confirmLabel="Tính lại"
+        loading={repriceMutation.isPending}
+        onConfirm={handleReprice}
+        onCancel={() => setRepriceOpen(false)}
+      />
+
       {/* Sub-tabs Chuyển đổi giao diện báo cáo */}
       <div className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-zinc-200/80 bg-zinc-100/80 p-1 shadow-2xs">
         <button
@@ -592,6 +625,19 @@ export default function ImportRecordsPage() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              {/* Kỳ đã hoàn thành = số đã chốt → ẩn nút tính lại (BE cũng chặn). */}
+              {completed ? null : (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  leftIcon={<RefreshCw className="h-3.5 w-3.5 text-indigo-600" />}
+                  onClick={() => setRepriceOpen(true)}
+                  disabled={repriceMutation.isPending}
+                  loading={repriceMutation.isPending}
+                >
+                  Đối soát lại theo bảng giá
+                </Button>
+              )}
               <Button
                 variant="outline"
                 size="sm"
@@ -938,6 +984,39 @@ export default function ImportRecordsPage() {
           {apiErrorMessage(
             correctionMutation.error,
             "Không import được file sửa đối soát (kiểm tra đúng file xuất từ \"Xuất đơn chưa khớp\")."
+          )}
+        </p>
+      ) : null}
+      {repriceMutation.isSuccess ? (
+        repriceMutation.data.ordersScanned === 0 ? (
+          <p className="text-xs font-medium text-amber-700">
+            Không có đơn lệch nào cần tính lại
+            {repriceMutation.data.ordersSkippedManual > 0 ? (
+              <> ({repriceMutation.data.ordersSkippedManual} đơn lệch đã sửa tay nên bỏ qua)</>
+            ) : null}
+            .
+          </p>
+        ) : (
+          <p className="text-xs font-medium text-indigo-700">
+            Đã tính lại {repriceMutation.data.ordersScanned} đơn lệch theo bảng giá hiện tại ·{" "}
+            {repriceMutation.data.ordersPricedNow} đơn nay đã có giá ·{" "}
+            {repriceMutation.data.ordersChanged} đơn đổi số tự tính ·{" "}
+            {repriceMutation.data.ordersMatched} đơn chuyển sang khớp
+            {repriceMutation.data.ordersStillMissingPrice > 0 ? (
+              <> · còn {repriceMutation.data.ordersStillMissingPrice} đơn vẫn thiếu giá</>
+            ) : null}
+            {repriceMutation.data.ordersSkippedManual > 0 ? (
+              <> · bỏ qua {repriceMutation.data.ordersSkippedManual} đơn đã sửa tay</>
+            ) : null}
+            .
+          </p>
+        )
+      ) : null}
+      {repriceMutation.isError ? (
+        <p className="text-xs font-medium text-red-600">
+          {apiErrorMessage(
+            repriceMutation.error,
+            "Không tính lại được theo bảng giá hiện tại. Vui lòng thử lại.",
           )}
         </p>
       ) : null}

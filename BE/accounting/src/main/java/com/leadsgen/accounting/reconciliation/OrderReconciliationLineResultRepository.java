@@ -22,6 +22,15 @@ public interface OrderReconciliationLineResultRepository
           UUID jobId, Collection<String> orderIds);
 
   /**
+   * order_id (distinct) của job có ÍT NHẤT 1 dòng đã sửa tay — để đối soát lại theo bảng giá mới BỎ
+   * QUA các đơn này (số kế toán đã chốt tay, không được ghi đè bằng giá tính lại).
+   */
+  @Query(
+      "select distinct l.orderId from OrderReconciliationLineResult l"
+          + " where l.jobId = :jobId and l.manuallyEdited = true")
+  List<String> findManuallyEditedOrderIds(@Param("jobId") UUID jobId);
+
+  /**
    * Tổng Lệch T6−T0 của TOÀN bộ order khớp bộ lọc (partner/status/orderId) — grand total cho cả
    * report, không theo trang. tier_diff_t6_t0 ở cấp dòng nên lọc qua order khớp (subquery).
    */

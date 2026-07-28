@@ -18,6 +18,7 @@ import {
   saveCheckDetailNote,
   importRefunds,
   importRemakes,
+  repriceWithCurrentPrices,
   exportSellerDailySummariesExcel,
   type SellerDateRange,
 } from "../api/reconciliation-api";
@@ -338,6 +339,29 @@ export function useImportRemakes(jobId: string | null) {
       void queryClient.invalidateQueries({ queryKey: ["sale-report-check-detail"] });
       void queryClient.invalidateQueries({ queryKey: ["sale-report-tier-diff-preview"] });
       // Trang danh sách import hiển thị số khớp/lệch theo job → phải refetch khi remake tính lại.
+      void queryClient.invalidateQueries({ queryKey: ["sale-report-import-history"] });
+    },
+  });
+}
+
+/**
+ * ĐỐI SOÁT LẠI PHẦN LỆCH THEO BẢNG GIÁ HIỆN TẠI (sau khi bổ sung bảng giá còn thiếu). Refetch mọi
+ * báo cáo đọc từ snapshot (giống import remake) vì số tự tính cấp order/line đều có thể đổi.
+ */
+export function useRepriceReconciliation(jobId: string | null) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => repriceWithCurrentPrices(jobId ?? ""),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["sale-report-recon-results"] });
+      void queryClient.invalidateQueries({ queryKey: ["sale-report-recon-line-results"] });
+      void queryClient.invalidateQueries({ queryKey: ["sale-report-orders"] });
+      void queryClient.invalidateQueries({ queryKey: ["sale-report-seller-summaries"] });
+      void queryClient.invalidateQueries({ queryKey: ["sale-report-seller-daily-summaries"] });
+      void queryClient.invalidateQueries({ queryKey: ["sale-report-factory-summaries"] });
+      void queryClient.invalidateQueries({ queryKey: ["sale-report-check-detail"] });
+      void queryClient.invalidateQueries({ queryKey: ["sale-report-tier-diff-preview"] });
+      // Trang danh sách import hiển thị số khớp/lệch theo job → phải refetch khi tính lại giá.
       void queryClient.invalidateQueries({ queryKey: ["sale-report-import-history"] });
     },
   });
