@@ -269,6 +269,21 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
           // Report value = seller_paid + scan.
           BigDecimal reportCompareValue = nz(selfTotal).add(nz(scan));
 
+          // Đơn tier6 CÓ BẢNG GIÁ: buyer_paid tự tính đã theo giá tier0 (tính như đơn tier6 thường)
+          // → xét khớp GIỐNG đơn tier6 thường: lệch so payment đúng bằng chênh T6−T0 = khớp cashback
+          // ("vì là not processed nên bù chênh T6−T0 vào rồi mới so 2 tổng còn lại"). Đơn tier khác
+          // (tier_diff_t6_t0 = null) đi tiếp xuống phép so 3 chiều — GIỮ NGUYÊN hành vi cũ.
+          BigDecimal diff = scale2(nz(buyerPaidSelf).subtract(scale2(actual)));
+          if (isTier6Rule(result)) {
+            String[] r = tier6Match(diff, result.getTierDiffT6T0());
+            result.setDiff(diff);
+            result.setStatus(r[0]);
+            if (TIER6_CASHBACK_NOTE.equals(r[1])) {
+              result.setNote(appendNoteOnce(result.getNote(), TIER6_CASHBACK_NOTE));
+            }
+            continue;
+          }
+
           BigDecimal diffSelfReport = nz(buyerPaidSelf).subtract(reportCompareValue).abs();
           BigDecimal diffSelfActual = nz(buyerPaidSelf).subtract(scale2(actual)).abs();
           BigDecimal diffReportActual = reportCompareValue.subtract(scale2(actual)).abs();
@@ -277,7 +292,6 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
               && diffSelfActual.compareTo(TOLERANCE) <= 0
               && diffReportActual.compareTo(TOLERANCE) <= 0;
 
-          BigDecimal diff = scale2(nz(buyerPaidSelf).subtract(scale2(actual)));
           result.setDiff(diff);
           result.setStatus(matched ? "MATCHED" : "MISMATCH");
         }
@@ -338,7 +352,17 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         // Đơn seller-paid-only: chỉ so buyer_paid tự tính với amount payment.
         BigDecimal diff = scale2(nz(result.getBuyerPaidSelf()).subtract(scale2(actual)));
         result.setDiff(diff);
-        result.setStatus(diff.abs().compareTo(TOLERANCE) <= 0 ? "MATCHED" : "MISMATCH");
+        // Đơn tier6 có bảng giá: buyer_paid tự tính theo giá tier0 → khớp khi lệch đúng bằng chênh
+        // T6−T0 (xem applyPaymentHistory). Tier khác giữ nguyên phép so cũ.
+        if (isTier6Rule(result)) {
+          String[] r = tier6Match(diff, result.getTierDiffT6T0());
+          result.setStatus(r[0]);
+          if (TIER6_CASHBACK_NOTE.equals(r[1])) {
+            result.setNote(appendNoteOnce(result.getNote(), TIER6_CASHBACK_NOTE));
+          }
+        } else {
+          result.setStatus(diff.abs().compareTo(TOLERANCE) <= 0 ? "MATCHED" : "MISMATCH");
+        }
       } else if (!"MISSING_PRICE".equals(result.getStatus())) {
         BigDecimal diff = scale2(nz(result.getBuyerPaidSelf()).subtract(scale2(actual)));
         result.setDiff(diff);
@@ -1141,6 +1165,11 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
    * Đơn áp rule tier6: seller tier = 6 và đã tính được tổng chênh T6→T0 (giá tier0 có sẵn). Khi đó
    * base/buyer_paid lưu theo tier0, đối soát theo phần dư sau khi trừ cashback (Lệch T6→T0).
    */
+  /**
+   * Đơn áp luật tier6. Với đơn seller-paid-only, {@code tier_diff_t6_t0 != null} còn mang thêm nghĩa
+   * "ĐÃ GỬI GIÁ" — vì đơn ăn giá tier0 đã bị xoá chênh T6→T0 ngay ở bước reconcile. Cố ý KHÔNG dùng
+   * note làm cờ (note là nhãn cho người xem, sửa tay được).
+   */
   private static boolean isTier6Rule(OrderReconciliationResult o) {
     return o.getSellerTier() != null && o.getSellerTier() == 6 && o.getTierDiffT6T0() != null;
   }
@@ -1211,6 +1240,20 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
   private static String appendNote(String existing, String add) {
     String text = (existing == null || existing.isBlank()) ? add : existing + " | " + add;
     return text.length() <= 255 ? text : text.substring(0, 255);
+  }
+
+  /**
+   * Như {@link #appendNote} nhưng KHÔNG nhân đôi khi nhãn đã có — dùng cho các bước có thể chạy lại
+   * nhiều lần trên cùng 1 order (bổ sung payment nhiều đợt, tính lại theo bảng giá).
+   */
+  private static String appendNoteOnce(String existing, String add) {
+    if (add == null) {
+      return existing;
+    }
+    if (existing != null && existing.contains(add)) {
+      return existing;
+    }
+    return appendNote(existing, add);
   }
 
   private static OrderReconciliationLineResult toLineEntity(UUID jobId, LineReconResponse l) {
@@ -2274,7 +2317,13 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     // Tổng chênh T6→T0 lưu cấp order (chỉ set cho đơn tier6 tính được giá tier0). null = không phải
     // tier6.
     BigDecimal orderTierDiff = null;
-    if (sellerPaidOnly) {
+    // Đơn seller-paid-only của seller TIER 6 CÓ BẢNG GIÁ: KHÔNG dùng lối tắt "self = seller_paid"
+    // nữa mà tính tiền GIỐNG đơn tier 6 thường (self theo giá tier0) để buyer_paid tự tính nhất quán
+    // với mọi đơn tier 6 khác — nhiều báo cáo dựa vào cột này. Việc "vì là not processed nên bù chênh
+    // T6−T0 rồi mới so 2 tổng còn lại" do tier6Match lo (residual = diff − chênh T6−T0 ≈ 0 → khớp).
+    // Cờ sellerPaidOnly + nhãn "state: not processed" vẫn giữ nguyên cho hiển thị/lọc.
+    boolean tier6WithPrice = tier == 6 && tierDiffTotal.signum() != 0 && !missing;
+    if (sellerPaidOnly && !tier6WithPrice) {
       status = "MATCHED";
       selfTotal = scale2(sellerPaid);
       // seller_paid (report) đã net discount → buyer paid tính = seller_paid + scan (KHÔNG trừ
@@ -2310,11 +2359,15 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         // khớp cashback. Xem tier6Match.
         String[] r = tier6Match(diff, orderTierDiff);
         status = r[0];
-        note = r[1];
+        boolean cashback = TIER6_CASHBACK_NOTE.equals(r[1]);
+        // THÊM nhãn tier6 vào nhãn nghiệp vụ đang có thay vì ghi đè: đơn seller-paid-only tier6 gửi
+        // giá phải mang CẢ HAI nhãn ("state: not processed | cashback tier 6"). Đơn thường có note =
+        // null nên kết quả y như trước (append vào null = chính nhãn đó).
+        note = appendNoteOnce(note, r[1]);
         // CHỈ đơn khớp theo cashback tier6 (thực dùng giá tier6) mới giữ chênh T6-T0. Đơn ăn giá
         // tier0 đã khớp (hoặc lệch) → KHÔNG dùng tier6 → XÓA chênh T6-T0 (cả order lẫn dòng) để
-        // không phồng cột/tổng "Lệch T6-T0".
-        if (!TIER6_CASHBACK_NOTE.equals(note)) {
+        // không phồng cột/tổng "Lệch T6-T0". Xét theo r[1], KHÔNG theo note (note đã ghép nhãn khác).
+        if (!cashback) {
           orderTierDiff = null;
           lineResults =
               lineResults.stream().map(LineReconResponse::withoutTierDiffT6T0).collect(
