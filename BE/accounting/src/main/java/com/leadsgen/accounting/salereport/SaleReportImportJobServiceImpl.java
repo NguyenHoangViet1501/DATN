@@ -121,14 +121,14 @@ public class SaleReportImportJobServiceImpl implements SaleReportImportJobServic
   @Override
   @Transactional(readOnly = true)
   public SaleReportImportJobPageResponse listJobs(
-      int page, int size, LocalDate from, LocalDate to, boolean completed) {
+      int page, int size, LocalDate from, LocalDate to, boolean completed, String name) {
     Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"));
     Instant fromInstant = (from == null ? MIN_DATE : from).atStartOfDay(VN_ZONE).toInstant();
     Instant toExclusive =
         (to == null ? MAX_DATE : to).plusDays(1).atStartOfDay(VN_ZONE).toInstant();
     Page<SaleReportImportJob> result =
-        jobRepository.findByCompletedAndCreatedAtGreaterThanEqualAndCreatedAtLessThan(
-            completed, fromInstant, toExclusive, pageable);
+        jobRepository.searchByName(
+            completed, fromInstant, toExclusive, blankToNull(name), pageable);
     List<SaleReportImportJob> jobs = result.getContent();
     // Số đơn theo trạng thái đối soát cho các job của trang — 1 query batch (tránh N+1).
     Map<UUID, Map<String, Long>> countsByJob =
@@ -194,5 +194,14 @@ public class SaleReportImportJobServiceImpl implements SaleReportImportJobServic
       return null;
     }
     return s.length() <= max ? s : s.substring(0, max);
+  }
+
+  /** Từ khoá rỗng/toàn khoảng trắng → null để query bỏ qua điều kiện tên. */
+  private static String blankToNull(String s) {
+    if (s == null) {
+      return null;
+    }
+    String trimmed = s.trim();
+    return trimmed.isEmpty() ? null : trimmed;
   }
 }

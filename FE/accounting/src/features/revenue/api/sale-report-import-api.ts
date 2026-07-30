@@ -47,13 +47,19 @@ export async function getSaleReportImportJob(jobId: string): Promise<SaleReportI
   return res.data;
 }
 
-/** GET /api/v1/sale-report-imports — lịch sử import phân trang, lọc theo khoảng ngày (yyyy-MM-dd). */
+/**
+ * GET /api/v1/sale-report-imports — lịch sử import phân trang, lọc theo khoảng ngày (yyyy-MM-dd) và
+ * tên report.
+ *
+ * @param name từ khoá tìm theo tên report (khớp một phần, không phân biệt hoa/thường); rỗng → bỏ qua
+ */
 export async function fetchSaleReportImports(
   page: number,
   size: number,
   from: string,
   to: string,
   completed: boolean,
+  name: string,
 ): Promise<SaleReportImportHistoryPage> {
   const params = new URLSearchParams({
     page: String(page),
@@ -65,6 +71,9 @@ export async function fetchSaleReportImports(
   }
   if (to) {
     params.set("to", to);
+  }
+  if (name.trim()) {
+    params.set("name", name.trim());
   }
   const res = await apiFetch(`/api/v1/sale-report-imports?${params.toString()}`, {
     schema: historyEnvelope,

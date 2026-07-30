@@ -69,9 +69,11 @@ public class SaleReportImportController {
       @RequestParam(defaultValue = "10") int size,
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
-      @RequestParam(defaultValue = "false") boolean completed) {
+      @RequestParam(defaultValue = "false") boolean completed,
+      @RequestParam(required = false) String name) {
     int safeSize = Math.min(Math.max(size, 1), MAX_SIZE);
-    return ApiResponse.ok(jobService.listJobs(Math.max(page, 0), safeSize, from, to, completed));
+    return ApiResponse.ok(
+        jobService.listJobs(Math.max(page, 0), safeSize, from, to, completed, name));
   }
 
   /** Đánh dấu 1 lần đối soát ĐÃ HOÀN THÀNH (chuyển sang tab đã hoàn thành). */

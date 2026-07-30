@@ -93,10 +93,11 @@ export function useCostImportHistory(
   from: string,
   to: string,
   completed: boolean,
+  name: string,
 ) {
   return useQuery({
-    queryKey: ["cost-import-history", page, size, from, to, completed],
-    queryFn: () => fetchCostReportImports(page, size, from, to, completed),
+    queryKey: ["cost-import-history", page, size, from, to, completed, name],
+    queryFn: () => fetchCostReportImports(page, size, from, to, completed, name),
     placeholderData: keepPreviousData,
   });
 }

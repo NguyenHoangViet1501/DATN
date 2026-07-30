@@ -12,6 +12,7 @@ import {
   FileSpreadsheet,
   FilterX,
   RotateCcw,
+  Search,
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 
@@ -22,13 +23,15 @@ export default function CostImportReportPage() {
   const [page, setPage] = useState(0);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
+  // Tìm theo tên report — khớp cả tên file gốc lẫn tên đã đổi (BE tìm trên source_file).
+  const [name, setName] = useState("");
   // Tab: đối soát chưa hoàn thành (mặc định) / đã hoàn thành. Đổi tab reset về trang 0.
   const [tab, setTab] = useState<"pending" | "completed">("pending");
 
-  const history = useCostImportHistory(page, PAGE_SIZE, from, to, tab === "completed");
+  const history = useCostImportHistory(page, PAGE_SIZE, from, to, tab === "completed", name);
   const data = history.data;
   const totalPages = data?.totalPages ?? 0;
-  const filtering = from !== "" || to !== "";
+  const filtering = from !== "" || to !== "" || name !== "";
 
   const onFrom = (value: string) => {
     setFrom(value);
@@ -38,9 +41,14 @@ export default function CostImportReportPage() {
     setTo(value);
     setPage(0);
   };
+  const onName = (value: string) => {
+    setName(value);
+    setPage(0);
+  };
   const clearFilter = () => {
     setFrom("");
     setTo("");
+    setName("");
     setPage(0);
   };
   const changeTab = (next: "pending" | "completed") => {
@@ -139,6 +147,24 @@ export default function CostImportReportPage() {
           />
         </div>
 
+        <div className="flex items-center gap-2">
+          <label
+            htmlFor="cost-report-name-search"
+            className="flex items-center gap-2 text-xs font-medium text-zinc-500"
+          >
+            <Search className="h-4 w-4 text-zinc-400 shrink-0" />
+            <span>Tên report:</span>
+          </label>
+          <input
+            id="cost-report-name-search"
+            type="search"
+            value={name}
+            onChange={(e) => onName(e.target.value)}
+            placeholder="Tìm theo tên report..."
+            className="w-56 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-sm text-zinc-800 shadow-2xs hover:border-zinc-300 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
+          />
+        </div>
+
         {filtering ? (
           <Button
             variant="ghost"
@@ -146,7 +172,7 @@ export default function CostImportReportPage() {
             leftIcon={<FilterX className="h-3.5 w-3.5" />}
             onClick={clearFilter}
           >
-            Xoá lọc ngày
+            Xoá lọc
           </Button>
         ) : null}
       </div>
@@ -172,7 +198,7 @@ export default function CostImportReportPage() {
         <div className="flex h-32 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-zinc-200 p-6 text-center text-sm text-zinc-500">
           <p>
             {filtering
-              ? "Không có bản ghi nào trong khoảng ngày đã chọn."
+              ? "Không có bản ghi nào khớp bộ lọc (khoảng ngày / tên report)."
               : tab === "completed"
                 ? "Chưa có đối soát nào được đánh dấu hoàn thành."
                 : "Chưa có lần import nào."}

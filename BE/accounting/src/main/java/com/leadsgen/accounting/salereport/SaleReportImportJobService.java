@@ -26,8 +26,14 @@ public interface SaleReportImportJobService {
   /** Lấy thông tin job kèm theo statusCounts (đếm số đơn theo từng trạng thái đối soát). */
   SaleReportImportJobResponse getJobResponse(UUID id);
 
+  /**
+   * Lịch sử import theo trang, lọc theo khoảng ngày + tab hoàn thành.
+   *
+   * @param name tìm theo TÊN report (khớp một phần, không phân biệt hoa/thường); null/rỗng → không
+   *     lọc theo tên
+   */
   SaleReportImportJobPageResponse listJobs(
-      int page, int size, LocalDate from, LocalDate to, boolean completed);
+      int page, int size, LocalDate from, LocalDate to, boolean completed, String name);
 
   /** Đánh dấu job đã/chưa hoàn thành đối soát (chuyển tab). */
   void setCompleted(UUID id, boolean completed);

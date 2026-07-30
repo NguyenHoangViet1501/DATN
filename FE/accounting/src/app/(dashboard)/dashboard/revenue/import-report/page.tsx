@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowUpFromLine, Calendar, ChevronLeft, ChevronRight, CheckCircle2, Clock, FileText, X } from "lucide-react";
+import { ArrowUpFromLine, Calendar, ChevronLeft, ChevronRight, CheckCircle2, Clock, FileText, Search, X } from "lucide-react";
 import { ImportSaleReportDialog } from "@/components/revenue/ImportSaleReportDialog";
 import { SaleReportImportRow } from "@/components/revenue/SaleReportImportRow";
 import { Button } from "@/components/ui/Button";
@@ -14,12 +14,14 @@ export default function ImportReportPage() {
   const [page, setPage] = useState(0);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
+  // Tìm theo tên report — khớp cả tên file gốc lẫn tên đã đổi (BE tìm trên source_file).
+  const [name, setName] = useState("");
   const [tab, setTab] = useState<"pending" | "completed">("pending");
 
-  const history = useSaleReportImportHistory(page, PAGE_SIZE, from, to, tab === "completed");
+  const history = useSaleReportImportHistory(page, PAGE_SIZE, from, to, tab === "completed", name);
   const data = history.data;
   const totalPages = data?.totalPages ?? 0;
-  const filtering = from !== "" || to !== "";
+  const filtering = from !== "" || to !== "" || name !== "";
 
   const onFrom = (value: string) => {
     setFrom(value);
@@ -29,9 +31,14 @@ export default function ImportReportPage() {
     setTo(value);
     setPage(0);
   };
+  const onName = (value: string) => {
+    setName(value);
+    setPage(0);
+  };
   const clearFilter = () => {
     setFrom("");
     setTo("");
+    setName("");
     setPage(0);
   };
   const changeTab = (next: "pending" | "completed") => {
@@ -125,6 +132,24 @@ export default function ImportReportPage() {
           />
         </div>
 
+        <div className="flex items-center gap-2">
+          <label
+            htmlFor="sale-report-name-search"
+            className="flex items-center gap-2 text-xs font-medium text-zinc-500"
+          >
+            <Search className="h-4 w-4 text-zinc-400 shrink-0" />
+            <span>Tên report:</span>
+          </label>
+          <input
+            id="sale-report-name-search"
+            type="search"
+            value={name}
+            onChange={(e) => onName(e.target.value)}
+            placeholder="Tìm theo tên report..."
+            className="w-56 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-sm text-zinc-800 shadow-2xs hover:border-zinc-300 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
+          />
+        </div>
+
         {filtering ? (
           <Button
             variant="ghost"
@@ -132,7 +157,7 @@ export default function ImportReportPage() {
             leftIcon={<X className="h-3.5 w-3.5" />}
             onClick={clearFilter}
           >
-            Xóa lọc ngày
+            Xóa lọc
           </Button>
         ) : null}
       </div>
@@ -152,7 +177,7 @@ export default function ImportReportPage() {
         <div className="flex h-32 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-zinc-200 p-6 text-center text-sm text-zinc-500">
           <p>
             {filtering
-              ? "Không có bản ghi nào trong khoảng ngày đã chọn."
+              ? "Không có bản ghi nào khớp bộ lọc (khoảng ngày / tên report)."
               : tab === "completed"
                 ? "Chưa có lượt đối soát nào được đánh dấu hoàn thành."
                 : "Chưa có lượt import Sale report nào."}

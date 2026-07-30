@@ -37,10 +37,11 @@ export function useSaleReportImportHistory(
   from: string,
   to: string,
   completed: boolean,
+  name: string,
 ) {
   return useQuery({
-    queryKey: ["sale-report-import-history", page, size, from, to, completed],
-    queryFn: () => fetchSaleReportImports(page, size, from, to, completed),
+    queryKey: ["sale-report-import-history", page, size, from, to, completed, name],
+    queryFn: () => fetchSaleReportImports(page, size, from, to, completed, name),
     placeholderData: keepPreviousData,
   });
 }

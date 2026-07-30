@@ -121,8 +121,10 @@ export async function getCostReportImportJob(jobId: string): Promise<CostImportJ
 }
 
 /**
- * GET /api/v1/cost-report-imports — lịch sử import phân trang, lọc theo khoảng ngày (yyyy-MM-dd) và
- * trạng thái hoàn thành (completed=true → tab đã hoàn thành).
+ * GET /api/v1/cost-report-imports — lịch sử import phân trang, lọc theo khoảng ngày (yyyy-MM-dd),
+ * trạng thái hoàn thành (completed=true → tab đã hoàn thành) và tên report.
+ *
+ * @param name từ khoá tìm theo tên report (khớp một phần, không phân biệt hoa/thường); rỗng → bỏ qua
  */
 export async function fetchCostReportImports(
   page: number,
@@ -130,6 +132,7 @@ export async function fetchCostReportImports(
   from: string,
   to: string,
   completed: boolean,
+  name: string,
 ): Promise<CostImportHistoryPage> {
   const params = new URLSearchParams({
     page: String(page),
@@ -141,6 +144,9 @@ export async function fetchCostReportImports(
   }
   if (to) {
     params.set("to", to);
+  }
+  if (name.trim()) {
+    params.set("name", name.trim());
   }
   const res = await apiFetch(`/api/v1/cost-report-imports?${params.toString()}`, {
     schema: historyEnvelope,

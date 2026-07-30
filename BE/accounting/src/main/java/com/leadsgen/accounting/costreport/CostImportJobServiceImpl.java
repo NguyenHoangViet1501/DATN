@@ -80,14 +80,14 @@ public class CostImportJobServiceImpl implements CostImportJobService {
   @Override
   @Transactional(readOnly = true)
   public CostImportJobPageResponse listJobs(
-      int page, int size, LocalDate from, LocalDate to, boolean completed) {
+      int page, int size, LocalDate from, LocalDate to, boolean completed, String name) {
     Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"));
     Instant fromInstant = (from == null ? MIN_DATE : from).atStartOfDay(VN_ZONE).toInstant();
     Instant toExclusive =
         (to == null ? MAX_DATE : to).plusDays(1).atStartOfDay(VN_ZONE).toInstant();
     Page<CostImportJob> result =
-        jobRepository.findByCompletedAndCreatedAtGreaterThanEqualAndCreatedAtLessThan(
-            completed, fromInstant, toExclusive, pageable);
+        jobRepository.searchByName(
+            completed, fromInstant, toExclusive, blankToNull(name), pageable);
     List<CostImportJob> jobs = result.getContent();
     Map<UUID, Map<String, Long>> countsByJob = statusCountsByJob(jobs);
     List<CostImportJobResponse> items =
@@ -194,5 +194,14 @@ public class CostImportJobServiceImpl implements CostImportJobService {
       return null;
     }
     return s.length() <= max ? s : s.substring(0, max);
+  }
+
+  /** Từ khoá rỗng/toàn khoảng trắng → null để query bỏ qua điều kiện tên. */
+  private static String blankToNull(String s) {
+    if (s == null) {
+      return null;
+    }
+    String trimmed = s.trim();
+    return trimmed.isEmpty() ? null : trimmed;
   }
 }
