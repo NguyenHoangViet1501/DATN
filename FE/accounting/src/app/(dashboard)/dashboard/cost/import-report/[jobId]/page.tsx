@@ -498,6 +498,7 @@ export default function CostImportRecordsPage() {
         <>
           <CostRecordsTable
             items={data.items}
+            totals={data.totals}
             onSaveNote={(oid, pid, note) =>
               saveNote.mutate(
                 { orderId: oid, packageId: pid, note },

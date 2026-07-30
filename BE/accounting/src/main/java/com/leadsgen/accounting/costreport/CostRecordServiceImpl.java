@@ -1,10 +1,12 @@
 package com.leadsgen.accounting.costreport;
 
+import com.leadsgen.accounting.costreport.CostRecordRepository.PackageTotalProjection;
 import com.leadsgen.accounting.costreport.domain.CostRecord;
 import com.leadsgen.accounting.costreport.domain.CostRecordNote;
 import com.leadsgen.accounting.costreport.domain.ReconStatus;
 import com.leadsgen.accounting.costreport.dto.CostRecordPageResponse;
 import com.leadsgen.accounting.costreport.dto.CostRecordResponse;
+import com.leadsgen.accounting.costreport.dto.CostRecordTotals;
 import com.leadsgen.accounting.costreport.exception.CostReportImportException;
 import java.io.IOException;
 import java.io.StringWriter;
@@ -16,7 +18,9 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.csv.CSVFormat;
@@ -72,12 +76,61 @@ public class CostRecordServiceImpl implements CostRecordService {
         result.getContent().stream()
             .map(r -> CostRecordResponse.from(r, notes.get(noteKey(r.getOrderId(), r.getPackageId()))))
             .toList();
+    // Hàng TỔNG tính trên TOÀN BỘ dòng khớp bộ lọc (query riêng, cùng bộ lọc) — không suy từ items vì
+    // items chỉ là 1 trang.
+    CostRecordTotals totals =
+        sumTotals(
+            recordRepository.findPackageTotals(
+                jobId,
+                blankToNull(orderId),
+                blankToNull(packageId),
+                parseStatus(status),
+                blankToNull(invoiceNo),
+                fromDt,
+                toDt));
     return new CostRecordPageResponse(
         items,
         result.getNumber(),
         result.getSize(),
         result.getTotalElements(),
-        result.getTotalPages());
+        result.getTotalPages(),
+        totals);
+  }
+
+  /**
+   * Cộng dồn số liệu đã gom theo package thành hàng TỔNG. Mỗi phần tử đầu vào = 1 package nên cộng
+   * thẳng, không lo nhân trùng theo số dòng.
+   */
+  private static CostRecordTotals sumTotals(List<PackageTotalProjection> packages) {
+    return new CostRecordTotals(
+        sum(packages, PackageTotalProjection::getSupCost),
+        sum(packages, PackageTotalProjection::getPkgBaseCms),
+        sum(packages, PackageTotalProjection::getBaseCost),
+        sum(packages, PackageTotalProjection::getBaseDiff),
+        sum(packages, PackageTotalProjection::getSupShippingFee),
+        sum(packages, PackageTotalProjection::getPkgShipCms),
+        sum(packages, PackageTotalProjection::getShippingFee),
+        sum(packages, PackageTotalProjection::getShipDiff),
+        sum(packages, PackageTotalProjection::getSupLabelCost),
+        sum(packages, PackageTotalProjection::getPkgLabelCms),
+        sum(packages, PackageTotalProjection::getLabelFee),
+        sum(packages, PackageTotalProjection::getLabelDiff),
+        sum(packages, PackageTotalProjection::getSupTaxCost),
+        sum(packages, PackageTotalProjection::getPkgTaxCms),
+        sum(packages, PackageTotalProjection::getTaxCost),
+        sum(packages, PackageTotalProjection::getTaxDiff),
+        sum(packages, PackageTotalProjection::getTotalCms),
+        sum(packages, PackageTotalProjection::getTotalAmount),
+        sum(packages, PackageTotalProjection::getTotalDiff));
+  }
+
+  /** Σ 1 cột của các package (bỏ null); rỗng → 0 để FE luôn có số hiển thị ở hàng tổng. */
+  private static BigDecimal sum(
+      List<PackageTotalProjection> packages, Function<PackageTotalProjection, BigDecimal> field) {
+    return packages.stream()
+        .map(field)
+        .filter(Objects::nonNull)
+        .reduce(BigDecimal.ZERO, BigDecimal::add);
   }
 
   @Override
@@ -149,6 +202,8 @@ public class CostRecordServiceImpl implements CostRecordService {
           "PACKAGE_ID",
           "Country",
           "Shipping method",
+          // Bên trả phí ship — giải thích vì sao package có/không đối soát phí ship.
+          "Ship trả bởi",
           "Partner",
           "Invoice no.",
           "Tổng base CMS",
@@ -180,6 +235,7 @@ public class CostRecordServiceImpl implements CostRecordService {
             r.getPackageId(),
             r.getCountry(),
             r.getShippingMethod(),
+            r.getShippingPaidBy(),
             r.getPartner(),
             r.getInvoiceNo(),
             money(r.getPkgBaseCms()),

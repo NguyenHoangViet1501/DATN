@@ -63,6 +63,19 @@ public class CostRecord {
   @Column(name = "shipping_method", length = 32)
   private String shippingMethod;
 
+  /** Giá trị thô cột "Shipping Paid By" (file mới) / {@code S_SHIPPING_PAID_BY} (file cũ). */
+  @Column(name = "shipping_paid_by", length = 32)
+  private String shippingPaidBy;
+
+  /**
+   * Có tính phí ship vào đối soát giá vốn hay không — chỉ TRUE khi partner là bên trả phí ship.
+   * FALSE thì bỏ phí ship ở CẢ hai phía (số CMS của report và số ship của file xưởng). Mặc định
+   * TRUE để file không có cột paid-by giữ nguyên hành vi cũ.
+   */
+  @Builder.Default
+  @Column(name = "count_shipping_fee", nullable = false)
+  private boolean countShippingFee = true;
+
   /** Phân biệt 2 kiện cùng (order, package, burger_sku, sup_sku) — nằm trong khóa upsert. */
   @Builder.Default
   @Column(name = "shipping_seq", nullable = false, length = 16)

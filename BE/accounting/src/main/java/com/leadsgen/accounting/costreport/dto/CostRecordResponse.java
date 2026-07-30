@@ -17,6 +17,10 @@ public record CostRecordResponse(
     String supSku,
     String country,
     String shippingMethod,
+    /**
+     * Bên trả phí ship (report) — giải thích vì sao dòng/package có hoặc không đối soát phí ship.
+     */
+    String shippingPaidBy,
     String shippingSeq,
     String partner,
     BigDecimal supCost,
@@ -57,6 +61,7 @@ public record CostRecordResponse(
         r.getSupSku(),
         r.getCountry(),
         r.getShippingMethod(),
+        r.getShippingPaidBy(),
         r.getShippingSeq(),
         r.getPartner(),
         r.getSupCost(),

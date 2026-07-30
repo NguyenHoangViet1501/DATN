@@ -1,7 +1,10 @@
 "use client";
 
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
-import type { CostRecord } from "@/features/cost/schemas/cost-import-schema";
+import type {
+  CostRecord,
+  CostRecordTotals,
+} from "@/features/cost/schemas/cost-import-schema";
 
 const TH =
   "overflow-hidden border-r border-b border-zinc-300 bg-zinc-100 px-3 py-2 text-left font-semibold text-ellipsis whitespace-nowrap";
@@ -94,6 +97,7 @@ const W_FIXED = {
   paymentDate: 110,
   country: 130,
   shippingMethod: 140,
+  shippingPaidBy: 130,
   partner: 150,
   supCost: 130,
   pkgBaseCms: 150,
@@ -163,9 +167,15 @@ function fitWidthSku(
 
 export function CostRecordsTable({
   items,
+  totals,
   onSaveNote,
 }: {
   items: readonly CostRecord[];
+  /**
+   * Hàng TỔNG do BE tính trên TOÀN BỘ dòng khớp bộ lọc. KHÔNG tự cộng từ {@link items} — items chỉ là
+   * 1 trang nên cộng ở FE sẽ ra tổng của trang, không phải tổng cả kỳ.
+   */
+  totals: CostRecordTotals;
   /** Lưu ghi chú cho 1 package (gọi khi nội dung đổi). */
   onSaveNote: (orderId: string, packageId: string, note: string) => void;
 }) {
@@ -196,84 +206,8 @@ export function CostRecordsTable({
     return out;
   }, [items]);
 
-  // Hàng TỔNG CỘNG sticky (per-item tính tổng cả dòng; package-level chỉ tính 1 lần mỗi package khi first=true).
-  const totals = useMemo(() => {
-    let supCost = 0;
-    let pkgBaseCms = 0;
-    let baseCost = 0;
-    let baseDiff = 0;
-
-    let supShippingFee = 0;
-    let pkgShipCms = 0;
-    let shippingFee = 0;
-    let shipDiff = 0;
-
-    let supLabelCost = 0;
-    let pkgLabelCms = 0;
-    let labelFee = 0;
-    let labelDiff = 0;
-
-    let supTaxCost = 0;
-    let pkgTaxCms = 0;
-    let taxCost = 0;
-    let taxDiff = 0;
-
-    let totalCms = 0;
-    let totalAmount = 0;
-    let totalDiff = 0;
-
-    items.forEach((r, idx) => {
-      supCost += r.supCost ?? 0;
-      supShippingFee += r.supShippingFee ?? 0;
-      supLabelCost += r.supLabelCost ?? 0;
-      supTaxCost += r.supTaxCost ?? 0;
-
-      const first = pkgMeta[idx]?.first;
-      if (first) {
-        pkgBaseCms += r.pkgBaseCms ?? 0;
-        baseCost += r.baseCost ?? 0;
-        baseDiff += r.baseDiff ?? 0;
-
-        pkgShipCms += r.pkgShipCms ?? 0;
-        shippingFee += r.shippingFee ?? 0;
-        shipDiff += r.shipDiff ?? 0;
-
-        pkgLabelCms += r.pkgLabelCms ?? 0;
-        labelFee += r.labelFee ?? 0;
-        labelDiff += r.labelDiff ?? 0;
-
-        pkgTaxCms += r.pkgTaxCms ?? 0;
-        taxCost += r.taxCost ?? 0;
-        taxDiff += r.taxDiff ?? 0;
-
-        totalCms += r.totalCms ?? 0;
-        totalAmount += r.totalAmount ?? 0;
-        totalDiff += r.totalDiff ?? 0;
-      }
-    });
-
-    return {
-      supCost,
-      pkgBaseCms,
-      baseCost,
-      baseDiff,
-      supShippingFee,
-      pkgShipCms,
-      shippingFee,
-      shipDiff,
-      supLabelCost,
-      pkgLabelCms,
-      labelFee,
-      labelDiff,
-      supTaxCost,
-      pkgTaxCms,
-      taxCost,
-      taxDiff,
-      totalCms,
-      totalAmount,
-      totalDiff,
-    };
-  }, [items, pkgMeta]);
+  // Hàng TỔNG lấy từ prop `totals` (BE tính theo TOÀN BỘ bộ lọc) — trước đây cộng tại FE từ `items`
+  // nên chỉ ra tổng của TRANG đang xem.
 
   // Offset ghim = width cộng dồn của các cột trái đứng trước.
   const lOrder = W_FIXED.paymentDate;
@@ -289,6 +223,7 @@ export function CostRecordsTable({
     keyW.supSku +
     W_FIXED.country +
     W_FIXED.shippingMethod +
+    W_FIXED.shippingPaidBy +
     W_FIXED.partner +
     W_FIXED.supCost +
     W_FIXED.pkgBaseCms +
@@ -327,6 +262,7 @@ export function CostRecordsTable({
           <col style={{ width: keyW.supSku }} />
           <col style={{ width: W_FIXED.country }} />
           <col style={{ width: W_FIXED.shippingMethod }} />
+          <col style={{ width: W_FIXED.shippingPaidBy }} />
           <col style={{ width: W_FIXED.partner }} />
           <col style={{ width: W_FIXED.supCost }} />
           <col style={{ width: W_FIXED.pkgBaseCms }} />
@@ -373,6 +309,9 @@ export function CostRecordsTable({
             </th>
             <th style={stickyHeadStyle} className={TH}>
               Shipping method
+            </th>
+            <th style={stickyHeadStyle} className={TH}>
+              Ship trả bởi
             </th>
             <th style={stickyHeadStyle} className={TH}>
               Partner
@@ -454,6 +393,9 @@ export function CostRecordsTable({
             <td style={totalSticky(lPackage)} className="border-r border-b border-zinc-300 bg-amber-100 px-3 py-2"></td>
             <td style={totalSticky(lBurger)} className="border-r border-b border-zinc-300 bg-amber-100 px-3 py-2"></td>
             <td style={totalSticky(lSup)} className={"border-r border-b border-zinc-300 bg-amber-100 px-3 py-2" + STICKY_EDGE}></td>
+            {/* 4 ô rỗng: Country · Shipping method · Ship trả bởi · Partner (cột chữ, không có tổng).
+                Thêm/bớt cột chữ ở header PHẢI sửa số ô rỗng ở đây, nếu không dòng tổng lệch cột. */}
+            <td style={stickyTotalStyle} className="border-r border-b border-zinc-300 bg-amber-100 px-3 py-2"></td>
             <td style={stickyTotalStyle} className="border-r border-b border-zinc-300 bg-amber-100 px-3 py-2"></td>
             <td style={stickyTotalStyle} className="border-r border-b border-zinc-300 bg-amber-100 px-3 py-2"></td>
             <td style={stickyTotalStyle} className="border-r border-b border-zinc-300 bg-amber-100 px-3 py-2"></td>
@@ -579,6 +521,11 @@ export function CostRecordsTable({
                 </td>
                 <td className={cellCls(bg)} title={r.shippingMethod ?? undefined}>
                   {first ? fmtText(r.shippingMethod) : ""}
+                </td>
+                {/* Hiện TỪNG DÒNG (khác các cột package cạnh nó): phí ship chỉ đối soát khi partner
+                    trả ship, nên nếu 1 package lẫn nhiều bên trả thì phải thấy được ngay ở đây. */}
+                <td className={cellCls(bg)} title={r.shippingPaidBy ?? undefined}>
+                  {fmtText(r.shippingPaidBy)}
                 </td>
                 <td className={cellCls(bg)} title={r.partner ?? undefined}>
                   {first ? fmtText(r.partner) : ""}

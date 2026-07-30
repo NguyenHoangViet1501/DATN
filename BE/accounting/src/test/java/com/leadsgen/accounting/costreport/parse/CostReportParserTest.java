@@ -2,6 +2,7 @@ package com.leadsgen.accounting.costreport.parse;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import com.leadsgen.accounting.costreport.exception.CostReportImportException;
 import java.nio.charset.StandardCharsets;
@@ -109,10 +110,126 @@ class CostReportParserTest {
 
   @Test
   void parse_rejectsFileWithoutRequiredHeaders() {
+    // "Order ID" là bí danh hợp lệ của S_ORDER_ID nhưng thiếu cột SKU → vẫn phải từ chối.
     String csv = "Order ID,Cost\nO1,3.50\n";
 
     assertThatThrownBy(() -> parser.parse(csv.getBytes(StandardCharsets.UTF_8)))
         .isInstanceOf(CostReportImportException.class)
-        .hasMessageContaining("S_ORDER_ID, BURGER_SKU");
+        .hasMessageContaining("BURGER_SKU");
+  }
+
+  // ----- Định dạng file MỚI (Order ID / BG SKU / Supplier Cost…) -----
+
+  @Test
+  void parse_readsNewFormatColumnNames() {
+    String csv =
+        "Order ID,Package ID,BG SKU,Sup SKU,Country,Shipping Method,Shipping Seq,Supplier Cost,"
+            + "Supplier Shipping Fee,Supplier Label Cost,Supplier Tax Cost,Payment Date,"
+            + "Shipping Paid By\n"
+            + "O1,P1,BSKU1,SSKU1,Canada,standard,2,10.85,11.99,.5,0.25,28-07-2026 00:43:35,PARTNER\n";
+
+    ParsedCostSheet sheet = parser.parse(csv.getBytes(StandardCharsets.UTF_8));
+
+    assertThat(sheet.rows()).hasSize(1);
+    ParsedCostRow row = sheet.rows().get(0);
+    assertThat(row.orderId()).isEqualTo("O1");
+    assertThat(row.packageId()).isEqualTo("P1");
+    assertThat(row.burgerSku()).isEqualTo("BSKU1");
+    assertThat(row.supSku()).isEqualTo("SSKU1");
+    assertThat(row.country()).isEqualTo("Canada");
+    assertThat(row.shippingMethod()).isEqualTo("standard");
+    assertThat(row.shippingSeq()).isEqualTo("2");
+    assertThat(row.supCost()).isEqualByComparingTo("10.85");
+    assertThat(row.supShippingFee()).isEqualByComparingTo("11.99");
+    // File mới ghi số lẻ dạng ".5" (không có số 0 đứng đầu).
+    assertThat(row.supLabelCost()).isEqualByComparingTo("0.50");
+    assertThat(row.supTaxCost()).isEqualByComparingTo("0.25");
+    assertThat(row.paymentDate()).isEqualTo(LocalDateTime.of(2026, 7, 28, 0, 43, 35));
+  }
+
+  @Test
+  void parse_newFormatCountsShipOnlyForPartner() {
+    String csv =
+        "Order ID,BG SKU,Supplier Cost,Shipping Paid By\n"
+            + "O1,BSKU1,1.00,PARTNER\n"
+            + "O2,BSKU2,2.00,GORI\n"
+            + "O3,BSKU3,3.00,SELLER\n"
+            + "O4,BSKU4,4.00,\n"
+            + "O5,BSKU5,5.00,partner\n"
+            + "O6,BSKU6,6.00,EASYPOST\n"
+            + "O7,BSKU7,7.00,EasyPost\n";
+
+    ParsedCostSheet sheet = parser.parse(csv.getBytes(StandardCharsets.UTF_8));
+
+    // GIỮ mọi dòng (không loại bỏ dòng nào) — chỉ khác nhau ở cờ tính phí ship.
+    assertThat(sheet.rows()).hasSize(7);
+    assertThat(sheet.skipped()).isZero();
+    // Định dạng MỚI: tính ship khi ô RỖNG (O4) hoặc PARTNER (không phân biệt hoa/thường);
+    // GORI/SELLER/EASYPOST đều KHÔNG tính.
+    assertThat(sheet.rows())
+        .extracting(ParsedCostRow::orderId, ParsedCostRow::countShippingFee)
+        .containsExactly(
+            tuple("O1", true),
+            tuple("O2", false),
+            tuple("O3", false),
+            tuple("O4", true),
+            tuple("O5", true),
+            tuple("O6", false),
+            tuple("O7", false));
+    assertThat(sheet.shipExcluded()).isEqualTo(4);
+    assertThat(sheet.rows().get(0).shippingPaidBy()).isEqualTo("PARTNER");
+  }
+
+  @Test
+  void parse_oldFormatCountsShipOnlyForPartner() {
+    // Định dạng CŨ dùng CÙNG luật với file mới: tính ship khi ô RỖNG hoặc PARTNER;
+    // GORI/SELLER/EASYPOST không tính.
+    String csv =
+        "S_ORDER_ID,BURGER_SKU,SUP_COST,S_SHIPPING_PAID_BY\n"
+            + "O1,BSKU1,1.00,SELLER\n"
+            + "O2,BSKU2,2.00,GORI\n"
+            + "O3,BSKU3,3.00,EASYPOST\n"
+            + "O4,BSKU4,4.00,PARTNER\n"
+            + "O5,BSKU5,5.00,\n"
+            + "O6,BSKU6,6.00,partner\n";
+
+    ParsedCostSheet sheet = parser.parse(csv.getBytes(StandardCharsets.UTF_8));
+
+    assertThat(sheet.rows())
+        .extracting(ParsedCostRow::orderId, ParsedCostRow::countShippingFee)
+        .containsExactly(
+            tuple("O1", false),
+            tuple("O2", false),
+            tuple("O3", false),
+            tuple("O4", true),
+            tuple("O5", true),
+            tuple("O6", true));
+    assertThat(sheet.shipExcluded()).isEqualTo(3);
+  }
+
+  @Test
+  void parse_readsAccountingNegativeAmountAsNegative() {
+    // File report KHÔNG có cột tổng để đối chiếu dấu (khác file xưởng) → ô ghi trong ngoặc đành
+    // theo quy ước kế toán = âm. Quan trọng là không bị bỏ thành null.
+    String csv = "S_ORDER_ID,BURGER_SKU,SUP_COST,SUP_SHIPPING_FEE\n" + "O1,BSKU1,($1.25),-0.04\n";
+
+    ParsedCostSheet sheet = parser.parse(csv.getBytes(StandardCharsets.UTF_8));
+
+    ParsedCostRow row = sheet.rows().get(0);
+    assertThat(row.supCost()).isEqualByComparingTo("-1.25");
+    assertThat(row.supShippingFee()).isEqualByComparingTo("-0.04");
+  }
+
+  @Test
+  void parse_withoutPaidByColumnCountsShipForEveryRow() {
+    // File CŨ chưa bổ sung cột paid-by → tính phí ship như trước, không đổi hành vi.
+    String csv = "S_ORDER_ID,BURGER_SKU,SUP_COST\n" + "O1,BSKU1,1.00\n" + "O2,BSKU2,2.00\n";
+
+    ParsedCostSheet sheet = parser.parse(csv.getBytes(StandardCharsets.UTF_8));
+
+    assertThat(sheet.rows()).hasSize(2);
+    assertThat(sheet.rows()).allMatch(ParsedCostRow::countShippingFee);
+    assertThat(sheet.rows()).allSatisfy(r -> assertThat(r.shippingPaidBy()).isNull());
+    assertThat(sheet.shipExcluded()).isZero();
   }
 }

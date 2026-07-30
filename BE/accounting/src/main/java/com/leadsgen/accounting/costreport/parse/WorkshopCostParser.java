@@ -15,8 +15,6 @@ import java.util.Set;
 import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVParser;
 import org.apache.commons.csv.CSVRecord;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /**
@@ -25,12 +23,13 @@ import org.springframework.stereotype.Component;
  * Invoice no., Partner. Trả map theo {@code PackageID} (khớp report). Dòng TRÙNG PackageID → CỘNG
  * TỔNG base/ship/label/tax/total (1 package nhiều item), Partner/Invoice giữ giá trị đầu; để so
  * tổng-xưởng-package với tổng-CMS-package.
+ *
+ * <p>Ô ghi trong ngoặc ({@code "($0.50)"}) được xác định dấu bằng cách đối chiếu {@code Total
+ * amount} của cùng dòng — xem {@link WorkshopRowAmounts}. Nhờ vậy dòng phí ÂM (xưởng hoàn/điều
+ * chỉnh phí ship) bị TRỪ khỏi tổng chứ không bị bỏ qua.
  */
 @Component
 public class WorkshopCostParser {
-
-  private static final Logger log = LoggerFactory.getLogger(WorkshopCostParser.class);
-  private static final String NA = "na";
 
   /**
    * Parse file xưởng → {@link ParsedWorkshopSheet}: map PackageID → dòng (giữ dòng đầu khi trùng) +
@@ -64,16 +63,19 @@ public class WorkshopCostParser {
           continue; // không có khóa → bỏ qua
         }
         String invoiceNo = nullIfEmpty(g(rec, "Invoice no."));
+        // Ô ghi trong ngoặc chưa rõ dấu → đối chiếu Total amount của CHÍNH DÒNG này để biết
+        // âm/dương.
+        WorkshopRowAmounts amounts =
+            WorkshopRowAmounts.resolve(
+                packageId,
+                CostAmounts.read(g(rec, "Base cost")),
+                CostAmounts.read(g(rec, "Shipping fee")),
+                CostAmounts.read(g(rec, "Label fee")),
+                CostAmounts.read(g(rec, "Tax")),
+                CostAmounts.read(g(rec, "Total amount")));
         accByPackage
             .computeIfAbsent(packageId, PkgAcc::new)
-            .add(
-                nullIfEmpty(g(rec, "Partner")),
-                parseDecimal(g(rec, "Base cost")),
-                parseDecimal(g(rec, "Shipping fee")),
-                parseDecimal(g(rec, "Label fee")),
-                parseDecimal(g(rec, "Tax")),
-                parseDecimal(g(rec, "Total amount")),
-                invoiceNo);
+            .add(nullIfEmpty(g(rec, "Partner")), amounts, invoiceNo);
         if (invoiceNo != null) {
           invoicesByPackage.computeIfAbsent(packageId, k -> new LinkedHashSet<>()).add(invoiceNo);
         }
@@ -128,7 +130,9 @@ public class WorkshopCostParser {
     return (s == null || s.isEmpty()) ? null : s;
   }
 
-  /** Bộ cộng dồn 1 package: cộng tổng base/ship/total; Partner/Invoice giữ giá trị đầu (khác null). */
+  /**
+   * Bộ cộng dồn 1 package: cộng tổng base/ship/total; Partner/Invoice giữ giá trị đầu (khác null).
+   */
   private static final class PkgAcc {
     private final String packageId;
     private String partner;
@@ -143,25 +147,18 @@ public class WorkshopCostParser {
       this.packageId = packageId;
     }
 
-    void add(
-        String partner,
-        BigDecimal base,
-        BigDecimal ship,
-        BigDecimal label,
-        BigDecimal tax,
-        BigDecimal total,
-        String invoiceNo) {
+    void add(String partner, WorkshopRowAmounts amounts, String invoiceNo) {
       if (this.partner == null) {
         this.partner = partner;
       }
       if (this.invoiceNo == null) {
         this.invoiceNo = invoiceNo;
       }
-      this.baseCost = addNullable(this.baseCost, base);
-      this.shippingFee = addNullable(this.shippingFee, ship);
-      this.labelFee = addNullable(this.labelFee, label);
-      this.taxCost = addNullable(this.taxCost, tax);
-      this.totalAmount = addNullable(this.totalAmount, total);
+      this.baseCost = addNullable(this.baseCost, amounts.baseCost());
+      this.shippingFee = addNullable(this.shippingFee, amounts.shippingFee());
+      this.labelFee = addNullable(this.labelFee, amounts.labelFee());
+      this.taxCost = addNullable(this.taxCost, amounts.taxCost());
+      this.totalAmount = addNullable(this.totalAmount, amounts.totalAmount());
     }
 
     ParsedWorkshopRow toRow() {
@@ -176,22 +173,5 @@ public class WorkshopCostParser {
       return sum;
     }
     return sum == null ? value : sum.add(value);
-  }
-
-  private static BigDecimal parseDecimal(String raw) {
-    String t = raw == null ? "" : raw.trim();
-    if (t.isEmpty() || t.equalsIgnoreCase(NA)) {
-      return null;
-    }
-    t = t.replace("$", "").replace(",", "").trim();
-    if (t.isEmpty()) {
-      return null;
-    }
-    try {
-      return new BigDecimal(t);
-    } catch (NumberFormatException e) {
-      log.warn("Giá trị số file xưởng không hợp lệ, bỏ qua: '{}'", raw);
-      return null;
-    }
   }
 }

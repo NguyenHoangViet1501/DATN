@@ -81,6 +81,7 @@ const costRecordSchema = z
     sup_sku: z.string().nullish(),
     country: z.string().nullish(),
     shipping_method: z.string().nullish(),
+    shipping_paid_by: z.string().nullish(),
     shipping_seq: z.string().nullish(),
     partner: z.string().nullish(),
     sup_cost: z.number().nullish(),
@@ -114,6 +115,7 @@ const costRecordSchema = z
     supSku: r.sup_sku ?? null,
     country: r.country ?? null,
     shippingMethod: r.shipping_method ?? null,
+    shippingPaidBy: r.shipping_paid_by ?? null,
     shippingSeq: r.shipping_seq ?? null,
     partner: r.partner ?? null,
     supCost: r.sup_cost ?? null,
@@ -157,6 +159,55 @@ export const workshopApplyResultSchema = z
   }));
 export type WorkshopApplyResult = z.infer<typeof workshopApplyResultSchema>;
 
+/**
+ * Hàng TỔNG của bảng giá vốn — BE tính trên TOÀN BỘ dòng khớp bộ lọc (không phải trang đang xem).
+ * Số rỗng → 0 để bảng luôn có số hiển thị.
+ */
+export const costRecordTotalsSchema = z
+  .object({
+    sup_cost: z.number().nullish(),
+    pkg_base_cms: z.number().nullish(),
+    base_cost: z.number().nullish(),
+    base_diff: z.number().nullish(),
+    sup_shipping_fee: z.number().nullish(),
+    pkg_ship_cms: z.number().nullish(),
+    shipping_fee: z.number().nullish(),
+    ship_diff: z.number().nullish(),
+    sup_label_cost: z.number().nullish(),
+    pkg_label_cms: z.number().nullish(),
+    label_fee: z.number().nullish(),
+    label_diff: z.number().nullish(),
+    sup_tax_cost: z.number().nullish(),
+    pkg_tax_cms: z.number().nullish(),
+    tax_cost: z.number().nullish(),
+    tax_diff: z.number().nullish(),
+    total_cms: z.number().nullish(),
+    total_amount: z.number().nullish(),
+    total_diff: z.number().nullish(),
+  })
+  .transform((t) => ({
+    supCost: t.sup_cost ?? 0,
+    pkgBaseCms: t.pkg_base_cms ?? 0,
+    baseCost: t.base_cost ?? 0,
+    baseDiff: t.base_diff ?? 0,
+    supShippingFee: t.sup_shipping_fee ?? 0,
+    pkgShipCms: t.pkg_ship_cms ?? 0,
+    shippingFee: t.shipping_fee ?? 0,
+    shipDiff: t.ship_diff ?? 0,
+    supLabelCost: t.sup_label_cost ?? 0,
+    pkgLabelCms: t.pkg_label_cms ?? 0,
+    labelFee: t.label_fee ?? 0,
+    labelDiff: t.label_diff ?? 0,
+    supTaxCost: t.sup_tax_cost ?? 0,
+    pkgTaxCms: t.pkg_tax_cms ?? 0,
+    taxCost: t.tax_cost ?? 0,
+    taxDiff: t.tax_diff ?? 0,
+    totalCms: t.total_cms ?? 0,
+    totalAmount: t.total_amount ?? 0,
+    totalDiff: t.total_diff ?? 0,
+  }));
+export type CostRecordTotals = z.infer<typeof costRecordTotalsSchema>;
+
 /** Trang dữ liệu giá vốn của 1 lần import. */
 export const costRecordPageSchema = z
   .object({
@@ -165,6 +216,7 @@ export const costRecordPageSchema = z
     size: z.number(),
     total_elements: z.number(),
     total_pages: z.number(),
+    totals: costRecordTotalsSchema,
   })
   .transform((p) => ({
     items: p.items,
@@ -172,5 +224,6 @@ export const costRecordPageSchema = z
     size: p.size,
     totalElements: p.total_elements,
     totalPages: p.total_pages,
+    totals: p.totals,
   }));
 export type CostRecordPage = z.infer<typeof costRecordPageSchema>;

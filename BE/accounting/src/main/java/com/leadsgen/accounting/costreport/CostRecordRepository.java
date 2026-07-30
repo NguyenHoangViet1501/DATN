@@ -63,6 +63,90 @@ public interface CostRecordRepository extends JpaRepository<CostRecord, Long> {
       @Param("to") LocalDateTime to,
       Pageable pageable);
 
+  /**
+   * Số liệu gom theo TỪNG PACKAGE cho toàn bộ dòng khớp bộ lọc (KHÔNG phân trang) — để dựng hàng
+   * TỔNG của cả bộ lọc thay vì chỉ trang đang xem.
+   *
+   * <p>Hai loại cột phải gộp KHÁC nhau:
+   *
+   * <ul>
+   *   <li>cột theo DÒNG ({@code sup_*}) → {@code sum} trong package;
+   *   <li>cột theo PACKAGE ({@code pkg_*}, số xưởng, chênh lệch) → {@code max} vì giá trị LẶP y
+   *       nhau trên mọi dòng của package; {@code sum} sẽ nhân lên theo số dòng.
+   * </ul>
+   *
+   * Bộ lọc giữ ĐÚNG như {@link #findByImportJobId} để tổng luôn khớp bảng đang xem.
+   */
+  @Query(
+      "select sum(r.supCost) as supCost, sum(r.supShippingFee) as supShippingFee,"
+          + " sum(r.supLabelCost) as supLabelCost, sum(r.supTaxCost) as supTaxCost,"
+          + " max(r.pkgBaseCms) as pkgBaseCms, max(r.baseCost) as baseCost,"
+          + " max(r.baseDiff) as baseDiff,"
+          + " max(r.pkgShipCms) as pkgShipCms, max(r.shippingFee) as shippingFee,"
+          + " max(r.shipDiff) as shipDiff,"
+          + " max(r.pkgLabelCms) as pkgLabelCms, max(r.labelFee) as labelFee,"
+          + " max(r.labelDiff) as labelDiff,"
+          + " max(r.pkgTaxCms) as pkgTaxCms, max(r.taxCost) as taxCost, max(r.taxDiff) as taxDiff,"
+          + " max(r.totalCms) as totalCms, max(r.totalAmount) as totalAmount,"
+          + " max(r.totalDiff) as totalDiff"
+          + " from CostRecord r where r.importJobId = :jobId"
+          + " and (:orderId is null or lower(r.orderId) like lower(concat('%', :orderId, '%')))"
+          + " and (:packageId is null or lower(r.packageId) like lower(concat('%', :packageId, '%')))"
+          + " and (:status is null or r.reconStatus = :status)"
+          + " and (:invoiceNo is null or r.invoiceNo = :invoiceNo)"
+          + " and (:from is null or r.paymentDate >= :from)"
+          + " and (:to is null or r.paymentDate < :to)"
+          + " group by r.orderId, r.packageId")
+  List<PackageTotalProjection> findPackageTotals(
+      @Param("jobId") UUID jobId,
+      @Param("orderId") String orderId,
+      @Param("packageId") String packageId,
+      @Param("status") ReconStatus status,
+      @Param("invoiceNo") String invoiceNo,
+      @Param("from") LocalDateTime from,
+      @Param("to") LocalDateTime to);
+
+  /** Số liệu 1 package (đã gom) — service cộng dồn các package lại thành hàng TỔNG. */
+  interface PackageTotalProjection {
+    java.math.BigDecimal getSupCost();
+
+    java.math.BigDecimal getSupShippingFee();
+
+    java.math.BigDecimal getSupLabelCost();
+
+    java.math.BigDecimal getSupTaxCost();
+
+    java.math.BigDecimal getPkgBaseCms();
+
+    java.math.BigDecimal getBaseCost();
+
+    java.math.BigDecimal getBaseDiff();
+
+    java.math.BigDecimal getPkgShipCms();
+
+    java.math.BigDecimal getShippingFee();
+
+    java.math.BigDecimal getShipDiff();
+
+    java.math.BigDecimal getPkgLabelCms();
+
+    java.math.BigDecimal getLabelFee();
+
+    java.math.BigDecimal getLabelDiff();
+
+    java.math.BigDecimal getPkgTaxCms();
+
+    java.math.BigDecimal getTaxCost();
+
+    java.math.BigDecimal getTaxDiff();
+
+    java.math.BigDecimal getTotalCms();
+
+    java.math.BigDecimal getTotalAmount();
+
+    java.math.BigDecimal getTotalDiff();
+  }
+
   /** Danh sách invoice_no distinct (không rỗng) của 1 job — nguồn cho dropdown lọc hóa đơn. */
   @Query(
       "select distinct r.invoiceNo from CostRecord r"
