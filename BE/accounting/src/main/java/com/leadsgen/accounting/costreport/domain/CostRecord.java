@@ -68,9 +68,10 @@ public class CostRecord {
   private String shippingPaidBy;
 
   /**
-   * Có tính phí ship vào đối soát giá vốn hay không — chỉ TRUE khi partner là bên trả phí ship.
-   * FALSE thì bỏ phí ship ở CẢ hai phía (số CMS của report và số ship của file xưởng). Mặc định
-   * TRUE để file không có cột paid-by giữ nguyên hành vi cũ.
+   * Có lấy phí ship BÊN CMS vào đối soát hay không — TRUE khi ô paid-by rỗng hoặc là PARTNER. FALSE
+   * thì bỏ phí ship của report, nhưng số ship BÊN XƯỞNG vẫn giữ nguyên để lộ ra ở chênh lệch (cột
+   * paid-by do hệ thống mình fill, có thể fill sai; tiền là xưởng báo về). Mặc định TRUE để file
+   * không có cột paid-by giữ nguyên hành vi cũ.
    */
   @Builder.Default
   @Column(name = "count_shipping_fee", nullable = false)

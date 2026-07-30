@@ -124,6 +124,15 @@ public class CostReportImportServiceImpl implements CostReportImportService {
    * giống nhau mọi dòng của package); trạng thái suy từ 3 chênh lệch. Giá trị package lặp trên mọi
    * dòng của package (FE hiển thị 1 lần ở dòng đầu). Chưa áp xưởng → chênh lệch null, trạng thái
    * NO_INFO.
+   *
+   * <p>Hai luật riêng về phạm vi đối soát:
+   *
+   * <ul>
+   *   <li>{@code Shipping Paid By} không phải PARTNER → bỏ phí ship BÊN CMS, nhưng số ship bên
+   *       xưởng vẫn đối soát (xem {@link #countShipForPackage});
+   *   <li>file xưởng chỉ ghi {@code total_amount} → chỉ đối soát cột tổng (xem {@link
+   *       #workshopTotalOnly}).
+   * </ul>
    */
   private void recomputePackages(List<CostRecord> records) {
     Map<String, List<CostRecord>> byPackage =
@@ -131,8 +140,10 @@ public class CostReportImportServiceImpl implements CostReportImportService {
             .collect(Collectors.groupingBy(CostRecord::getPackageId, LinkedHashMap::new,
                 Collectors.toList()));
     for (List<CostRecord> group : byPackage.values()) {
-      // Phí ship CHỈ đối soát khi partner trả ship. Package "không tính ship" → bỏ ship ở CẢ hai
-      // phía: số CMS của report VÀ số ship của file xưởng (kể cả khi template có giá ship).
+      // Không phải PARTNER trả ship → KHÔNG lấy phí ship BÊN CMS. Nhưng số bên XƯỞNG thì vẫn lấy
+      // nguyên (xem shipDiff bên dưới): cột "ai trả ship" do hệ thống mình fill, còn tiền là xưởng
+      // báo về — mình fill sai thì phải lộ ra ở chênh lệch, không được lấy cột của mình đi xoá số
+      // của xưởng.
       boolean countShip = countShipForPackage(group);
       BigDecimal pkgBase = sumField(group, CostRecord::getSupCost);
       BigDecimal pkgShip = countShip ? sumField(group, CostRecord::getSupShippingFee) : null;
@@ -147,17 +158,21 @@ public class CostReportImportServiceImpl implements CostReportImportService {
               || rep.getLabelFee() != null
               || rep.getTaxCost() != null
               || rep.getTotalAmount() != null;
-      BigDecimal baseDiff = hasWorkshop ? diffOrNull(pkgBase, rep.getBaseCost()) : null;
-      // Không tính ship → KHÔNG có chênh lệch ship (null = FE hiện "—", ReconStatus bỏ qua), thay vì
-      // 0 (0 sẽ bị hiểu là "đã đối soát và khớp").
-      BigDecimal shipDiff =
-          hasWorkshop && countShip ? diffOrNull(pkgShip, rep.getShippingFee()) : null;
-      BigDecimal labelDiff = hasWorkshop ? diffOrNull(pkgLabel, rep.getLabelFee()) : null;
-      BigDecimal taxDiff = hasWorkshop ? diffOrNull(pkgTax, rep.getTaxCost()) : null;
-      // Tổng xưởng lấy từ total_amount (đã cộng dồn package); chênh lệch tổng = tổng CMS − tổng xưởng.
-      // Không tính ship → TRỪ phần ship khỏi tổng xưởng, vì total_amount của template đã gồm ship.
-      BigDecimal workshopTotal = workshopTotalForRecon(rep, countShip);
-      BigDecimal totalDiff = hasWorkshop ? diffOrNull(pkgTotal, workshopTotal) : null;
+      // File xưởng chỉ ghi TỔNG cho package này → không có gì để so từng cột, chỉ đối soát ở cột
+      // tổng (xem workshopTotalOnly). Số CMS từng cột VẪN hiển thị, chỉ bỏ 4 cột chênh lệch.
+      boolean columnRecon = hasWorkshop && !workshopTotalOnly(rep);
+      BigDecimal baseDiff = columnRecon ? diffOrNull(pkgBase, rep.getBaseCost()) : null;
+      // Chênh lệch ship LUÔN tính theo số của xưởng, kể cả package không phải PARTNER trả ship: lúc
+      // đó bên CMS = 0 (pkgShip null) nên chênh lệch = −(ship của xưởng). Xưởng báo tiền ship cho
+      // đơn mình cho là không phải trả ship → phải hiện thành lệch để kiểm tra, chứ không bỏ qua.
+      // Xưởng KHÔNG báo ship (cả hai bên đều trống) → null, FE hiện "—".
+      BigDecimal shipDiff = columnRecon ? diffOrNull(pkgShip, rep.getShippingFee()) : null;
+      BigDecimal labelDiff = columnRecon ? diffOrNull(pkgLabel, rep.getLabelFee()) : null;
+      BigDecimal taxDiff = columnRecon ? diffOrNull(pkgTax, rep.getTaxCost()) : null;
+      // Tổng xưởng lấy NGUYÊN total_amount của template (đã gồm ship, đã cộng dồn package); chênh
+      // lệch tổng = tổng CMS − tổng xưởng. Nhờ giữ nguyên nên vẫn đúng đẳng thức
+      // tổng = base + ship + label + tax ở CẢ hai phía và ở cả 5 cột chênh lệch.
+      BigDecimal totalDiff = hasWorkshop ? diffOrNull(pkgTotal, rep.getTotalAmount()) : null;
       ReconStatus status = ReconStatus.of(baseDiff, shipDiff, labelDiff, taxDiff, totalDiff);
       for (CostRecord r : group) {
         r.setPkgBaseCms(pkgBase);
@@ -177,13 +192,31 @@ public class CostReportImportServiceImpl implements CostReportImportService {
   }
 
   /**
-   * Package có đối soát phí ship hay không. Phí ship là số THEO PACKAGE (file xưởng ghi 1 giá trị cho
-   * cả package) nên phải quyết ở mức package, không phải mức dòng.
+   * File xưởng CHỈ ghi tổng cho package: có {@code total_amount} nhưng 4 cột chi tiết
+   * base/ship/label/tax đều trống.
    *
-   * <p>Quy ước: chỉ bỏ ship khi MỌI dòng của package đều không tính ship. Package TRỘN (vừa có dòng
-   * partner trả ship vừa có dòng bên khác trả) → vẫn đối soát ship và ghi WARN, vì bỏ ship của cả
-   * package khi chỉ một phần không thuộc partner sẽ làm hụt số đối soát. Chưa gặp trường hợp trộn
-   * trong dữ liệu mẫu; log để phát hiện nếu có thật.
+   * <p>Khi đó không có số xưởng nào để so theo từng cột, nên chỉ đối soát ở cột TỔNG: tổng CMS
+   * (base + ship + label + tax, ship có lấy hay không vẫn theo luật {@code Shipping Paid By}) so
+   * với {@code total_amount}. Bốn cột chênh lệch để trống — nếu vẫn tính thì mỗi cột sẽ ra
+   * "CMS − 0 = CMS", báo lệch giả trong khi tổng vẫn khớp.
+   */
+  private static boolean workshopTotalOnly(CostRecord rep) {
+    return rep.getTotalAmount() != null
+        && rep.getBaseCost() == null
+        && rep.getShippingFee() == null
+        && rep.getLabelFee() == null
+        && rep.getTaxCost() == null;
+  }
+
+  /**
+   * Package có lấy phí ship BÊN CMS vào đối soát hay không (số bên xưởng thì luôn lấy). Phí ship là
+   * số THEO PACKAGE (file xưởng ghi 1 giá trị cho cả package) nên phải quyết ở mức package, không
+   * phải mức dòng.
+   *
+   * <p>Quy ước: chỉ bỏ ship CMS khi MỌI dòng của package đều không tính ship. Package TRỘN (vừa có
+   * dòng partner trả ship vừa có dòng bên khác trả) → vẫn lấy ship CMS và ghi WARN, vì bỏ ship của
+   * cả package khi chỉ một phần không thuộc partner sẽ làm hụt số đối soát. Chưa gặp trường hợp
+   * trộn trong dữ liệu mẫu; log để phát hiện nếu có thật.
    */
   private static boolean countShipForPackage(List<CostRecord> group) {
     long counted = group.stream().filter(CostRecord::isCountShippingFee).count();
@@ -196,19 +229,6 @@ public class CostReportImportServiceImpl implements CostReportImportService {
           group.size());
     }
     return counted > 0;
-  }
-
-  /**
-   * Tổng xưởng dùng để đối soát: lấy {@code total_amount} của template; nếu package KHÔNG đối soát
-   * ship thì trừ phần {@code shipping_fee} ra để hai phía cùng không có ship. Giữ nguyên
-   * {@code shipping_fee} trong DB (không xoá dữ liệu đã import), chỉ loại khỏi phép tính.
-   */
-  private static BigDecimal workshopTotalForRecon(CostRecord rep, boolean countShip) {
-    BigDecimal total = rep.getTotalAmount();
-    if (countShip || total == null || rep.getShippingFee() == null) {
-      return total;
-    }
-    return total.subtract(rep.getShippingFee());
   }
 
   /** Σ 1 trường số của nhóm; null nếu mọi dòng đều null (để FE hiện "—"). */

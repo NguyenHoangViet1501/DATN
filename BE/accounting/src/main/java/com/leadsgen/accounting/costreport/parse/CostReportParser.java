@@ -35,9 +35,10 @@ import org.springframework.stereotype.Component;
  * </ul>
  *
  * <p>Cột "ai trả phí ship" ({@code Shipping Paid By} ở file mới, {@code S_SHIPPING_PAID_BY} ở file
- * cũ) quyết định CÓ ĐỐI SOÁT PHÍ SHIP hay không — luật giống nhau cho cả 2 định dạng: tính khi ô
- * RỖNG hoặc {@code PARTNER}. Dòng khác VẪN ĐƯỢC LƯU và vẫn đối soát base/label/tax, chỉ bỏ phần phí
- * ship. File không có cột này → tính phí ship như trước.
+ * cũ) quyết định có lấy phí ship BÊN CMS vào đối soát hay không — luật giống nhau cho cả 2 định
+ * dạng: lấy khi ô RỖNG hoặc {@code PARTNER}. Dòng khác VẪN ĐƯỢC LƯU và vẫn đối soát
+ * base/label/tax; phí ship bên XƯỞNG cũng vẫn được đối soát (chỉ bên CMS bị bỏ). File không có cột
+ * này → lấy phí ship như trước.
  */
 @Component
 public class CostReportParser {
