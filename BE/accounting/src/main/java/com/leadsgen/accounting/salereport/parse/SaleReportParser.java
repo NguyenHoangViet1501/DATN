@@ -123,7 +123,7 @@ public class SaleReportParser {
         sku,
         nullIfEmpty(g(rec, "BGP_FF_SKU")),
         nullIfEmpty(g(rec, "PRODUCT")),
-        nullIfEmpty(g(rec, "S_REFERENCE_ORDER")),
+        nullIfEmpty(gAny(rec, "S_REFERENCE_ORDER", "REF_ORDER")),
         nullIfEmpty(g(rec, "ORDER_TYPE")),
         nullIfEmpty(g(rec, "STATE")),
         nullIfEmpty(g(rec, "SELLER_ID")),
@@ -207,6 +207,21 @@ public class SaleReportParser {
     }
     String v = rec.get(name);
     return v == null ? "" : v.trim();
+  }
+
+  /**
+   * Giá trị của cột ĐẦU TIÊN có dữ liệu trong danh sách tên. Dùng khi cùng một thông tin nhưng mỗi
+   * nguồn đặt tên khác nhau: file export tay ghi {@code S_REFERENCE_ORDER}, query Oracle đổi tên
+   * thành {@code REF_ORDER} — đọc cả hai để không phải chọn một nguồn.
+   */
+  private static String gAny(CSVRecord rec, String... names) {
+    for (String name : names) {
+      String value = g(rec, name);
+      if (!value.isEmpty()) {
+        return value;
+      }
+    }
+    return "";
   }
 
   private static String nullIfEmpty(String s) {

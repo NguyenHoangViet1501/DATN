@@ -277,7 +277,14 @@ public class OracleSaleReportSourceImpl implements OracleSaleReportSource {
       st.execute(SET_SCHEMA);
     }
     String placeholders = String.join(",", java.util.Collections.nCopies(batch.size(), "?"));
-    String sql = QUERY_BY_PACKAGE_IDS_PREFIX + placeholders + QUERY_BY_PACKAGE_IDS_SUFFIX;
+    // Danh sách package xuất hiện 2 lần trong SQL (bộ lọc chính + điều kiện EXISTS lấy index) nên
+    // ghép 2 lần placeholders và bind 2 lượt.
+    String sql =
+        QUERY_BY_PACKAGE_IDS_PREFIX
+            + placeholders
+            + QUERY_BY_PACKAGE_IDS_MIDDLE
+            + placeholders
+            + QUERY_BY_PACKAGE_IDS_SUFFIX;
     try (PreparedStatement ps = con.prepareStatement(sql)) {
       ps.setQueryTimeout(QUERY_TIMEOUT_SECONDS);
       ps.setFetchSize(FETCH_SIZE);
@@ -286,6 +293,7 @@ public class OracleSaleReportSourceImpl implements OracleSaleReportSource {
       }
       for (int i = 0; i < batch.size(); i++) {
         ps.setString(i + 1, batch.get(i));
+        ps.setString(batch.size() + i + 1, batch.get(i));
       }
       registerStatement(jobId, ps);
       try (ResultSet rs = ps.executeQuery()) {
@@ -430,485 +438,385 @@ public class OracleSaleReportSourceImpl implements OracleSaleReportSource {
   }
 
   /**
-   * SQL Sale report: giữ nguyên toàn bộ cột/khối tính toán như query gốc người dùng export (để khớp
-   * 100% file report), CHỈ thay danh sách package_id cứng bằng bộ lọc khoảng ngày d_order (bind ?).
+   * Query Sale report theo KHOẢNG NGÀY {@code d_order} — bản người dùng chạy tay để export CSV, chỉ
+   * thay danh sách package_id cứng bằng 2 bind {@code ?}.
    */
   private static final String QUERY =
       """
       SELECT
-          t2.d_create AS d_order,
-          t3.d_accepted,
-          t3.shipped_date,
-          decode(t2.s_source, 'platform', 'plf', 'fba', 'fba', 'dropship') AS order_type,
-          nvl(t3.ff_state, 'not proccesed') AS state,
-          t1.s_order_id,
-          t2.S_REFERENCE_ORDER,
-          t3.s_package_id AS package_id,
-          CASE
-              WHEN t2.s_store_id NOT IN ('fHY5qaUo2YM8g4fE','0lDIzorlguw4xypQ') THEN t1.S_BG_SKU
-              ELSE (SELECT tbls.bg_base || '-' || tbls.color || '-' || tbls.item_size FROM tb_license_inventory tbls WHERE tbls.variant_sku = t1.S_BG_SKU)
-          END AS burger_sku,
-          nvl(t3.sup_sku, t1.s_expected_sup_sku) AS sup_sku,
-          t1.s_variant_name AS product,
-          coalesce(rf.n_quantity, t3.n_quantity, t1.n_quantity) AS quantity,
-          decode(t1.s_source, 'camp', (
-              SELECT count(s_id) FROM tb_product_design WHERE tb_product_design.s_product_id = t1.s_product_id AND tb_product_design.s_state = 'approved'
-          ),
-          nvl2(t1.s_design_front_url, 1, 0) + nvl2(t1.s_design_back_url, 1, 0)) + nvl(t1.S_ADDITIONAL_SIDES.designs.size(), 0) AS side,
-          nvl2(t1.S_DESIGN_FRONT_ID, 1, 0) AS front,
-          nvl2(t1.S_DESIGN_BACK_ID, 1, 0) AS back,
-          JSON_value(JSON_QUERY(t1.S_ADDITIONAL_SIDES, '$.designs'), '$.size()') AS other_sides,
-          coalesce(rf.s_amount_buyer, t1.s_amount_buyer) AS buyer_paid,
-          coalesce(rf.s_amount, t1.s_amount) AS seller_paid,
-          t1.s_price,
-          t1.S_BASE_COST AS buyer_cost,
-          t1.S_CLONE_PRICE AS clone_price,
-          t1.s_shipping_fee AS buyer_shipping_fee,
-          t1.s_tax_amount AS tax,
-          t1.S_DISCOUNT_AMOUNT AS discount,
-          CASE
-              WHEN t2.s_source ='platform' AND (t8.s_payment_name LIKE 'burgerprints%' OR t8.s_payment_name IN ('scoutmaster-demi.byburgerprints.com_stripe_806','fendory.byburgerprints.com_stripe_864','fendory.byburgerprints.com_paypal_661'))
-              THEN round(
-                  TO_NUMBER(t1.S_AMOUNT_BUYER DEFAULT 0 ON CONVERSION ERROR)
-                  - TO_NUMBER(rf.s_amount_buyer DEFAULT 0 ON CONVERSION ERROR)
-                  - (TO_NUMBER(t1.S_AMOUNT DEFAULT 0 ON CONVERSION ERROR) - TO_NUMBER(rf.s_amount DEFAULT 0 ON CONVERSION ERROR))
-                  - (TO_NUMBER(t1.S_AMOUNT_BUYER DEFAULT 0 ON CONVERSION ERROR) * TO_NUMBER(t8.process_rate DEFAULT 0 ON CONVERSION ERROR) + 0.3)
-                  - TO_NUMBER(t1.S_AMOUNT_BUYER DEFAULT 0 ON CONVERSION ERROR) * TO_NUMBER(pricingmo.s_transaction_fee DEFAULT 0 ON CONVERSION ERROR)
-              , 2)
-              ELSE 0
-          END AS seller_profit,
-          t3.sup_cost,
-          t3.sup_shipping_fee,
-          CASE WHEN ff_base.s_partner_id = 'UvpbyhyuFEa1nFh5' AND t5.S_COUNTRY_CODE = 'US' AND t5.S_ADD_STATE = 'CA'
-               THEN 0.085 * TO_NUMBER(t1.S_BASE_COST DEFAULT 0 ON CONVERSION ERROR)
-               ELSE 0
-          END AS due_tax,
-          CASE WHEN t2.s_source ='platform' AND (t8.s_payment_name LIKE 'burgerprints%' OR t8.s_payment_name IN ('scoutmaster-demi.byburgerprints.com_stripe_806','fendory.byburgerprints.com_stripe_864','fendory.byburgerprints.com_paypal_661'))
-               THEN TO_NUMBER(t8.process_rate DEFAULT 0 ON CONVERSION ERROR)
-               ELSE 0
-          END AS s_process_fee,
-          0 AS ref_cost,
-          rf_total.refund_amount AS refund_amount,
-          rf_total.refund_date AS refund_date,
-          t5.s_name AS customer_name,
-          t5.S_ADD_STATE AS add_state,
-          t5.S_ADD_LINE1 || ', ' || t5.S_POSTAL_CODE || ', ' || t5.S_ADD_CITY || ', ' || t5.S_ADD_STATE || ', ' || coalesce(t5.S_COUNTRY_NAME, t5.S_COUNTRY_CODE) AS customer_address,
-          t6.s_name AS country,
-          t3.s_shipping_tracking_code AS tracking_code,
-          nvl(t2.S_SHIPPING_METHOD, 'standard') AS s_shipping_method,
-          t3.partner_name,
-          t4.s_id AS seller_id,
-          t4.s_email AS seller_email,
-          t8.s_method AS payment_method,
-          t8.s_payment_name AS account_payment,
-          decode(t8.s_method,'payoneer', t8.s_token_id,'paypal', t8.s_paypal_sale_id, t8.s_txn_id) AS transaction_id,
-          TO_CHAR(t2.d_order, 'DD-MM-YYYY HH24:MI:SS') AS payment_date,
-          TO_NUMBER(t1.s_amount DEFAULT 0 ON CONVERSION ERROR)
-          - TO_NUMBER(t3.sup_cost DEFAULT 0 ON CONVERSION ERROR)
-          - TO_NUMBER(t3.shipping_cost DEFAULT 0 ON CONVERSION ERROR)
-          - (nvl(t1.n_quantity, 0) * (TO_NUMBER(t1.s_price DEFAULT 0 ON CONVERSION ERROR) - TO_NUMBER(t1.s_base_cost DEFAULT 0 ON CONVERSION ERROR))) AS loss_profit,
-          ROW_NUMBER() OVER (
-              PARTITION BY (t1.s_order_id || '#' || t_ship_seq.s_shipping_group_id)
-              ORDER BY t1.s_order_id, TO_NUMBER(t1.s_shipping_fee DEFAULT 0 ON CONVERSION ERROR) DESC
-          ) AS shipping_seq,
-          t_sg.s_name AS shipping_group,
-          CASE
-              WHEN t1.S_LOCATION IS NOT NULL THEN 'v3'
-              WHEN t1.S_LOCATION IS NULL AND t2.s_source = 'platform' THEN 'v3'
-              ELSE 'v2'
-          END AS plf_version,
-          t5.S_POSTAL_CODE AS zip_code,
-          t2.s_domain,
-          CASE
-              WHEN t5.s_country_code = 'US' THEN (
-                  SELECT fnc_shipping_zone_lookup(extr.S_FROM_STATE, extr.S_CARRIER, t5.S_POSTAL_CODE)
-                  FROM tb_external_tracking extr
-                  WHERE extr.s_package_id = ff_base.s_package_id AND extr.s_state != 'deleted'
-                  FETCH FIRST 1 ROW ONLY
-              )
-              WHEN coalesce(ff_base.s_partner_id, t1.s_location) = 'LCGNT7wiYjRbyJCn' AND t5.s_country_code = 'US' THEN '' || fnc_pl_us_zip_facility_lookup(t5.S_POSTAL_CODE)
-              ELSE ''
-          END AS s_usps_shipping_zone,
-          t2.S_REFERENCE_ORDER AS REF_ORDER,
-          t2.s_production_method,
-          coalesce(t_bgp_ff.s_sku, t1.s_expected_sup_sku) AS bgp_ff_sku,
-          JSON_VALUE(t2.s_additional_service, '$.name') AS scanlabel,
-          t2.s_additional_service,
-          t2.S_IOSS_NUMBER        AS ioss,
-          t_tax.vat_value         AS vat_amount,
-          t_tax.ioss_value        AS ioss_amount,
-          t_tax.customs_duty_value as customs_duty_amount,
-          t3.sup_label_cost,
-          t3.sup_tax_cost,
-          t1.S_FULFILL_DISCOUNT_AMOUNT AS fulfill_discount
+          TO_CHAR(t2.d_create, 'DD-MM-YYYY HH24:MI:SS')                        AS d_order
+        , t3.d_accepted
+        , t3.shipped_date
+        , decode(t2.s_source, 'platform', 'plf', 'fba', 'fba', 'dropship')     AS order_type
+        , nvl(t3.ff_state, 'not proccesed')                                    AS state
+        , t3.s_package_id                                                      AS package_id
+        , t1.s_order_id
+        , t1.s_bg_sku                                                          AS burger_sku
+        , nvl(t3.sup_sku, t1.s_expected_sup_sku)                               AS sup_sku
+        , t1.s_variant_name                                                    AS product
+        , coalesce(rf.n_quantity, t3.n_quantity, t1.n_quantity)                AS quantity
+        , nvl2(t1.s_design_front_id, 1, 0)                                     AS front
+        , nvl2(t1.s_design_back_id, 1, 0)                                      AS back
+        , JSON_VALUE(JSON_QUERY(t1.s_additional_sides, '$.designs'), '$.size()') AS other_sides
+        , nvl2(t3.d_accepted, t3.side,
+               decode(t1.s_source, 'camp',
+                      (SELECT count(s_id)
+                         FROM tb_product_design
+                        WHERE tb_product_design.s_product_id = t1.s_product_id
+                          AND tb_product_design.s_state = 'approved'),
+                      nvl2(t1.s_design_front_url, 1, 0) + nvl2(t1.s_design_back_url, 1, 0)))
+          + nvl(t1.s_additional_sides.designs.size(), 0)                       AS side
+        , coalesce(rf.s_amount, t1.s_amount)                                   AS seller_paid
+        , coalesce(rf.s_amount_buyer, t1.s_amount_buyer)                       AS buyer_paid
+        , t1.s_price
+        , t1.s_base_cost                                                       AS buyer_cost
+        , t1.s_shipping_fee                                                    AS buyer_shipping_fee
+        , t1.s_clone_price                                                     AS clone_price
+        , t1.s_tax_amount                                                      AS tax
+        , CASE WHEN t3.s_partner_id = 'UvpbyhyuFEa1nFh5'
+                    AND t5.s_country_code = 'US'
+                    AND t5.s_add_state = 'CA'
+               THEN 0.085 * t1.s_base_cost ELSE 0 END                          AS due_tax
+        , t1.s_discount_amount                                                 AS discount
+        , CASE WHEN t2.s_source = 'platform'
+                    AND (t8.s_payment_name LIKE 'burgerprints%'
+                         OR t8.s_payment_name = 'scoutmaster-demi.byburgerprints.com_stripe_806')
+               THEN round(t1.s_amount_buyer - nvl(rf.s_amount_buyer, 0)
+                          - (t1.s_amount - nvl(rf.s_amount, 0))
+                          - (t1.s_amount_buyer * t8.process_rate + 0.3)
+                          - t1.s_amount_buyer * nvl(pricingmo.s_transaction_fee, 0), 2)
+               ELSE 0 END                                                      AS seller_profit
+        , t3.sup_cost
+        , t3.sup_shipping_fee
+        , CASE WHEN t2.s_source = 'platform'
+                    AND (t8.s_payment_name LIKE 'burgerprints%'
+                         OR t8.s_payment_name = 'scoutmaster-demi.byburgerprints.com_stripe_806')
+               THEN t8.process_rate ELSE '0.00' END                            AS s_process_fee
+        , 0                                                                    AS ref_cost
+        , ra.refund_amount
+        , ra.refund_date
+        , t5.s_name                                                            AS customer_name
+        , t5.s_add_state                                                       AS add_state
+        , t5.s_add_line1 || ', ' || t5.s_postal_code || ', ' || t5.s_add_city || ', '
+          || t5.s_add_state || ', ' || coalesce(t5.s_country_name, t5.s_country_code) AS customer_address
+        , t6.s_name                                                            AS country
+        , t3.s_shipping_tracking_code                                          AS tracking_code
+        , nvl(t2.s_shipping_method, 'standard')                                AS s_shipping_method
+        , t3.partner_name
+        , t4.s_id                                                              AS seller_id
+        , t4.s_email                                                           AS seller_email
+        , t8.s_method                                                          AS payment_method
+        , decode(t8.s_method, 'payoneer', t8.s_token_id,
+                              'paypal',   t8.s_paypal_sale_id, t8.s_txn_id)    AS transaction_id
+        , t8.s_payment_name                                                    AS account_payment
+        , TO_CHAR(t2.d_order, 'DD-MM-YYYY HH24:MI:SS')                         AS payment_date
+        , t1.s_amount - t3.sup_cost - t3.shipping_cost
+          - (t1.n_quantity * (t1.s_price - t1.s_base_cost))                    AS loss_profit
+        , (SELECT sg.s_name FROM tb_shipping_group_v2 sg
+            WHERE sg.s_id = t1.s_shipping_group_id)                            AS shipping_group
+        , CASE WHEN t1.s_location IS NOT NULL THEN 'v3'
+               WHEN t1.s_location IS NULL AND t2.s_source = 'platform' THEN 'v3'
+               ELSE 'v2' END                                                   AS plf_version
+        , t5.s_postal_code                                                     AS zip_code
+        , t2.s_domain
+        , CASE WHEN t5.s_country_code = 'US'
+               THEN (SELECT svl.s_estimated_zone
+                       FROM tb_shipping_vendor_log svl
+                      WHERE svl.s_package_id = t3.s_package_id
+                      ORDER BY svl.d_create DESC FETCH FIRST 1 ROW ONLY)
+               ELSE '' END                                                     AS s_usps_shipping_zone
+        , t2.s_reference_order                                                 AS ref_order
+        , t2.s_production_method
+        , t1.s_expected_sup_sku                                                AS bgp_ff_sku
+        , t3.s_partner_tax_snapshot
+        , t3.s_shipping_paid_by
+        , JSON_VALUE(t2.s_additional_service, '$.name')                        AS scanlabel
+        , t2.s_additional_service
+        , t2.s_ioss_number                                                     AS ioss
+        , t3.sup_label_cost
+        , t3.sup_tax_cost
+        , ROW_NUMBER() OVER (
+              PARTITION BY (t1.s_order_id || '#' || t1.s_shipping_group_id)
+              ORDER BY t1.s_order_id,
+                       TO_NUMBER(t1.s_shipping_fee DEFAULT 0 ON CONVERSION ERROR) DESC
+          )                                                                    AS shipping_seq
       FROM tb_dropship_order_product t1
-      JOIN tb_dropship_order t2 ON t1.s_order_id = t2.s_id
-      JOIN tb_user t4 ON t4.s_id = t2.s_user_id
-      JOIN tb_shipping t5 ON t2.s_shipping_id = t5.s_id
-      LEFT JOIN asp.tb_country t6 ON t5.S_COUNTRY_CODE = t6.s_iso_alpha_code
+      JOIN tb_dropship_order t2 ON t1.s_order_id    = t2.s_id
+      JOIN tb_user           t4 ON t4.s_id          = t2.s_user_id
+      JOIN tb_shipping       t5 ON t2.s_shipping_id = t5.s_id
+      LEFT JOIN asp.tb_country t6 ON t5.s_country_code = t6.s_iso_alpha_code
       OUTER APPLY (
-          SELECT ff.s_sku, ff.s_partner_id, ff.s_package_id, ff.s_state, ff.n_quantity,
-                 ff.d_accepted, ff.D_CREATE_SHIPPING_CODE, ff.S_SHIPPING_METHOD,
-                 ff.s_shipping_tracking_code, ff.s_product_cost, ff.s_print_cost,
-                 ff.s_shipping_cost,
-                 ff.s_packing_cost,
-                 ff.s_partner_tax,
-                 ff.S_FRONT_IMAGE_URL, ff.S_BACK_IMAGE_URL
-          FROM tb_fulfillment_detail ff
-          WHERE ff.s_order_product_id = t1.s_id
-            AND ff.s_state NOT IN ('cancelled','deleted')
-      ) ff_base
-      OUTER APPLY (
-          SELECT tbbu.s_sku
-          FROM tb_base_sku tbbu
-          JOIN tb_dropship_base tbb ON tbbu.s_base_id = tbb.s_id
-          WHERE tbbu.s_partner_id = (
-              CASE
-                  WHEN ff_base.s_partner_id IN ('LCGNT7wiYjRbyJCn','e8LG0eYy3LkbDWsy') THEN 'e8LG0eYy3LkbDWsy'
-                  WHEN ff_base.s_partner_id IN ('Bj3ckBDW20wQjith','nHM4qcRBYf8fBYJ8','e6Y1BCOAstwTquwy','4HKssPOKaSgo0jcv','CiETbto5GQFbVk6D','IQI85fohCOYaoDmm') THEN 'Bj3ckBDW20wQjith'
-                  ELSE ff_base.s_partner_id
-              END
-          )
-          AND tbbu.S_PARTNER_SKU = ff_base.s_sku
-          AND EXISTS (
-              SELECT 1 FROM tb_sku_price_v2 tbp WHERE tbp.s_partner_id = tbbu.s_partner_id AND tbp.s_sku = tbbu.s_sku
-          )
-          AND (instr(t1.s_variant_name, 'Label') = 0 OR instr(tbb.s_display_name, 'Label') > 0)
-          AND (instr(t1.s_variant_name, 'Private') = 0 OR instr(tbb.s_display_name, 'Private') > 0)
-          ORDER BY decode(tbbu.s_state, 'approved', 1, 2), tbbu.s_sku
-          FETCH FIRST 1 ROW ONLY
-      ) t_bgp_ff
-      OUTER APPLY (
-          SELECT TO_CHAR(ff_base.d_accepted, 'DD-MM-YYYY HH24:MI:SS') AS d_accepted,
-                 TO_CHAR(ff_base.D_CREATE_SHIPPING_CODE, 'DD-MM-YYYY HH24:MI:SS') AS shipped_date,
-                 ff_base.S_SHIPPING_METHOD,
-                 ff_base.s_shipping_tracking_code,
-                 ff_base.s_package_id,
-                 ff_base.n_quantity,
-                 decode(instr(ff_base.s_sku,'BGP-'), 1, substr(ff_base.s_sku,instr(ff_base.s_sku,'-',1,2)+ 1), ff_base.s_sku) AS sup_sku,
-                 ff_base.s_state AS ff_state,
-                 tb_partner.s_name AS partner_name,
-                 ff_base.s_partner_id,
-                 (NVL(TO_NUMBER(ff_base.s_product_cost DEFAULT 0 ON CONVERSION ERROR),0) + NVL(TO_NUMBER(ff_base.s_print_cost DEFAULT 0 ON CONVERSION ERROR),0)) AS sup_cost,
-                 TO_NUMBER(ff_base.s_shipping_cost DEFAULT 0 ON CONVERSION ERROR) AS shipping_cost,
-                 ff_base.s_shipping_cost AS sup_shipping_fee,
-                 TO_NUMBER(ff_base.s_packing_cost DEFAULT 0 ON CONVERSION ERROR) AS sup_label_cost,
-                 TO_NUMBER(ff_base.s_partner_tax DEFAULT 0 ON CONVERSION ERROR) AS sup_tax_cost,
-                 nvl2(ff_base.S_FRONT_IMAGE_URL,1,0) + nvl2(ff_base.S_BACK_IMAGE_URL,1,0) AS side
-          FROM asp.tb_partner
-          WHERE ff_base.s_partner_id = tb_partner.s_id
-      ) t3
-      OUTER APPLY (
-          SELECT sf_seq.s_shipping_group_id
-          FROM tb_shipping_fee_v2 sf_seq
-          WHERE sf_seq.s_short_code = t1.s_short_code
-            AND sf_seq.s_state = 'approved'
-          FETCH NEXT 1 ROWS ONLY
-      ) t_ship_seq
-      OUTER APPLY (
-          SELECT sg.s_name
-          FROM tb_shipping_group_v2 sg
-          WHERE EXISTS (
-              SELECT 1 FROM tb_shipping_fee_v2 sf
-              JOIN tb_partner_zone tbz ON tbz.s_id = sf.s_partner_zone_id
-              JOIN tb_partner_zone_country tbzc ON tbzc.s_partner_zone = tbz.s_id
-              WHERE sf.s_shipping_group_id = sg.s_id
-                AND sf.s_sku = t1.s_bg_sku
-                AND tbzc.s_country_code = t5.s_country_code
-                AND (tbzc.s_country_state IS NULL OR tbzc.s_country_state = t5.s_add_state)
-          )
-          FETCH FIRST ROW ONLY
-      ) t_sg
-      OUTER APPLY (
-          SELECT tbp.s_method, tbp.s_payment_name, tbp.s_token_id, tbp.s_paypal_sale_id, tbp.s_txn_id,
-                 bdt.S_GATEWAY_FEE AS process_rate, bdt.s_amount AS transaction_fee
-          FROM tb_payment tbp
-          LEFT JOIN tb_billing_detail bdt ON bdt.s_ref_id = tbp.S_REFERENCE AND bdt.s_type = 'order'
-          WHERE tbp.s_order_id = t1.s_order_id AND tbp.s_state ='approved'
-          ORDER BY instr('fulfill,sale', tbp.s_type)
-          FETCH FIRST 1 ROW ONLY
+          SELECT tbp.s_method, tbp.s_payment_name, tbp.s_token_id, tbp.s_paypal_sale_id,
+                 tbp.s_txn_id, '0.00' AS process_rate, '0.00' AS transaction_fee
+            FROM tb_payment tbp
+           WHERE tbp.s_order_id = t1.s_order_id
+             AND tbp.s_type  = 'sale'
+             AND tbp.s_state = 'approved'
+           ORDER BY d_create FETCH FIRST 1 ROW ONLY
       ) t8
       OUTER APPLY (
+          SELECT ff.d_accepted                                                   AS dd_accepted
+               , ff.d_create_shipping_code                                       AS dd_shipped
+               , TO_CHAR(ff.d_accepted, 'DD-MM-YYYY HH24:MI:SS')                 AS d_accepted
+               , TO_CHAR(ff.d_create_shipping_code, 'DD-MM-YYYY HH24:MI:SS')     AS shipped_date
+               , ff.s_shipping_method
+               , ff.s_shipping_tracking_code
+               , ff.s_package_id
+               , ff.n_quantity
+               , decode(instr(ff.s_sku, 'BGP-'), 1,
+                        substr(ff.s_sku, instr(ff.s_sku, '-', 1, 2) + 1), ff.s_sku) AS sup_sku
+               , ff.s_state                                                      AS ff_state
+               , tb_partner.s_name                                               AS partner_name
+               , ff.s_partner_id
+               , (nvl(ff.s_product_cost, 0) +
+                  CASE WHEN json_exists(ff.s_print_cost, '$.*')
+                       THEN nvl((SELECT sum(jt.v)
+                                   FROM json_table(ff.s_print_cost, '$.*'
+                                                   COLUMNS (v NUMBER PATH '$')) jt), 0)
+                       ELSE nvl(to_number(ff.s_print_cost), 0)
+                  END)                                                           AS sup_cost
+               , CASE WHEN json_exists(ff.s_print_cost, '$.*')
+                      THEN nvl(json_value(ff.s_print_cost, '$.LABEL_PACKAGE_FEE' RETURNING NUMBER NULL ON ERROR), 0)
+                         + nvl(json_value(ff.s_print_cost, '$.LABEL_ITEM_FEE'    RETURNING NUMBER NULL ON ERROR), 0)
+                      ELSE nvl(to_number(ff.s_print_cost DEFAULT NULL ON CONVERSION ERROR), 0)
+                 END                                                             AS sup_label_cost
+               , TO_NUMBER(ff.s_partner_tax DEFAULT 0 ON CONVERSION ERROR)       AS sup_tax_cost
+               , nvl(ff.s_shipping_cost, 0)                                      AS shipping_cost
+               , nvl(ff.s_shipping_cost, 'n/a')                                  AS sup_shipping_fee
+               , nvl2(ff.s_front_image_url, 1, 0) + nvl2(ff.s_back_image_url, 1, 0) AS side
+               , ff.s_sku
+               , ff.s_partner_tax_snapshot
+               , ff.s_shipping_paid_by
+            FROM tb_fulfillment_detail ff
+            JOIN asp.tb_partner ON ff.s_partner_id = tb_partner.s_id
+           WHERE ff.s_order_product_id = t1.s_id
+             AND ff.s_state NOT IN ('cancelled', 'deleted')
+      ) t3
+      OUTER APPLY (
           SELECT rf.n_quantity, rf.s_amount, rf.s_amount_buyer
-          FROM tb_dropship_order_refund rf
-          WHERE rf.s_order_product_id = t1.s_id
-            AND rf.s_state = 'approved'
-            AND rf.n_quantity > 0
+            FROM tb_dropship_order_refund rf
+           WHERE rf.s_order_product_id = t1.s_id
+             AND rf.s_state = 'approved'
+             AND rf.n_quantity > 0
       ) rf
       OUTER APPLY (
-          SELECT
-              sum(TO_NUMBER(s_amount DEFAULT 0 ON CONVERSION ERROR)) AS refund_amount,
-              max(d_create) AS refund_date
-          FROM tb_dropship_order_refund
-          WHERE s_order_product_id = t1.s_id
-      ) rf_total
+          SELECT sum(rr.s_amount) AS refund_amount, max(rr.d_create) AS refund_date
+            FROM tb_dropship_order_refund rr
+           WHERE rr.s_order_product_id = t1.s_id
+      ) ra
       OUTER APPLY (
-          SELECT tb_pricing.s_transaction_fee FROM tb_pricing WHERE tb_pricing.s_id = t4.S_PRICING_ID
+          SELECT tb_pricing.s_transaction_fee
+            FROM tb_pricing
+           WHERE tb_pricing.s_id = t4.s_pricing_id
       ) pricingmo
-      OUTER APPLY (
-           SELECT
-               MAX(CASE WHEN jt.tax_code = 'VAT'  THEN jt.tax_value END) AS vat_value,
-               MAX(CASE WHEN jt.tax_code = 'IOSS' THEN jt.tax_value END) AS ioss_value,
-               MAX (CASE WHEN jt.tax_code = 'CUSTOMS_DUTY' THEN jt.tax_value END) AS customs_duty_value
-           FROM JSON_TABLE(
-               t2.S_TAX_DETAIL, '$.totals[*]'
-               COLUMNS (
-                   tax_code  VARCHAR2(50) PATH '$.tax_code',
-                   tax_value VARCHAR2(50) PATH '$.tax_value'
-               )
-           ) jt
-       ) t_tax
-      WHERE t2.s_state IN ('placed','processed','in_review', 'shipped','delivered','partially_refund','refunded')
-      AND (t2.d_order >= TO_DATE(?, 'DD-MM-YYYY') AND t2.d_order < TO_DATE(?, 'DD-MM-YYYY') + 1)
-      AND (
-         t1.s_state = 'approved' OR (
-             t1.s_state = 'deleted' AND EXISTS (
-                 SELECT 1 FROM tb_dropship_order_refund WHERE tb_dropship_order_refund.s_order_product_id = t1.s_id
-             )
-         )
-      )
-      ORDER BY t2.d_order ASC
+      WHERE t2.s_state IN ('placed','processed','in_review','shipped','delivered',
+                           'partially_refund','refunded')
+        AND ( t1.s_state = 'approved'
+              OR ( t1.s_state = 'deleted'
+                   AND EXISTS (SELECT 1 FROM tb_dropship_order_refund r
+                                WHERE r.s_order_product_id = t1.s_id) ) )
+        AND (t2.d_order >= TO_DATE(?, 'DD-MM-YYYY')
+             AND t2.d_order < TO_DATE(?, 'DD-MM-YYYY') + 1)
+      ORDER BY t3.s_package_id
       """;
 
+  /**
+   * Cùng query trên nhưng lọc theo DANH SÁCH PACKAGE ID lấy từ file xưởng. Ghép:
+   * {@code PREFIX + placeholders + MIDDLE + placeholders + SUFFIX} — danh sách bind HAI LẦN vì
+   * điều kiện {@code EXISTS} ở cuối (giữ theo query gốc để Oracle đi từ index s_package_id) cần
+   * chính danh sách đó.
+   */
   private static final String QUERY_BY_PACKAGE_IDS_PREFIX =
       """
       SELECT
-          t2.d_create AS d_order,
-          t3.d_accepted,
-          t3.shipped_date,
-          decode(t2.s_source, 'platform', 'plf', 'fba', 'fba', 'dropship') AS order_type,
-          nvl(t3.ff_state, 'not proccesed') AS state,
-          t1.s_order_id,
-          t2.S_REFERENCE_ORDER,
-          t3.s_package_id AS package_id,
-          CASE
-              WHEN t2.s_store_id NOT IN ('fHY5qaUo2YM8g4fE','0lDIzorlguw4xypQ') THEN t1.S_BG_SKU
-              ELSE (SELECT tbls.bg_base || '-' || tbls.color || '-' || tbls.item_size FROM tb_license_inventory tbls WHERE tbls.variant_sku = t1.S_BG_SKU)
-          END AS burger_sku,
-          nvl(t3.sup_sku, t1.s_expected_sup_sku) AS sup_sku,
-          t1.s_variant_name AS product,
-          coalesce(rf.n_quantity, t3.n_quantity, t1.n_quantity) AS quantity,
-          decode(t1.s_source, 'camp', (
-              SELECT count(s_id) FROM tb_product_design WHERE tb_product_design.s_product_id = t1.s_product_id AND tb_product_design.s_state = 'approved'
-          ),
-          nvl2(t1.s_design_front_url, 1, 0) + nvl2(t1.s_design_back_url, 1, 0)) + nvl(t1.S_ADDITIONAL_SIDES.designs.size(), 0) AS side,
-          nvl2(t1.S_DESIGN_FRONT_ID, 1, 0) AS front,
-          nvl2(t1.S_DESIGN_BACK_ID, 1, 0) AS back,
-          JSON_value(JSON_QUERY(t1.S_ADDITIONAL_SIDES, '$.designs'), '$.size()') AS other_sides,
-          coalesce(rf.s_amount_buyer, t1.s_amount_buyer) AS buyer_paid,
-          coalesce(rf.s_amount, t1.s_amount) AS seller_paid,
-          t1.s_price,
-          t1.S_BASE_COST AS buyer_cost,
-          t1.S_CLONE_PRICE AS clone_price,
-          t1.s_shipping_fee AS buyer_shipping_fee,
-          t1.s_tax_amount AS tax,
-          t1.S_DISCOUNT_AMOUNT AS discount,
-          CASE
-              WHEN t2.s_source ='platform' AND (t8.s_payment_name LIKE 'burgerprints%' OR t8.s_payment_name IN ('scoutmaster-demi.byburgerprints.com_stripe_806','fendory.byburgerprints.com_stripe_864','fendory.byburgerprints.com_paypal_661'))
-              THEN round(
-                  TO_NUMBER(t1.S_AMOUNT_BUYER DEFAULT 0 ON CONVERSION ERROR)
-                  - TO_NUMBER(rf.s_amount_buyer DEFAULT 0 ON CONVERSION ERROR)
-                  - (TO_NUMBER(t1.S_AMOUNT DEFAULT 0 ON CONVERSION ERROR) - TO_NUMBER(rf.s_amount DEFAULT 0 ON CONVERSION ERROR))
-                  - (TO_NUMBER(t1.S_AMOUNT_BUYER DEFAULT 0 ON CONVERSION ERROR) * TO_NUMBER(t8.process_rate DEFAULT 0 ON CONVERSION ERROR) + 0.3)
-                  - TO_NUMBER(t1.S_AMOUNT_BUYER DEFAULT 0 ON CONVERSION ERROR) * TO_NUMBER(pricingmo.s_transaction_fee DEFAULT 0 ON CONVERSION ERROR)
-              , 2)
-              ELSE 0
-          END AS seller_profit,
-          t3.sup_cost,
-          t3.sup_shipping_fee,
-          CASE WHEN ff_base.s_partner_id = 'UvpbyhyuFEa1nFh5' AND t5.S_COUNTRY_CODE = 'US' AND t5.S_ADD_STATE = 'CA'
-               THEN 0.085 * TO_NUMBER(t1.S_BASE_COST DEFAULT 0 ON CONVERSION ERROR)
-               ELSE 0
-          END AS due_tax,
-          CASE WHEN t2.s_source ='platform' AND (t8.s_payment_name LIKE 'burgerprints%' OR t8.s_payment_name IN ('scoutmaster-demi.byburgerprints.com_stripe_806','fendory.byburgerprints.com_stripe_864','fendory.byburgerprints.com_paypal_661'))
-               THEN TO_NUMBER(t8.process_rate DEFAULT 0 ON CONVERSION ERROR)
-               ELSE 0
-          END AS s_process_fee,
-          0 AS ref_cost,
-          rf_total.refund_amount AS refund_amount,
-          rf_total.refund_date AS refund_date,
-          t5.s_name AS customer_name,
-          t5.S_ADD_STATE AS add_state,
-          t5.S_ADD_LINE1 || ', ' || t5.S_POSTAL_CODE || ', ' || t5.S_ADD_CITY || ', ' || t5.S_ADD_STATE || ', ' || coalesce(t5.S_COUNTRY_NAME, t5.S_COUNTRY_CODE) AS customer_address,
-          t6.s_name AS country,
-          t3.s_shipping_tracking_code AS tracking_code,
-          nvl(t2.S_SHIPPING_METHOD, 'standard') AS s_shipping_method,
-          t3.partner_name,
-          t4.s_id AS seller_id,
-          t4.s_email AS seller_email,
-          t8.s_method AS payment_method,
-          t8.s_payment_name AS account_payment,
-          decode(t8.s_method,'payoneer', t8.s_token_id,'paypal', t8.s_paypal_sale_id, t8.s_txn_id) AS transaction_id,
-          TO_CHAR(t2.d_order, 'DD-MM-YYYY HH24:MI:SS') AS payment_date,
-          TO_NUMBER(t1.s_amount DEFAULT 0 ON CONVERSION ERROR)
-          - TO_NUMBER(t3.sup_cost DEFAULT 0 ON CONVERSION ERROR)
-          - TO_NUMBER(t3.shipping_cost DEFAULT 0 ON CONVERSION ERROR)
-          - (nvl(t1.n_quantity, 0) * (TO_NUMBER(t1.s_price DEFAULT 0 ON CONVERSION ERROR) - TO_NUMBER(t1.s_base_cost DEFAULT 0 ON CONVERSION ERROR))) AS loss_profit,
-          ROW_NUMBER() OVER (
-              PARTITION BY (t1.s_order_id || '#' || t_ship_seq.s_shipping_group_id)
-              ORDER BY t1.s_order_id, TO_NUMBER(t1.s_shipping_fee DEFAULT 0 ON CONVERSION ERROR) DESC
-          ) AS shipping_seq,
-          t_sg.s_name AS shipping_group,
-          CASE
-              WHEN t1.S_LOCATION IS NOT NULL THEN 'v3'
-              WHEN t1.S_LOCATION IS NULL AND t2.s_source = 'platform' THEN 'v3'
-              ELSE 'v2'
-          END AS plf_version,
-          t5.S_POSTAL_CODE AS zip_code,
-          t2.s_domain,
-          CASE
-              WHEN t5.s_country_code = 'US' THEN (
-                  SELECT fnc_shipping_zone_lookup(extr.S_FROM_STATE, extr.S_CARRIER, t5.S_POSTAL_CODE)
-                  FROM tb_external_tracking extr
-                  WHERE extr.s_package_id = ff_base.s_package_id AND extr.s_state != 'deleted'
-                  FETCH FIRST 1 ROW ONLY
-              )
-              WHEN coalesce(ff_base.s_partner_id, t1.s_location) = 'LCGNT7wiYjRbyJCn' AND t5.s_country_code = 'US' THEN '' || fnc_pl_us_zip_facility_lookup(t5.S_POSTAL_CODE)
-              ELSE ''
-          END AS s_usps_shipping_zone,
-          t2.S_REFERENCE_ORDER AS REF_ORDER,
-          t2.s_production_method,
-          coalesce(t_bgp_ff.s_sku, t1.s_expected_sup_sku) AS bgp_ff_sku,
-          JSON_VALUE(t2.s_additional_service, '$.name') AS scanlabel,
-          t2.s_additional_service,
-          t2.S_IOSS_NUMBER        AS ioss,
-          t_tax.vat_value         AS vat_amount,
-          t_tax.ioss_value        AS ioss_amount,
-          t_tax.customs_duty_value as customs_duty_amount,
-          t3.sup_label_cost,
-          t3.sup_tax_cost,
-          t1.S_FULFILL_DISCOUNT_AMOUNT AS fulfill_discount
+          TO_CHAR(t2.d_create, 'DD-MM-YYYY HH24:MI:SS')                        AS d_order
+        , t3.d_accepted
+        , t3.shipped_date
+        , decode(t2.s_source, 'platform', 'plf', 'fba', 'fba', 'dropship')     AS order_type
+        , nvl(t3.ff_state, 'not proccesed')                                    AS state
+        , t3.s_package_id                                                      AS package_id
+        , t1.s_order_id
+        , t1.s_bg_sku                                                          AS burger_sku
+        , nvl(t3.sup_sku, t1.s_expected_sup_sku)                               AS sup_sku
+        , t1.s_variant_name                                                    AS product
+        , coalesce(rf.n_quantity, t3.n_quantity, t1.n_quantity)                AS quantity
+        , nvl2(t1.s_design_front_id, 1, 0)                                     AS front
+        , nvl2(t1.s_design_back_id, 1, 0)                                      AS back
+        , JSON_VALUE(JSON_QUERY(t1.s_additional_sides, '$.designs'), '$.size()') AS other_sides
+        , nvl2(t3.d_accepted, t3.side,
+               decode(t1.s_source, 'camp',
+                      (SELECT count(s_id)
+                         FROM tb_product_design
+                        WHERE tb_product_design.s_product_id = t1.s_product_id
+                          AND tb_product_design.s_state = 'approved'),
+                      nvl2(t1.s_design_front_url, 1, 0) + nvl2(t1.s_design_back_url, 1, 0)))
+          + nvl(t1.s_additional_sides.designs.size(), 0)                       AS side
+        , coalesce(rf.s_amount, t1.s_amount)                                   AS seller_paid
+        , coalesce(rf.s_amount_buyer, t1.s_amount_buyer)                       AS buyer_paid
+        , t1.s_price
+        , t1.s_base_cost                                                       AS buyer_cost
+        , t1.s_shipping_fee                                                    AS buyer_shipping_fee
+        , t1.s_clone_price                                                     AS clone_price
+        , t1.s_tax_amount                                                      AS tax
+        , CASE WHEN t3.s_partner_id = 'UvpbyhyuFEa1nFh5'
+                    AND t5.s_country_code = 'US'
+                    AND t5.s_add_state = 'CA'
+               THEN 0.085 * t1.s_base_cost ELSE 0 END                          AS due_tax
+        , t1.s_discount_amount                                                 AS discount
+        , CASE WHEN t2.s_source = 'platform'
+                    AND (t8.s_payment_name LIKE 'burgerprints%'
+                         OR t8.s_payment_name = 'scoutmaster-demi.byburgerprints.com_stripe_806')
+               THEN round(t1.s_amount_buyer - nvl(rf.s_amount_buyer, 0)
+                          - (t1.s_amount - nvl(rf.s_amount, 0))
+                          - (t1.s_amount_buyer * t8.process_rate + 0.3)
+                          - t1.s_amount_buyer * nvl(pricingmo.s_transaction_fee, 0), 2)
+               ELSE 0 END                                                      AS seller_profit
+        , t3.sup_cost
+        , t3.sup_shipping_fee
+        , CASE WHEN t2.s_source = 'platform'
+                    AND (t8.s_payment_name LIKE 'burgerprints%'
+                         OR t8.s_payment_name = 'scoutmaster-demi.byburgerprints.com_stripe_806')
+               THEN t8.process_rate ELSE '0.00' END                            AS s_process_fee
+        , 0                                                                    AS ref_cost
+        , ra.refund_amount
+        , ra.refund_date
+        , t5.s_name                                                            AS customer_name
+        , t5.s_add_state                                                       AS add_state
+        , t5.s_add_line1 || ', ' || t5.s_postal_code || ', ' || t5.s_add_city || ', '
+          || t5.s_add_state || ', ' || coalesce(t5.s_country_name, t5.s_country_code) AS customer_address
+        , t6.s_name                                                            AS country
+        , t3.s_shipping_tracking_code                                          AS tracking_code
+        , nvl(t2.s_shipping_method, 'standard')                                AS s_shipping_method
+        , t3.partner_name
+        , t4.s_id                                                              AS seller_id
+        , t4.s_email                                                           AS seller_email
+        , t8.s_method                                                          AS payment_method
+        , decode(t8.s_method, 'payoneer', t8.s_token_id,
+                              'paypal',   t8.s_paypal_sale_id, t8.s_txn_id)    AS transaction_id
+        , t8.s_payment_name                                                    AS account_payment
+        , TO_CHAR(t2.d_order, 'DD-MM-YYYY HH24:MI:SS')                         AS payment_date
+        , t1.s_amount - t3.sup_cost - t3.shipping_cost
+          - (t1.n_quantity * (t1.s_price - t1.s_base_cost))                    AS loss_profit
+        , (SELECT sg.s_name FROM tb_shipping_group_v2 sg
+            WHERE sg.s_id = t1.s_shipping_group_id)                            AS shipping_group
+        , CASE WHEN t1.s_location IS NOT NULL THEN 'v3'
+               WHEN t1.s_location IS NULL AND t2.s_source = 'platform' THEN 'v3'
+               ELSE 'v2' END                                                   AS plf_version
+        , t5.s_postal_code                                                     AS zip_code
+        , t2.s_domain
+        , CASE WHEN t5.s_country_code = 'US'
+               THEN (SELECT svl.s_estimated_zone
+                       FROM tb_shipping_vendor_log svl
+                      WHERE svl.s_package_id = t3.s_package_id
+                      ORDER BY svl.d_create DESC FETCH FIRST 1 ROW ONLY)
+               ELSE '' END                                                     AS s_usps_shipping_zone
+        , t2.s_reference_order                                                 AS ref_order
+        , t2.s_production_method
+        , t1.s_expected_sup_sku                                                AS bgp_ff_sku
+        , t3.s_partner_tax_snapshot
+        , t3.s_shipping_paid_by
+        , JSON_VALUE(t2.s_additional_service, '$.name')                        AS scanlabel
+        , t2.s_additional_service
+        , t2.s_ioss_number                                                     AS ioss
+        , t3.sup_label_cost
+        , t3.sup_tax_cost
+        , ROW_NUMBER() OVER (
+              PARTITION BY (t1.s_order_id || '#' || t1.s_shipping_group_id)
+              ORDER BY t1.s_order_id,
+                       TO_NUMBER(t1.s_shipping_fee DEFAULT 0 ON CONVERSION ERROR) DESC
+          )                                                                    AS shipping_seq
       FROM tb_dropship_order_product t1
-      JOIN tb_dropship_order t2 ON t1.s_order_id = t2.s_id
-      JOIN tb_user t4 ON t4.s_id = t2.s_user_id
-      JOIN tb_shipping t5 ON t2.s_shipping_id = t5.s_id
-      LEFT JOIN asp.tb_country t6 ON t5.S_COUNTRY_CODE = t6.s_iso_alpha_code
+      JOIN tb_dropship_order t2 ON t1.s_order_id    = t2.s_id
+      JOIN tb_user           t4 ON t4.s_id          = t2.s_user_id
+      JOIN tb_shipping       t5 ON t2.s_shipping_id = t5.s_id
+      LEFT JOIN asp.tb_country t6 ON t5.s_country_code = t6.s_iso_alpha_code
       OUTER APPLY (
-          SELECT ff.s_sku, ff.s_partner_id, ff.s_package_id, ff.s_state, ff.n_quantity,
-                 ff.d_accepted, ff.D_CREATE_SHIPPING_CODE, ff.S_SHIPPING_METHOD,
-                 ff.s_shipping_tracking_code, ff.s_product_cost, ff.s_print_cost,
-                 ff.s_shipping_cost,
-                 ff.s_packing_cost,
-                 ff.s_partner_tax,
-                 ff.S_FRONT_IMAGE_URL, ff.S_BACK_IMAGE_URL
-          FROM tb_fulfillment_detail ff
-          WHERE ff.s_order_product_id = t1.s_id
-            AND ff.s_state NOT IN ('cancelled','deleted')
-      ) ff_base
-      OUTER APPLY (
-          SELECT tbbu.s_sku
-          FROM tb_base_sku tbbu
-          JOIN tb_dropship_base tbb ON tbbu.s_base_id = tbb.s_id
-          WHERE tbbu.s_partner_id = (
-              CASE
-                  WHEN ff_base.s_partner_id IN ('LCGNT7wiYjRbyJCn','e8LG0eYy3LkbDWsy') THEN 'e8LG0eYy3LkbDWsy'
-                  WHEN ff_base.s_partner_id IN ('Bj3ckBDW20wQjith','nHM4qcRBYf8fBYJ8','e6Y1BCOAstwTquwy','4HKssPOKaSgo0jcv','CiETbto5GQFbVk6D','IQI85fohCOYaoDmm') THEN 'Bj3ckBDW20wQjith'
-                  ELSE ff_base.s_partner_id
-              END
-          )
-          AND tbbu.S_PARTNER_SKU = ff_base.s_sku
-          AND EXISTS (
-              SELECT 1 FROM tb_sku_price_v2 tbp WHERE tbp.s_partner_id = tbbu.s_partner_id AND tbp.s_sku = tbbu.s_sku
-          )
-          AND (instr(t1.s_variant_name, 'Label') = 0 OR instr(tbb.s_display_name, 'Label') > 0)
-          AND (instr(t1.s_variant_name, 'Private') = 0 OR instr(tbb.s_display_name, 'Private') > 0)
-          ORDER BY decode(tbbu.s_state, 'approved', 1, 2), tbbu.s_sku
-          FETCH FIRST 1 ROW ONLY
-      ) t_bgp_ff
-      OUTER APPLY (
-          SELECT TO_CHAR(ff_base.d_accepted, 'DD-MM-YYYY HH24:MI:SS') AS d_accepted,
-                 TO_CHAR(ff_base.D_CREATE_SHIPPING_CODE, 'DD-MM-YYYY HH24:MI:SS') AS shipped_date,
-                 ff_base.S_SHIPPING_METHOD,
-                 ff_base.s_shipping_tracking_code,
-                 ff_base.s_package_id,
-                 ff_base.n_quantity,
-                 decode(instr(ff_base.s_sku,'BGP-'), 1, substr(ff_base.s_sku,instr(ff_base.s_sku,'-',1,2)+ 1), ff_base.s_sku) AS sup_sku,
-                 ff_base.s_state AS ff_state,
-                 tb_partner.s_name AS partner_name,
-                 ff_base.s_partner_id,
-                 (NVL(TO_NUMBER(ff_base.s_product_cost DEFAULT 0 ON CONVERSION ERROR),0) + NVL(TO_NUMBER(ff_base.s_print_cost DEFAULT 0 ON CONVERSION ERROR),0)) AS sup_cost,
-                 TO_NUMBER(ff_base.s_shipping_cost DEFAULT 0 ON CONVERSION ERROR) AS shipping_cost,
-                 ff_base.s_shipping_cost AS sup_shipping_fee,
-                 TO_NUMBER(ff_base.s_packing_cost DEFAULT 0 ON CONVERSION ERROR) AS sup_label_cost,
-                 TO_NUMBER(ff_base.s_partner_tax DEFAULT 0 ON CONVERSION ERROR) AS sup_tax_cost,
-                 nvl2(ff_base.S_FRONT_IMAGE_URL,1,0) + nvl2(ff_base.S_BACK_IMAGE_URL,1,0) AS side
-          FROM asp.tb_partner
-          WHERE ff_base.s_partner_id = tb_partner.s_id
-      ) t3
-      OUTER APPLY (
-          SELECT sf_seq.s_shipping_group_id
-          FROM tb_shipping_fee_v2 sf_seq
-          WHERE sf_seq.s_short_code = t1.s_short_code
-            AND sf_seq.s_state = 'approved'
-          FETCH NEXT 1 ROWS ONLY
-      ) t_ship_seq
-      OUTER APPLY (
-          SELECT sg.s_name
-          FROM tb_shipping_group_v2 sg
-          WHERE EXISTS (
-              SELECT 1 FROM tb_shipping_fee_v2 sf
-              JOIN tb_partner_zone tbz ON tbz.s_id = sf.s_partner_zone_id
-              JOIN tb_partner_zone_country tbzc ON tbzc.s_partner_zone = tbz.s_id
-              WHERE sf.s_shipping_group_id = sg.s_id
-                AND sf.s_sku = t1.s_bg_sku
-                AND tbzc.s_country_code = t5.s_country_code
-                AND (tbzc.s_country_state IS NULL OR tbzc.s_country_state = t5.s_add_state)
-          )
-          FETCH FIRST ROW ONLY
-      ) t_sg
-      OUTER APPLY (
-          SELECT tbp.s_method, tbp.s_payment_name, tbp.s_token_id, tbp.s_paypal_sale_id, tbp.s_txn_id,
-                 bdt.S_GATEWAY_FEE AS process_rate, bdt.s_amount AS transaction_fee
-          FROM tb_payment tbp
-          LEFT JOIN tb_billing_detail bdt ON bdt.s_ref_id = tbp.S_REFERENCE AND bdt.s_type = 'order'
-          WHERE tbp.s_order_id = t1.s_order_id AND tbp.s_state ='approved'
-          ORDER BY instr('fulfill,sale', tbp.s_type)
-          FETCH FIRST 1 ROW ONLY
+          SELECT tbp.s_method, tbp.s_payment_name, tbp.s_token_id, tbp.s_paypal_sale_id,
+                 tbp.s_txn_id, '0.00' AS process_rate, '0.00' AS transaction_fee
+            FROM tb_payment tbp
+           WHERE tbp.s_order_id = t1.s_order_id
+             AND tbp.s_type  = 'sale'
+             AND tbp.s_state = 'approved'
+           ORDER BY d_create FETCH FIRST 1 ROW ONLY
       ) t8
       OUTER APPLY (
+          SELECT ff.d_accepted                                                   AS dd_accepted
+               , ff.d_create_shipping_code                                       AS dd_shipped
+               , TO_CHAR(ff.d_accepted, 'DD-MM-YYYY HH24:MI:SS')                 AS d_accepted
+               , TO_CHAR(ff.d_create_shipping_code, 'DD-MM-YYYY HH24:MI:SS')     AS shipped_date
+               , ff.s_shipping_method
+               , ff.s_shipping_tracking_code
+               , ff.s_package_id
+               , ff.n_quantity
+               , decode(instr(ff.s_sku, 'BGP-'), 1,
+                        substr(ff.s_sku, instr(ff.s_sku, '-', 1, 2) + 1), ff.s_sku) AS sup_sku
+               , ff.s_state                                                      AS ff_state
+               , tb_partner.s_name                                               AS partner_name
+               , ff.s_partner_id
+               , (nvl(ff.s_product_cost, 0) +
+                  CASE WHEN json_exists(ff.s_print_cost, '$.*')
+                       THEN nvl((SELECT sum(jt.v)
+                                   FROM json_table(ff.s_print_cost, '$.*'
+                                                   COLUMNS (v NUMBER PATH '$')) jt), 0)
+                       ELSE nvl(to_number(ff.s_print_cost), 0)
+                  END)                                                           AS sup_cost
+               , CASE WHEN json_exists(ff.s_print_cost, '$.*')
+                      THEN nvl(json_value(ff.s_print_cost, '$.LABEL_PACKAGE_FEE' RETURNING NUMBER NULL ON ERROR), 0)
+                         + nvl(json_value(ff.s_print_cost, '$.LABEL_ITEM_FEE'    RETURNING NUMBER NULL ON ERROR), 0)
+                      ELSE nvl(to_number(ff.s_print_cost DEFAULT NULL ON CONVERSION ERROR), 0)
+                 END                                                             AS sup_label_cost
+               , TO_NUMBER(ff.s_partner_tax DEFAULT 0 ON CONVERSION ERROR)       AS sup_tax_cost
+               , nvl(ff.s_shipping_cost, 0)                                      AS shipping_cost
+               , nvl(ff.s_shipping_cost, 'n/a')                                  AS sup_shipping_fee
+               , nvl2(ff.s_front_image_url, 1, 0) + nvl2(ff.s_back_image_url, 1, 0) AS side
+               , ff.s_sku
+               , ff.s_partner_tax_snapshot
+               , ff.s_shipping_paid_by
+            FROM tb_fulfillment_detail ff
+            JOIN asp.tb_partner ON ff.s_partner_id = tb_partner.s_id
+           WHERE ff.s_order_product_id = t1.s_id
+             AND ff.s_state NOT IN ('cancelled', 'deleted')
+      ) t3
+      OUTER APPLY (
           SELECT rf.n_quantity, rf.s_amount, rf.s_amount_buyer
-          FROM tb_dropship_order_refund rf
-          WHERE rf.s_order_product_id = t1.s_id
-            AND rf.s_state = 'approved'
-            AND rf.n_quantity > 0
+            FROM tb_dropship_order_refund rf
+           WHERE rf.s_order_product_id = t1.s_id
+             AND rf.s_state = 'approved'
+             AND rf.n_quantity > 0
       ) rf
       OUTER APPLY (
-          SELECT
-              sum(TO_NUMBER(s_amount DEFAULT 0 ON CONVERSION ERROR)) AS refund_amount,
-              max(d_create) AS refund_date
-          FROM tb_dropship_order_refund
-          WHERE s_order_product_id = t1.s_id
-      ) rf_total
+          SELECT sum(rr.s_amount) AS refund_amount, max(rr.d_create) AS refund_date
+            FROM tb_dropship_order_refund rr
+           WHERE rr.s_order_product_id = t1.s_id
+      ) ra
       OUTER APPLY (
-          SELECT tb_pricing.s_transaction_fee FROM tb_pricing WHERE tb_pricing.s_id = t4.S_PRICING_ID
+          SELECT tb_pricing.s_transaction_fee
+            FROM tb_pricing
+           WHERE tb_pricing.s_id = t4.s_pricing_id
       ) pricingmo
-      OUTER APPLY (
-           SELECT
-               MAX(CASE WHEN jt.tax_code = 'VAT'  THEN jt.tax_value END) AS vat_value,
-               MAX(CASE WHEN jt.tax_code = 'IOSS' THEN jt.tax_value END) AS ioss_value,
-               MAX (CASE WHEN jt.tax_code = 'CUSTOMS_DUTY' THEN jt.tax_value END) AS customs_duty_value
-           FROM JSON_TABLE(
-               t2.S_TAX_DETAIL, '$.totals[*]'
-               COLUMNS (
-                   tax_code  VARCHAR2(50) PATH '$.tax_code',
-                   tax_value VARCHAR2(50) PATH '$.tax_value'
-               )
-           ) jt
-       ) t_tax
-      WHERE t2.s_state IN ('placed','processed','in_review', 'shipped','delivered','partially_refund','refunded')
-      AND t3.s_package_id IN (
+      WHERE t2.s_state IN ('placed','processed','in_review','shipped','delivered',
+                           'partially_refund','refunded')
+        AND ( t1.s_state = 'approved'
+              OR ( t1.s_state = 'deleted'
+                   AND EXISTS (SELECT 1 FROM tb_dropship_order_refund r
+                                WHERE r.s_order_product_id = t1.s_id) ) )
+        AND t3.s_package_id IN (
+      """;
+
+  private static final String QUERY_BY_PACKAGE_IDS_MIDDLE =
+      """
+      )
+        -- Dieu kien duoi day de Oracle di tu index s_package_id (theo query goc: dung xoa).
+        AND EXISTS (SELECT 1
+                      FROM tb_fulfillment_detail ffd
+                     WHERE ffd.s_order_product_id = t1.s_id
+                       AND ffd.s_state NOT IN ('cancelled','deleted')
+                       AND ffd.s_package_id IN (
       """;
 
   private static final String QUERY_BY_PACKAGE_IDS_SUFFIX =
       """
-      )
-      AND (
-         t1.s_state = 'approved' OR (
-             t1.s_state = 'deleted' AND EXISTS (
-                 SELECT 1 FROM tb_dropship_order_refund WHERE tb_dropship_order_refund.s_order_product_id = t1.s_id
-             )
-         )
-      )
-      ORDER BY t2.d_order ASC
+      ))
+      ORDER BY t3.s_package_id
       """;
 }

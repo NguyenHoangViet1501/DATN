@@ -156,4 +156,24 @@ class SaleReportParserTest {
     assertThat(sheet.rows().get(1).discount()).isEqualByComparingTo("2.50");
     assertThat(sheet.rows().get(2).discount()).isNull();
   }
+
+  @Test
+  void readsOrderRefFromEitherColumnName() {
+    // File export tay ghi S_REFERENCE_ORDER; query Oracle mới đổi tên thành REF_ORDER. Parser phải
+    // đọc được CẢ HAI để không phải chọn một nguồn.
+    String oldName = "S_ORDER_ID,BURGER_SKU,S_REFERENCE_ORDER\nO1,BG1,REF-CU\n";
+    String newName = "S_ORDER_ID,BURGER_SKU,REF_ORDER\nO1,BG1,REF-MOI\n";
+    String both = "S_ORDER_ID,BURGER_SKU,S_REFERENCE_ORDER,REF_ORDER\nO1,BG1,REF-CU,REF-MOI\n";
+    String neither = "S_ORDER_ID,BURGER_SKU\nO1,BG1\n";
+
+    assertThat(orderRefOf(oldName)).isEqualTo("REF-CU");
+    assertThat(orderRefOf(newName)).isEqualTo("REF-MOI");
+    // Có cả hai (file lai) → ưu tiên tên cũ, không nhân đôi dữ liệu.
+    assertThat(orderRefOf(both)).isEqualTo("REF-CU");
+    assertThat(orderRefOf(neither)).isNull();
+  }
+
+  private String orderRefOf(String csv) {
+    return parser.parse(csv.getBytes(StandardCharsets.UTF_8)).rows().get(0).orderRef();
+  }
 }
