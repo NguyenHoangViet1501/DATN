@@ -1,6 +1,7 @@
 package com.leadsgen.accounting.costreport;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.leadsgen.accounting.costreport.domain.CostRecord;
@@ -10,10 +11,12 @@ import com.leadsgen.accounting.costreport.parse.WorkshopCostParser;
 import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -102,6 +105,91 @@ class CostReportImportServiceImplTest {
     assertThat(r.getShipDiff()).isNull();
     assertThat(r.getTotalDiff()).isEqualByComparingTo("0.00");
     assertThat(r.getReconStatus()).isEqualTo(ReconStatus.MATCHED);
+  }
+
+  @Test
+  void applyWorkshopCosts_packageOnlyInWorkshopFile_isStillShownWithEmptyCmsSide() {
+    // File xưởng thừa PKG9 (report không có). Trước đây bị bỏ qua hoàn toàn → kế toán không thấy.
+    List<CostRecord> records = new ArrayList<>(List.of(cmsRecord("PKG1", true)));
+    when(recordRepository.findByImportJobId(jobId)).thenReturn(records);
+    String csv =
+        "PackageID,Base cost,Shipping fee,Total amount,Partner,Invoice no.\n"
+            + "PKG1,10.00,2.00,12.00,TSC,INV-1\n"
+            + "PKG9,7.50,0.50,8.00,GM,INV-9\n";
+
+    service().applyWorkshopCosts(jobId, csv.getBytes(StandardCharsets.UTF_8));
+
+    ArgumentCaptor<List<CostRecord>> saved = ArgumentCaptor.forClass(List.class);
+    verify(recordRepository).saveAll(saved.capture());
+    CostRecord orphan =
+        saved.getValue().stream()
+            .filter(r -> "PKG9".equals(r.getPackageId()))
+            .findFirst()
+            .orElseThrow();
+    // Số XƯỞNG giữ nguyên như lúc import.
+    assertThat(orphan.getBaseCost()).isEqualByComparingTo("7.50");
+    assertThat(orphan.getShippingFee()).isEqualByComparingTo("0.50");
+    assertThat(orphan.getTotalAmount()).isEqualByComparingTo("8.00");
+    assertThat(orphan.getPartner()).isEqualTo("GM");
+    assertThat(orphan.getInvoiceNo()).isEqualTo("INV-9");
+    // Phần CMS + chênh lệch để TRỐNG, trạng thái "chưa có thông tin".
+    assertThat(orphan.getPkgBaseCms()).isNull();
+    assertThat(orphan.getTotalCms()).isNull();
+    assertThat(orphan.getBaseDiff()).isNull();
+    assertThat(orphan.getShipDiff()).isNull();
+    assertThat(orphan.getTotalDiff()).isNull();
+    assertThat(orphan.getReconStatus()).isEqualTo(ReconStatus.NO_INFO);
+    // Không đụng vào package khớp bình thường.
+    assertThat(records.get(0).getReconStatus()).isEqualTo(ReconStatus.MATCHED);
+  }
+
+  @Test
+  void applyWorkshopCosts_reapplyingSameFile_doesNotDuplicateWorkshopOnlyRow() {
+    // Dòng chỉ-có-ở-xưởng của lần áp trước (đã lưu, có id) phải được CẬP NHẬT, không tạo thêm.
+    CostRecord existingOrphan = new CostRecord();
+    existingOrphan.setOrderId("");
+    existingOrphan.setPackageId("PKG9");
+    existingOrphan.setBurgerSku("");
+    existingOrphan.setSupSku("");
+    existingOrphan.setShippingSeq("");
+    existingOrphan.setBaseCost(new BigDecimal("1.00"));
+    List<CostRecord> records = new ArrayList<>(List.of(existingOrphan));
+    when(recordRepository.findByImportJobId(jobId)).thenReturn(records);
+    String csv =
+        "PackageID,Base cost,Total amount,Partner,Invoice no.\n" + "PKG9,7.50,7.50,GM,INV-9\n";
+
+    service().applyWorkshopCosts(jobId, csv.getBytes(StandardCharsets.UTF_8));
+
+    ArgumentCaptor<List<CostRecord>> saved = ArgumentCaptor.forClass(List.class);
+    verify(recordRepository).saveAll(saved.capture());
+    assertThat(saved.getValue()).hasSize(1);
+    assertThat(saved.getValue().get(0).getBaseCost()).isEqualByComparingTo("7.50");
+    assertThat(saved.getValue().get(0).getReconStatus()).isEqualTo(ReconStatus.NO_INFO);
+  }
+
+  @Test
+  void applyWorkshopCosts_reportAddedLater_removesWorkshopOnlyRow() {
+    // Bổ sung file report sau khi đã áp xưởng: package giờ CÓ dòng thật → xoá dòng chỉ-có-ở-xưởng
+    // để bảng không hiện package 2 lần.
+    CostRecord staleOrphan = new CostRecord();
+    staleOrphan.setId(99L);
+    staleOrphan.setOrderId("");
+    staleOrphan.setPackageId("PKG1");
+    staleOrphan.setBurgerSku("");
+    staleOrphan.setSupSku("");
+    staleOrphan.setShippingSeq("");
+    List<CostRecord> records = new ArrayList<>(List.of(staleOrphan, cmsRecord("PKG1", true)));
+    when(recordRepository.findByImportJobId(jobId)).thenReturn(records);
+
+    service().applyWorkshopCosts(jobId, workshopCsv("2.00", "12.00"));
+
+    ArgumentCaptor<List<CostRecord>> deleted = ArgumentCaptor.forClass(List.class);
+    verify(recordRepository).deleteAll(deleted.capture());
+    assertThat(deleted.getValue()).containsExactly(staleOrphan);
+    ArgumentCaptor<List<CostRecord>> saved = ArgumentCaptor.forClass(List.class);
+    verify(recordRepository).saveAll(saved.capture());
+    assertThat(saved.getValue()).doesNotContain(staleOrphan);
+    assertThat(saved.getValue()).hasSize(1);
   }
 
   @Test

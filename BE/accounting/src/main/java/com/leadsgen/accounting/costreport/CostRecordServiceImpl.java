@@ -15,6 +15,7 @@ import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -35,6 +36,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @RequiredArgsConstructor
 public class CostRecordServiceImpl implements CostRecordService {
+
+  /** Ngày trong file xuất — cùng định dạng FE hiển thị. */
+  private static final DateTimeFormatter CSV_DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
   private final CostRecordRepository recordRepository;
   private final CostRecordNoteRepository noteRepository;
@@ -191,75 +195,120 @@ public class CostRecordServiceImpl implements CostRecordService {
                 (a, b) -> a));
   }
 
-  /** CSV 1 dòng/package (đối soát theo package): cột như bảng FE. UTF-8 + BOM cho Excel tiếng Việt. */
+  /**
+   * CSV khớp ĐÚNG bảng trên FE: 1 dòng / LINE-ITEM, cùng thứ tự cột, và các cột theo PACKAGE chỉ
+   * ghi ở DÒNG ĐẦU của package (dòng sau để trống — nhìn như gộp ô, giống giao diện). Item cùng
+   * package nằm liền nhau vì repository sort theo order/package. UTF-8 + BOM cho Excel tiếng Việt.
+   *
+   * <p>Ô trống xuất ra RỖNG (không phải "—" như FE) để Excel còn nhận ra cột số.
+   */
   private static byte[] writeCsv(List<CostRecord> records, Map<String, String> notes) {
     StringWriter sw = new StringWriter();
     sw.write('﻿'); // BOM UTF-8
     CSVFormat fmt = CSVFormat.DEFAULT.builder().setRecordSeparator("\r\n").build();
     try (CSVPrinter csv = new CSVPrinter(sw, fmt)) {
       csv.printRecord(
+          "Payment date",
           "S_ORDER_ID",
           "PACKAGE_ID",
+          "BURGER_SKU",
+          "SUP_SKU",
+          "Quantity",
+          "Side",
+          "Front",
+          "Back",
+          "Other sides",
           "Country",
           "Shipping method",
-          // Bên trả phí ship — giải thích vì sao package có/không đối soát phí ship.
+          // Bên trả phí ship — giải thích vì sao package có/không lấy phí ship bên CMS.
           "Ship trả bởi",
           "Partner",
-          "Invoice no.",
-          "Tổng base CMS",
+          "SUP_COST (CMS)",
+          "Tổng base/pkg (CMS)",
           "Base xưởng",
           "Chênh lệch base",
-          "Tổng ship CMS",
-          "Shipping xưởng",
+          "SUP_SHIPPING_FEE (CMS)",
+          "Tổng ship/pkg (CMS)",
+          "Shipping fee xưởng",
           "Chênh lệch ship",
-          "Tổng label CMS",
+          "SUP_LABEL_COST (CMS)",
+          "Tổng label/pkg (CMS)",
           "Label xưởng",
           "Chênh lệch label",
-          "Tổng tax CMS",
+          "SUP_TAX_COST (CMS)",
+          "Tổng tax/pkg (CMS)",
           "Tax xưởng",
           "Chênh lệch tax",
-          "Tổng CMS",
-          "Tổng xưởng",
+          "Tổng package (CMS)",
+          "Tổng theo xưởng",
           "Chênh lệch tổng",
+          "Invoice no.",
           "Trạng thái",
           "Ghi chú");
       String prevKey = null;
       for (CostRecord r : records) {
-        String key = r.getOrderId() + "|" + r.getPackageId();
-        if (key.equals(prevKey)) {
-          continue; // 1 dòng / package (số liệu đối soát ở cấp package)
-        }
+        String key = noteKey(r.getOrderId(), r.getPackageId());
+        boolean first = !key.equals(prevKey);
         prevKey = key;
         csv.printRecord(
+            date(r.getPaymentDate()),
             r.getOrderId(),
             r.getPackageId(),
-            r.getCountry(),
-            r.getShippingMethod(),
+            r.getBurgerSku(),
+            r.getSupSku(),
+            count(r.getQuantity()),
+            count(r.getSide()),
+            count(r.getFront()),
+            count(r.getBack()),
+            count(r.getOtherSides()),
+            firstOnly(first, r.getCountry()),
+            firstOnly(first, r.getShippingMethod()),
             r.getShippingPaidBy(),
-            r.getPartner(),
-            r.getInvoiceNo(),
-            money(r.getPkgBaseCms()),
-            money(r.getBaseCost()),
-            money(r.getBaseDiff()),
-            money(r.getPkgShipCms()),
-            money(r.getShippingFee()),
-            money(r.getShipDiff()),
-            money(r.getPkgLabelCms()),
-            money(r.getLabelFee()),
-            money(r.getLabelDiff()),
-            money(r.getPkgTaxCms()),
-            money(r.getTaxCost()),
-            money(r.getTaxDiff()),
-            money(r.getTotalCms()),
-            money(r.getTotalAmount()),
-            money(r.getTotalDiff()),
-            statusLabel(r.getReconStatus()),
-            notes.getOrDefault(noteKey(r.getOrderId(), r.getPackageId()), ""));
+            firstOnly(first, r.getPartner()),
+            money(r.getSupCost()),
+            firstOnly(first, money(r.getPkgBaseCms())),
+            firstOnly(first, money(r.getBaseCost())),
+            firstOnly(first, money(r.getBaseDiff())),
+            money(r.getSupShippingFee()),
+            firstOnly(first, money(r.getPkgShipCms())),
+            firstOnly(first, money(r.getShippingFee())),
+            firstOnly(first, money(r.getShipDiff())),
+            money(r.getSupLabelCost()),
+            firstOnly(first, money(r.getPkgLabelCms())),
+            firstOnly(first, money(r.getLabelFee())),
+            firstOnly(first, money(r.getLabelDiff())),
+            money(r.getSupTaxCost()),
+            firstOnly(first, money(r.getPkgTaxCms())),
+            firstOnly(first, money(r.getTaxCost())),
+            firstOnly(first, money(r.getTaxDiff())),
+            firstOnly(first, money(r.getTotalCms())),
+            firstOnly(first, money(r.getTotalAmount())),
+            firstOnly(first, money(r.getTotalDiff())),
+            firstOnly(first, r.getInvoiceNo()),
+            firstOnly(first, statusLabel(r.getReconStatus())),
+            firstOnly(first, notes.getOrDefault(key, "")));
       }
     } catch (IOException e) {
       throw new CostReportImportException("Không tạo được file CSV đối soát giá vốn.", e);
     }
     return sw.toString().getBytes(StandardCharsets.UTF_8);
+  }
+
+  /**
+   * Ô của cột theo PACKAGE: chỉ ghi ở dòng đầu package, dòng sau để trống — khớp cách FE gộp ô.
+   */
+  private static String firstOnly(boolean first, String value) {
+    return first && value != null ? value : "";
+  }
+
+  /** Số đếm (quantity/side/…) → chuỗi; null → rỗng (phân biệt với số 0 thật). */
+  private static String count(Integer v) {
+    return v == null ? "" : v.toString();
+  }
+
+  /** LocalDateTime → "dd/MM/yyyy" như FE; null → rỗng. */
+  private static String date(LocalDateTime v) {
+    return v == null ? "" : v.format(CSV_DATE);
   }
 
   /** BigDecimal → chuỗi 2 số thập phân; null → rỗng (Excel hiện ô trống). */

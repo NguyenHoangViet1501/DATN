@@ -43,6 +43,11 @@ function fmtText(s: string | null | undefined): string {
   return s == null || s === "" ? "—" : s;
 }
 
+/** Số đếm (quantity/side/front/back/other sides): số nguyên, KHÔNG thêm 2 số thập phân như tiền. */
+function fmtCount(n: number | null | undefined): string {
+  return n == null ? "—" : n.toLocaleString("en-US", { maximumFractionDigits: 0 });
+}
+
 /** ISO LocalDateTime ("2026-06-05T00:00:15") → "05/06/2026"; thiếu → "—". */
 function fmtDate(s: string | null | undefined): string {
   if (s == null || s === "") return "—";
@@ -95,6 +100,12 @@ function fitWidth(
 // Width cố định (px) cho các cột không ghim. Các cột ghim (order/package/burger/sup) tính động.
 const W_FIXED = {
   paymentDate: 110,
+  // 5 cột số đếm lấy nguyên từ Sale report — chỉ xem, hẹp vừa đủ tiêu đề.
+  quantity: 90,
+  side: 70,
+  front: 70,
+  back: 70,
+  otherSides: 100,
   country: 130,
   shippingMethod: 140,
   shippingPaidBy: 130,
@@ -221,6 +232,11 @@ export function CostRecordsTable({
     keyW.packageId +
     keyW.burgerSku +
     keyW.supSku +
+    W_FIXED.quantity +
+    W_FIXED.side +
+    W_FIXED.front +
+    W_FIXED.back +
+    W_FIXED.otherSides +
     W_FIXED.country +
     W_FIXED.shippingMethod +
     W_FIXED.shippingPaidBy +
@@ -260,6 +276,11 @@ export function CostRecordsTable({
           <col style={{ width: keyW.packageId }} />
           <col style={{ width: keyW.burgerSku }} />
           <col style={{ width: keyW.supSku }} />
+          <col style={{ width: W_FIXED.quantity }} />
+          <col style={{ width: W_FIXED.side }} />
+          <col style={{ width: W_FIXED.front }} />
+          <col style={{ width: W_FIXED.back }} />
+          <col style={{ width: W_FIXED.otherSides }} />
           <col style={{ width: W_FIXED.country }} />
           <col style={{ width: W_FIXED.shippingMethod }} />
           <col style={{ width: W_FIXED.shippingPaidBy }} />
@@ -303,6 +324,21 @@ export function CostRecordsTable({
             </th>
             <th style={headSticky(lSup)} className={TH + STICKY_EDGE}>
               SUP_SKU
+            </th>
+            <th style={stickyHeadStyle} className={TH}>
+              Quantity
+            </th>
+            <th style={stickyHeadStyle} className={TH}>
+              Side
+            </th>
+            <th style={stickyHeadStyle} className={TH}>
+              Front
+            </th>
+            <th style={stickyHeadStyle} className={TH}>
+              Back
+            </th>
+            <th style={stickyHeadStyle} className={TH}>
+              Other sides
             </th>
             <th style={stickyHeadStyle} className={TH}>
               Country
@@ -393,8 +429,14 @@ export function CostRecordsTable({
             <td style={totalSticky(lPackage)} className="border-r border-b border-zinc-300 bg-amber-100 px-3 py-2"></td>
             <td style={totalSticky(lBurger)} className="border-r border-b border-zinc-300 bg-amber-100 px-3 py-2"></td>
             <td style={totalSticky(lSup)} className={"border-r border-b border-zinc-300 bg-amber-100 px-3 py-2" + STICKY_EDGE}></td>
-            {/* 4 ô rỗng: Country · Shipping method · Ship trả bởi · Partner (cột chữ, không có tổng).
-                Thêm/bớt cột chữ ở header PHẢI sửa số ô rỗng ở đây, nếu không dòng tổng lệch cột. */}
+            {/* 9 ô rỗng: Quantity · Side · Front · Back · Other sides (số đếm, KHÔNG cộng tổng vì
+                không tham gia đối soát) rồi Country · Shipping method · Ship trả bởi · Partner (cột
+                chữ). Thêm/bớt cột ở header PHẢI sửa số ô rỗng ở đây, nếu không dòng tổng lệch cột. */}
+            <td style={stickyTotalStyle} className="border-r border-b border-zinc-300 bg-amber-100 px-3 py-2"></td>
+            <td style={stickyTotalStyle} className="border-r border-b border-zinc-300 bg-amber-100 px-3 py-2"></td>
+            <td style={stickyTotalStyle} className="border-r border-b border-zinc-300 bg-amber-100 px-3 py-2"></td>
+            <td style={stickyTotalStyle} className="border-r border-b border-zinc-300 bg-amber-100 px-3 py-2"></td>
+            <td style={stickyTotalStyle} className="border-r border-b border-zinc-300 bg-amber-100 px-3 py-2"></td>
             <td style={stickyTotalStyle} className="border-r border-b border-zinc-300 bg-amber-100 px-3 py-2"></td>
             <td style={stickyTotalStyle} className="border-r border-b border-zinc-300 bg-amber-100 px-3 py-2"></td>
             <td style={stickyTotalStyle} className="border-r border-b border-zinc-300 bg-amber-100 px-3 py-2"></td>
@@ -515,6 +557,13 @@ export function CostRecordsTable({
                     {fmtText(r.supSku)}
                   </div>
                 </td>
+                {/* Số đếm của TỪNG LINE-ITEM (lấy nguyên từ report) → hiện ở mọi dòng, không gộp
+                    theo package như các cột bên phải. */}
+                <td className={cellCls(bg) + " text-right"}>{fmtCount(r.quantity)}</td>
+                <td className={cellCls(bg) + " text-right"}>{fmtCount(r.side)}</td>
+                <td className={cellCls(bg) + " text-right"}>{fmtCount(r.front)}</td>
+                <td className={cellCls(bg) + " text-right"}>{fmtCount(r.back)}</td>
+                <td className={cellCls(bg) + " text-right"}>{fmtCount(r.otherSides)}</td>
                 {/* --- Cột theo PACKAGE: chỉ hiện ở dòng đầu package --- */}
                 <td className={cellCls(bg)} title={r.country ?? undefined}>
                   {first ? fmtText(r.country) : ""}

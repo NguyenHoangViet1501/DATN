@@ -208,6 +208,62 @@ class CostReportParserTest {
   }
 
   @Test
+  void parse_readsProductDetailColumnsFromOldFormat() {
+    String csv =
+        "S_ORDER_ID,BURGER_SKU,QUANTITY,SIDE,FRONT,BACK,OTHER_SIDES\n" + "O1,BSKU1,2,3,1,0,\n";
+
+    ParsedCostRow row = parser.parse(csv.getBytes(StandardCharsets.UTF_8)).rows().get(0);
+
+    assertThat(row.quantity()).isEqualTo(2);
+    assertThat(row.side()).isEqualTo(3);
+    assertThat(row.front()).isEqualTo(1);
+    assertThat(row.back()).isZero();
+    // Other sides thường để trống trong report → null (FE hiện "—"), không phải 0.
+    assertThat(row.otherSides()).isNull();
+  }
+
+  @Test
+  void parse_readsProductDetailColumnsFromNewFormat() {
+    // Tên cột định dạng mới chỉ khác hoa/thường + khoảng trắng ("Other Sides" ↔ OTHER_SIDES) nên
+    // normalizeHeader tự khớp, không cần khai alias.
+    String csv =
+        "Order ID,BG SKU,Quantity,Side,Front,Back,Other Sides\n" + "O1,BSKU1,1,2,1,1,4\n";
+
+    ParsedCostRow row = parser.parse(csv.getBytes(StandardCharsets.UTF_8)).rows().get(0);
+
+    assertThat(row.quantity()).isEqualTo(1);
+    assertThat(row.side()).isEqualTo(2);
+    assertThat(row.front()).isEqualTo(1);
+    assertThat(row.back()).isEqualTo(1);
+    assertThat(row.otherSides()).isEqualTo(4);
+  }
+
+  @Test
+  void parse_missingProductDetailColumnsBecomeNull() {
+    // Report cũ hơn không có 5 cột này → vẫn import được, chỉ để trống.
+    String csv = "S_ORDER_ID,BURGER_SKU,SUP_COST\n" + "O1,BSKU1,3.50\n";
+
+    ParsedCostRow row = parser.parse(csv.getBytes(StandardCharsets.UTF_8)).rows().get(0);
+
+    assertThat(row.quantity()).isNull();
+    assertThat(row.side()).isNull();
+    assertThat(row.front()).isNull();
+    assertThat(row.back()).isNull();
+    assertThat(row.otherSides()).isNull();
+  }
+
+  @Test
+  void parse_readsProductDetailWrittenAsDecimalFromXlsx() {
+    // XLSX qua DataFormatter có thể ra "2.00" cho ô số nguyên → phải hiểu là 2, không thành null.
+    String csv = "S_ORDER_ID,BURGER_SKU,QUANTITY,SIDE\n" + "O1,BSKU1,2.00,1.00\n";
+
+    ParsedCostRow row = parser.parse(csv.getBytes(StandardCharsets.UTF_8)).rows().get(0);
+
+    assertThat(row.quantity()).isEqualTo(2);
+    assertThat(row.side()).isEqualTo(1);
+  }
+
+  @Test
   void parse_readsAccountingNegativeAmountAsNegative() {
     // File report KHÔNG có cột tổng để đối chiếu dấu (khác file xưởng) → ô ghi trong ngoặc đành
     // theo quy ước kế toán = âm. Quan trọng là không bị bỏ thành null.

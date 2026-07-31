@@ -55,6 +55,28 @@ public class CostRecord {
   @Column(name = "sup_sku", nullable = false, length = 64)
   private String supSku = "";
 
+  /**
+   * Số lượng + số mặt in của line-item, lấy NGUYÊN từ Sale report (Quantity/Side/Front/Back/Other
+   * Sides; định dạng cũ QUANTITY/SIDE/FRONT/BACK/OTHER_SIDES).
+   *
+   * <p>CHỈ để hiển thị và xuất file — KHÔNG tham gia phép tính đối soát nào. null = file report
+   * không có cột đó, hoặc dòng import trước khi bổ sung 5 cột này.
+   */
+  private Integer quantity;
+
+  /** Xem {@link #quantity}. */
+  private Integer side;
+
+  /** Xem {@link #quantity}. */
+  private Integer front;
+
+  /** Xem {@link #quantity}. */
+  private Integer back;
+
+  /** Xem {@link #quantity}. */
+  @Column(name = "other_sides")
+  private Integer otherSides;
+
   /** Nước nhận hàng (report, cột COUNTRY) — hiển thị để đối chiếu phí ship theo tuyến. */
   @Column(length = 64)
   private String country;

@@ -6,6 +6,12 @@ import java.time.LocalDateTime;
 /**
  * 1 dòng giá vốn parse từ file Sale report (các cột phục vụ đối soát giá vốn).
  *
+ * @param quantity cột Quantity/QUANTITY — CHỈ hiển thị, không tham gia tính toán; null nếu file
+ *     không có cột hoặc ô trống
+ * @param side cột Side/SIDE — xem {@code quantity}
+ * @param front cột Front/FRONT — xem {@code quantity}
+ * @param back cột Back/BACK — xem {@code quantity}
+ * @param otherSides cột "Other Sides"/OTHER_SIDES — xem {@code quantity}
  * @param country cột COUNTRY; null nếu file không có cột này (report cũ)
  * @param shippingMethod cột S_SHIPPING_METHOD; null nếu file không có cột này
  * @param shippingPaidBy giá trị thô cột "Shipping Paid By" / {@code S_SHIPPING_PAID_BY}; null nếu
@@ -19,6 +25,11 @@ public record ParsedCostRow(
     String packageId,
     String burgerSku,
     String supSku,
+    Integer quantity,
+    Integer side,
+    Integer front,
+    Integer back,
+    Integer otherSides,
     String country,
     String shippingMethod,
     String shippingSeq,

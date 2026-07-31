@@ -102,6 +102,12 @@ public class CostReportImportServiceImpl implements CostReportImportService {
     record.setPackageId(row.packageId());
     record.setBurgerSku(row.burgerSku());
     record.setSupSku(row.supSku());
+    // 5 cột chỉ hiển thị/xuất file, không vào phép tính đối soát.
+    record.setQuantity(row.quantity());
+    record.setSide(row.side());
+    record.setFront(row.front());
+    record.setBack(row.back());
+    record.setOtherSides(row.otherSides());
     record.setCountry(row.country());
     record.setShippingMethod(row.shippingMethod());
     record.setShippingSeq(shippingSeq);
@@ -131,7 +137,9 @@ public class CostReportImportServiceImpl implements CostReportImportService {
    *   <li>{@code Shipping Paid By} không phải PARTNER → bỏ phí ship BÊN CMS, nhưng số ship bên
    *       xưởng vẫn đối soát (xem {@link #countShipForPackage});
    *   <li>file xưởng chỉ ghi {@code total_amount} → chỉ đối soát cột tổng (xem {@link
-   *       #workshopTotalOnly}).
+   *       #workshopTotalOnly});
+   *   <li>package CHỈ có ở file xưởng (report không có) → giữ số xưởng, bỏ trống phần CMS + chênh
+   *       lệch, trạng thái NO_INFO (xem {@link #clearCmsSide}).
    * </ul>
    */
   private void recomputePackages(List<CostRecord> records) {
@@ -139,7 +147,19 @@ public class CostReportImportServiceImpl implements CostReportImportService {
         records.stream()
             .collect(Collectors.groupingBy(CostRecord::getPackageId, LinkedHashMap::new,
                 Collectors.toList()));
+    // Dòng chỉ-có-ở-file-xưởng đã thừa vì report bổ sung sau đó đã có package này → xoá, tránh nhân
+    // đôi package trên bảng.
+    List<CostRecord> obsolete = new ArrayList<>();
+    // Gom dòng còn sống từ CÁC NHÓM (không sửa list của caller) để lưu 1 lần ở cuối.
+    List<CostRecord> alive = new ArrayList<>();
     for (List<CostRecord> group : byPackage.values()) {
+      if (!dropObsoleteWorkshopOnlyRows(group, obsolete)) {
+        // Package CHỈ có ở file xưởng: không có số CMS nào để so → để trống toàn bộ phần CMS và
+        // chênh lệch, trạng thái NO_INFO. Số xưởng giữ nguyên như lúc import để kế toán còn thấy.
+        clearCmsSide(group);
+        alive.addAll(group);
+        continue;
+      }
       // Không phải PARTNER trả ship → KHÔNG lấy phí ship BÊN CMS. Nhưng số bên XƯỞNG thì vẫn lấy
       // nguyên (xem shipDiff bên dưới): cột "ai trả ship" do hệ thống mình fill, còn tiền là xưởng
       // báo về — mình fill sai thì phải lộ ra ở chênh lệch, không được lấy cột của mình đi xoá số
@@ -187,8 +207,50 @@ public class CostReportImportServiceImpl implements CostReportImportService {
         r.setTotalDiff(totalDiff);
         r.setReconStatus(status);
       }
+      alive.addAll(group);
     }
-    recordRepository.saveAll(records);
+    if (!obsolete.isEmpty()) {
+      recordRepository.deleteAll(obsolete);
+    }
+    recordRepository.saveAll(alive);
+  }
+
+  /**
+   * Dọn dòng chỉ-có-ở-file-xưởng của 1 package khi package ĐÃ có dòng thật từ report (report được
+   * bổ sung sau khi áp file xưởng). Trả về {@code true} nếu package còn dòng report để đối soát,
+   * {@code false} nếu package CHỈ có ở file xưởng.
+   */
+  private static boolean dropObsoleteWorkshopOnlyRows(
+      List<CostRecord> group, List<CostRecord> obsolete) {
+    if (group.stream().noneMatch(CostReportImportServiceImpl::isReportLine)) {
+      return false;
+    }
+    List<CostRecord> stale =
+        group.stream().filter(r -> !isReportLine(r)).filter(r -> r.getId() != null).toList();
+    obsolete.addAll(stale);
+    group.removeIf(r -> !isReportLine(r));
+    return true;
+  }
+
+  /**
+   * Package chỉ có ở file xưởng: xoá sạch phần CMS + chênh lệch, trạng thái NO_INFO. Không có dòng
+   * report nào nên mọi phép so đều vô nghĩa — để trống cho FE hiện "—" thay vì báo lệch giả bằng
+   * chính số của xưởng.
+   */
+  private static void clearCmsSide(List<CostRecord> group) {
+    for (CostRecord r : group) {
+      r.setPkgBaseCms(null);
+      r.setPkgShipCms(null);
+      r.setPkgLabelCms(null);
+      r.setPkgTaxCms(null);
+      r.setTotalCms(null);
+      r.setBaseDiff(null);
+      r.setShipDiff(null);
+      r.setLabelDiff(null);
+      r.setTaxDiff(null);
+      r.setTotalDiff(null);
+      r.setReconStatus(ReconStatus.NO_INFO);
+    }
   }
 
   /**
@@ -250,7 +312,7 @@ public class CostReportImportServiceImpl implements CostReportImportService {
     ParsedWorkshopSheet sheet = workshopParser.parse(workshopContent);
     Map<String, ParsedWorkshopRow> byPackage = sheet.byPackage();
     Map<String, List<String>> conflictInvoices = sheet.conflictInvoices();
-    List<CostRecord> records = recordRepository.findByImportJobId(jobId);
+    List<CostRecord> records = new ArrayList<>(recordRepository.findByImportJobId(jobId));
     int matched = 0;
     // Cảnh báo PackageID đã đối soát với invoice khác — dedup theo (order, package) để không lặp
     // dòng.
@@ -281,18 +343,70 @@ public class CostReportImportServiceImpl implements CostReportImportService {
                     record.getOrderId(), record.getPackageId(), String.join(", ", invoices)));
       }
     }
+    // Package CHỈ có trong file xưởng (report không có) → vẫn tạo dòng để kế toán nhìn thấy số
+    // xưởng, thay vì im lặng bỏ qua. Phần CMS để trống, trạng thái NO_INFO (xem recomputePackages).
+    List<CostRecord> workshopOnly = workshopOnlyRecords(jobId, byPackage, records);
+    records.addAll(workshopOnly);
+    matched += workshopOnly.size();
     // Tính lại tổng CMS + chênh lệch + trạng thái THEO PACKAGE (so tổng CMS package vs số xưởng
     // package), rồi lưu toàn bộ.
     recomputePackages(records);
     int total = records.size();
     log.info(
-        "Bổ sung dữ liệu xưởng cho job {}: khớp {}/{} dòng (không khớp {}, cảnh báo trùng invoice {})",
+        "Bổ sung dữ liệu xưởng cho job {}: khớp {}/{} dòng ({} package chỉ có ở file xưởng, không"
+            + " khớp {}, cảnh báo trùng invoice {})",
         jobId,
         matched,
         total,
+        workshopOnly.size(),
         total - matched,
         conflicts.size());
     return new WorkshopApplyResult(total, matched, total - matched, conflicts);
+  }
+
+  /**
+   * Dòng "chỉ có ở file xưởng": package có trong template nhưng KHÔNG có line-item nào từ Sale
+   * report. Trước đây bị bỏ qua nên kế toán không thấy phần thừa của xưởng; giờ tạo 1 dòng giữ
+   * nguyên số xưởng như lúc import, phần CMS để trống.
+   *
+   * <p>Nhận diện qua {@code orderId}/{@code burgerSku} RỖNG — parser report bỏ mọi dòng thiếu 2
+   * khóa này nên dòng thật luôn có, không nhầm được. Package đã có dòng (kể cả dòng chỉ-có-ở-xưởng
+   * tạo từ lần áp trước) thì bỏ qua, vòng lặp bên trên đã cập nhật rồi.
+   */
+  private static List<CostRecord> workshopOnlyRecords(
+      UUID jobId, Map<String, ParsedWorkshopRow> byPackage, List<CostRecord> existing) {
+    Set<String> known =
+        existing.stream().map(CostRecord::getPackageId).collect(Collectors.toCollection(
+            LinkedHashSet::new));
+    List<CostRecord> out = new ArrayList<>();
+    byPackage.forEach(
+        (packageId, ws) -> {
+          if (known.contains(packageId)) {
+            return;
+          }
+          CostRecord r = new CostRecord();
+          r.setImportJobId(jobId);
+          r.setOrderId("");
+          r.setPackageId(packageId);
+          r.setBurgerSku("");
+          r.setSupSku("");
+          r.setShippingSeq("");
+          r.setPartner(ws.partner());
+          r.setBaseCost(ws.baseCost());
+          r.setShippingFee(ws.shippingFee());
+          r.setLabelFee(ws.labelFee());
+          r.setTaxCost(ws.taxCost());
+          r.setTotalAmount(ws.totalAmount());
+          r.setInvoiceNo(ws.invoiceNo());
+          out.add(r);
+        });
+    return out;
+  }
+
+  /** Dòng đến từ Sale report (có khóa order + BG SKU); ngược lại là dòng chỉ-có-ở-file-xưởng. */
+  private static boolean isReportLine(CostRecord r) {
+    return !(r.getOrderId() == null || r.getOrderId().isBlank())
+        || !(r.getBurgerSku() == null || r.getBurgerSku().isBlank());
   }
 
   /** Chênh lệch CMS − xưởng; null nếu cả hai đều thiếu (để FE hiện "_"). */

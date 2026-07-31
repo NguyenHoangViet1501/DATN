@@ -212,6 +212,13 @@ public class CostReportParser {
         g(rec, headers, "PACKAGE_ID"),
         burgerSku,
         g(rec, headers, "SUP_SKU"),
+        // 5 cột chỉ để hiển thị/xuất file. Tên 2 định dạng chỉ khác hoa/thường và dấu ngăn cách
+        // (OTHER_SIDES ↔ "Other Sides") nên normalizeHeader tự khớp, không cần alias.
+        parseInteger(g(rec, headers, "QUANTITY")),
+        parseInteger(g(rec, headers, "SIDE")),
+        parseInteger(g(rec, headers, "FRONT")),
+        parseInteger(g(rec, headers, "BACK")),
+        parseInteger(g(rec, headers, "OTHER_SIDES")),
         emptyToNull(g(rec, headers, "COUNTRY")),
         emptyToNull(g(rec, headers, "S_SHIPPING_METHOD")),
         g(rec, headers, "SHIPPING_SEQ"),
@@ -295,6 +302,15 @@ public class CostReportParser {
   /** Số tiền của report; số âm dạng kế toán "($0.50)" → -0.50 (xem {@link CostAmounts}). */
   static BigDecimal parseDecimal(String raw) {
     return CostAmounts.parse(raw);
+  }
+
+  /**
+   * Số đếm nguyên (quantity/side/front/back/other sides). Rỗng/"Na"/không phải số → null. XLSX qua
+   * {@code DataFormatter} có thể ra "1.00" nên dùng {@link CostAmounts} rồi cắt phần thập phân.
+   */
+  static Integer parseInteger(String raw) {
+    BigDecimal value = CostAmounts.parse(raw);
+    return value == null ? null : value.intValue();
   }
 
   /**
