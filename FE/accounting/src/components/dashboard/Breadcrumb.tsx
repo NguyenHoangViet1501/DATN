@@ -1,25 +1,63 @@
 "use client";
 
 import { usePathname } from "next/navigation";
+import { useCostReportImportJob } from "@/features/cost/hooks/use-cost-import";
+import { useSaleReportImportJob } from "@/features/revenue/hooks/use-sale-report-import";
 import { NAV_ITEMS } from "./nav-items";
 
-/** Đường dẫn nhỏ trên nội dung trang, vd: "Quản lý tài khoản › Tài khoản". Suy từ NAV_ITEMS. */
+const COST_IMPORT_ROOT = "/dashboard/cost/import-report";
+const SALE_IMPORT_ROOT = "/dashboard/revenue/import-report";
+
+/**
+ * Đường dẫn nhỏ trên nội dung trang, vd: "Quản lý tài khoản › Tài khoản". Suy từ NAV_ITEMS.
+ *
+ * <p>Riêng trang chi tiết 1 kỳ đối soát (giá vốn / doanh thu) nối thêm TÊN FILE đang xem, vì
+ * NAV_ITEMS chỉ biết tới route tĩnh nên breadcrumb dừng ở "Import report" — mở nhiều kỳ cùng lúc
+ * thì không biết đang xem kỳ nào.
+ */
 export function Breadcrumb() {
   const pathname = usePathname();
+  // Dùng ĐÚNG hook mà trang chi tiết đang dùng → chung cache TanStack Query: không thêm request, và
+  // đổi tên kỳ xong breadcrumb tự cập nhật (mutation đổi tên đã invalidate query này).
+  const costJob = useCostReportImportJob(jobIdFrom(pathname, COST_IMPORT_ROOT));
+  const saleJob = useSaleReportImportJob(jobIdFrom(pathname, SALE_IMPORT_ROOT));
+  const sourceFile = costJob.data?.sourceFile ?? saleJob.data?.sourceFile ?? null;
+
   const trail = buildTrail(pathname);
   if (trail.length === 0) {
     return null;
   }
+  const full = sourceFile ? [...trail, sourceFile] : trail;
+  const lastIndex = full.length - 1;
   return (
     <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-sm text-zinc-500">
-      {trail.map((label, i) => (
-        <span key={label} className="flex items-center gap-2">
+      {full.map((label, i) => (
+        <span key={`${i}-${label}`} className="flex min-w-0 items-center gap-2">
           {i > 0 ? <span aria-hidden>›</span> : null}
-          <span className={i === trail.length - 1 ? "font-medium text-zinc-700" : ""}>{label}</span>
+          <span
+            className={
+              i === lastIndex ? "max-w-[28rem] truncate font-medium text-zinc-700" : "shrink-0"
+            }
+            title={i === lastIndex ? label : undefined}
+          >
+            {label}
+          </span>
         </span>
       ))}
     </nav>
   );
+}
+
+/**
+ * {@code "/dashboard/cost/import-report/{jobId}"} → jobId. Trả null khi không phải trang chi tiết
+ * (danh sách, hoặc route con sâu hơn) để hook không chạy query.
+ */
+function jobIdFrom(pathname: string, root: string): string | null {
+  if (!pathname.startsWith(root + "/")) {
+    return null;
+  }
+  const rest = pathname.slice(root.length + 1);
+  return rest.length > 0 && !rest.includes("/") ? rest : null;
 }
 
 function buildTrail(pathname: string): string[] {

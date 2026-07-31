@@ -216,13 +216,12 @@ public class CostReportImportController {
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
     byte[] csv = recordService.exportCsv(jobId, orderId, packageId, status, invoiceNo, from, to);
-    String suffix =
-        "MISMATCH".equalsIgnoreCase(status)
-            ? "-lech"
-            : "MATCHED".equalsIgnoreCase(status) ? "-khop" : "-tat-ca";
-    String filename = "doi-soat-gia-von" + suffix + ".csv";
+    // Kèm TÊN KỲ vào cuối tên file (404 nếu kỳ không tồn tại).
+    String periodName = jobService.get(jobId).getSourceFile();
     return ResponseEntity.ok()
-        .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
+        .header(
+            HttpHeaders.CONTENT_DISPOSITION,
+            CostCsvFileName.contentDisposition(status, periodName))
         .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
         .body(csv);
   }
