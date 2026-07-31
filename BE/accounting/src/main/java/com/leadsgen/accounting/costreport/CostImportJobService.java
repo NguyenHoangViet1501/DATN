@@ -17,7 +17,8 @@ public interface CostImportJobService {
    * Import report + kèm file xưởng (template) áp luôn sau import. {@code workshopContent} có thể
    * null.
    */
-  CostImportJob submit(byte[] content, String sourceFile, byte[] workshopContent);
+  CostImportJob submit(
+      byte[] content, String sourceFile, byte[] workshopContent, String workshopSourceFile);
 
   CostImportJob get(UUID id);
 

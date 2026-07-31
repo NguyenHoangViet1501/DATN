@@ -45,11 +45,12 @@ public class CostImportJobServiceImpl implements CostImportJobService {
 
   @Override
   public CostImportJob submit(byte[] content, String sourceFile) {
-    return submit(content, sourceFile, null);
+    return submit(content, sourceFile, null, null);
   }
 
   @Override
-  public CostImportJob submit(byte[] content, String sourceFile, byte[] workshopContent) {
+  public CostImportJob submit(
+      byte[] content, String sourceFile, byte[] workshopContent, String workshopSourceFile) {
     CostImportJob job =
         jobRepository.save(
             CostImportJob.builder()
@@ -57,7 +58,8 @@ public class CostImportJobServiceImpl implements CostImportJobService {
                 .status(CostImportStatus.PENDING)
                 .build());
     eventPublisher.publishEvent(
-        new CostReportImportSubmittedEvent(job.getId(), content, sourceFile, workshopContent));
+        new CostReportImportSubmittedEvent(
+            job.getId(), content, sourceFile, workshopContent, workshopSourceFile));
     return job;
   }
 

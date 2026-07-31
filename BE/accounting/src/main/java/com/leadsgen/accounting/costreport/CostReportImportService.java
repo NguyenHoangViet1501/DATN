@@ -4,15 +4,37 @@ import com.leadsgen.accounting.costreport.dto.CostImportSummary;
 import com.leadsgen.accounting.costreport.dto.WorkshopApplyResult;
 import java.util.UUID;
 
-/** Import file giá vốn: parse + upsert dòng cost_records cho 1 job. */
+/**
+ * Import file giá vốn: parse + upsert dòng cost_records cho 1 job.
+ *
+ * <p>Mỗi loại file có 2 cửa ngõ: bản cho LẦN ĐẦU của kỳ (không ghi lịch sử) và bản BỔ SUNG (ghi
+ * lịch sử để xem lại + thu hồi được). Tách thành 2 method thay vì 1 cờ boolean để nơi gọi đọc là
+ * biết ngay đang ở luồng nào.
+ */
 public interface CostReportImportService {
 
+  /** Import file report LẦN ĐẦU của kỳ — không ghi lịch sử bổ sung. */
   CostImportSummary importCostReport(byte[] content, String sourceFile, UUID jobId);
 
   /**
-   * Bổ sung dữ liệu XƯỞNG (file template) vào snapshot đã có của job: khớp theo PackageID → cập
-   * nhật base_cost/shipping_fee/total_amount/partner/invoice_no + tính chênh lệch base/ship. Trả số
-   * dòng khớp / không khớp / tổng.
+   * BỔ SUNG thêm file report vào kỳ đã có: upsert theo khoá nghiệp vụ, đồng thời ghi lịch sử những
+   * dòng ĐỔI GIÁ / mới thêm.
    */
-  WorkshopApplyResult applyWorkshopCosts(UUID jobId, byte[] workshopContent);
+  CostImportSummary appendCostReport(byte[] content, String sourceFile, UUID jobId);
+
+  /**
+   * Áp dữ liệu XƯỞNG (file template) LẦN ĐẦU (nộp cùng lúc tạo kỳ): khớp theo PackageID → cập nhật
+   * base/ship/label/tax/total + partner + invoice_no, rồi tính lại chênh lệch. Không ghi lịch sử.
+   */
+  WorkshopApplyResult applyWorkshopCosts(UUID jobId, byte[] workshopContent, String sourceFile);
+
+  /** Như trên nhưng là lần BỔ SUNG: ghi lịch sử những package đổi giá / mới thêm. */
+  WorkshopApplyResult supplementWorkshopCosts(
+      UUID jobId, byte[] workshopContent, String sourceFile);
+
+  /**
+   * Tính lại tổng CMS / chênh lệch / trạng thái cho toàn bộ dòng của 1 kỳ. Dùng sau khi THU HỒI một
+   * lần bổ sung (giá đã bị sửa thẳng vào record nên phải đối soát lại).
+   */
+  void recomputeJob(UUID jobId);
 }

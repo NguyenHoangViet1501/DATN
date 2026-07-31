@@ -1,6 +1,9 @@
 package com.leadsgen.accounting.costreport;
 
 import com.leadsgen.accounting.costreport.domain.CostRecord;
+import com.leadsgen.accounting.costreport.domain.CostSupplementChangeType;
+import com.leadsgen.accounting.costreport.domain.CostSupplementDetail;
+import com.leadsgen.accounting.costreport.domain.CostSupplementKind;
 import com.leadsgen.accounting.costreport.domain.ReconStatus;
 import com.leadsgen.accounting.costreport.dto.CostImportSummary;
 import com.leadsgen.accounting.costreport.dto.WorkshopApplyResult;
@@ -17,6 +20,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
@@ -44,25 +48,51 @@ public class CostReportImportServiceImpl implements CostReportImportService {
   private final CostReportParser parser;
   private final WorkshopCostParser workshopParser;
   private final CostRecordRepository recordRepository;
+  private final CostSupplementRecorder supplementRecorder;
   private final EntityManager entityManager;
   private final PlatformTransactionManager transactionManager;
 
   @Override
   public CostImportSummary importCostReport(byte[] content, String sourceFile, UUID jobId) {
+    // Lần import ĐẦU của kỳ → KHÔNG ghi lịch sử bổ sung (xem thẳng bảng đối soát là biết).
+    return doImportReport(content, sourceFile, jobId, false);
+  }
+
+  @Override
+  public CostImportSummary appendCostReport(byte[] content, String sourceFile, UUID jobId) {
+    return doImportReport(content, sourceFile, jobId, true);
+  }
+
+  /**
+   * Parse + upsert file report vào job. {@code trackHistory} = ghi lịch sử bổ sung (chỉ những dòng
+   * ĐỔI GIÁ hoặc mới thêm) để xem lại và thu hồi được.
+   */
+  private CostImportSummary doImportReport(
+      byte[] content, String sourceFile, UUID jobId, boolean trackHistory) {
     ParsedCostSheet sheet = parser.parse(content);
     List<ParsedCostRow> rows = sheet.rows();
     log.info("Bắt đầu import {} dòng giá vốn (file {}, job {})", rows.size(), sourceFile, jobId);
 
     int[] imported = {0};
+    List<CostSupplementDetail> changes = new ArrayList<>();
     long startedAt = System.currentTimeMillis();
     TransactionTemplate tx = new TransactionTemplate(transactionManager);
     for (int from = 0; from < rows.size(); from += CHUNK_SIZE) {
       List<ParsedCostRow> chunk = rows.subList(from, Math.min(from + CHUNK_SIZE, rows.size()));
-      tx.executeWithoutResult(status -> imported[0] += processChunk(chunk, sourceFile, jobId));
+      tx.executeWithoutResult(
+          status -> imported[0] += processChunk(chunk, sourceFile, jobId, changes, trackHistory));
     }
     // Sau khi upsert hết: tính TỔNG CMS theo PACKAGE (cần đủ item của package) — chưa có số xưởng nên
     // chênh lệch/trạng thái = NO_INFO cho tới khi áp file xưởng.
-    tx.executeWithoutResult(status -> recomputePackages(recordRepository.findByImportJobId(jobId)));
+    tx.executeWithoutResult(
+        status -> {
+          Map<String, ReconStatus> statusByPackage =
+              recomputePackages(recordRepository.findByImportJobId(jobId));
+          if (trackHistory) {
+            fillStatusAfter(changes, statusByPackage);
+            supplementRecorder.record(jobId, CostSupplementKind.REPORT, sourceFile, changes);
+          }
+        });
     log.info(
         "Hoàn tất import giá vốn: {} dòng upsert, {} dòng lỗi bỏ qua, {} dòng KHÔNG tính phí ship"
             + " ({} ms)",
@@ -80,10 +110,18 @@ public class CostReportImportServiceImpl implements CostReportImportService {
   }
 
   /** flush+clear mỗi dòng để giữ persistence context nhỏ (O(n)). */
-  private int processChunk(List<ParsedCostRow> chunk, String sourceFile, UUID jobId) {
+  private int processChunk(
+      List<ParsedCostRow> chunk,
+      String sourceFile,
+      UUID jobId,
+      List<CostSupplementDetail> changes,
+      boolean trackHistory) {
     int count = 0;
     for (ParsedCostRow row : chunk) {
-      upsert(row, sourceFile, jobId);
+      CostSupplementDetail change = upsert(row, sourceFile, jobId, trackHistory);
+      if (change != null) {
+        changes.add(change);
+      }
       entityManager.flush();
       entityManager.clear();
       count++;
@@ -91,13 +129,17 @@ public class CostReportImportServiceImpl implements CostReportImportService {
     return count;
   }
 
-  private void upsert(ParsedCostRow row, String sourceFile, UUID jobId) {
+  /** Trả bản ghi lịch sử nếu dòng ĐỔI GIÁ / mới thêm và đang theo dõi; ngược lại null. */
+  private CostSupplementDetail upsert(
+      ParsedCostRow row, String sourceFile, UUID jobId, boolean trackHistory) {
     String shippingSeq = row.shippingSeq() == null ? "" : row.shippingSeq();
     CostRecord record =
         recordRepository
             .findByImportJobIdAndOrderIdAndPackageIdAndBurgerSkuAndSupSkuAndShippingSeq(
                 jobId, row.orderId(), row.packageId(), row.burgerSku(), row.supSku(), shippingSeq)
             .orElseGet(CostRecord::new);
+    // Chụp giá CŨ trước khi ghi đè — sau dòng này record đã mang giá mới.
+    CostSupplementDetail change = trackHistory ? reportChange(record, row, shippingSeq) : null;
     record.setOrderId(row.orderId());
     record.setPackageId(row.packageId());
     record.setBurgerSku(row.burgerSku());
@@ -122,6 +164,7 @@ public class CostReportImportServiceImpl implements CostReportImportService {
     record.setSourceFile(sourceFile);
     // Tổng CMS theo package + chênh lệch/trạng thái tính ở recomputePackages (cần đủ item của package).
     recordRepository.save(record);
+    return change;
   }
 
   /**
@@ -142,7 +185,8 @@ public class CostReportImportServiceImpl implements CostReportImportService {
    *       lệch, trạng thái NO_INFO (xem {@link #clearCmsSide}).
    * </ul>
    */
-  private void recomputePackages(List<CostRecord> records) {
+  private Map<String, ReconStatus> recomputePackages(List<CostRecord> records) {
+    Map<String, ReconStatus> statusByPackage = new LinkedHashMap<>();
     Map<String, List<CostRecord>> byPackage =
         records.stream()
             .collect(Collectors.groupingBy(CostRecord::getPackageId, LinkedHashMap::new,
@@ -158,6 +202,7 @@ public class CostReportImportServiceImpl implements CostReportImportService {
         // chênh lệch, trạng thái NO_INFO. Số xưởng giữ nguyên như lúc import để kế toán còn thấy.
         clearCmsSide(group);
         alive.addAll(group);
+        statusByPackage.put(group.get(0).getPackageId(), ReconStatus.NO_INFO);
         continue;
       }
       // Không phải PARTNER trả ship → KHÔNG lấy phí ship BÊN CMS. Nhưng số bên XƯỞNG thì vẫn lấy
@@ -208,11 +253,59 @@ public class CostReportImportServiceImpl implements CostReportImportService {
         r.setReconStatus(status);
       }
       alive.addAll(group);
+      statusByPackage.put(rep.getPackageId(), status);
     }
     if (!obsolete.isEmpty()) {
       recordRepository.deleteAll(obsolete);
     }
     recordRepository.saveAll(alive);
+    return statusByPackage;
+  }
+
+  /** Điền trạng thái đối soát SAU update cho các bản ghi lịch sử (chỉ biết được sau recompute). */
+  private static void fillStatusAfter(
+      List<CostSupplementDetail> changes, Map<String, ReconStatus> statusByPackage) {
+    for (CostSupplementDetail change : changes) {
+      change.setReconStatusAfter(statusByPackage.get(change.getPackageId()));
+    }
+  }
+
+  /**
+   * Bản ghi lịch sử cho 1 dòng report: chỉ tạo khi dòng MỚI hoặc có đổi 1 trong 4 cột giá CMS /
+   * "Ship trả bởi". Các cột khác (country, payment date, quantity…) đổi thì KHÔNG ghi — lịch sử này
+   * để soi giá và để thu hồi giá.
+   */
+  private static CostSupplementDetail reportChange(
+      CostRecord before, ParsedCostRow row, String shippingSeq) {
+    boolean isNew = before.getId() == null;
+    boolean priceChanged =
+        CostSupplementRecorder.changed(before.getSupCost(), row.supCost())
+            || CostSupplementRecorder.changed(before.getSupShippingFee(), row.supShippingFee())
+            || CostSupplementRecorder.changed(before.getSupLabelCost(), row.supLabelCost())
+            || CostSupplementRecorder.changed(before.getSupTaxCost(), row.supTaxCost())
+            || CostSupplementRecorder.changed(before.getShippingPaidBy(), row.shippingPaidBy());
+    if (!isNew && !priceChanged) {
+      return null;
+    }
+    return CostSupplementDetail.builder()
+        .orderId(row.orderId())
+        .packageId(row.packageId())
+        .burgerSku(row.burgerSku())
+        .supSku(row.supSku())
+        .shippingSeq(shippingSeq)
+        .changeType(
+            isNew ? CostSupplementChangeType.ADDED : CostSupplementChangeType.UPDATED)
+        .oldBase(before.getSupCost())
+        .newBase(row.supCost())
+        .oldShip(before.getSupShippingFee())
+        .newShip(row.supShippingFee())
+        .oldLabel(before.getSupLabelCost())
+        .newLabel(row.supLabelCost())
+        .oldTax(before.getSupTaxCost())
+        .newTax(row.supTaxCost())
+        .oldShippingPaidBy(before.getShippingPaidBy())
+        .newShippingPaidBy(row.shippingPaidBy())
+        .build();
   }
 
   /**
@@ -308,7 +401,21 @@ public class CostReportImportServiceImpl implements CostReportImportService {
 
   @Override
   @Transactional
-  public WorkshopApplyResult applyWorkshopCosts(UUID jobId, byte[] workshopContent) {
+  public WorkshopApplyResult applyWorkshopCosts(
+      UUID jobId, byte[] workshopContent, String sourceFile) {
+    // File xưởng nộp cùng lúc tạo kỳ → KHÔNG ghi lịch sử bổ sung.
+    return doApplyWorkshop(jobId, workshopContent, sourceFile, false);
+  }
+
+  @Override
+  @Transactional
+  public WorkshopApplyResult supplementWorkshopCosts(
+      UUID jobId, byte[] workshopContent, String sourceFile) {
+    return doApplyWorkshop(jobId, workshopContent, sourceFile, true);
+  }
+
+  private WorkshopApplyResult doApplyWorkshop(
+      UUID jobId, byte[] workshopContent, String sourceFile, boolean trackHistory) {
     ParsedWorkshopSheet sheet = workshopParser.parse(workshopContent);
     Map<String, ParsedWorkshopRow> byPackage = sheet.byPackage();
     Map<String, List<String>> conflictInvoices = sheet.conflictInvoices();
@@ -318,10 +425,17 @@ public class CostReportImportServiceImpl implements CostReportImportService {
     // dòng.
     Set<String> seenConflictKey = new LinkedHashSet<>();
     List<String> conflicts = new ArrayList<>();
+    // Số xưởng lặp y nhau trên mọi dòng của package → lịch sử chỉ ghi 1 bản ghi cho mỗi package.
+    Map<String, CostSupplementDetail> changesByPackage = new LinkedHashMap<>();
     for (CostRecord record : records) {
       ParsedWorkshopRow ws = byPackage.get(record.getPackageId());
       if (ws == null) {
         continue; // package này không có trong file xưởng → giữ nguyên
+      }
+      if (trackHistory) {
+        // Chụp giá CŨ trước khi ghi đè; package nhiều dòng thì dòng đầu đã đủ.
+        changesByPackage.computeIfAbsent(
+            record.getPackageId(), pkg -> workshopChange(record, ws, false));
       }
       // Số xưởng theo PACKAGE — gán cho MỌI dòng của package (chênh lệch tính theo package ở
       // recomputePackages). Vẫn áp giá theo invoice ĐẦU; chỉ cảnh báo nếu package có invoice khác.
@@ -348,9 +462,22 @@ public class CostReportImportServiceImpl implements CostReportImportService {
     List<CostRecord> workshopOnly = workshopOnlyRecords(jobId, byPackage, records);
     records.addAll(workshopOnly);
     matched += workshopOnly.size();
+    if (trackHistory) {
+      for (CostRecord added : workshopOnly) {
+        changesByPackage.put(
+            added.getPackageId(),
+            workshopChange(added, byPackage.get(added.getPackageId()), true));
+      }
+    }
     // Tính lại tổng CMS + chênh lệch + trạng thái THEO PACKAGE (so tổng CMS package vs số xưởng
     // package), rồi lưu toàn bộ.
-    recomputePackages(records);
+    Map<String, ReconStatus> statusByPackage = recomputePackages(records);
+    if (trackHistory) {
+      List<CostSupplementDetail> changes =
+          changesByPackage.values().stream().filter(Objects::nonNull).collect(Collectors.toList());
+      fillStatusAfter(changes, statusByPackage);
+      supplementRecorder.record(jobId, CostSupplementKind.WORKSHOP, sourceFile, changes);
+    }
     int total = records.size();
     log.info(
         "Bổ sung dữ liệu xưởng cho job {}: khớp {}/{} dòng ({} package chỉ có ở file xưởng, không"
@@ -362,6 +489,50 @@ public class CostReportImportServiceImpl implements CostReportImportService {
         total - matched,
         conflicts.size());
     return new WorkshopApplyResult(total, matched, total - matched, conflicts);
+  }
+
+  /**
+   * Bản ghi lịch sử cho 1 PACKAGE của file xưởng: chỉ tạo khi package MỚI hoặc có đổi 1 trong 5 cột
+   * giá. Partner / Invoice no. không hiển thị ở lịch sử nhưng vẫn lưu để thu hồi trả lại đúng.
+   */
+  private static CostSupplementDetail workshopChange(
+      CostRecord before, ParsedWorkshopRow ws, boolean isNew) {
+    if (ws == null) {
+      return null;
+    }
+    boolean priceChanged =
+        CostSupplementRecorder.changed(before.getBaseCost(), ws.baseCost())
+            || CostSupplementRecorder.changed(before.getShippingFee(), ws.shippingFee())
+            || CostSupplementRecorder.changed(before.getLabelFee(), ws.labelFee())
+            || CostSupplementRecorder.changed(before.getTaxCost(), ws.taxCost())
+            || CostSupplementRecorder.changed(before.getTotalAmount(), ws.totalAmount());
+    if (!isNew && !priceChanged) {
+      return null;
+    }
+    return CostSupplementDetail.builder()
+        .packageId(before.getPackageId())
+        .changeType(isNew ? CostSupplementChangeType.ADDED : CostSupplementChangeType.UPDATED)
+        .oldBase(isNew ? null : before.getBaseCost())
+        .newBase(ws.baseCost())
+        .oldShip(isNew ? null : before.getShippingFee())
+        .newShip(ws.shippingFee())
+        .oldLabel(isNew ? null : before.getLabelFee())
+        .newLabel(ws.labelFee())
+        .oldTax(isNew ? null : before.getTaxCost())
+        .newTax(ws.taxCost())
+        .oldTotal(isNew ? null : before.getTotalAmount())
+        .newTotal(ws.totalAmount())
+        .oldPartner(isNew ? null : before.getPartner())
+        .newPartner(ws.partner())
+        .oldInvoiceNo(isNew ? null : before.getInvoiceNo())
+        .newInvoiceNo(ws.invoiceNo())
+        .build();
+  }
+
+  @Override
+  @Transactional
+  public void recomputeJob(UUID jobId) {
+    recomputePackages(new ArrayList<>(recordRepository.findByImportJobId(jobId)));
   }
 
   /**

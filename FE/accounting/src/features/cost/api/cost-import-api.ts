@@ -5,10 +5,14 @@ import {
   costImportHistoryPageSchema,
   costImportJobSchema,
   costRecordPageSchema,
+  costSupplementBatchSchema,
+  costSupplementDetailPageSchema,
   workshopApplyResultSchema,
   type CostImportHistoryPage,
   type CostImportJob,
   type CostRecordPage,
+  type CostSupplementBatch,
+  type CostSupplementDetailPage,
   type WorkshopApplyResult,
 } from "../schemas/cost-import-schema";
 
@@ -16,6 +20,9 @@ const jobEnvelope = apiEnvelope(costImportJobSchema);
 const historyEnvelope = apiEnvelope(costImportHistoryPageSchema);
 const recordPageEnvelope = apiEnvelope(costRecordPageSchema);
 const invoicesEnvelope = apiEnvelope(z.array(z.string()));
+const supplementListEnvelope = apiEnvelope(z.array(costSupplementBatchSchema));
+const supplementDetailEnvelope = apiEnvelope(costSupplementDetailPageSchema);
+const supplementBatchEnvelope = apiEnvelope(costSupplementBatchSchema);
 
 /** Kết quả bổ sung report vào job đã có (chỉ cần số dòng để báo cho người dùng). */
 const appendResultSchema = z
@@ -250,4 +257,50 @@ export async function exportCostRecordsCsv(
   return apiDownload(
     `/api/v1/cost-report-imports/${encodeURIComponent(jobId)}/records/export${qs ? `?${qs}` : ""}`,
   );
+}
+
+/** GET .../{jobId}/supplements — các lần import bổ sung của kỳ, mới nhất trước. */
+export async function fetchCostSupplements(jobId: string): Promise<CostSupplementBatch[]> {
+  const res = await apiFetch(
+    `/api/v1/cost-report-imports/${encodeURIComponent(jobId)}/supplements`,
+    { schema: supplementListEnvelope },
+  );
+  return res.data ?? [];
+}
+
+/** GET .../supplements/{batchId}/details — các dòng đổi giá của 1 lần bổ sung (phân trang). */
+export async function fetchCostSupplementDetails(
+  jobId: string,
+  batchId: string,
+  page: number,
+  size: number,
+): Promise<CostSupplementDetailPage> {
+  const params = new URLSearchParams({ page: String(page), size: String(size) });
+  const res = await apiFetch(
+    `/api/v1/cost-report-imports/${encodeURIComponent(jobId)}/supplements/${encodeURIComponent(
+      batchId,
+    )}/details?${params.toString()}`,
+    { schema: supplementDetailEnvelope },
+  );
+  if (!res.data) {
+    throw new ApiError(500, "Không lấy được chi tiết lần bổ sung");
+  }
+  return res.data;
+}
+
+/** POST .../supplements/{batchId}/revoke — thu hồi 1 lần bổ sung, trả giá về như trước lần đó. */
+export async function revokeCostSupplement(
+  jobId: string,
+  batchId: string,
+): Promise<CostSupplementBatch> {
+  const res = await apiFetch(
+    `/api/v1/cost-report-imports/${encodeURIComponent(jobId)}/supplements/${encodeURIComponent(
+      batchId,
+    )}/revoke`,
+    { method: "POST", schema: supplementBatchEnvelope },
+  );
+  if (!res.data) {
+    throw new ApiError(500, "Không thu hồi được lần bổ sung");
+  }
+  return res.data;
 }

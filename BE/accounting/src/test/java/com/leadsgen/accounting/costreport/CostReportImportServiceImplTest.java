@@ -29,6 +29,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 class CostReportImportServiceImplTest {
 
   @Mock private CostRecordRepository recordRepository;
+  @Mock private CostSupplementRecorder supplementRecorder;
   @Mock private EntityManager entityManager;
   @Mock private PlatformTransactionManager transactionManager;
 
@@ -39,6 +40,7 @@ class CostReportImportServiceImplTest {
         new CostReportParser(),
         new WorkshopCostParser(),
         recordRepository,
+        supplementRecorder,
         entityManager,
         transactionManager);
   }
@@ -77,7 +79,7 @@ class CostReportImportServiceImplTest {
     List<CostRecord> records = List.of(cmsRecord("PKG1", false));
     when(recordRepository.findByImportJobId(jobId)).thenReturn(records);
 
-    service().applyWorkshopCosts(jobId, workshopCsv("3.00", "13.00"));
+    service().applyWorkshopCosts(jobId, workshopCsv("3.00", "13.00"), "xuong.csv");
 
     CostRecord r = records.get(0);
     // Ship bên CMS KHÔNG lấy (paid-by không phải PARTNER) → cột CMS trống.
@@ -97,7 +99,7 @@ class CostReportImportServiceImplTest {
     List<CostRecord> records = List.of(cmsRecord("PKG1", false));
     when(recordRepository.findByImportJobId(jobId)).thenReturn(records);
 
-    service().applyWorkshopCosts(jobId, workshopCsv("", "10.00"));
+    service().applyWorkshopCosts(jobId, workshopCsv("", "10.00"), "xuong.csv");
 
     CostRecord r = records.get(0);
     // Cả hai phía đều không có ship → không có gì để đối soát, để trống (FE hiện "—").
@@ -117,7 +119,7 @@ class CostReportImportServiceImplTest {
             + "PKG1,10.00,2.00,12.00,TSC,INV-1\n"
             + "PKG9,7.50,0.50,8.00,GM,INV-9\n";
 
-    service().applyWorkshopCosts(jobId, csv.getBytes(StandardCharsets.UTF_8));
+    service().applyWorkshopCosts(jobId, csv.getBytes(StandardCharsets.UTF_8), "xuong.csv");
 
     ArgumentCaptor<List<CostRecord>> saved = ArgumentCaptor.forClass(List.class);
     verify(recordRepository).saveAll(saved.capture());
@@ -158,7 +160,7 @@ class CostReportImportServiceImplTest {
     String csv =
         "PackageID,Base cost,Total amount,Partner,Invoice no.\n" + "PKG9,7.50,7.50,GM,INV-9\n";
 
-    service().applyWorkshopCosts(jobId, csv.getBytes(StandardCharsets.UTF_8));
+    service().applyWorkshopCosts(jobId, csv.getBytes(StandardCharsets.UTF_8), "xuong.csv");
 
     ArgumentCaptor<List<CostRecord>> saved = ArgumentCaptor.forClass(List.class);
     verify(recordRepository).saveAll(saved.capture());
@@ -181,7 +183,7 @@ class CostReportImportServiceImplTest {
     List<CostRecord> records = new ArrayList<>(List.of(staleOrphan, cmsRecord("PKG1", true)));
     when(recordRepository.findByImportJobId(jobId)).thenReturn(records);
 
-    service().applyWorkshopCosts(jobId, workshopCsv("2.00", "12.00"));
+    service().applyWorkshopCosts(jobId, workshopCsv("2.00", "12.00"), "xuong.csv");
 
     ArgumentCaptor<List<CostRecord>> deleted = ArgumentCaptor.forClass(List.class);
     verify(recordRepository).deleteAll(deleted.capture());
@@ -198,7 +200,7 @@ class CostReportImportServiceImplTest {
     List<CostRecord> records = List.of(cmsRecord("PKG1", true));
     when(recordRepository.findByImportJobId(jobId)).thenReturn(records);
 
-    service().applyWorkshopCosts(jobId, workshopTotalOnlyCsv("12.00"));
+    service().applyWorkshopCosts(jobId, workshopTotalOnlyCsv("12.00"), "xuong.csv");
 
     CostRecord r = records.get(0);
     // Số CMS từng cột VẪN hiển thị.
@@ -222,7 +224,7 @@ class CostReportImportServiceImplTest {
     List<CostRecord> records = List.of(cmsRecord("PKG1", false));
     when(recordRepository.findByImportJobId(jobId)).thenReturn(records);
 
-    service().applyWorkshopCosts(jobId, workshopTotalOnlyCsv("10.00"));
+    service().applyWorkshopCosts(jobId, workshopTotalOnlyCsv("10.00"), "xuong.csv");
 
     CostRecord r = records.get(0);
     assertThat(r.getPkgShipCms()).isNull();
@@ -237,7 +239,7 @@ class CostReportImportServiceImplTest {
     List<CostRecord> records = List.of(cmsRecord("PKG1", true));
     when(recordRepository.findByImportJobId(jobId)).thenReturn(records);
 
-    service().applyWorkshopCosts(jobId, workshopTotalOnlyCsv("11.50"));
+    service().applyWorkshopCosts(jobId, workshopTotalOnlyCsv("11.50"), "xuong.csv");
 
     CostRecord r = records.get(0);
     // Tổng CMS 12.00 vs tổng xưởng 11.50 → lệch 0.50, trạng thái suy từ MỘT cột tổng.
@@ -251,7 +253,7 @@ class CostReportImportServiceImplTest {
     List<CostRecord> records = List.of(cmsRecord("PKG1", true));
     when(recordRepository.findByImportJobId(jobId)).thenReturn(records);
 
-    service().applyWorkshopCosts(jobId, workshopCsv("2.00", "12.00"));
+    service().applyWorkshopCosts(jobId, workshopCsv("2.00", "12.00"), "xuong.csv");
 
     CostRecord r = records.get(0);
     assertThat(r.getPkgShipCms()).isEqualByComparingTo("2.00");
@@ -259,5 +261,24 @@ class CostReportImportServiceImplTest {
     assertThat(r.getTotalCms()).isEqualByComparingTo("12.00");
     assertThat(r.getTotalDiff()).isEqualByComparingTo("0.00");
     assertThat(r.getReconStatus()).isEqualTo(ReconStatus.MATCHED);
+  }
+
+  @Test
+  void changed_ignoresPrecisionBeyondWhatTheColumnStores() {
+    // File report có thể xuất số lẻ quá 4 chữ số; DB DECIMAL(18,4) làm tròn khi ghi. Import LẠI
+    // đúng file cũ thì DB (đã tròn) vs file (nguyên bản) phải coi là KHÔNG đổi — nếu không, lịch sử
+    // đầy dòng "đổi giá" mà giá cũ hiện y hệt giá mới (cả hai cùng bị làm tròn lúc lưu).
+    assertThat(CostSupplementRecorder.changed(new BigDecimal("5.9880"), new BigDecimal("5.98795")))
+        .isFalse();
+    assertThat(CostSupplementRecorder.changed(new BigDecimal("8.2200"), new BigDecimal("8.22")))
+        .isFalse();
+    // Khác từ chữ số thập phân thứ 4 → vẫn là đổi giá thật.
+    assertThat(CostSupplementRecorder.changed(new BigDecimal("5.9880"), new BigDecimal("5.9881")))
+        .isTrue();
+    // Làm tròn HALF_UP giống DB: 5.98795 → 5.9880 (khớp), 5.98785 → 5.9879 (khác).
+    assertThat(CostSupplementRecorder.changed(new BigDecimal("5.9880"), new BigDecimal("5.98785")))
+        .isTrue();
+    assertThat(CostSupplementRecorder.changed(null, new BigDecimal("1.00"))).isTrue();
+    assertThat(CostSupplementRecorder.changed((BigDecimal) null, null)).isFalse();
   }
 }

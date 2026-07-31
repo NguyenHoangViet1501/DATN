@@ -181,8 +181,11 @@ public class CostReportParser {
    * <p>Ô rỗng = report không ghi nhận bên nào khác trả ship, nên phần ship vẫn thuộc về mình → phải
    * đối soát; bỏ qua sẽ làm hụt số. File KHÔNG có cột paid-by ({@code paidBy == null}) cũng tính
    * ship, để file cũ chưa bổ sung cột giữ nguyên kết quả đối soát như trước.
+   *
+   * <p>Public vì THU HỒI lịch sử bổ sung cũng phải suy lại cờ này từ paid-by cũ — luật phải nằm 1
+   * chỗ, không chép lại.
    */
-  private static boolean countShippingFee(String paidBy) {
+  public static boolean countShippingFee(String paidBy) {
     return paidBy == null || paidBy.isBlank() || PAID_BY_PARTNER.equalsIgnoreCase(paidBy);
   }
 

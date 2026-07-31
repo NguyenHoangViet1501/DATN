@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useRef, useState } from "react";
 import { CostRecordsTable } from "@/components/cost/CostRecordsTable";
+import { CostSupplementHistoryTab } from "@/components/cost/CostSupplementHistoryTab";
 import {
   useAppendCostReport,
   useCostInvoices,
@@ -26,7 +27,9 @@ import {
   ArrowLeft,
   CheckCircle2,
   Download,
+  History,
   RotateCcw,
+  TableProperties,
   Upload,
   X,
 } from "lucide-react";
@@ -92,6 +95,8 @@ export default function CostImportRecordsPage() {
   // Chuỗi rỗng = không lọc (api/hook bỏ qua giá trị falsy) → khỏi cần undefined.
   const records = useCostRecords(jobId, page, PAGE_SIZE, { orderId, packageId, status, invoiceNo, from, to });
   const invoicesQuery = useCostInvoices(jobId);
+  // Tab: bảng đối soát (mặc định) / lịch sử các lần import bổ sung.
+  const [tab, setTab] = useState<"records" | "history">("records");
   const supplement = useSupplementWorkshopCosts(jobId);
   const appendReport = useAppendCostReport(jobId);
   const exportMismatch = useExportCostRecords(jobId);
@@ -326,6 +331,44 @@ export default function CostImportRecordsPage() {
         </p>
       ) : null}
 
+      {/* Tabs: Chi tiết đối soát | Lịch sử bổ sung */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-zinc-200 pb-3">
+        <button
+          type="button"
+          onClick={() => setTab("records")}
+          className={
+            "flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-all " +
+            (tab === "records"
+              ? "bg-sky-50 text-sky-900 border border-sky-200 shadow-2xs"
+              : "text-zinc-600 hover:bg-zinc-100")
+          }
+        >
+          <TableProperties
+            className={"h-3.5 w-3.5 " + (tab === "records" ? "text-sky-600" : "text-zinc-400")}
+          />
+          <span>Chi tiết đối soát</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab("history")}
+          className={
+            "flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-all " +
+            (tab === "history"
+              ? "bg-violet-50 text-violet-900 border border-violet-200 shadow-2xs"
+              : "text-zinc-600 hover:bg-zinc-100")
+          }
+        >
+          <History
+            className={"h-3.5 w-3.5 " + (tab === "history" ? "text-violet-600" : "text-zinc-400")}
+          />
+          <span>Lịch sử bổ sung</span>
+        </button>
+      </div>
+
+      {tab === "history" ? <CostSupplementHistoryTab jobId={jobId} /> : null}
+
+      {tab === "records" ? (
+        <>
       {/* Filter Card */}
       <div className="flex flex-col gap-3 rounded-xl border border-zinc-200/80 bg-white p-4 shadow-2xs">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -537,6 +580,8 @@ export default function CostImportRecordsPage() {
           </div>
         </>
       )}
+        </>
+      ) : null}
     </div>
   );
 }

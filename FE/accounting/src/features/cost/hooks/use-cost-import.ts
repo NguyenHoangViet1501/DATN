@@ -6,9 +6,12 @@ import {
   fetchCostInvoices,
   fetchCostRecords,
   fetchCostReportImports,
+  fetchCostSupplementDetails,
+  fetchCostSupplements,
   getCostReportImportJob,
   renameCostReportImport,
   reopenCostReportImport,
+  revokeCostSupplement,
   saveCostNote,
   submitCostReportImport,
   supplementWorkshopCosts,
@@ -179,6 +182,43 @@ export function useExportCostRecords(jobId: string) {
         filename ?? `doi-soat-gia-von${mismatchOnly ? "-lech" : "-tat-ca"}.csv`,
       );
       return { exported: true };
+    },
+  });
+}
+
+/** Lịch sử các lần import bổ sung của 1 kỳ (tab "Lịch sử bổ sung"). */
+export function useCostSupplements(jobId: string) {
+  return useQuery({
+    queryKey: ["cost-supplements", jobId],
+    queryFn: () => fetchCostSupplements(jobId),
+  });
+}
+
+/** Chi tiết 1 lần bổ sung — chỉ fetch khi dropdown MỞ (jobId/batchId null = chưa mở). */
+export function useCostSupplementDetails(
+  jobId: string,
+  batchId: string | null,
+  page: number,
+  size: number,
+) {
+  return useQuery({
+    queryKey: ["cost-supplement-details", jobId, batchId, page, size],
+    queryFn: () => fetchCostSupplementDetails(jobId, batchId ?? "", page, size),
+    enabled: batchId !== null,
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** Thu hồi 1 lần bổ sung → refresh lịch sử + bảng đối soát (giá và trạng thái đã đổi). */
+export function useRevokeCostSupplement(jobId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (batchId: string) => revokeCostSupplement(jobId, batchId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["cost-supplements", jobId] });
+      void queryClient.invalidateQueries({ queryKey: ["cost-records", jobId] });
+      void queryClient.invalidateQueries({ queryKey: ["cost-import-job", jobId] });
+      void queryClient.invalidateQueries({ queryKey: ["cost-import-history"] });
     },
   });
 }

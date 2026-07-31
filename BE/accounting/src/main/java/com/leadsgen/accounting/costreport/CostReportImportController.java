@@ -7,6 +7,8 @@ import com.leadsgen.accounting.costreport.dto.CostImportSummary;
 import com.leadsgen.accounting.costreport.dto.CostJobRenameRequest;
 import com.leadsgen.accounting.costreport.dto.CostNoteRequest;
 import com.leadsgen.accounting.costreport.dto.CostRecordPageResponse;
+import com.leadsgen.accounting.costreport.dto.CostSupplementBatchResponse;
+import com.leadsgen.accounting.costreport.dto.CostSupplementDetailPageResponse;
 import com.leadsgen.accounting.costreport.dto.WorkshopApplyResult;
 import com.leadsgen.accounting.shared.web.ApiResponse;
 import jakarta.validation.Valid;
@@ -14,6 +16,7 @@ import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -46,6 +49,7 @@ public class CostReportImportController {
   private final CostImportJobService jobService;
   private final CostRecordService recordService;
   private final CostReportImportService importService;
+  private final CostSupplementHistoryService supplementHistoryService;
 
   @GetMapping
   public ApiResponse<CostImportJobPageResponse> list(
@@ -82,7 +86,11 @@ public class CostReportImportController {
     byte[] workshopContent =
         workshopFile == null || workshopFile.isEmpty() ? null : workshopFile.getBytes();
     CostImportJob job =
-        jobService.submit(file.getBytes(), file.getOriginalFilename(), workshopContent);
+        jobService.submit(
+            file.getBytes(),
+            file.getOriginalFilename(),
+            workshopContent,
+            workshopFile == null ? null : workshopFile.getOriginalFilename());
     URI statusUri =
         ServletUriComponentsBuilder.fromCurrentRequest()
             .path("/{id}")
@@ -105,7 +113,9 @@ public class CostReportImportController {
   @PostMapping(path = "/{jobId}/workshop-costs", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
   public ApiResponse<WorkshopApplyResult> supplementWorkshopCosts(
       @PathVariable UUID jobId, @RequestParam("file") MultipartFile file) throws IOException {
-    return ApiResponse.ok(importService.applyWorkshopCosts(jobId, file.getBytes()));
+    return ApiResponse.ok(
+        importService.supplementWorkshopCosts(
+            jobId, file.getBytes(), file.getOriginalFilename()));
   }
 
   /**
@@ -118,9 +128,34 @@ public class CostReportImportController {
       @PathVariable UUID jobId, @RequestParam("file") MultipartFile file) throws IOException {
     jobService.get(jobId); // 404 nếu job không tồn tại
     CostImportSummary summary =
-        importService.importCostReport(file.getBytes(), file.getOriginalFilename(), jobId);
+        importService.appendCostReport(file.getBytes(), file.getOriginalFilename(), jobId);
     jobService.addImportedRows(jobId, summary);
     return ApiResponse.ok(summary);
+  }
+
+  /** Tab "Lịch sử bổ sung": các lần import bổ sung của kỳ, mới nhất trước. */
+  @GetMapping("/{jobId}/supplements")
+  public ApiResponse<List<CostSupplementBatchResponse>> supplements(@PathVariable UUID jobId) {
+    return ApiResponse.ok(supplementHistoryService.listBatches(jobId));
+  }
+
+  /** Dropdown 1 lần bổ sung: các dòng ĐỔI GIÁ kèm giá cũ/mới (phân trang). */
+  @GetMapping("/{jobId}/supplements/{batchId}/details")
+  public ApiResponse<CostSupplementDetailPageResponse> supplementDetails(
+      @PathVariable UUID jobId,
+      @PathVariable UUID batchId,
+      @RequestParam(defaultValue = "0") int page,
+      @RequestParam(defaultValue = "50") int size) {
+    int safeSize = Math.min(Math.max(size, 1), MAX_SIZE);
+    return ApiResponse.ok(
+        supplementHistoryService.details(jobId, batchId, Math.max(page, 0), safeSize));
+  }
+
+  /** Thu hồi 1 lần bổ sung nhập nhầm: trả giá về như trước lần đó rồi đối soát lại. */
+  @PostMapping("/{jobId}/supplements/{batchId}/revoke")
+  public ApiResponse<CostSupplementBatchResponse> revokeSupplement(
+      @PathVariable UUID jobId, @PathVariable UUID batchId) {
+    return ApiResponse.ok(supplementHistoryService.revoke(jobId, batchId));
   }
 
   /** PUT /{jobId}/name — đổi tên hiển thị của job (mặc định lấy theo tên file import). */
