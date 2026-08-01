@@ -222,4 +222,41 @@ class WorkshopCostParserTest {
         .isInstanceOf(CostReportImportException.class)
         .hasMessageContaining("PackageID");
   }
+
+  @Test
+  void parse_readsBothInvoiceAndRefundSheets() throws IOException {
+    byte[] xlsx;
+    try (Workbook wb = new XSSFWorkbook();
+        ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+      Sheet invSheet = wb.createSheet("Invoice");
+      Row h1 = invSheet.createRow(0);
+      h1.createCell(0).setCellValue("PackageID");
+      h1.createCell(1).setCellValue("Base cost");
+      h1.createCell(2).setCellValue("Total amount");
+      Row d1 = invSheet.createRow(1);
+      d1.createCell(0).setCellValue("PKG_INV");
+      d1.createCell(1).setCellValue(10.00);
+      d1.createCell(2).setCellValue(10.00);
+
+      Sheet refSheet = wb.createSheet("Refund");
+      Row h2 = refSheet.createRow(0);
+      h2.createCell(0).setCellValue("PackageID");
+      h2.createCell(1).setCellValue("Base cost");
+      h2.createCell(2).setCellValue("Total amount");
+      Row d2 = refSheet.createRow(1);
+      d2.createCell(0).setCellValue("PKG_REF");
+      d2.createCell(1).setCellValue(5.00);
+      d2.createCell(2).setCellValue(5.00);
+
+      wb.write(out);
+      xlsx = out.toByteArray();
+    }
+
+    Map<String, ParsedWorkshopRow> out = parser.parse(xlsx).byPackage();
+
+    assertThat(out).containsKeys("PKG_INV", "PKG_REF");
+    assertThat(out.get("PKG_INV").isRefund()).isFalse();
+    assertThat(out.get("PKG_REF").isRefund()).isTrue();
+    assertThat(out.get("PKG_REF").baseCost()).isEqualByComparingTo("5.00");
+  }
 }

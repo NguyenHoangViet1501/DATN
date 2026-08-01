@@ -197,8 +197,9 @@ public class CostReportImportController {
   @PutMapping("/{jobId}/records/note")
   public ApiResponse<Void> saveNote(
       @PathVariable UUID jobId, @Valid @RequestBody CostNoteRequest request) {
+    String ord = request.orderId() == null ? "" : request.orderId().trim();
     recordService.saveNote(
-        jobId, request.orderId().trim(), request.packageId(), request.note());
+        jobId, ord, request.packageId(), request.note());
     return ApiResponse.ok(null);
   }
 

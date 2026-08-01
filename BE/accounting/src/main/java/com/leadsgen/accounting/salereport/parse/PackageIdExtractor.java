@@ -62,29 +62,31 @@ public final class PackageIdExtractor {
     DataFormatter formatter = new DataFormatter();
     try (Workbook wb = WorkbookFactory.create(new ByteArrayInputStream(bytes))) {
       FormulaEvaluator evaluator = wb.getCreationHelper().createFormulaEvaluator();
-      Sheet sheet = wb.getSheetAt(0);
-      if (sheet.getPhysicalNumberOfRows() == 0) {
-        throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Sheet rỗng.");
-      }
-
-      Row headerRow = sheet.getRow(sheet.getFirstRowNum());
-      if (headerRow == null) {
-        throw new BusinessException(ErrorCode.VALIDATION_ERROR, "File không có dòng tiêu đề.");
-      }
-
-      int targetCol = findPackageIdCol(headerRow, formatter, evaluator);
-      int startRowNum = headerRow.getRowNum() + 1;
-
-      for (int i = startRowNum; i <= sheet.getLastRowNum(); i++) {
-        Row row = sheet.getRow(i);
-        if (row == null) {
+      for (int s = 0; s < wb.getNumberOfSheets(); s++) {
+        Sheet sheet = wb.getSheetAt(s);
+        if (sheet == null || sheet.getPhysicalNumberOfRows() == 0) {
           continue;
         }
-        Cell cell = row.getCell(targetCol, Row.MissingCellPolicy.RETURN_BLANK_AS_NULL);
-        if (cell != null) {
-          String val = formatCell(formatter, evaluator, cell);
-          if (!val.isBlank()) {
-            packageIds.add(val.trim());
+
+        Row headerRow = sheet.getRow(sheet.getFirstRowNum());
+        if (headerRow == null) {
+          continue;
+        }
+
+        int targetCol = findPackageIdCol(headerRow, formatter, evaluator);
+        int startRowNum = headerRow.getRowNum() + 1;
+
+        for (int i = startRowNum; i <= sheet.getLastRowNum(); i++) {
+          Row row = sheet.getRow(i);
+          if (row == null) {
+            continue;
+          }
+          Cell cell = row.getCell(targetCol, Row.MissingCellPolicy.RETURN_BLANK_AS_NULL);
+          if (cell != null) {
+            String val = formatCell(formatter, evaluator, cell);
+            if (!val.isBlank()) {
+              packageIds.add(val.trim());
+            }
           }
         }
       }

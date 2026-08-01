@@ -173,14 +173,30 @@ public class CostRecordServiceImpl implements CostRecordService {
   @Override
   @Transactional
   public void saveNote(UUID jobId, String orderId, String packageId, String note) {
-    String pkg = packageId == null ? "" : packageId;
-    String trimmed = note == null ? null : note.strip();
+    String ord = orderId == null ? "" : orderId.trim();
+    String pkg = packageId == null ? "" : packageId.trim();
+    String raw = note == null ? "" : note.replaceAll("\\s+", " ").trim();
+
     CostRecordNote entity =
         noteRepository
-            .findByJobIdAndOrderIdAndPackageId(jobId, orderId, pkg)
+            .findByJobIdAndOrderIdAndPackageId(jobId, ord, pkg)
             .orElseGet(
-                () -> CostRecordNote.builder().jobId(jobId).orderId(orderId).packageId(pkg).build());
-    entity.setNote(trimmed);
+                () -> CostRecordNote.builder().jobId(jobId).orderId(ord).packageId(pkg).build());
+
+    String existingNote = entity.getNote();
+    boolean isRefund =
+        (existingNote != null && existingNote.toLowerCase(Locale.ROOT).contains("refund"))
+            || raw.toLowerCase(Locale.ROOT).contains("refund");
+
+    String finalNote;
+    if (isRefund) {
+      String additional = raw.replaceAll("(?i)^refund\\s*", "").trim();
+      finalNote = additional.isEmpty() ? "refund" : "refund " + additional;
+    } else {
+      finalNote = raw.isEmpty() ? null : raw;
+    }
+
+    entity.setNote(finalNote);
     noteRepository.save(entity);
   }
 

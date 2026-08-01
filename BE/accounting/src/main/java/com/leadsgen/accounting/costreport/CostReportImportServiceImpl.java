@@ -5,6 +5,7 @@ import com.leadsgen.accounting.costreport.domain.CostSupplementChangeType;
 import com.leadsgen.accounting.costreport.domain.CostSupplementDetail;
 import com.leadsgen.accounting.costreport.domain.CostSupplementKind;
 import com.leadsgen.accounting.costreport.domain.ReconStatus;
+import com.leadsgen.accounting.costreport.domain.CostRecordNote;
 import com.leadsgen.accounting.costreport.dto.CostImportSummary;
 import com.leadsgen.accounting.costreport.dto.WorkshopApplyResult;
 import com.leadsgen.accounting.costreport.parse.CostReportParser;
@@ -16,6 +17,8 @@ import com.leadsgen.accounting.costreport.parse.WorkshopCostParser;
 import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -48,6 +51,7 @@ public class CostReportImportServiceImpl implements CostReportImportService {
   private final CostReportParser parser;
   private final WorkshopCostParser workshopParser;
   private final CostRecordRepository recordRepository;
+  private final CostRecordNoteRepository noteRepository;
   private final CostSupplementRecorder supplementRecorder;
   private final EntityManager entityManager;
   private final PlatformTransactionManager transactionManager;
@@ -75,12 +79,17 @@ public class CostReportImportServiceImpl implements CostReportImportService {
 
     int[] imported = {0};
     List<CostSupplementDetail> changes = new ArrayList<>();
+    // Phải tính trên TOÀN BỘ file trước khi chia lô: số thứ tự xuất hiện cần thấy hết các dòng
+    // trùng khoá nghiệp vụ, chia lô rồi mới đếm thì mỗi lô đếm lại từ đầu.
+    Map<ParsedCostRow, Integer> lineNumbers = lineNumbers(rows);
     long startedAt = System.currentTimeMillis();
     TransactionTemplate tx = new TransactionTemplate(transactionManager);
     for (int from = 0; from < rows.size(); from += CHUNK_SIZE) {
       List<ParsedCostRow> chunk = rows.subList(from, Math.min(from + CHUNK_SIZE, rows.size()));
       tx.executeWithoutResult(
-          status -> imported[0] += processChunk(chunk, sourceFile, jobId, changes, trackHistory));
+          status ->
+              imported[0] +=
+                  processChunk(chunk, sourceFile, jobId, changes, trackHistory, lineNumbers));
     }
     // Sau khi upsert hết: tính TỔNG CMS theo PACKAGE (cần đủ item của package) — chưa có số xưởng nên
     // chênh lệch/trạng thái = NO_INFO cho tới khi áp file xưởng.
@@ -115,10 +124,12 @@ public class CostReportImportServiceImpl implements CostReportImportService {
       String sourceFile,
       UUID jobId,
       List<CostSupplementDetail> changes,
-      boolean trackHistory) {
+      boolean trackHistory,
+      Map<ParsedCostRow, Integer> lineNumbers) {
     int count = 0;
     for (ParsedCostRow row : chunk) {
-      CostSupplementDetail change = upsert(row, sourceFile, jobId, trackHistory);
+      CostSupplementDetail change =
+          upsert(row, sourceFile, jobId, trackHistory, lineNumbers.getOrDefault(row, 1));
       if (change != null) {
         changes.add(change);
       }
@@ -129,15 +140,35 @@ public class CostReportImportServiceImpl implements CostReportImportService {
     return count;
   }
 
-  /** Trả bản ghi lịch sử nếu dòng ĐỔI GIÁ / mới thêm và đang theo dõi; ngược lại null. */
+  /**
+   * Ghi 1 dòng report vào job; trả bản ghi lịch sử nếu dòng ĐỔI GIÁ / mới thêm và đang theo dõi.
+   *
+   * <p>Nhận diện dòng đã có KHÔNG dựa vào {@code shipping_seq} của file: giá trị đó do {@code
+   * ROW_NUMBER()} sinh ra, các dòng cùng phí ship hoà nhau nên mỗi lần export Oracle xếp một kiểu.
+   * Khớp theo nó thì cùng một line-item bị coi là dòng mới → NHÂN ĐÔI dòng, tổng package sai. Đối
+   * soát giá vốn cũng không dùng tới giá trị này (chỉ cộng tổng theo package).
+   *
+   * <p>Thay bằng SỐ THỨ TỰ XUẤT HIỆN trong nhóm {@code (order, package, burger_sku, sup_sku)}: cả
+   * hai phía cùng xếp theo các cột GIÁ ({@link #BY_AMOUNTS}) rồi ghép theo vị trí. Nhóm có 2 kiện
+   * thật vẫn giữ đủ 2 dòng, và số dòng trong DB luôn bằng số dòng trong file.
+   */
   private CostSupplementDetail upsert(
-      ParsedCostRow row, String sourceFile, UUID jobId, boolean trackHistory) {
-    String shippingSeq = row.shippingSeq() == null ? "" : row.shippingSeq();
+      ParsedCostRow row, String sourceFile, UUID jobId, boolean trackHistory, int lineNumber) {
+    List<CostRecord> siblings =
+        new ArrayList<>(
+            recordRepository.findByImportJobIdAndOrderIdAndPackageIdAndBurgerSkuAndSupSku(
+                jobId, row.orderId(), row.packageId(), row.burgerSku(), row.supSku()));
+    siblings.sort(BY_AMOUNTS);
     CostRecord record =
-        recordRepository
-            .findByImportJobIdAndOrderIdAndPackageIdAndBurgerSkuAndSupSkuAndShippingSeq(
-                jobId, row.orderId(), row.packageId(), row.burgerSku(), row.supSku(), shippingSeq)
-            .orElseGet(CostRecord::new);
+        siblings.size() >= lineNumber ? siblings.get(lineNumber - 1) : new CostRecord();
+    // shipping_seq nằm trong UNIQUE KEY của bảng. Dòng ĐÃ CÓ thì GIỮ NGUYÊN giá trị cũ: file mới
+    // hay xáo seq giữa các dòng cùng nhóm, ghi đè sẽ đụng khoá với dòng anh em đang giữ đúng số đó
+    // (lỗi "Duplicate entry ... uk_cost_record_lineitem"). Cột này chỉ để hiển thị, không tham gia
+    // đối soát, nên giữ số cũ không ảnh hưởng kết quả.
+    String shippingSeq =
+        record.getId() == null
+            ? freeShippingSeq(siblings, row.shippingSeq())
+            : record.getShippingSeq();
     // Chụp giá CŨ trước khi ghi đè — sau dòng này record đã mang giá mới.
     CostSupplementDetail change = trackHistory ? reportChange(record, row, shippingSeq) : null;
     record.setOrderId(row.orderId());
@@ -166,6 +197,73 @@ public class CostReportImportServiceImpl implements CostReportImportService {
     recordRepository.save(record);
     return change;
   }
+
+  /**
+   * Số {@code shipping_seq} chưa dòng nào trong nhóm dùng, cho dòng TẠO MỚI. Ưu tiên đúng số trong
+   * file; số đó đã có dòng khác giữ thì lấy số nguyên nhỏ nhất còn trống — chỉ cần khác nhau trong
+   * nhóm để không vi phạm UNIQUE KEY.
+   */
+  private static String freeShippingSeq(List<CostRecord> siblings, String fromFile) {
+    Set<String> used =
+        siblings.stream()
+            .map(CostRecord::getShippingSeq)
+            .map(v -> v == null ? "" : v)
+            .collect(Collectors.toSet());
+    String preferred = fromFile == null ? "" : fromFile;
+    if (!used.contains(preferred)) {
+      return preferred;
+    }
+    for (int i = 1; i <= siblings.size() + 1; i++) {
+      String candidate = String.valueOf(i);
+      if (!used.contains(candidate)) {
+        return candidate;
+      }
+    }
+    return String.valueOf(siblings.size() + 1);
+  }
+
+  /**
+   * Số thứ tự xuất hiện (1..n) của từng dòng trong nhóm {@code (order, package, burger_sku,
+   * sup_sku)}. Xếp theo các cột GIÁ chứ không theo thứ tự dòng trong file, để 2 lần export cùng dữ
+   * liệu ra cùng một số thứ tự dù file đảo dòng.
+   */
+  private static Map<ParsedCostRow, Integer> lineNumbers(List<ParsedCostRow> rows) {
+    Map<String, List<ParsedCostRow>> byBusinessKey = new LinkedHashMap<>();
+    for (ParsedCostRow row : rows) {
+      byBusinessKey
+          .computeIfAbsent(businessKey(row), k -> new ArrayList<>())
+          .add(row);
+    }
+    Map<ParsedCostRow, Integer> out = new IdentityHashMap<>();
+    for (List<ParsedCostRow> group : byBusinessKey.values()) {
+      List<ParsedCostRow> sorted = new ArrayList<>(group);
+      sorted.sort(ROW_BY_AMOUNTS);
+      for (int i = 0; i < sorted.size(); i++) {
+        out.put(sorted.get(i), i + 1);
+      }
+    }
+    return out;
+  }
+
+  private static String businessKey(ParsedCostRow row) {
+    return row.orderId() + "|" + row.packageId() + "|" + row.burgerSku() + "|" + row.supSku();
+  }
+
+  /** Xếp theo 4 cột giá + số lượng — hai phía (file và DB) phải dùng CÙNG thứ tự để ghép đúng. */
+  private static final Comparator<CostRecord> BY_AMOUNTS =
+      Comparator.comparing((CostRecord r) -> nz(r.getSupCost()))
+          .thenComparing(r -> nz(r.getSupShippingFee()))
+          .thenComparing(r -> nz(r.getSupLabelCost()))
+          .thenComparing(r -> nz(r.getSupTaxCost()))
+          .thenComparing(r -> r.getQuantity() == null ? 0 : r.getQuantity());
+
+  /** Bản dành cho dòng vừa parse từ file — cùng tiêu chí với {@link #BY_AMOUNTS}. */
+  private static final Comparator<ParsedCostRow> ROW_BY_AMOUNTS =
+      Comparator.comparing((ParsedCostRow r) -> nz(r.supCost()))
+          .thenComparing(r -> nz(r.supShippingFee()))
+          .thenComparing(r -> nz(r.supLabelCost()))
+          .thenComparing(r -> nz(r.supTaxCost()))
+          .thenComparing(r -> r.quantity() == null ? 0 : r.quantity());
 
   /**
    * Tính lại các trường THEO PACKAGE cho toàn bộ dòng của 1 job: tổng CMS (base/ship/tổng) = Σ theo
@@ -310,19 +408,84 @@ public class CostReportImportServiceImpl implements CostReportImportService {
 
   /**
    * Dọn dòng chỉ-có-ở-file-xưởng của 1 package khi package ĐÃ có dòng thật từ report (report được
-   * bổ sung sau khi áp file xưởng). Trả về {@code true} nếu package còn dòng report để đối soát,
+   * bổ sung SAU khi áp file xưởng). Trả về {@code true} nếu package còn dòng report để đối soát,
    * {@code false} nếu package CHỈ có ở file xưởng.
+   *
+   * <p>Số xưởng lúc này đang nằm trên dòng placeholder, còn dòng report thì chưa có. Phải CHUYỂN
+   * sang dòng report trước khi xoá, nếu không package mất sạch số xưởng → trạng thái quay về
+   * NO_INFO dù đã áp file xưởng rồi. Note "refund" cũng phải đổi khoá theo (xem
+   * {@link #moveNoteToReportRows}) vì note gắn theo (order, package) mà placeholder có order rỗng.
    */
-  private static boolean dropObsoleteWorkshopOnlyRows(
+  private boolean dropObsoleteWorkshopOnlyRows(
       List<CostRecord> group, List<CostRecord> obsolete) {
     if (group.stream().noneMatch(CostReportImportServiceImpl::isReportLine)) {
       return false;
     }
-    List<CostRecord> stale =
-        group.stream().filter(r -> !isReportLine(r)).filter(r -> r.getId() != null).toList();
-    obsolete.addAll(stale);
-    group.removeIf(r -> !isReportLine(r));
+    List<CostRecord> placeholders = group.stream().filter(r -> !isReportLine(r)).toList();
+    if (!placeholders.isEmpty()) {
+      CostRecord workshop = placeholders.get(0);
+      carryWorkshopValues(workshop, group);
+      moveNoteToReportRows(workshop, group);
+      placeholders.stream().filter(r -> r.getId() != null).forEach(obsolete::add);
+      group.removeIf(r -> !isReportLine(r));
+    }
     return true;
+  }
+
+  /** Chép số xưởng từ dòng placeholder sang MỌI dòng report của package (số xưởng theo package). */
+  private static void carryWorkshopValues(CostRecord from, List<CostRecord> group) {
+    for (CostRecord r : group) {
+      if (!isReportLine(r)) {
+        continue;
+      }
+      r.setPartner(from.getPartner());
+      r.setBaseCost(from.getBaseCost());
+      r.setShippingFee(from.getShippingFee());
+      r.setLabelFee(from.getLabelFee());
+      r.setTaxCost(from.getTaxCost());
+      r.setTotalAmount(from.getTotalAmount());
+      r.setInvoiceNo(from.getInvoiceNo());
+    }
+  }
+
+  /**
+   * Chuyển note của dòng placeholder (khoá order RỖNG) sang các order THẬT của package. Note
+   * "refund" ghi lúc áp file xưởng gắn với order rỗng; report về sau mang order thật nên khoá không
+   * còn khớp → note biến mất khỏi bảng. Note đã có sẵn ở order thật thì giữ nguyên, không đè.
+   */
+  private void moveNoteToReportRows(CostRecord placeholder, List<CostRecord> group) {
+    UUID jobId = placeholder.getImportJobId();
+    if (jobId == null) {
+      return;
+    }
+    String pkg = placeholder.getPackageId();
+    CostRecordNote source =
+        noteRepository.findByJobIdAndOrderIdAndPackageId(jobId, "", pkg).orElse(null);
+    if (source == null || source.getNote() == null || source.getNote().isBlank()) {
+      return;
+    }
+    Set<String> orderIds =
+        group.stream()
+            .filter(CostReportImportServiceImpl::isReportLine)
+            .map(CostRecord::getOrderId)
+            .collect(Collectors.toCollection(LinkedHashSet::new));
+    for (String orderId : orderIds) {
+      CostRecordNote target =
+          noteRepository
+              .findByJobIdAndOrderIdAndPackageId(jobId, orderId, pkg)
+              .orElseGet(
+                  () ->
+                      CostRecordNote.builder()
+                          .jobId(jobId)
+                          .orderId(orderId)
+                          .packageId(pkg)
+                          .build());
+      if (target.getNote() == null || target.getNote().isBlank()) {
+        target.setNote(source.getNote());
+        noteRepository.save(target);
+      }
+    }
+    noteRepository.delete(source);
   }
 
   /**
@@ -427,6 +590,7 @@ public class CostReportImportServiceImpl implements CostReportImportService {
     List<String> conflicts = new ArrayList<>();
     // Số xưởng lặp y nhau trên mọi dòng của package → lịch sử chỉ ghi 1 bản ghi cho mỗi package.
     Map<String, CostSupplementDetail> changesByPackage = new LinkedHashMap<>();
+    Set<String> processedRefundKeys = new java.util.HashSet<>();
     for (CostRecord record : records) {
       ParsedWorkshopRow ws = byPackage.get(record.getPackageId());
       if (ws == null) {
@@ -448,6 +612,10 @@ public class CostReportImportServiceImpl implements CostReportImportService {
       record.setInvoiceNo(ws.invoiceNo());
       matched++;
 
+      if (ws.isRefund()) {
+        saveRefundNote(jobId, record.getOrderId(), record.getPackageId(), processedRefundKeys);
+      }
+
       List<String> invoices = conflictInvoices.get(record.getPackageId());
       if (invoices != null
           && seenConflictKey.add(record.getOrderId() + "|" + record.getPackageId())) {
@@ -467,6 +635,12 @@ public class CostReportImportServiceImpl implements CostReportImportService {
         changesByPackage.put(
             added.getPackageId(),
             workshopChange(added, byPackage.get(added.getPackageId()), true));
+      }
+    }
+    for (CostRecord added : workshopOnly) {
+      ParsedWorkshopRow ws = byPackage.get(added.getPackageId());
+      if (ws != null && ws.isRefund()) {
+        saveRefundNote(jobId, added.getOrderId(), added.getPackageId(), processedRefundKeys);
       }
     }
     // Tính lại tổng CMS + chênh lệch + trạng thái THEO PACKAGE (so tổng CMS package vs số xưởng
@@ -601,5 +775,28 @@ public class CostReportImportServiceImpl implements CostReportImportService {
 
   private static BigDecimal nz(BigDecimal v) {
     return v == null ? BigDecimal.ZERO : v;
+  }
+
+  /** Tự động lưu note "refund" cho đơn đọc từ sheet Refund. */
+  private void saveRefundNote(
+      UUID jobId, String orderId, String packageId, Set<String> processedKeys) {
+    String ord = orderId == null ? "" : orderId.trim();
+    String pkg = packageId == null ? "" : packageId.trim();
+    String key = ord + "|" + pkg;
+    if (!processedKeys.add(key)) {
+      return;
+    }
+    CostRecordNote noteEntity =
+        noteRepository
+            .findByJobIdAndOrderIdAndPackageId(jobId, ord, pkg)
+            .orElseGet(
+                () -> CostRecordNote.builder().jobId(jobId).orderId(ord).packageId(pkg).build());
+    if (noteEntity.getNote() == null || noteEntity.getNote().isBlank()) {
+      noteEntity.setNote("refund");
+      noteRepository.save(noteEntity);
+    } else if (!noteEntity.getNote().toLowerCase().contains("refund")) {
+      noteEntity.setNote("refund");
+      noteRepository.save(noteEntity);
+    }
   }
 }

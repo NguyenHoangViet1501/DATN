@@ -160,7 +160,17 @@ public class CostSupplementHistoryServiceImpl implements CostSupplementHistorySe
         continue;
       }
       if (d.getChangeType() == CostSupplementChangeType.ADDED) {
-        toDelete.addAll(group);
+        // CHỈ xoá dòng chỉ-có-ở-xưởng do lần bổ sung này tạo. Nếu về sau report đã mang dòng THẬT
+        // cho package thì giữ lại, chỉ gỡ số xưởng — xoá cả nhóm là mất dữ liệu report.
+        group.stream()
+            .filter(CostSupplementHistoryServiceImpl::isWorkshopOnly)
+            .forEach(toDelete::add);
+        for (CostRecord r : group) {
+          if (!isWorkshopOnly(r)) {
+            clearWorkshopValues(r);
+            toSave.add(r);
+          }
+        }
       } else {
         for (CostRecord r : group) {
           r.setBaseCost(d.getOldBase());
@@ -178,6 +188,23 @@ public class CostSupplementHistoryServiceImpl implements CostSupplementHistorySe
     recordRepository.deleteAll(toDelete);
     recordRepository.saveAll(toSave);
     return restored;
+  }
+
+  /** Dòng chỉ-có-ở-file-xưởng: không có khoá report (order + BG SKU đều rỗng). */
+  private static boolean isWorkshopOnly(CostRecord r) {
+    return (r.getOrderId() == null || r.getOrderId().isBlank())
+        && (r.getBurgerSku() == null || r.getBurgerSku().isBlank());
+  }
+
+  /** Gỡ số xưởng khỏi dòng report (thu hồi lần bổ sung đã tạo package đó ở file xưởng). */
+  private static void clearWorkshopValues(CostRecord r) {
+    r.setPartner(null);
+    r.setBaseCost(null);
+    r.setShippingFee(null);
+    r.setLabelFee(null);
+    r.setTaxCost(null);
+    r.setTotalAmount(null);
+    r.setInvoiceNo(null);
   }
 
   private CostSupplementBatch requireBatchOfJob(UUID jobId, UUID batchId) {

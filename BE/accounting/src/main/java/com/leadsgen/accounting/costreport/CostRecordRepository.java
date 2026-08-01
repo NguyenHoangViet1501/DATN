@@ -27,6 +27,17 @@ public interface CostRecordRepository extends JpaRepository<CostRecord, Long> {
       String supSku,
       String shippingSeq);
 
+  /**
+   * Cùng khoá nghiệp vụ nhưng BỎ {@code shipping_seq} — dùng làm phương án dự phòng khi upsert.
+   *
+   * <p>{@code shipping_seq} do {@code ROW_NUMBER()} của query sinh ra, mà thứ tự xếp hạng có thể
+   * ĐỔI giữa 2 lần chạy khi nhiều dòng cùng phí ship (hoà nhau, không có tiêu chí phá hoà). Khớp
+   * cứng theo seq thì cùng một line-item sẽ bị coi là dòng mới → nhân đôi dữ liệu. Chỉ dùng khi tìm
+   * ra ĐÚNG 1 dòng, còn nhiều dòng thì vẫn phải khớp theo seq để không cập nhật nhầm kiện.
+   */
+  List<CostRecord> findByImportJobIdAndOrderIdAndPackageIdAndBurgerSkuAndSupSku(
+      UUID importJobId, String orderId, String packageId, String burgerSku, String supSku);
+
   /** Toàn bộ dòng của 1 job — để bổ sung dữ liệu xưởng (khớp theo PackageID). */
   List<CostRecord> findByImportJobId(UUID importJobId);
 

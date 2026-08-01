@@ -37,10 +37,8 @@ public class WorkshopCostParser {
    * thiện.
    */
   public ParsedWorkshopSheet parse(byte[] content) {
-    String text = toCsvText(content);
+    List<SpreadsheetBytes.SheetData> sheets = toCsvSheets(content);
     Map<String, ParsedWorkshopRow> out = new LinkedHashMap<>();
-    // PackageID → các invoice phân biệt (theo thứ tự xuất hiện) để phát hiện 1 package nhiều
-    // invoice.
     Map<String, Set<String>> invoicesByPackage = new LinkedHashMap<>();
     CSVFormat fmt =
         CSVFormat.DEFAULT
@@ -52,39 +50,52 @@ public class WorkshopCostParser {
             .setIgnoreHeaderCase(true)
             .setTrim(true)
             .build();
-    // Gộp nhiều dòng cùng PackageID → cộng tổng base/ship/total (1 package nhiều item).
     Map<String, PkgAcc> accByPackage = new LinkedHashMap<>();
-    try (Reader reader = new StringReader(text);
-        CSVParser parser = CSVParser.parse(reader, fmt)) {
-      validateHeaders(parser);
-      for (CSVRecord rec : parser) {
-        String packageId = g(rec, "PackageID");
-        if (packageId.isEmpty()) {
-          continue; // không có khóa → bỏ qua
-        }
-        String invoiceNo = nullIfEmpty(g(rec, "Invoice no."));
-        // Ô ghi trong ngoặc chưa rõ dấu → đối chiếu Total amount của CHÍNH DÒNG này để biết
-        // âm/dương.
-        WorkshopRowAmounts amounts =
-            WorkshopRowAmounts.resolve(
-                packageId,
-                CostAmounts.read(g(rec, "Base cost")),
-                CostAmounts.read(g(rec, "Shipping fee")),
-                CostAmounts.read(g(rec, "Label fee")),
-                CostAmounts.read(g(rec, "Tax")),
-                CostAmounts.read(g(rec, "Total amount")));
-        accByPackage
-            .computeIfAbsent(packageId, PkgAcc::new)
-            .add(nullIfEmpty(g(rec, "Partner")), amounts, invoiceNo);
-        if (invoiceNo != null) {
-          invoicesByPackage.computeIfAbsent(packageId, k -> new LinkedHashSet<>()).add(invoiceNo);
-        }
+    boolean validSheetFound = false;
+
+    for (SpreadsheetBytes.SheetData sheetData : sheets) {
+      String text = sheetData.csvContent().replace("﻿", "");
+      if (text.isBlank()) {
+        continue;
       }
-    } catch (IOException e) {
-      throw new CostReportImportException("Không đọc được file xưởng (template).", e);
+      boolean isRefundSheet = sheetData.sheetName().toLowerCase(Locale.ROOT).contains("refund");
+      try (Reader reader = new StringReader(text);
+          CSVParser parser = CSVParser.parse(reader, fmt)) {
+        if (!hasHeader(parser.getHeaderMap(), "PackageID")) {
+          continue; // Sheet không có cột PackageID → bỏ qua (vd sheet ghi chú/tóm tắt)
+        }
+        validSheetFound = true;
+        for (CSVRecord rec : parser) {
+          String packageId = g(rec, "PackageID");
+          if (packageId.isEmpty()) {
+            continue; // không có khóa → bỏ qua
+          }
+          String invoiceNo = nullIfEmpty(g(rec, "Invoice no."));
+          WorkshopRowAmounts amounts =
+              WorkshopRowAmounts.resolve(
+                  packageId,
+                  CostAmounts.read(g(rec, "Base cost")),
+                  CostAmounts.read(g(rec, "Shipping fee")),
+                  CostAmounts.read(g(rec, "Label fee")),
+                  CostAmounts.read(g(rec, "Tax")),
+                  CostAmounts.read(g(rec, "Total amount")));
+          accByPackage
+              .computeIfAbsent(packageId, PkgAcc::new)
+              .add(nullIfEmpty(g(rec, "Partner")), amounts, invoiceNo, isRefundSheet);
+          if (invoiceNo != null) {
+            invoicesByPackage.computeIfAbsent(packageId, k -> new LinkedHashSet<>()).add(invoiceNo);
+          }
+        }
+      } catch (IOException e) {
+        throw new CostReportImportException("Không đọc được file xưởng (template).", e);
+      }
     }
+
+    if (!validSheetFound && !sheets.isEmpty()) {
+      throw new CostReportImportException("File xưởng sai định dạng: thiếu cột bắt buộc PackageID.");
+    }
+
     accByPackage.forEach((pkg, acc) -> out.put(pkg, acc.toRow()));
-    // Conflict = package có ≥2 invoice khác nhau trong cùng file (đã đối soát với invoice khác).
     Map<String, List<String>> conflictInvoices = new LinkedHashMap<>();
     invoicesByPackage.forEach(
         (pkg, invoices) -> {
@@ -95,10 +106,10 @@ public class WorkshopCostParser {
     return new ParsedWorkshopSheet(out, conflictInvoices);
   }
 
-  /** Chuẩn hoá CSV/XLSX → text CSV, bỏ BOM; lỗi đọc XLSX → lỗi nghiệp vụ thân thiện. */
-  private static String toCsvText(byte[] content) {
+  /** Chuẩn hoá CSV/XLSX → danh sách sheet CSV text. */
+  private static List<SpreadsheetBytes.SheetData> toCsvSheets(byte[] content) {
     try {
-      return SpreadsheetBytes.toCsv(content).replace("﻿", "");
+      return SpreadsheetBytes.toCsvSheets(content);
     } catch (RuntimeException e) {
       throw new CostReportImportException("Không đọc được file xưởng (CSV/XLSX không hợp lệ).", e);
     }
@@ -113,6 +124,9 @@ public class WorkshopCostParser {
   }
 
   private static boolean hasHeader(Map<String, Integer> headers, String expected) {
+    if (headers == null) {
+      return false;
+    }
     String normalized = expected.toLowerCase(Locale.ROOT);
     return headers.keySet().stream()
         .anyMatch(h -> h != null && h.trim().toLowerCase(Locale.ROOT).equals(normalized));
@@ -142,17 +156,21 @@ public class WorkshopCostParser {
     private BigDecimal labelFee;
     private BigDecimal taxCost;
     private BigDecimal totalAmount;
+    private boolean isRefund;
 
     PkgAcc(String packageId) {
       this.packageId = packageId;
     }
 
-    void add(String partner, WorkshopRowAmounts amounts, String invoiceNo) {
+    void add(String partner, WorkshopRowAmounts amounts, String invoiceNo, boolean isRefund) {
       if (this.partner == null) {
         this.partner = partner;
       }
       if (this.invoiceNo == null) {
         this.invoiceNo = invoiceNo;
+      }
+      if (isRefund) {
+        this.isRefund = true;
       }
       this.baseCost = addNullable(this.baseCost, amounts.baseCost());
       this.shippingFee = addNullable(this.shippingFee, amounts.shippingFee());
@@ -163,7 +181,7 @@ public class WorkshopCostParser {
 
     ParsedWorkshopRow toRow() {
       return new ParsedWorkshopRow(
-          packageId, partner, baseCost, shippingFee, labelFee, taxCost, totalAmount, invoiceNo);
+          packageId, partner, baseCost, shippingFee, labelFee, taxCost, totalAmount, invoiceNo, isRefund);
     }
   }
 

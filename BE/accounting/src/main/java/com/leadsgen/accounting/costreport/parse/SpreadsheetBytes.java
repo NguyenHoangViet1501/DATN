@@ -4,6 +4,8 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVPrinter;
 import org.apache.poi.ss.usermodel.Cell;
@@ -35,34 +37,58 @@ public final class SpreadsheetBytes {
         && content[3] == 0x04;
   }
 
+  /** Dữ liệu 1 sheet sau khi chuyển về CSV text. */
+  public record SheetData(String sheetName, String csvContent) {}
+
   /**
    * Trả về nội dung CSV (text). XLSX → convert sheet đầu sang CSV; còn lại decode UTF-8. Lỗi đọc
    * XLSX ném {@link IllegalStateException} cho caller bọc thành lỗi nghiệp vụ thân thiện.
    */
   public static String toCsv(byte[] content) {
+    List<SheetData> sheets = toCsvSheets(content);
+    return sheets.isEmpty() ? "" : sheets.get(0).csvContent();
+  }
+
+  /**
+   * Trả về danh sách tất cả các sheet trong file XLSX dưới dạng CSV text kèm tên sheet. File CSV →
+   * trả 1 phần tử với tên mặc định "Sheet1".
+   */
+  public static List<SheetData> toCsvSheets(byte[] content) {
     if (!isXlsx(content)) {
-      return new String(content, StandardCharsets.UTF_8);
+      return List.of(new SheetData("Sheet1", new String(content, StandardCharsets.UTF_8)));
     }
     DataFormatter formatter = new DataFormatter();
-    StringWriter sw = new StringWriter();
-    try (Workbook wb = WorkbookFactory.create(new ByteArrayInputStream(content));
-        CSVPrinter printer = new CSVPrinter(sw, CSVFormat.DEFAULT)) {
-      // Evaluate cong thuc (vd cot "Total amount" = C2+D2+E2+F2) → lay GIA TRI, khong lay chuoi
-      // cong thuc. Thieu evaluator thi formatCellValue tra ve chinh cong thuc → parse that bai.
+    List<SheetData> result = new ArrayList<>();
+    try (Workbook wb = WorkbookFactory.create(new ByteArrayInputStream(content))) {
       FormulaEvaluator evaluator = wb.getCreationHelper().createFormulaEvaluator();
-      Sheet sheet = wb.getSheetAt(0);
-      int lastCol = maxColumns(sheet);
-      for (Row row : sheet) {
-        for (int c = 0; c < lastCol; c++) {
-          Cell cell = row.getCell(c, Row.MissingCellPolicy.RETURN_BLANK_AS_NULL);
-          printer.print(cell == null ? "" : formatCell(formatter, evaluator, cell));
+      for (int i = 0; i < wb.getNumberOfSheets(); i++) {
+        Sheet sheet = wb.getSheetAt(i);
+        if (sheet == null || sheet.getPhysicalNumberOfRows() == 0) {
+          continue;
         }
-        printer.println();
+        StringWriter sw = new StringWriter();
+        try (CSVPrinter printer = new CSVPrinter(sw, CSVFormat.DEFAULT)) {
+          int lastCol = maxColumns(sheet);
+          for (Row row : sheet) {
+            for (int c = 0; c < lastCol; c++) {
+              Cell cell = row.getCell(c, Row.MissingCellPolicy.RETURN_BLANK_AS_NULL);
+              printer.print(cell == null ? "" : formatCell(formatter, evaluator, cell));
+            }
+            printer.println();
+          }
+        }
+        String csvText = sw.toString();
+        if (!csvText.isBlank()) {
+          result.add(new SheetData(sheet.getSheetName(), csvText));
+        }
       }
     } catch (IOException e) {
       throw new IllegalStateException("Khong doc duoc file xlsx.", e);
     }
-    return sw.toString();
+    if (result.isEmpty()) {
+      return List.of(new SheetData("Sheet1", ""));
+    }
+    return result;
   }
 
   /**
