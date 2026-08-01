@@ -186,7 +186,15 @@ export async function fetchCostRecords(
   jobId: string,
   page: number,
   size: number,
-  filters?: { orderId?: string; packageId?: string; status?: string; invoiceNo?: string; from?: string; to?: string },
+  filters?: {
+    orderId?: string | undefined;
+    packageId?: string | undefined;
+    status?: string | undefined;
+    invoiceNo?: string | undefined;
+    from?: string | undefined;
+    to?: string | undefined;
+    notes?: string[] | undefined;
+  },
 ): Promise<CostRecordPage> {
   const params = new URLSearchParams({ page: String(page), size: String(size) });
   if (filters?.orderId) {
@@ -206,6 +214,10 @@ export async function fetchCostRecords(
   }
   if (filters?.to) {
     params.set("to", filters.to);
+  }
+  // Lọc theo ghi chú là DANH SÁCH giá trị được tick → lặp param, ô "chưa ghi chú" là chuỗi rỗng.
+  for (const note of filters?.notes ?? []) {
+    params.append("notes", note);
   }
   const res = await apiFetch(
     `/api/v1/cost-report-imports/${encodeURIComponent(jobId)}/records?${params.toString()}`,
@@ -232,7 +244,15 @@ export async function fetchCostInvoices(jobId: string): Promise<string[]> {
  */
 export async function exportCostRecordsCsv(
   jobId: string,
-  filters?: { orderId?: string; packageId?: string; status?: string; invoiceNo?: string; from?: string; to?: string },
+  filters?: {
+    orderId?: string | undefined;
+    packageId?: string | undefined;
+    status?: string | undefined;
+    invoiceNo?: string | undefined;
+    from?: string | undefined;
+    to?: string | undefined;
+    notes?: string[] | undefined;
+  },
 ): Promise<DownloadResult> {
   const params = new URLSearchParams();
   if (filters?.orderId) {
@@ -252,6 +272,9 @@ export async function exportCostRecordsCsv(
   }
   if (filters?.to) {
     params.set("to", filters.to);
+  }
+  for (const note of filters?.notes ?? []) {
+    params.append("notes", note);
   }
   const qs = params.toString();
   return apiDownload(

@@ -136,8 +136,13 @@ public class CostSupplementHistoryServiceImpl implements CostSupplementHistorySe
       }
       restored++;
     }
-    recordRepository.deleteAll(toDelete);
-    recordRepository.saveAll(toSave);
+    toSave.removeIf(toDelete::contains);
+    if (!toDelete.isEmpty()) {
+      recordRepository.deleteAll(toDelete);
+    }
+    if (!toSave.isEmpty()) {
+      recordRepository.saveAll(toSave);
+    }
     return restored;
   }
 
@@ -173,20 +178,27 @@ public class CostSupplementHistoryServiceImpl implements CostSupplementHistorySe
         }
       } else {
         for (CostRecord r : group) {
-          r.setBaseCost(d.getOldBase());
-          r.setShippingFee(d.getOldShip());
-          r.setLabelFee(d.getOldLabel());
-          r.setTaxCost(d.getOldTax());
-          r.setTotalAmount(d.getOldTotal());
-          r.setPartner(d.getOldPartner());
-          r.setInvoiceNo(d.getOldInvoiceNo());
-          toSave.add(r);
+          if (!isWorkshopOnly(r)) {
+            r.setBaseCost(d.getOldBase());
+            r.setShippingFee(d.getOldShip());
+            r.setLabelFee(d.getOldLabel());
+            r.setTaxCost(d.getOldTax());
+            r.setTotalAmount(d.getOldTotal());
+            r.setPartner(d.getOldPartner());
+            r.setInvoiceNo(d.getOldInvoiceNo());
+            toSave.add(r);
+          }
         }
       }
       restored++;
     }
-    recordRepository.deleteAll(toDelete);
-    recordRepository.saveAll(toSave);
+    toSave.removeIf(toDelete::contains);
+    if (!toDelete.isEmpty()) {
+      recordRepository.deleteAll(toDelete);
+    }
+    if (!toSave.isEmpty()) {
+      recordRepository.saveAll(toSave);
+    }
     return restored;
   }
 

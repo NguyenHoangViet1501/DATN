@@ -1,6 +1,7 @@
 package com.leadsgen.accounting.costreport;
 
 import com.leadsgen.accounting.costreport.domain.CostRecord;
+import com.leadsgen.accounting.costreport.domain.CostRecordNote;
 import com.leadsgen.accounting.costreport.domain.ReconStatus;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -53,16 +54,25 @@ public interface CostRecordRepository extends JpaRepository<CostRecord, Long> {
 
   /**
    * Dòng giá vốn của 1 job (phân trang phẳng), sắp ổn định để hiển thị. Lọc theo order id (chứa),
-   * trạng thái đối soát, và khoảng payment_date [from, to). Tham số null → bỏ qua điều kiện đó.
+   * trạng thái đối soát, khoảng payment_date [from, to) và danh sách GHI CHÚ. Tham số null → bỏ
+   * qua điều kiện đó.
+   *
+   * <p>Ghi chú nằm ở bảng riêng nên phải join thẳng entity (note theo cặp order + package). Bộ lọc
+   * ghi chú bật/tắt bằng {@code noteFilterSize} thay vì kiểm tra {@code :notes is null}: JPQL
+   * không nhận danh sách rỗng trong {@code in (...)}, nên khi tắt vẫn phải truyền 1 phần tử giả.
    */
   @Query(
-      "select r from CostRecord r where r.importJobId = :jobId"
+      "select r from CostRecord r"
+          + " left join CostRecordNote n on n.jobId = r.importJobId"
+          + "   and n.orderId = r.orderId and n.packageId = r.packageId"
+          + " where r.importJobId = :jobId"
           + " and (:orderId is null or lower(r.orderId) like lower(concat('%', :orderId, '%')))"
           + " and (:packageId is null or lower(r.packageId) like lower(concat('%', :packageId, '%')))"
           + " and (:status is null or r.reconStatus = :status)"
           + " and (:invoiceNo is null or r.invoiceNo = :invoiceNo)"
           + " and (:from is null or r.paymentDate >= :from)"
           + " and (:to is null or r.paymentDate < :to)"
+          + " and (:noteFilterSize = 0 or coalesce(n.note, '') in (:notes))"
           + " order by r.orderId asc, r.packageId asc, r.burgerSku asc, r.supSku asc")
   Page<CostRecord> findByImportJobId(
       @Param("jobId") UUID jobId,
@@ -72,7 +82,21 @@ public interface CostRecordRepository extends JpaRepository<CostRecord, Long> {
       @Param("invoiceNo") String invoiceNo,
       @Param("from") LocalDateTime from,
       @Param("to") LocalDateTime to,
+      @Param("notes") List<String> notes,
+      @Param("noteFilterSize") int noteFilterSize,
       Pageable pageable);
+
+  /**
+   * Các ghi chú KHÁC NHAU của 1 job — nguồn cho dropdown lọc cột "Ghi chú". Gồm cả chuỗi rỗng nếu
+   * có package chưa ghi chú, để người dùng lọc riêng nhóm chưa ghi chú.
+   */
+  @Query(
+      "select distinct coalesce(n.note, '') from CostRecord r"
+          + " left join CostRecordNote n on n.jobId = r.importJobId"
+          + "   and n.orderId = r.orderId and n.packageId = r.packageId"
+          + " where r.importJobId = :jobId"
+          + " order by coalesce(n.note, '')")
+  List<String> findDistinctNotes(@Param("jobId") UUID jobId);
 
   /**
    * Số liệu gom theo TỪNG PACKAGE cho toàn bộ dòng khớp bộ lọc (KHÔNG phân trang) — để dựng hàng
@@ -100,13 +124,17 @@ public interface CostRecordRepository extends JpaRepository<CostRecord, Long> {
           + " max(r.pkgTaxCms) as pkgTaxCms, max(r.taxCost) as taxCost, max(r.taxDiff) as taxDiff,"
           + " max(r.totalCms) as totalCms, max(r.totalAmount) as totalAmount,"
           + " max(r.totalDiff) as totalDiff"
-          + " from CostRecord r where r.importJobId = :jobId"
+          + " from CostRecord r"
+          + " left join CostRecordNote n on n.jobId = r.importJobId"
+          + "   and n.orderId = r.orderId and n.packageId = r.packageId"
+          + " where r.importJobId = :jobId"
           + " and (:orderId is null or lower(r.orderId) like lower(concat('%', :orderId, '%')))"
           + " and (:packageId is null or lower(r.packageId) like lower(concat('%', :packageId, '%')))"
           + " and (:status is null or r.reconStatus = :status)"
           + " and (:invoiceNo is null or r.invoiceNo = :invoiceNo)"
           + " and (:from is null or r.paymentDate >= :from)"
           + " and (:to is null or r.paymentDate < :to)"
+          + " and (:noteFilterSize = 0 or coalesce(n.note, '') in (:notes))"
           + " group by r.orderId, r.packageId")
   List<PackageTotalProjection> findPackageTotals(
       @Param("jobId") UUID jobId,
@@ -115,7 +143,9 @@ public interface CostRecordRepository extends JpaRepository<CostRecord, Long> {
       @Param("status") ReconStatus status,
       @Param("invoiceNo") String invoiceNo,
       @Param("from") LocalDateTime from,
-      @Param("to") LocalDateTime to);
+      @Param("to") LocalDateTime to,
+      @Param("notes") List<String> notes,
+      @Param("noteFilterSize") int noteFilterSize);
 
   /** Số liệu 1 package (đã gom) — service cộng dồn các package lại thành hàng TỔNG. */
   interface PackageTotalProjection {

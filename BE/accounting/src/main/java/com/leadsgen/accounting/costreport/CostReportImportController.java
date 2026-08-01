@@ -180,11 +180,21 @@ public class CostReportImportController {
       @RequestParam(required = false) String status,
       @RequestParam(required = false) String invoiceNo,
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
-      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+      @RequestParam(required = false) List<String> notes) {
     int safeSize = Math.min(Math.max(size, 1), MAX_SIZE);
     return ApiResponse.ok(
         recordService.recordsForJob(
-            jobId, Math.max(page, 0), safeSize, orderId, packageId, status, invoiceNo, from, to));
+            jobId,
+            Math.max(page, 0),
+            safeSize,
+            orderId,
+            packageId,
+            status,
+            invoiceNo,
+            from,
+            to,
+            notes));
   }
 
   /** GET /{jobId}/records/invoices — danh sách invoice_no distinct của job (dropdown lọc hóa đơn). */
@@ -215,8 +225,10 @@ public class CostReportImportController {
       @RequestParam(required = false) String status,
       @RequestParam(required = false) String invoiceNo,
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
-      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
-    byte[] csv = recordService.exportCsv(jobId, orderId, packageId, status, invoiceNo, from, to);
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+      @RequestParam(required = false) List<String> notes) {
+    byte[] csv =
+        recordService.exportCsv(jobId, orderId, packageId, status, invoiceNo, from, to, notes);
     // Kèm TÊN KỲ vào cuối tên file (404 nếu kỳ không tồn tại).
     String periodName = jobService.get(jobId).getSourceFile();
     return ResponseEntity.ok()

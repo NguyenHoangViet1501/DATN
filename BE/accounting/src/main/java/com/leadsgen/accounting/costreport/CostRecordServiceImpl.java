@@ -59,12 +59,14 @@ public class CostRecordServiceImpl implements CostRecordService {
       String status,
       String invoiceNo,
       LocalDate from,
-      LocalDate to) {
+      LocalDate to,
+      List<String> noteFilters) {
     Pageable pageable = PageRequest.of(page, size);
     // payment_date là LocalDateTime → from = đầu ngày, to = đầu ngày kế tiếp (mốc loại trừ, bao trọn
     // ngày to).
     LocalDateTime fromDt = from == null ? null : from.atStartOfDay();
     LocalDateTime toDt = to == null ? null : to.plusDays(1).atStartOfDay();
+    List<String> noteFilter = noteFilter(noteFilters);
     Page<CostRecord> result =
         recordRepository.findByImportJobId(
             jobId,
@@ -74,6 +76,8 @@ public class CostRecordServiceImpl implements CostRecordService {
             blankToNull(invoiceNo),
             fromDt,
             toDt,
+            noteFilter,
+            noteFilterSize(noteFilters),
             pageable);
     Map<String, String> notes = notesByPackage(jobId);
     List<CostRecordResponse> items =
@@ -91,14 +95,17 @@ public class CostRecordServiceImpl implements CostRecordService {
                 parseStatus(status),
                 blankToNull(invoiceNo),
                 fromDt,
-                toDt));
+                toDt,
+                noteFilter,
+                noteFilterSize(noteFilters)));
     return new CostRecordPageResponse(
         items,
         result.getNumber(),
         result.getSize(),
         result.getTotalElements(),
         result.getTotalPages(),
-        totals);
+        totals,
+        recordRepository.findDistinctNotes(jobId));
   }
 
   /**
@@ -146,7 +153,8 @@ public class CostRecordServiceImpl implements CostRecordService {
       String status,
       String invoiceNo,
       LocalDate from,
-      LocalDate to) {
+      LocalDate to,
+      List<String> noteFilters) {
     LocalDateTime fromDt = from == null ? null : from.atStartOfDay();
     LocalDateTime toDt = to == null ? null : to.plusDays(1).atStartOfDay();
     List<CostRecord> records =
@@ -159,6 +167,8 @@ public class CostRecordServiceImpl implements CostRecordService {
                 blankToNull(invoiceNo),
                 fromDt,
                 toDt,
+                noteFilter(noteFilters),
+                noteFilterSize(noteFilters),
                 Pageable.unpaged())
             .getContent();
     return writeCsv(records, notesByPackage(jobId));
@@ -342,6 +352,19 @@ public class CostRecordServiceImpl implements CostRecordService {
       case MISMATCH -> "Lệch";
       case NO_INFO -> "Không có thông tin";
     };
+  }
+
+  /**
+   * Danh sách ghi chú đưa vào {@code in (...)} của query. JPQL không nhận danh sách rỗng nên khi
+   * KHÔNG lọc vẫn phải truyền 1 phần tử giả — điều kiện đã bị {@code noteFilterSize = 0} vô hiệu.
+   */
+  private static List<String> noteFilter(List<String> noteFilters) {
+    return noteFilters == null || noteFilters.isEmpty() ? List.of("") : noteFilters;
+  }
+
+  /** 0 = không lọc theo ghi chú. */
+  private static int noteFilterSize(List<String> noteFilters) {
+    return noteFilters == null ? 0 : noteFilters.size();
   }
 
   private static String blankToNull(String s) {

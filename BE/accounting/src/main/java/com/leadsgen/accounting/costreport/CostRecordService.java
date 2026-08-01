@@ -20,7 +20,8 @@ public interface CostRecordService {
       String status,
       String invoiceNo,
       LocalDate from,
-      LocalDate to);
+      LocalDate to,
+      List<String> noteFilters);
 
   /**
    * Xuất CSV dữ liệu giá vốn (1 dòng/package, UTF-8 có BOM) theo cùng bộ lọc bảng. {@code status} =
@@ -33,7 +34,8 @@ public interface CostRecordService {
       String status,
       String invoiceNo,
       LocalDate from,
-      LocalDate to);
+      LocalDate to,
+      List<String> noteFilters);
 
   /** Danh sách invoice_no distinct của 1 job — nguồn cho dropdown lọc hóa đơn. */
   List<String> invoiceNos(UUID jobId);

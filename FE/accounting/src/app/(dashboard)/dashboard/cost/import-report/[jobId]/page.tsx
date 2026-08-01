@@ -64,6 +64,7 @@ export default function CostImportRecordsPage() {
   const [invoiceNo, setInvoiceNo] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
+  const [notes, setNotes] = useState<string[] | undefined>(undefined);
   const workshopInputRef = useRef<HTMLInputElement>(null);
   const reportInputRef = useRef<HTMLInputElement>(null);
 
@@ -93,7 +94,7 @@ export default function CostImportRecordsPage() {
   };
 
   // Chuỗi rỗng = không lọc (api/hook bỏ qua giá trị falsy) → khỏi cần undefined.
-  const records = useCostRecords(jobId, page, PAGE_SIZE, { orderId, packageId, status, invoiceNo, from, to });
+  const records = useCostRecords(jobId, page, PAGE_SIZE, { orderId, packageId, status, invoiceNo, from, to, notes });
   const invoicesQuery = useCostInvoices(jobId);
   // Tab: bảng đối soát (mặc định) / lịch sử các lần import bổ sung.
   const [tab, setTab] = useState<"records" | "history">("records");
@@ -109,7 +110,7 @@ export default function CostImportRecordsPage() {
   const [exportStatus, setExportStatus] = useState("MISMATCH");
   const handleExport = () => {
     exportMismatch.mutate(
-      { orderId, packageId, status: exportStatus, invoiceNo, from, to },
+      { orderId, packageId, status: exportStatus, invoiceNo, from, to, notes },
       {
         onSuccess: (r) => {
           setExportOpen(false);
@@ -465,6 +466,20 @@ export default function CostImportRecordsPage() {
                 Xoá lọc ngày
               </Button>
             ) : null}
+
+            {notes !== undefined ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                leftIcon={<X className="h-3.5 w-3.5" />}
+                onClick={() => {
+                  setNotes(undefined);
+                  setPage(0);
+                }}
+              >
+                Xoá lọc ghi chú ({notes.length} giá trị)
+              </Button>
+            ) : null}
           </div>
 
           {/* Row 2: Action Buttons inside filter card */}
@@ -532,7 +547,7 @@ export default function CostImportRecordsPage() {
       ) : !data || data.items.length === 0 ? (
         <div className="flex h-32 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-zinc-200 p-6 text-center text-sm text-zinc-500">
           <p>
-            {orderId || packageId || status || from || to
+            {orderId || packageId || status || from || to || notes !== undefined
               ? "Không có dòng nào khớp bộ lọc."
               : "Lần import này chưa có dữ liệu."}
           </p>
@@ -542,6 +557,12 @@ export default function CostImportRecordsPage() {
           <CostRecordsTable
             items={data.items}
             totals={data.totals}
+            allNotes={data.allNotes}
+            selectedNotes={notes}
+            onNoteFilterChange={(newNotes) => {
+              setNotes(newNotes);
+              setPage(0);
+            }}
             onSaveNote={(oid, pid, note) =>
               saveNote.mutate(
                 { orderId: oid, packageId: pid, note },

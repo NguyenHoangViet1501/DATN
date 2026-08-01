@@ -228,6 +228,9 @@ export const costRecordPageSchema = z
     total_elements: z.number(),
     total_pages: z.number(),
     totals: costRecordTotalsSchema,
+    // Các ghi chú khác nhau của CẢ KỲ (không theo bộ lọc hiện tại) — nguồn cho dropdown lọc cột
+    // "Ghi chú"; lọc rồi vẫn bỏ lọc lại được vì danh sách không bị thu hẹp theo.
+    all_notes: z.array(z.string()).nullish(),
   })
   .transform((p) => ({
     items: p.items,
@@ -236,6 +239,7 @@ export const costRecordPageSchema = z
     totalElements: p.total_elements,
     totalPages: p.total_pages,
     totals: p.totals,
+    allNotes: p.all_notes ?? [],
   }));
 export type CostRecordPage = z.infer<typeof costRecordPageSchema>;
 

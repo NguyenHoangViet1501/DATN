@@ -215,6 +215,14 @@ function SupplementBatchRow({ jobId, batch }: { jobId: string; batch: CostSupple
               ) : null}
               <li>Chênh lệch và trạng thái của cả kỳ được tính lại.</li>
             </ul>
+            {batch.kind === "REPORT" ? (
+              <div className="mt-3 rounded-lg border border-red-200 bg-red-50 p-2.5 text-xs text-red-800">
+                <p className="font-semibold text-red-900">⚠️ Cảnh báo thu hồi Sale Report:</p>
+                <p className="mt-0.5 leading-relaxed">
+                  Thu hồi file report sẽ xóa các dòng dữ liệu report được thêm trong lần này. Nếu các kiện (Package) liên quan đã được ghép dữ liệu xưởng hoặc ghi chú, các thông tin xưởng/ghi chú đi kèm cũng sẽ bị xóa hoặc bị ảnh hưởng theo.
+                </p>
+              </div>
+            ) : null}
           </>
         }
       />

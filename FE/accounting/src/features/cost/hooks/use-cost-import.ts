@@ -118,17 +118,25 @@ export function useSetCostImportCompleted() {
   });
 }
 
-/** Dữ liệu giá vốn của 1 lần import (phân trang phẳng). Lọc theo orderId/trạng thái/khoảng payment_date. */
+/** Dữ liệu giá vốn của 1 lần import (phân trang phẳng). Lọc theo orderId/trạng thái/khoảng payment_date/ghi chú. */
 export function useCostRecords(
   jobId: string,
   page: number,
   size: number,
-  filters?: { orderId?: string; packageId?: string; status?: string; invoiceNo?: string; from?: string; to?: string },
+  filters?: {
+    orderId?: string | undefined;
+    packageId?: string | undefined;
+    status?: string | undefined;
+    invoiceNo?: string | undefined;
+    from?: string | undefined;
+    to?: string | undefined;
+    notes?: string[] | undefined;
+  },
 ) {
-  const { orderId = "", packageId = "", status = "", invoiceNo = "", from = "", to = "" } = filters ?? {};
+  const { orderId = "", packageId = "", status = "", invoiceNo = "", from = "", to = "", notes } = filters ?? {};
   return useQuery({
-    queryKey: ["cost-records", jobId, page, size, orderId, packageId, status, invoiceNo, from, to],
-    queryFn: () => fetchCostRecords(jobId, page, size, { orderId, packageId, status, invoiceNo, from, to }),
+    queryKey: ["cost-records", jobId, page, size, orderId, packageId, status, invoiceNo, from, to, notes],
+    queryFn: () => fetchCostRecords(jobId, page, size, { orderId, packageId, status, invoiceNo, from, to, notes }),
     placeholderData: keepPreviousData,
   });
 }
@@ -165,12 +173,13 @@ export function useCostInvoices(jobId: string) {
 export function useExportCostRecords(jobId: string) {
   return useMutation({
     mutationFn: async (filters: {
-      orderId?: string;
-      packageId?: string;
-      status?: string;
-      invoiceNo?: string;
-      from?: string;
-      to?: string;
+      orderId?: string | undefined;
+      packageId?: string | undefined;
+      status?: string | undefined;
+      invoiceNo?: string | undefined;
+      from?: string | undefined;
+      to?: string | undefined;
+      notes?: string[] | undefined;
     }) => {
       const { blob, filename } = await exportCostRecordsCsv(jobId, filters);
       if (blob.size === 0) {

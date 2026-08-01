@@ -2,6 +2,7 @@ package com.leadsgen.accounting.costreport;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.when;
 
 import com.leadsgen.accounting.costreport.domain.CostRecord;
@@ -89,11 +90,11 @@ class CostRecordServiceImplExportTest {
   private List<CSVRecord> exportRows() throws Exception {
     Page<CostRecord> page = new PageImpl<>(twoItemPackageAndOne());
     when(recordRepository.findByImportJobId(
-            any(), any(), any(), any(), any(), any(), any(), any()))
+            any(), any(), any(), any(), any(), any(), any(), any(), anyInt(), any()))
         .thenReturn(page);
     when(noteRepository.findByJobId(jobId)).thenReturn(List.of());
 
-    byte[] csv = service.exportCsv(jobId, null, null, null, null, null, null);
+    byte[] csv = service.exportCsv(jobId, null, null, null, null, null, null, null);
     String text = new String(csv, StandardCharsets.UTF_8).replace("﻿", "");
     try (CSVParser parser =
         CSVParser.parse(new StringReader(text), CSVFormat.DEFAULT.builder().build())) {
