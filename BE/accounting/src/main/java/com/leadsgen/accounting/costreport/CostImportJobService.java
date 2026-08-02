@@ -37,6 +37,15 @@ public interface CostImportJobService {
   /** Đánh dấu đối soát đã hoàn thành (true) hoặc đưa lại chưa hoàn thành (false). */
   void setCompleted(UUID id, boolean completed);
 
+  /**
+   * Xoá MỀM 1 lần đối soát → ẩn khỏi danh sách, dữ liệu đã import vẫn giữ. Idempotent (xoá lại không
+   * lỗi).
+   *
+   * @throws com.leadsgen.accounting.shared.exception.BusinessException nếu đối soát ĐÃ HOÀN THÀNH
+   *     (phải "Đưa lại" tab chưa hoàn thành trước khi xoá)
+   */
+  void softDelete(UUID id);
+
   void markRunning(UUID id);
 
   /** Lưu kết quả áp file xưởng (import kèm cùng lúc) để dialog hiển thị số khớp/không khớp. */

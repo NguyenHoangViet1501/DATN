@@ -159,6 +159,21 @@ public class SaleReportImportJobServiceImpl implements SaleReportImportJobServic
 
   @Override
   @Transactional
+  public void softDelete(UUID id) {
+    SaleReportImportJob job = get(id);
+    if (job.isCompleted()) {
+      throw new BusinessException(ErrorCode.SALE_REPORT_IMPORT_JOB_COMPLETED);
+    }
+    if (job.isDeleted()) {
+      return;
+    }
+    job.setDeleted(true);
+    job.setDeletedAt(Instant.now());
+    jobRepository.save(job);
+  }
+
+  @Override
+  @Transactional
   public void markRunning(UUID id) {
     SaleReportImportJob job = get(id);
     job.setStatus(SaleReportImportStatus.RUNNING);

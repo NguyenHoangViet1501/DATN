@@ -1,6 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   completeSaleReportImport,
+  deleteSaleReportImport,
   fetchSaleReportImports,
   fetchSaleReportOrders,
   fetchSaleReportPartners,
@@ -58,6 +59,17 @@ export function useSetImportCompleted() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["sale-report-import-history"] });
       void queryClient.invalidateQueries({ queryKey: ["sale-report-import-job"] });
+    },
+  });
+}
+
+/** Xoá mềm 1 lần đối soát (chỉ job CHƯA hoàn thành) → refetch lịch sử để job biến mất khỏi list. */
+export function useDeleteSaleReportImport() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (jobId: string) => deleteSaleReportImport(jobId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["sale-report-import-history"] });
     },
   });
 }

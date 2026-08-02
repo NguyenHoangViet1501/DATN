@@ -2,6 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import {
   appendCostReport,
   completeCostReportImport,
+  deleteCostReportImport,
   exportCostRecordsCsv,
   fetchCostInvoices,
   fetchCostRecords,
@@ -114,6 +115,17 @@ export function useSetCostImportCompleted() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["cost-import-history"] });
       void queryClient.invalidateQueries({ queryKey: ["cost-import-job"] });
+    },
+  });
+}
+
+/** Xoá mềm 1 lần đối soát giá vốn (chỉ job CHƯA hoàn thành) → refetch lịch sử. */
+export function useDeleteCostImport() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (jobId: string) => deleteCostReportImport(jobId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["cost-import-history"] });
     },
   });
 }

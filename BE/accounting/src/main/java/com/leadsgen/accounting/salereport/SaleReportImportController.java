@@ -35,6 +35,7 @@ import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -87,6 +88,16 @@ public class SaleReportImportController {
   @PutMapping("/{jobId}/reopen")
   public ApiResponse<Void> reopenReconciliation(@PathVariable UUID jobId) {
     jobService.setCompleted(jobId, false);
+    return ApiResponse.ok(null);
+  }
+
+  /**
+   * DELETE /{jobId} — xoá MỀM 1 lần đối soát (ẩn khỏi danh sách, giữ dữ liệu đã import). Đối soát ĐÃ
+   * HOÀN THÀNH trả 422.
+   */
+  @DeleteMapping("/{jobId}")
+  public ApiResponse<Void> softDelete(@PathVariable UUID jobId) {
+    jobService.softDelete(jobId);
     return ApiResponse.ok(null);
   }
 

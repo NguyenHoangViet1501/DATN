@@ -108,6 +108,16 @@ export async function saveCostNote(
   });
 }
 
+/**
+ * DELETE /api/v1/cost-report-imports/{jobId} — xoá MỀM 1 lần đối soát (ẩn khỏi danh sách, dữ liệu
+ * import vẫn giữ ở BE). BE trả 422 nếu đối soát đã hoàn thành.
+ */
+export async function deleteCostReportImport(jobId: string): Promise<void> {
+  await apiFetch(`/api/v1/cost-report-imports/${encodeURIComponent(jobId)}`, {
+    method: "DELETE",
+  });
+}
+
 /** PUT /api/v1/cost-report-imports/{jobId}/name — đổi tên hiển thị của job. */
 export async function renameCostReportImport(jobId: string, name: string): Promise<void> {
   await apiFetch(`/api/v1/cost-report-imports/${encodeURIComponent(jobId)}/name`, {

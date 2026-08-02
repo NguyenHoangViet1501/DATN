@@ -2,23 +2,17 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { ActionMenu, type ActionMenuItem } from "@/components/ui/ActionMenu";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { ReconCountChips, type ReconCountMeta } from "@/components/ui/ReconCountChips";
+import { CostJobNameCell } from "@/components/cost/CostJobNameCell";
 import {
-  useRenameCostImport,
+  useDeleteCostImport,
   useSetCostImportCompleted,
 } from "@/features/cost/hooks/use-cost-import";
 import type { CostImportJob, CostImportStatus } from "@/features/cost/schemas/cost-import-schema";
 import { useToastStore } from "@/stores/toast-store";
-import {
-  Check,
-  CheckCircle2,
-  Eye,
-  FileSpreadsheet,
-  Pencil,
-  RotateCcw,
-  X,
-} from "lucide-react";
-import { Button } from "@/components/ui/Button";
+import { CheckCircle2, FileSpreadsheet, RotateCcw, Trash2 } from "lucide-react";
 
 const DATE_FMT = new Intl.DateTimeFormat("vi-VN", {
   dateStyle: "short",
@@ -42,65 +36,32 @@ const STATUS_BADGE: Record<CostImportStatus, { label: string; cls: string }> = {
 };
 
 // Số PACKAGE theo trạng thái đối soát (chip nền màu; chỉ hiện loại có count > 0).
-const RECON_COUNT_META: { key: string; label: string; cls: string }[] = [
+const RECON_COUNT_META: readonly ReconCountMeta[] = [
   { key: "MATCHED", label: "khớp", cls: "bg-emerald-50 text-emerald-700 border border-emerald-200" },
   { key: "MISMATCH", label: "lệch", cls: "bg-red-50 text-red-700 font-semibold border border-red-200" },
   { key: "NO_INFO", label: "chưa có TT", cls: "bg-zinc-100 text-zinc-600 border border-zinc-200" },
 ];
 
-/** Chip thống kê số package theo trạng thái đối soát (nền màu như badge). Rỗng → không hiện. */
-function ReconCounts({ counts }: { counts: Record<string, number> }) {
-  const shown = RECON_COUNT_META.filter((m) => (counts[m.key] ?? 0) > 0);
-  if (shown.length === 0) {
-    return null;
-  }
-  return (
-    <div className="mt-1.5 flex flex-wrap gap-1.5">
-      {shown.map((m) => (
-        <span
-          key={m.key}
-          className={"inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium " + m.cls}
-        >
-          {counts[m.key]} {m.label}
-        </span>
-      ))}
-    </div>
-  );
-}
-
-/** 1 dòng lịch sử import giá vốn: tóm tắt + nút "Xem" + đánh dấu hoàn thành / đưa lại. */
+/**
+ * 1 dòng lịch sử import giá vốn. Bấm vào dòng = XEM chi tiết; các hành động phụ (hoàn thành / đưa lại
+ * / xoá) gom trong menu 3 chấm bên phải; đổi tên tại chỗ qua {@link CostJobNameCell}.
+ */
 export function CostImportRow({ job }: { job: CostImportJob }) {
   const router = useRouter();
   const badge = STATUS_BADGE[job.status];
   const canView = job.status === "SUCCEEDED" && job.jobId != null;
   const setCompleted = useSetCostImportCompleted();
-  const rename = useRenameCostImport();
+  const deleteImport = useDeleteCostImport();
   const showToast = useToastStore((s) => s.show);
   const [confirmOpen, setConfirmOpen] = useState(false);
-  const [editing, setEditing] = useState(false);
-  const [nameDraft, setNameDraft] = useState(job.sourceFile ?? "");
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const busy = setCompleted.isPending;
+  const deleting = deleteImport.isPending;
 
-  const startEdit = () => {
-    setNameDraft(job.sourceFile ?? "");
-    setEditing(true);
-  };
-  const saveName = () => {
-    const name = nameDraft.trim();
-    if (job.jobId == null || name === "" || name === job.sourceFile) {
-      setEditing(false);
-      return;
+  const openDetail = () => {
+    if (canView) {
+      router.push(`/dashboard/cost/import-report/${job.jobId}`);
     }
-    rename.mutate(
-      { jobId: job.jobId, name },
-      {
-        onSuccess: () => {
-          setEditing(false);
-          showToast("Đã đổi tên.", "success");
-        },
-        onError: () => showToast("Đổi tên thất bại.", "error"),
-      },
-    );
   };
 
   const confirmToggle = () => {
@@ -122,62 +83,74 @@ export function CostImportRow({ job }: { job: CostImportJob }) {
     );
   };
 
+  // Chỉ job CHƯA hoàn thành mới xoá được (BE cũng chặn) → xoá mềm, job biến mất khỏi danh sách.
+  const confirmDelete = () => {
+    if (job.jobId == null) {
+      return;
+    }
+    deleteImport.mutate(job.jobId, {
+      onSuccess: () => {
+        setDeleteOpen(false);
+        showToast("Đã xoá lần đối soát.", "success");
+      },
+      onError: (err) => {
+        setDeleteOpen(false);
+        showToast(err instanceof Error ? err.message : "Xoá lần đối soát thất bại.", "error");
+      },
+    });
+  };
+
+  // Job đã hoàn thành: đổi "Hoàn thành" → "Đưa lại" và BỎ mục xoá (BE trả 422 nếu cố xoá).
+  const menuItems: ActionMenuItem[] = job.completed
+    ? [
+        {
+          key: "reopen",
+          label: "Đưa lại",
+          icon: <RotateCcw className="h-4 w-4" />,
+          onSelect: () => setConfirmOpen(true),
+          disabled: busy || job.jobId == null,
+        },
+      ]
+    : [
+        {
+          key: "complete",
+          label: "Hoàn thành",
+          icon: <CheckCircle2 className="h-4 w-4 text-emerald-600" />,
+          onSelect: () => setConfirmOpen(true),
+          disabled: busy || !canView,
+          ...(canView ? {} : { title: "Chỉ hoàn thành được job import thành công" }),
+        },
+        {
+          key: "delete",
+          label: "Xoá",
+          icon: <Trash2 className="h-4 w-4" />,
+          onSelect: () => setDeleteOpen(true),
+          disabled: deleting || job.jobId == null,
+          danger: true,
+        },
+      ];
+
   return (
     <>
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between rounded-xl border border-zinc-200/80 bg-white p-4 transition-all hover:border-zinc-300 hover:shadow-xs">
+      <div
+        onClick={openDetail}
+        className={
+          "flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between rounded-xl border border-zinc-200/80 bg-white p-4 transition-all hover:border-zinc-300 hover:shadow-xs " +
+          (canView ? "cursor-pointer" : "")
+        }
+      >
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <FileSpreadsheet className="h-4 w-4 shrink-0 text-slate-500" />
-            {editing ? (
-              <div className="flex items-center gap-1.5 flex-1 max-w-md">
-                <input
-                  autoFocus
-                  value={nameDraft}
-                  onChange={(e) => setNameDraft(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") saveName();
-                    if (e.key === "Escape") setEditing(false);
-                  }}
-                  disabled={rename.isPending}
-                  className="min-w-0 flex-1 rounded-md border border-slate-400 bg-white px-2.5 py-1 text-sm text-zinc-800 focus:outline-none"
-                />
-                <button
-                  type="button"
-                  onClick={saveName}
-                  disabled={rename.isPending}
-                  className="shrink-0 rounded-md border border-emerald-300 bg-emerald-50 p-1.5 text-emerald-700 hover:bg-emerald-100 disabled:opacity-40"
-                  title="Lưu"
-                >
-                  <Check className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setEditing(false)}
-                  disabled={rename.isPending}
-                  className="shrink-0 rounded-md border border-zinc-300 bg-white p-1.5 text-zinc-600 hover:bg-zinc-100 disabled:opacity-40"
-                  title="Huỷ"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            ) : (
-              <>
-                <span className="truncate font-semibold text-slate-900 text-sm">
-                  {job.sourceFile ?? "(không tên)"}
-                </span>
-                <button
-                  type="button"
-                  onClick={startEdit}
-                  title="Đổi tên"
-                  className="shrink-0 rounded p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 transition-colors"
-                >
-                  <Pencil className="h-3.5 w-3.5" />
-                </button>
-                <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold ${badge.cls}`}>
-                  {badge.label}
-                </span>
-              </>
-            )}
+            <CostJobNameCell
+              jobId={job.jobId}
+              sourceFile={job.sourceFile}
+              canView={canView}
+              onOpenDetail={openDetail}
+            />
+            <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold ${badge.cls}`}>
+              {badge.label}
+            </span>
           </div>
           <p className="mt-1 text-xs text-zinc-500 flex items-center gap-1.5 flex-wrap">
             <span>{formatDate(job.createdAt)}</span>
@@ -192,50 +165,28 @@ export function CostImportRow({ job }: { job: CostImportJob }) {
               </>
             ) : null}
           </p>
-          <ReconCounts counts={job.statusCounts} />
+          <ReconCountChips counts={job.statusCounts} meta={RECON_COUNT_META} />
         </div>
 
-        <Button
-          variant="outline"
-          size="md"
-          leftIcon={<Eye className="h-4 w-4" />}
-          disabled={!canView}
-          onClick={() => router.push(`/dashboard/cost/import-report/${job.jobId}`)}
-          className="shrink-0"
-        >
-          Xem
-        </Button>
-
-        {job.completed ? (
-          <Button
-            variant="outline"
-            size="md"
-            leftIcon={<RotateCcw className="h-4 w-4 text-zinc-600" />}
-            disabled={busy || job.jobId == null}
-            onClick={() => setConfirmOpen(true)}
-            title="Đưa lại tab CHƯA HOÀN THÀNH"
-            className="shrink-0"
-          >
-            Đưa lại
-          </Button>
-        ) : (
-          <Button
-            variant="primary"
-            size="md"
-            leftIcon={<CheckCircle2 className="h-4 w-4 text-white" />}
-            disabled={busy || !canView}
-            onClick={() => setConfirmOpen(true)}
-            title={
-              canView
-                ? "Đánh dấu đã hoàn thành đối soát"
-                : "Chỉ hoàn thành được job import thành công"
-            }
-            className="shrink-0 bg-emerald-600 hover:bg-emerald-700 text-white font-medium border-0 focus-visible:ring-emerald-500"
-          >
-            Hoàn thành
-          </Button>
-        )}
+        <ActionMenu items={menuItems} ariaLabel="Hành động khác cho lần đối soát này" />
       </div>
+
+      <ConfirmDialog
+        open={deleteOpen}
+        title="Xoá lần đối soát"
+        message={
+          <>
+            Xoá lần đối soát <span className="font-semibold">{job.sourceFile ?? "(không tên)"}</span>{" "}
+            khỏi danh sách? Bản ghi vẫn được lưu ở hệ thống, chỉ ẩn khỏi danh sách và không thể hoàn
+            tác trên giao diện.
+          </>
+        }
+        confirmLabel="Xoá"
+        danger
+        loading={deleting}
+        onConfirm={confirmDelete}
+        onCancel={() => setDeleteOpen(false)}
+      />
 
       <ConfirmDialog
         open={confirmOpen}

@@ -38,6 +38,15 @@ public interface SaleReportImportJobService {
   /** Đánh dấu job đã/chưa hoàn thành đối soát (chuyển tab). */
   void setCompleted(UUID id, boolean completed);
 
+  /**
+   * Xoá MỀM 1 lần đối soát → ẩn khỏi danh sách, dữ liệu đã import vẫn giữ. Idempotent (xoá lại không
+   * lỗi).
+   *
+   * @throws com.leadsgen.accounting.shared.exception.BusinessException nếu đối soát ĐÃ HOÀN THÀNH
+   *     (phải "Đưa lại" tab chưa hoàn thành trước khi xoá)
+   */
+  void softDelete(UUID id);
+
   void markRunning(UUID id);
 
   void markSucceeded(UUID id, SaleReportImportSummary summary);

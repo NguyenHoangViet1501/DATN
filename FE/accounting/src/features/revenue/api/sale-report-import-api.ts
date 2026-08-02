@@ -101,6 +101,17 @@ export async function reopenSaleReportImport(jobId: string): Promise<void> {
 }
 
 /**
+ * DELETE /api/v1/sale-report-imports/{jobId} — xoá MỀM 1 lần đối soát (ẩn khỏi danh sách, dữ liệu
+ * import vẫn giữ ở BE). BE trả 422 nếu đối soát đã hoàn thành.
+ */
+export async function deleteSaleReportImport(jobId: string): Promise<void> {
+  await apiFetch(`/api/v1/sale-report-imports/${encodeURIComponent(jobId)}`, {
+    method: "DELETE",
+    schema: apiEnvelope(z.unknown()),
+  });
+}
+
+/**
  * GET /api/v1/sale-report-imports/{jobId}/records — dữ liệu đã lưu, gom theo order (phân trang).
  * Lọc theo partner (partner_name) khi truyền — bỏ trống = mọi partner.
  */

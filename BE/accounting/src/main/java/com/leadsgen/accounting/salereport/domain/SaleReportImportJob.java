@@ -68,6 +68,17 @@ public class SaleReportImportJob {
   @Column(name = "completed_at")
   private Instant completedAt;
 
+  /**
+   * Xoá mềm lần đối soát (report import sai/không cần nữa): true → ẩn khỏi danh sách, dữ liệu import
+   * vẫn giữ để truy vết. Đối soát đã {@link #completed} thì KHÔNG xoá được.
+   */
+  @Builder.Default
+  @Column(nullable = false)
+  private boolean deleted = false;
+
+  @Column(name = "deleted_at")
+  private Instant deletedAt;
+
   @Version private Long version;
 
   @CreationTimestamp

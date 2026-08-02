@@ -11,13 +11,14 @@ import org.springframework.data.repository.query.Param;
 
 public interface SaleReportImportJobRepository extends JpaRepository<SaleReportImportJob, UUID> {
 
-  /** List job theo khoảng [from, toExclusive) trên created_at. */
-  Page<SaleReportImportJob> findByCreatedAtGreaterThanEqualAndCreatedAtLessThan(
+  /** List job CHƯA XOÁ theo khoảng [from, toExclusive) trên created_at. */
+  Page<SaleReportImportJob> findByDeletedFalseAndCreatedAtGreaterThanEqualAndCreatedAtLessThan(
       Instant from, Instant toExclusive, Pageable pageable);
 
   /** Như trên nhưng lọc thêm theo trạng thái hoàn thành (tab đã/chưa hoàn thành). */
-  Page<SaleReportImportJob> findByCompletedAndCreatedAtGreaterThanEqualAndCreatedAtLessThan(
-      boolean completed, Instant from, Instant toExclusive, Pageable pageable);
+  Page<SaleReportImportJob>
+      findByDeletedFalseAndCompletedAndCreatedAtGreaterThanEqualAndCreatedAtLessThan(
+          boolean completed, Instant from, Instant toExclusive, Pageable pageable);
 
   /**
    * Như trên nhưng tìm thêm theo TÊN report (khớp một phần, không phân biệt hoa/thường);
@@ -26,9 +27,11 @@ public interface SaleReportImportJobRepository extends JpaRepository<SaleReportI
    * <p>Tên report lưu ở {@code source_file} — nút đổi tên ghi thẳng vào cột này, nên tìm được cả
    * tên file gốc lẫn tên đã đổi. Dùng {@code like '%...%'} nên không dùng được index; bảng job chỉ
    * cỡ trăm dòng (1 dòng/lượt import) nên chấp nhận full scan.
+   *
+   * <p>Job đã xoá mềm ({@code deleted = true}) bị loại khỏi mọi trang danh sách.
    */
   @Query(
-      "select j from SaleReportImportJob j where j.completed = :completed"
+      "select j from SaleReportImportJob j where j.deleted = false and j.completed = :completed"
           + " and j.createdAt >= :from and j.createdAt < :toExclusive"
           + " and (:name is null or lower(j.sourceFile) like lower(concat('%', :name, '%')))")
   Page<SaleReportImportJob> searchByName(

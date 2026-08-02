@@ -8,6 +8,8 @@ import com.leadsgen.accounting.costreport.dto.CostImportJobResponse;
 import com.leadsgen.accounting.costreport.dto.CostImportSummary;
 import com.leadsgen.accounting.costreport.dto.WorkshopApplyResult;
 import com.leadsgen.accounting.costreport.exception.CostImportJobNotFoundException;
+import com.leadsgen.accounting.shared.error.ErrorCode;
+import com.leadsgen.accounting.shared.exception.BusinessException;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -110,6 +112,21 @@ public class CostImportJobServiceImpl implements CostImportJobService {
     CostImportJob job = get(id);
     job.setCompleted(completed);
     job.setCompletedAt(completed ? Instant.now() : null);
+    jobRepository.save(job);
+  }
+
+  @Override
+  @Transactional
+  public void softDelete(UUID id) {
+    CostImportJob job = get(id);
+    if (job.isCompleted()) {
+      throw new BusinessException(ErrorCode.COST_IMPORT_JOB_COMPLETED);
+    }
+    if (job.isDeleted()) {
+      return;
+    }
+    job.setDeleted(true);
+    job.setDeletedAt(Instant.now());
     jobRepository.save(job);
   }
 
