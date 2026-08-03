@@ -6,6 +6,8 @@ import java.time.LocalDateTime;
 /**
  * 1 dòng giá vốn parse từ file Sale report (các cột phục vụ đối soát giá vốn).
  *
+ * @param state cột STATE (cả 2 định dạng đặt tên như nhau) — trạng thái đơn của report, giữ nguyên
+ *     văn; CHỈ hiển thị, không tham gia tính toán; null nếu file không có cột hoặc ô trống
  * @param quantity cột Quantity/QUANTITY — CHỈ hiển thị, không tham gia tính toán; null nếu file
  *     không có cột hoặc ô trống
  * @param side cột Side/SIDE — xem {@code quantity}
@@ -25,6 +27,7 @@ public record ParsedCostRow(
     String packageId,
     String burgerSku,
     String supSku,
+    String state,
     Integer quantity,
     Integer side,
     Integer front,

@@ -57,6 +57,30 @@ class CostReportParserTest {
   }
 
   @Test
+  void parse_readsStateAndKeepsRawSpelling() {
+    // Cả 2 định dạng đều đặt tên STATE. Giữ NGUYÊN VĂN: report ghi sai chính tả "not proccesed" thì
+    // cột này cũng phải ra đúng như file (đối soát khớp theo giá trị thô).
+    // ADD_STATE (bang trong địa chỉ) chuẩn hoá ra "addstate" nên không bị lẫn với STATE.
+    String csv =
+        "S_ORDER_ID,PACKAGE_ID,BURGER_SKU,SUP_SKU,STATE,ADD_STATE,SUP_COST\n"
+            + "O1,P1,BSKU1,SSKU1,not proccesed,CA,3.50\n";
+
+    ParsedCostSheet sheet = parser.parse(csv.getBytes(StandardCharsets.UTF_8));
+
+    assertThat(sheet.rows().get(0).state()).isEqualTo("not proccesed");
+  }
+
+  @Test
+  void parse_missingStateColumnBecomesNull() {
+    // Report không có cột trạng thái — vẫn import được, chỉ để trống.
+    String csv = "S_ORDER_ID,PACKAGE_ID,BURGER_SKU,SUP_SKU,SUP_COST\n" + "O1,P1,BSKU1,SSKU1,3.50\n";
+
+    ParsedCostSheet sheet = parser.parse(csv.getBytes(StandardCharsets.UTF_8));
+
+    assertThat(sheet.rows().get(0).state()).isNull();
+  }
+
+  @Test
   void parse_skipsRowsMissingOrderIdOrBurgerSku() {
     String csv =
         "S_ORDER_ID,PACKAGE_ID,BURGER_SKU,SUP_SKU,SUP_COST,SUP_SHIPPING_FEE\n"

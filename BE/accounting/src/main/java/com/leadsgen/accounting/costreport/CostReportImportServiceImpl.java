@@ -175,7 +175,8 @@ public class CostReportImportServiceImpl implements CostReportImportService {
     record.setPackageId(row.packageId());
     record.setBurgerSku(row.burgerSku());
     record.setSupSku(row.supSku());
-    // 5 cột chỉ hiển thị/xuất file, không vào phép tính đối soát.
+    // Trạng thái đơn của report + 5 cột số đếm: chỉ hiển thị/xuất file, không vào phép tính đối soát.
+    record.setState(row.state());
     record.setQuantity(row.quantity());
     record.setSide(row.side());
     record.setFront(row.front());

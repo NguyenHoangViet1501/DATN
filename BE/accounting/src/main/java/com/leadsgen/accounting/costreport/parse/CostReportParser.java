@@ -215,6 +215,9 @@ public class CostReportParser {
         g(rec, headers, "PACKAGE_ID"),
         burgerSku,
         g(rec, headers, "SUP_SKU"),
+        // Trạng thái đơn — cột STATE ở CẢ hai định dạng file. Giữ NGUYÊN VĂN, không chuẩn hoá
+        // (report ghi sai chính tả "not proccesed" thì cột này cũng phải ra đúng như file).
+        emptyToNull(g(rec, headers, "STATE")),
         // 5 cột chỉ để hiển thị/xuất file. Tên 2 định dạng chỉ khác hoa/thường và dấu ngăn cách
         // (OTHER_SIDES ↔ "Other Sides") nên normalizeHeader tự khớp, không cần alias.
         parseInteger(g(rec, headers, "QUANTITY")),

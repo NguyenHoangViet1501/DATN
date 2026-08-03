@@ -15,6 +15,11 @@ public record CostRecordResponse(
     String packageId,
     String burgerSku,
     String supSku,
+    /**
+     * Trạng thái đơn BÊN REPORT (cột STATE), nguyên văn — KHÁC {@code reconStatus} là trạng thái
+     * đối soát do mình suy ra.
+     */
+    String state,
     /** Số lượng + số mặt in lấy nguyên từ report — CHỈ hiển thị/xuất file, không vào phép tính. */
     Integer quantity,
     Integer side,
@@ -65,6 +70,7 @@ public record CostRecordResponse(
         r.getPackageId(),
         r.getBurgerSku(),
         r.getSupSku(),
+        r.getState(),
         r.getQuantity(),
         r.getSide(),
         r.getFront(),

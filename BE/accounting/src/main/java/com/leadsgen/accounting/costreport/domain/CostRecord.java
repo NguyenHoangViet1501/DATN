@@ -56,6 +56,18 @@ public class CostRecord {
   private String supSku = "";
 
   /**
+   * Trạng thái đơn BÊN REPORT — cột {@code STATE}, lưu nguyên văn (kể cả "not proccesed" viết sai
+   * trong report).
+   *
+   * <p>KHÔNG lẫn với {@link #reconStatus}: đây là trạng thái của đơn do report ghi, còn
+   * {@code reconStatus} là trạng thái ĐỐI SOÁT do mình suy ra từ chênh lệch. CHỈ để hiển thị/xuất
+   * file — không tham gia phép tính đối soát nào. null = file report không có cột đó, hoặc dòng
+   * import trước khi bổ sung cột này.
+   */
+  @Column(length = 32)
+  private String state;
+
+  /**
    * Số lượng + số mặt in của line-item, lấy NGUYÊN từ Sale report (Quantity/Side/Front/Back/Other
    * Sides; định dạng cũ QUANTITY/SIDE/FRONT/BACK/OTHER_SIDES).
    *

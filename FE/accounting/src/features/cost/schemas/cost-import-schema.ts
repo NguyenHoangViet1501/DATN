@@ -79,6 +79,8 @@ const costRecordSchema = z
     package_id: z.string().nullish(),
     burger_sku: z.string().nullish(),
     sup_sku: z.string().nullish(),
+    // Trạng thái đơn BÊN REPORT (cột STATE/Status) — khác recon_status là trạng thái đối soát.
+    state: z.string().nullish(),
     // 5 cột lấy nguyên từ Sale report — chỉ hiển thị/xuất file, không vào phép tính đối soát.
     quantity: z.number().nullish(),
     side: z.number().nullish(),
@@ -119,6 +121,7 @@ const costRecordSchema = z
     packageId: r.package_id ?? null,
     burgerSku: r.burger_sku ?? null,
     supSku: r.sup_sku ?? null,
+    state: r.state ?? null,
     quantity: r.quantity ?? null,
     side: r.side ?? null,
     front: r.front ?? null,

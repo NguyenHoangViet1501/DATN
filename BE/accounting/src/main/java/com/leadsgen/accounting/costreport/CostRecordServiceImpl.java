@@ -239,6 +239,9 @@ public class CostRecordServiceImpl implements CostRecordService {
           "PACKAGE_ID",
           "BURGER_SKU",
           "SUP_SKU",
+          // Trạng thái đơn của report (cột STATE) — khác cột "Trạng thái" ở cuối là trạng thái ĐỐI
+          // SOÁT.
+          "Status",
           "Quantity",
           "Side",
           "Front",
@@ -282,6 +285,8 @@ public class CostRecordServiceImpl implements CostRecordService {
             r.getPackageId(),
             r.getBurgerSku(),
             r.getSupSku(),
+            // Trạng thái của TỪNG LINE-ITEM (như trên FE) → ghi ở mọi dòng, không chỉ dòng đầu.
+            r.getState() == null ? "" : r.getState(),
             count(r.getQuantity()),
             count(r.getSide()),
             count(r.getFront()),
