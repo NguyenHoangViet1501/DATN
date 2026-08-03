@@ -1098,6 +1098,19 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     if (o.getBuyerPaidActual() != null) {
       BigDecimal diff = scale2(buyerPaidSelf.subtract(o.getBuyerPaidActual()));
       o.setDiff(diff);
+      // Rule tier6 (giống applyPaymentHistory/supplementPaymentHistory): base/buyer_paid tự tính
+      // theo giá tier0 → 2 điểm khớp — diff≈0 (không gửi giá) khớp thường; diff≈Lệch T6-T0 (gửi
+      // giá) khớp cashback. Nhánh này chạy SAU remake/sửa đối soát/SỬA TIER: đơn được sửa tier về 6
+      // phải khớp y như đơn tier6 tính tự động. KHÔNG dùng componentsMatched cho đơn tier6 vì
+      // base_self (giá tier0) không bao giờ bằng base report (giá tier6) → luôn bị đánh MISMATCH.
+      if (isTier6Rule(o)) {
+        String[] r = tier6Match(diff, o.getTierDiffT6T0());
+        o.setStatus(r[0]);
+        // GIỮ nhãn nghiệp vụ đang có ("sửa tier", note sửa tay) và chỉ THÊM nhãn cashback; nhãn
+        // "lệch: x" không ghi vào note để lần tính lại sau không tích luỹ nhiều mức lệch cũ.
+        o.setNote(appendNoteOnce(o.getNote(), TIER6_CASHBACK_NOTE.equals(r[1]) ? r[1] : null));
+        return;
+      }
       o.setStatus(
           componentsMatched(o) && diff.abs().compareTo(TOLERANCE) <= 0 ? "MATCHED" : "MISMATCH");
     } else {

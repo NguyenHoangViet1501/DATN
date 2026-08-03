@@ -2178,4 +2178,84 @@ class RevenueReconciliationServiceImplTest {
     assertThat(summary.linesEdited()).isEqualTo(1);
     assertThat(summary.ordersAffected()).isEqualTo(1);
   }
+
+  @Test
+  void importLineCorrections_tier6_matchedWhenGapEqualsCashback() {
+    // Bug: bước tính lại sau khi sửa (sửa số/sửa tier/remake) KHÔNG áp rule tier6 → đơn tier 6 có
+    // lệch đúng bằng Lệch T6−T0 bị đánh MISMATCH thay vì KHỚP như đơn tier 6 tính tự động.
+    byte[] content = "dummy-content".getBytes();
+    LineCorrection c =
+        new LineCorrection("O1", "P1", "1", "S1", new BigDecimal("10.00"), null, null, null, null, null);
+    when(correctionParser.parse(content)).thenReturn(List.of(c));
+
+    // buyer_paid_self (theo giá tier0) = 10.00; thực trả 8.00 (giá tier6) → diff = 2.00 = cashback.
+    OrderReconciliationResult order =
+        OrderReconciliationResult.builder()
+            .orderId("O1")
+            .status("MISMATCH")
+            .sellerTier(6)
+            .tierDiffT6T0(new BigDecimal("2.00"))
+            .buyerPaidActual(new BigDecimal("8.00"))
+            .build();
+    when(resultRepository.findByJobIdAndOrderIdIn(any(), any())).thenReturn(List.of(order));
+
+    OrderReconciliationLineResult line =
+        OrderReconciliationLineResult.builder()
+            .orderId("O1")
+            .packageId("P1")
+            .shippingSeq("1")
+            .sku("S1")
+            .baseSelf(new BigDecimal("15.00"))
+            .priced(true)
+            .build();
+    when(lineResultRepository.findByJobIdAndOrderIdInOrderByOrderIdAscPackageIdAscShippingSeqAsc(
+            any(), any()))
+        .thenReturn(List.of(line));
+    when(resultRepository.findByJobId(any())).thenReturn(List.of(order));
+
+    service.importLineCorrections(JOB, content);
+
+    assertThat(order.getDiff()).isEqualByComparingTo("2.00");
+    assertThat(order.getStatus()).isEqualTo("MATCHED");
+    assertThat(order.getNote()).contains("cashback tier 6");
+  }
+
+  @Test
+  void importLineCorrections_tier6_mismatchWhenResidualRemains() {
+    // Lệch còn dư sau khi bù cashback → vẫn MISMATCH (không nới lỏng rule cho đơn tier 6).
+    byte[] content = "dummy-content".getBytes();
+    LineCorrection c =
+        new LineCorrection("O1", "P1", "1", "S1", new BigDecimal("11.00"), null, null, null, null, null);
+    when(correctionParser.parse(content)).thenReturn(List.of(c));
+
+    OrderReconciliationResult order =
+        OrderReconciliationResult.builder()
+            .orderId("O1")
+            .status("MISMATCH")
+            .sellerTier(6)
+            .tierDiffT6T0(new BigDecimal("2.00"))
+            .buyerPaidActual(new BigDecimal("8.00"))
+            .build();
+    when(resultRepository.findByJobIdAndOrderIdIn(any(), any())).thenReturn(List.of(order));
+
+    OrderReconciliationLineResult line =
+        OrderReconciliationLineResult.builder()
+            .orderId("O1")
+            .packageId("P1")
+            .shippingSeq("1")
+            .sku("S1")
+            .baseSelf(new BigDecimal("15.00"))
+            .priced(true)
+            .build();
+    when(lineResultRepository.findByJobIdAndOrderIdInOrderByOrderIdAscPackageIdAscShippingSeqAsc(
+            any(), any()))
+        .thenReturn(List.of(line));
+    when(resultRepository.findByJobId(any())).thenReturn(List.of(order));
+
+    service.importLineCorrections(JOB, content);
+
+    assertThat(order.getDiff()).isEqualByComparingTo("3.00");
+    assertThat(order.getStatus()).isEqualTo("MISMATCH");
+    assertThat(order.getNote()).doesNotContain("cashback tier 6");
+  }
 }
