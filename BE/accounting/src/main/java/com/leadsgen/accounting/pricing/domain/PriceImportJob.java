@@ -38,6 +38,23 @@ public class PriceImportJob {
   @Column(name = "source_file", length = 255)
   private String sourceFile;
 
+  /** Nguồn giá của lần import (FACTORY|PROMOTION) — FE chỉ cho thu hồi job FACTORY. */
+  @Enumerated(EnumType.STRING)
+  @Column(name = "price_source", length = 16)
+  private PriceSource priceSource;
+
+  /** Mốc thu hồi: đã soft-delete (active=0) toàn bộ giá của batch này. NULL = chưa thu hồi. */
+  @Column(name = "revoked_at")
+  private Instant revokedAt;
+
+  /** Cửa sổ hiệu lực giá XƯỞNG của lần import (để hiển thị ở Lịch sử). NULL ở KM. */
+  @Column(name = "apply_from")
+  private java.time.LocalDateTime applyFrom;
+
+  /** Hạn cuối window (tùy chọn); NULL = vô thời hạn. */
+  @Column(name = "apply_to")
+  private java.time.LocalDateTime applyTo;
+
   @Column(name = "location_id", length = 64)
   private String locationId;
 

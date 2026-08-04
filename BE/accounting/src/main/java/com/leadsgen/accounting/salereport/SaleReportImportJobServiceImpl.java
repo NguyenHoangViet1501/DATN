@@ -15,6 +15,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
@@ -89,7 +90,8 @@ public class SaleReportImportJobServiceImpl implements SaleReportImportJobServic
           summary.rowsSkipped(),
           recon);
     } catch (BusinessException e) {
-      // Lỗi nghiệp vụ → message thân thiện cho job; rethrow để GlobalExceptionHandler trả ApiResponse.
+      // Lỗi nghiệp vụ → message thân thiện cho job; rethrow để GlobalExceptionHandler trả
+      // ApiResponse.
       markFailed(job.getId(), e.getMessage());
       throw e;
     } catch (RuntimeException e) {
@@ -109,23 +111,65 @@ public class SaleReportImportJobServiceImpl implements SaleReportImportJobServic
 
   @Override
   @Transactional(readOnly = true)
+  public SaleReportImportJobResponse getJobResponse(UUID id) {
+    SaleReportImportJob job = get(id);
+    Map<UUID, Map<String, Long>> countsByJob = reconciliationService.countStatusByJob(List.of(id));
+    return SaleReportImportJobResponse.from(
+        job, countsByJob.getOrDefault(id, Map.of()));
+  }
+
+  @Override
+  @Transactional(readOnly = true)
   public SaleReportImportJobPageResponse listJobs(
-      int page, int size, LocalDate from, LocalDate to) {
+      int page, int size, LocalDate from, LocalDate to, boolean completed, String name) {
     Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"));
     Instant fromInstant = (from == null ? MIN_DATE : from).atStartOfDay(VN_ZONE).toInstant();
     Instant toExclusive =
         (to == null ? MAX_DATE : to).plusDays(1).atStartOfDay(VN_ZONE).toInstant();
     Page<SaleReportImportJob> result =
-        jobRepository.findByCreatedAtGreaterThanEqualAndCreatedAtLessThan(
-            fromInstant, toExclusive, pageable);
+        jobRepository.searchByName(
+            completed, fromInstant, toExclusive, blankToNull(name), pageable);
+    List<SaleReportImportJob> jobs = result.getContent();
+    // Số đơn theo trạng thái đối soát cho các job của trang — 1 query batch (tránh N+1).
+    Map<UUID, Map<String, Long>> countsByJob =
+        reconciliationService.countStatusByJob(jobs.stream().map(SaleReportImportJob::getId).toList());
     List<SaleReportImportJobResponse> items =
-        result.getContent().stream().map(SaleReportImportJobResponse::from).toList();
+        jobs.stream()
+            .map(
+                j ->
+                    SaleReportImportJobResponse.from(
+                        j, countsByJob.getOrDefault(j.getId(), Map.of())))
+            .toList();
     return new SaleReportImportJobPageResponse(
         items,
         result.getNumber(),
         result.getSize(),
         result.getTotalElements(),
         result.getTotalPages());
+  }
+
+  @Override
+  @Transactional
+  public void setCompleted(UUID id, boolean completed) {
+    SaleReportImportJob job = get(id);
+    job.setCompleted(completed);
+    job.setCompletedAt(completed ? Instant.now() : null);
+    jobRepository.save(job);
+  }
+
+  @Override
+  @Transactional
+  public void softDelete(UUID id) {
+    SaleReportImportJob job = get(id);
+    if (job.isCompleted()) {
+      throw new BusinessException(ErrorCode.SALE_REPORT_IMPORT_JOB_COMPLETED);
+    }
+    if (job.isDeleted()) {
+      return;
+    }
+    job.setDeleted(true);
+    job.setDeletedAt(Instant.now());
+    jobRepository.save(job);
   }
 
   @Override
@@ -165,5 +209,14 @@ public class SaleReportImportJobServiceImpl implements SaleReportImportJobServic
       return null;
     }
     return s.length() <= max ? s : s.substring(0, max);
+  }
+
+  /** Từ khoá rỗng/toàn khoảng trắng → null để query bỏ qua điều kiện tên. */
+  private static String blankToNull(String s) {
+    if (s == null) {
+      return null;
+    }
+    String trimmed = s.trim();
+    return trimmed.isEmpty() ? null : trimmed;
   }
 }

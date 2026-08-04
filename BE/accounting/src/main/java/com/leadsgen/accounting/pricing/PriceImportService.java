@@ -15,7 +15,9 @@ public interface PriceImportService {
    * @param source FACTORY (giá xưởng) hoặc PROMOTION (file CTKM) — ghi vào price_source.
    * @param jobId id job import (= price_import_jobs.id) → lưu vào batch_id mọi bản giá ghi trong
    *     lần này, để soft-delete theo lô và truy ngược phiên bản giá đã dùng khi đối soát.
+   * @param window cửa sổ hiệu lực giá XƯỞNG (apply_from bắt buộc, apply_to tùy chọn) — nhiều window
+   *     cùng active/variant; null với KM (PROMOTION đọc cửa sổ từ note trong file như cũ).
    */
   ImportSummaryResponse importPriceSheet(
-      InputStream input, String sourceFile, PriceSource source, UUID jobId);
+      InputStream input, String sourceFile, PriceSource source, UUID jobId, ImportWindow window);
 }

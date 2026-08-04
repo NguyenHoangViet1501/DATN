@@ -8,5 +8,4 @@ import org.springframework.data.jpa.repository.JpaRepository;
 public interface PriceImportJobDetailRepository extends JpaRepository<PriceImportJobDetail, Long> {
 
   List<PriceImportJobDetail> findByJobIdOrderById(UUID jobId);
-  
 }

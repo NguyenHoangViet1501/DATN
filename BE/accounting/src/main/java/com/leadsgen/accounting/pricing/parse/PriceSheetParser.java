@@ -59,7 +59,8 @@ public class PriceSheetParser {
     Map<String, ZoneDef> zoneDefs = new LinkedHashMap<>();
     List<ColumnDef> columns = buildColumns(group, sub, colName, colFill, sub2, width, zoneDefs);
 
-    // Năm của NGÀY IMPORT — fallback cuối cho cửa sổ "Apply from" khi ngày thiếu năm VÀ nhãn cột note
+    // Năm của NGÀY IMPORT — fallback cuối cho cửa sổ "Apply from" khi ngày thiếu năm VÀ nhãn cột
+    // note
     // cũng không có năm (vd note thường của Yose: "Apply from 18.6 to 16.7").
     int importYear = LocalDate.now().getYear();
     List<ParsedPriceRow> result = new ArrayList<>();
@@ -329,7 +330,10 @@ public class PriceSheetParser {
   }
 
   static String normalizeFeeType(String colName) {
-    String s = clean(colName).replaceAll("\\(.*?\\)", " ").toUpperCase(Locale.ROOT);
+    String s = clean(colName);
+    s = s.replaceAll("(?i)\\s*[-/]?\\s*\\(?\\s*\\d{1,2}[./]\\d{1,2}(?:[./]\\d{2,4})?\\s*\\)?\\s*$", "");
+    s = s.replaceAll("(?i)\\s*-?\\s*\\(?\\s*update\\s*\\)?\\s*$", "");
+    s = s.replaceAll("\\(.*?\\)", " ").toUpperCase(Locale.ROOT);
     s = s.replaceAll("[^A-Z0-9]+", "_");
     return s.replaceAll("^_+|_+$", "");
   }
@@ -448,7 +452,10 @@ public class PriceSheetParser {
    * ship mới nhất override giá cũ (tương tự cách Matterhorn để version trong tên cột zone).
    */
   static ShippingMethod methodOf(String sub) {
-    String s = clean(sub).toLowerCase(Locale.ROOT).replaceAll("\\s*update\\s*$", "").trim();
+    String s = clean(sub).toLowerCase(Locale.ROOT);
+    s = s.replaceAll("(?i)\\s*[-/]?\\s*\\(?\\s*\\d{1,2}[./]\\d{1,2}(?:[./]\\d{2,4})?\\s*\\)?\\s*$", "");
+    s = s.replaceAll("(?i)\\s*-?\\s*\\(?\\s*update\\s*\\)?\\s*$", "");
+    s = s.trim();
     // Khoan dung (contains) để nhận cả tên gọn của factory ("Standard") lẫn tên dài của CTKM
     // ("Standard shipping fee"). Phải xét "priority express" trước "express".
     if (s.contains("priority express")) {
@@ -519,11 +526,10 @@ public class PriceSheetParser {
    */
   private static String stripVersion(String s) {
     String r = s;
-    r =
-        r.replaceAll(
-            "(?i)\\s*-?\\s*\\(?\\s*update\\s*\\)?\\s*$", ""); // dấu gạch & ngoặc đều tùy chọn
+    r = r.replaceAll("(?i)\\s*[-/]?\\s*\\(?\\s*\\d{1,2}[./]\\d{1,2}(?:[./]\\d{2,4})?\\s*\\)?\\s*$", "");
     r = r.replaceAll("\\s*\\([\\d.\\s]+\\)\\s*$", "");
     r = r.replaceAll("\\s*-\\s*[\\d.]+\\s*$", "");
+    r = r.replaceAll("(?i)\\s*-?\\s*\\(?\\s*update\\s*\\)?\\s*$", "");
     return r.trim();
   }
 

@@ -2,35 +2,38 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { Flame, Package } from "lucide-react";
 
 const TABS = [
-  { href: "/dashboard/products", label: "Danh sách sản phẩm" },
-  { href: "/dashboard/products/promotion", label: "Sản phẩm khuyến mãi" },
-  // Tab "Giá merge" (MERGED) tạm ẩn khỏi FE — page vẫn còn, chỉ bỏ khỏi điều hướng.
-  // { href: "/dashboard/products/merged", label: "Giá merge" },
+  { href: "/dashboard/products", label: "Danh sách sản phẩm", icon: Package },
+  { href: "/dashboard/products/promotion", label: "Sản phẩm khuyến mãi", icon: Flame },
 ];
 
-/** Tab con trang quản lý sản phẩm: giá xưởng (FACTORY) / khuyến mãi (PROMOTION). */
+/** Tab con trang quản lý sản phẩm dạng Pill Segmented Control với icons. */
 export function ProductTabs() {
   const pathname = usePathname();
+
   return (
-    <nav className="flex gap-1 border-b border-zinc-200">
+    <div className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-zinc-200/80 bg-zinc-100/80 p-1 shadow-2xs">
       {TABS.map((t) => {
         const active = pathname === t.href;
+        const IconComponent = t.icon;
         return (
           <Link
             key={t.href}
             href={t.href}
-            className={`-mb-px border-b-2 px-3 py-2 text-sm font-medium transition-colors ${
-              active
-                ? "border-brand text-brand"
-                : "border-transparent text-zinc-500 hover:text-zinc-700"
-            }`}
+            className={
+              "flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-all " +
+              (active
+                ? "bg-white text-brand shadow-xs"
+                : "text-zinc-600 hover:text-zinc-900")
+            }
           >
-            {t.label}
+            <IconComponent className={"h-3.5 w-3.5 " + (active ? "text-brand" : "text-zinc-500")} />
+            <span>{t.label}</span>
           </Link>
         );
       })}
-    </nav>
+    </div>
   );
 }

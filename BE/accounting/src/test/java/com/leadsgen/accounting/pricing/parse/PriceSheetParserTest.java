@@ -207,6 +207,42 @@ class PriceSheetParserTest {
   }
 
   @Test
+  void shipUsUpdate15_7_26_ViniFormat_đèGiáCũ() {
+    // Vini có cột "US update 15.7.26" cho Standard shipping. stripVersion phải bóc được về "US", đè giá cũ.
+    String csv =
+        String.join(
+            "\n",
+            ",,,,,,Shipping service,,,",
+            ",,,,,,Standard,,Standard,",
+            "Category,Product,Size name,Color,Shortcode,Location,US,,US update 15.7.26,",
+            ",,,,,,1st,Adding,1st,Adding",
+            "Cat,Prod,S,All color,USTEST,Vini,5.99,1.50,9.50,3.50");
+    ParsedPriceRow row = parser.parse(new StringReader(csv)).get(0);
+
+    ShippingValue us = shipping(row, ShippingMethod.STANDARD, ShippingZones.US);
+    assertThat(us.firstAmount()).isEqualByComparingTo("9.50");
+    assertThat(us.addingAmount()).isEqualByComparingTo("3.50");
+  }
+
+  @Test
+  void secondSidePriceFrontBackUpdate_ViniFormat_mapsToFrontBack() {
+    // Vini có cột "Front/Back update 15.7.26" cho Second side price. normalizeFeeType phải chuẩn hoá về "FRONT_BACK".
+    String csv =
+        String.join(
+            "\n",
+            ",,,,,,Standard Price,Second side price",
+            ",,,,,,Standard Price,Second side price",
+            "Category,Product,Size name,Color,Shortcode,Location,Starter,Front/Back update 15.7.26",
+            ",,,,,,,",
+            "Cat,Prod,S,All color,USTEST,Vini,5.25,3.50");
+    ParsedPriceRow row = parser.parse(new StringReader(csv)).get(0);
+
+    assertThat(row.sideFees()).containsKey("FRONT_BACK");
+    assertThat(row.sideFees().get("FRONT_BACK")).isEqualByComparingTo("3.50");
+  }
+
+
+  @Test
   void parseDecimal_bóc$() {
     // Vini ghi giá kèm "$"; file done ghi số trần → cả 2 phải ra cùng số.
     assertThat(PriceSheetParser.parseDecimal("$16.00")).isEqualByComparingTo("16.00");

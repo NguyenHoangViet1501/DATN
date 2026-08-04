@@ -11,8 +11,8 @@ import {
 const userEnvelope = apiEnvelope(userSchema);
 const voidEnvelope = apiEnvelope(z.null());
 
-function requireUser(data: AuthUser | null): AuthUser {
-  if (data === null) {
+function requireUser(data: AuthUser | null | undefined): AuthUser {
+  if (!data) {
     throw new ApiError(500, "Phản hồi không có dữ liệu user");
   }
   return data;

@@ -71,9 +71,30 @@ public class CostImportJob {
   @Column(name = "workshop_unmatched")
   private Integer workshopUnmatched;
 
-  /** Cảnh báo "PackageID đã đối soát với invoice khác", mỗi dòng 1 cảnh báo (newline). null = không. */
+  /**
+   * Cảnh báo "PackageID đã đối soát với invoice khác", mỗi dòng 1 cảnh báo (newline). null = không.
+   */
   @Column(name = "workshop_conflicts", length = 4000)
   private String workshopConflicts;
+
+  /** Đánh dấu đối soát đã hoàn thành → tách tab đã/chưa hoàn thành ở FE. */
+  @Builder.Default
+  @Column(nullable = false)
+  private boolean completed = false;
+
+  @Column(name = "completed_at")
+  private Instant completedAt;
+
+  /**
+   * Xoá mềm lần đối soát (report import sai/không cần nữa): true → ẩn khỏi danh sách, dữ liệu import
+   * vẫn giữ để truy vết. Đối soát đã {@link #completed} thì KHÔNG xoá được.
+   */
+  @Builder.Default
+  @Column(nullable = false)
+  private boolean deleted = false;
+
+  @Column(name = "deleted_at")
+  private Instant deletedAt;
 
   @Version private Long version;
 

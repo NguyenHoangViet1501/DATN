@@ -19,6 +19,45 @@ public interface VariantPriceSheetRepository extends JpaRepository<VariantPriceS
           + " where s.variantId = :variantId and s.priceSource = :source and s.active = true")
   int deactivateActive(String variantId, PriceSource source);
 
+  /** Soft-delete theo WINDOW (giá xưởng): chỉ tắt header cùng {@code applyFrom}. */
+  @Modifying
+  @Transactional
+  @Query(
+      "update VariantPriceSheet s set s.active = false"
+          + " where s.variantId = :variantId and s.priceSource = :source and s.active = true"
+          + " and s.applyFrom = :applyFrom")
+  int deactivateActive(String variantId, PriceSource source, java.time.LocalDateTime applyFrom);
+
+  /** Thu hồi 1 lần import: tắt active toàn bộ header FACTORY của batch (giữ lịch sử). */
+  @Modifying
+  @Transactional
+  @Query(
+      "update VariantPriceSheet s set s.active = false"
+          + " where s.batchId = :batchId and s.priceSource ="
+          + " com.leadsgen.accounting.pricing.domain.PriceSource.FACTORY and s.active = true")
+  int deactivateByBatchId(java.util.UUID batchId);
+
+  /** Thu hồi KM: tắt active header PROMOTION của batch (giữ lịch sử). */
+  @Modifying
+  @Transactional
+  @Query(
+      "update VariantPriceSheet s set s.active = false"
+          + " where s.batchId = :batchId and s.priceSource ="
+          + " com.leadsgen.accounting.pricing.domain.PriceSource.PROMOTION and s.active = true")
+  int deactivatePromotionByBatchId(java.util.UUID batchId);
+
+  /** Khôi phục KM lần trước: bật lại active header PROMOTION của batch. NATIVE để bypass
+   * {@code @SQLRestriction("active = 1")}; batch_id BINARY(16) → UNHEX(REPLACE(uuid,'-','')). */
+  @Modifying
+  @Transactional
+  @Query(
+      value =
+          "UPDATE variant_price_sheets SET active = 1"
+              + " WHERE batch_id = UNHEX(REPLACE(:batchId, '-', ''))"
+              + " AND price_source = 'PROMOTION' AND active = 0",
+      nativeQuery = true)
+  int reactivatePromotionByBatchId(String batchId);
+
   /** Soft-delete toàn bộ header 1 nguồn (full-replace khi import KM). */
   @Modifying
   @Transactional
@@ -32,6 +71,10 @@ public interface VariantPriceSheetRepository extends JpaRepository<VariantPriceS
   /** Upsert import: header theo (variant, nguồn giá). */
   Optional<VariantPriceSheet> findByVariantIdAndPriceSource(
       String variantId, PriceSource priceSource);
+
+  /** Upsert theo WINDOW (giá xưởng): header active theo (variant, nguồn, apply_from). */
+  Optional<VariantPriceSheet> findByVariantIdAndPriceSourceAndApplyFrom(
+      String variantId, PriceSource priceSource, java.time.LocalDateTime applyFrom);
 
   /**
    * Batch header theo nguồn cho 1 tập variant — đọc date_version sẵn có (dedup theo ngày khi

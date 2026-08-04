@@ -45,7 +45,8 @@ public class CostReportImportWorker {
     if (event.workshopContent() != null) {
       try {
         WorkshopApplyResult ws =
-            importService.applyWorkshopCosts(event.jobId(), event.workshopContent());
+            importService.applyWorkshopCosts(
+                event.jobId(), event.workshopContent(), event.workshopSourceFile());
         jobService.recordWorkshopResult(event.jobId(), ws);
         log.info(
             "Áp dữ liệu xưởng cho job {}: khớp {}/{} dòng (không khớp {})",

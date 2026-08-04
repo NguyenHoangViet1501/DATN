@@ -50,28 +50,28 @@ class ShippingZoneResolverTest {
     // Matterhorn: AS & AK là US_STATE. Grand: chỉ AK (không có AS).
     lenient()
         .when(
-            memberRepository.findByTagAndMemberCodeAndPriceSource(
-                "Matterhorn", "AS", PriceSource.FACTORY))
+            memberRepository.findByTagAndMemberCodeAndPriceSourceAndKind(
+                "Matterhorn", "AS", PriceSource.FACTORY, ZoneKind.US_STATE))
         .thenReturn(Optional.of(usState("AS")));
     lenient()
         .when(
-            memberRepository.findByTagAndMemberCodeAndPriceSource(
-                "Matterhorn", "AK", PriceSource.FACTORY))
+            memberRepository.findByTagAndMemberCodeAndPriceSourceAndKind(
+                "Matterhorn", "AK", PriceSource.FACTORY, ZoneKind.US_STATE))
         .thenReturn(Optional.of(usState("AK")));
     lenient()
         .when(
-            memberRepository.findByTagAndMemberCodeAndPriceSource(
-                "Grand", "AK", PriceSource.FACTORY))
+            memberRepository.findByTagAndMemberCodeAndPriceSourceAndKind(
+                "Grand", "AK", PriceSource.FACTORY, ZoneKind.US_STATE))
         .thenReturn(Optional.of(usState("AK")));
     lenient()
         .when(
-            memberRepository.findByTagAndMemberCodeAndPriceSource(
-                "Matterhorn", "NL", PriceSource.FACTORY))
+            memberRepository.findByTagAndMemberCodeAndPriceSourceAndKind(
+                "Matterhorn", "NL", PriceSource.FACTORY, ZoneKind.COUNTRY))
         .thenReturn(Optional.of(country("NL", "C_AT_FR_NL")));
     lenient()
         .when(
-            memberRepository.findByTagAndMemberCodeAndPriceSource(
-                "Matterhorn", "GB", PriceSource.FACTORY))
+            memberRepository.findByTagAndMemberCodeAndPriceSourceAndKind(
+                "Matterhorn", "GB", PriceSource.FACTORY, ZoneKind.COUNTRY))
         .thenReturn(Optional.of(country("GB", "C_GB")));
   }
 

@@ -3,20 +3,32 @@ package com.leadsgen.accounting.costreport;
 import com.leadsgen.accounting.costreport.domain.CostImportJob;
 import com.leadsgen.accounting.costreport.dto.CostImportJobPageResponse;
 import com.leadsgen.accounting.costreport.dto.CostImportJobResponse;
+import com.leadsgen.accounting.costreport.dto.CostImportSummary;
+import com.leadsgen.accounting.costreport.dto.CostJobRenameRequest;
+import com.leadsgen.accounting.costreport.dto.CostNoteRequest;
 import com.leadsgen.accounting.costreport.dto.CostRecordPageResponse;
+import com.leadsgen.accounting.costreport.dto.CostSupplementBatchResponse;
+import com.leadsgen.accounting.costreport.dto.CostSupplementDetailPageResponse;
 import com.leadsgen.accounting.costreport.dto.WorkshopApplyResult;
 import com.leadsgen.accounting.shared.web.ApiResponse;
+import jakarta.validation.Valid;
 import java.io.IOException;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -38,15 +50,43 @@ public class CostReportImportController {
   private final CostImportJobService jobService;
   private final CostRecordService recordService;
   private final CostReportImportService importService;
+  private final CostSupplementHistoryService supplementHistoryService;
 
   @GetMapping
   public ApiResponse<CostImportJobPageResponse> list(
       @RequestParam(defaultValue = "0") int page,
       @RequestParam(defaultValue = "10") int size,
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
-      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+      @RequestParam(defaultValue = "false") boolean completed,
+      @RequestParam(required = false) String name) {
     int safeSize = Math.min(Math.max(size, 1), MAX_SIZE);
-    return ApiResponse.ok(jobService.listJobs(Math.max(page, 0), safeSize, from, to));
+    return ApiResponse.ok(
+        jobService.listJobs(Math.max(page, 0), safeSize, from, to, completed, name));
+  }
+
+  /** PUT /{jobId}/complete — đánh dấu đối soát ĐÃ hoàn thành. */
+  @PutMapping("/{jobId}/complete")
+  public ApiResponse<Void> completeReconciliation(@PathVariable UUID jobId) {
+    jobService.setCompleted(jobId, true);
+    return ApiResponse.ok(null);
+  }
+
+  /** PUT /{jobId}/reopen — đưa đối soát VỀ chưa hoàn thành. */
+  @PutMapping("/{jobId}/reopen")
+  public ApiResponse<Void> reopenReconciliation(@PathVariable UUID jobId) {
+    jobService.setCompleted(jobId, false);
+    return ApiResponse.ok(null);
+  }
+
+  /**
+   * DELETE /{jobId} — xoá MỀM 1 lần đối soát (ẩn khỏi danh sách, giữ dữ liệu đã import). Đối soát ĐÃ
+   * HOÀN THÀNH trả 422.
+   */
+  @DeleteMapping("/{jobId}")
+  public ApiResponse<Void> softDelete(@PathVariable UUID jobId) {
+    jobService.softDelete(jobId);
+    return ApiResponse.ok(null);
   }
 
   @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -57,7 +97,11 @@ public class CostReportImportController {
     byte[] workshopContent =
         workshopFile == null || workshopFile.isEmpty() ? null : workshopFile.getBytes();
     CostImportJob job =
-        jobService.submit(file.getBytes(), file.getOriginalFilename(), workshopContent);
+        jobService.submit(
+            file.getBytes(),
+            file.getOriginalFilename(),
+            workshopContent,
+            workshopFile == null ? null : workshopFile.getOriginalFilename());
     URI statusUri =
         ServletUriComponentsBuilder.fromCurrentRequest()
             .path("/{id}")
@@ -70,7 +114,7 @@ public class CostReportImportController {
 
   @GetMapping("/{jobId}")
   public ApiResponse<CostImportJobResponse> status(@PathVariable UUID jobId) {
-    return ApiResponse.ok(CostImportJobResponse.from(jobService.get(jobId)));
+    return ApiResponse.ok(jobService.getJobResponse(jobId));
   }
 
   /**
@@ -80,17 +124,129 @@ public class CostReportImportController {
   @PostMapping(path = "/{jobId}/workshop-costs", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
   public ApiResponse<WorkshopApplyResult> supplementWorkshopCosts(
       @PathVariable UUID jobId, @RequestParam("file") MultipartFile file) throws IOException {
-    return ApiResponse.ok(importService.applyWorkshopCosts(jobId, file.getBytes()));
+    return ApiResponse.ok(
+        importService.supplementWorkshopCosts(
+            jobId, file.getBytes(), file.getOriginalFilename()));
   }
 
-  /** Dữ liệu giá vốn đã lưu của 1 lần import (phân trang phẳng theo line-item). */
+  /**
+   * BỔ SUNG thêm file Sale report vào 1 job ĐÃ import (đồng bộ): upsert theo (order, package, burger,
+   * sup, seq) — dòng chưa có thì thêm, đã có thì cập nhật số mới; rồi tính lại tổng CMS/chênh lệch
+   * theo package. Trả thống kê dòng bổ sung.
+   */
+  @PostMapping(path = "/{jobId}/append-report", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+  public ApiResponse<CostImportSummary> appendReport(
+      @PathVariable UUID jobId, @RequestParam("file") MultipartFile file) throws IOException {
+    jobService.get(jobId); // 404 nếu job không tồn tại
+    CostImportSummary summary =
+        importService.appendCostReport(file.getBytes(), file.getOriginalFilename(), jobId);
+    jobService.addImportedRows(jobId, summary);
+    return ApiResponse.ok(summary);
+  }
+
+  /** Tab "Lịch sử bổ sung": các lần import bổ sung của kỳ, mới nhất trước. */
+  @GetMapping("/{jobId}/supplements")
+  public ApiResponse<List<CostSupplementBatchResponse>> supplements(@PathVariable UUID jobId) {
+    return ApiResponse.ok(supplementHistoryService.listBatches(jobId));
+  }
+
+  /** Dropdown 1 lần bổ sung: các dòng ĐỔI GIÁ kèm giá cũ/mới (phân trang). */
+  @GetMapping("/{jobId}/supplements/{batchId}/details")
+  public ApiResponse<CostSupplementDetailPageResponse> supplementDetails(
+      @PathVariable UUID jobId,
+      @PathVariable UUID batchId,
+      @RequestParam(defaultValue = "0") int page,
+      @RequestParam(defaultValue = "50") int size) {
+    int safeSize = Math.min(Math.max(size, 1), MAX_SIZE);
+    return ApiResponse.ok(
+        supplementHistoryService.details(jobId, batchId, Math.max(page, 0), safeSize));
+  }
+
+  /** Thu hồi 1 lần bổ sung nhập nhầm: trả giá về như trước lần đó rồi đối soát lại. */
+  @PostMapping("/{jobId}/supplements/{batchId}/revoke")
+  public ApiResponse<CostSupplementBatchResponse> revokeSupplement(
+      @PathVariable UUID jobId, @PathVariable UUID batchId) {
+    return ApiResponse.ok(supplementHistoryService.revoke(jobId, batchId));
+  }
+
+  /** PUT /{jobId}/name — đổi tên hiển thị của job (mặc định lấy theo tên file import). */
+  @PutMapping("/{jobId}/name")
+  public ApiResponse<Void> rename(
+      @PathVariable UUID jobId, @Valid @RequestBody CostJobRenameRequest request) {
+    jobService.rename(jobId, request.name().trim());
+    return ApiResponse.ok(null);
+  }
+
+  /**
+   * Dữ liệu giá vốn đã lưu của 1 lần import (phân trang phẳng theo line-item). Lọc theo order id,
+   * trạng thái đối soát (MATCHED/MISMATCH/NO_INFO), và khoảng payment_date [from, to].
+   */
   @GetMapping("/{jobId}/records")
   public ApiResponse<CostRecordPageResponse> records(
       @PathVariable UUID jobId,
       @RequestParam(defaultValue = "0") int page,
       @RequestParam(defaultValue = "20") int size,
-      @RequestParam(required = false) String orderId) {
+      @RequestParam(required = false) String orderId,
+      @RequestParam(required = false) String packageId,
+      @RequestParam(required = false) String status,
+      @RequestParam(required = false) String invoiceNo,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+      @RequestParam(required = false) List<String> notes) {
     int safeSize = Math.min(Math.max(size, 1), MAX_SIZE);
-    return ApiResponse.ok(recordService.recordsForJob(jobId, Math.max(page, 0), safeSize, orderId));
+    return ApiResponse.ok(
+        recordService.recordsForJob(
+            jobId,
+            Math.max(page, 0),
+            safeSize,
+            orderId,
+            packageId,
+            status,
+            invoiceNo,
+            from,
+            to,
+            notes));
+  }
+
+  /** GET /{jobId}/records/invoices — danh sách invoice_no distinct của job (dropdown lọc hóa đơn). */
+  @GetMapping("/{jobId}/records/invoices")
+  public ApiResponse<java.util.List<String>> invoiceNos(@PathVariable UUID jobId) {
+    return ApiResponse.ok(recordService.invoiceNos(jobId));
+  }
+
+  /** PUT /{jobId}/records/note — lưu ghi chú kế toán cho 1 package (order + package). */
+  @PutMapping("/{jobId}/records/note")
+  public ApiResponse<Void> saveNote(
+      @PathVariable UUID jobId, @Valid @RequestBody CostNoteRequest request) {
+    String ord = request.orderId() == null ? "" : request.orderId().trim();
+    recordService.saveNote(
+        jobId, ord, request.packageId(), request.note());
+    return ApiResponse.ok(null);
+  }
+
+  /**
+   * Xuất CSV dữ liệu giá vốn (1 dòng/package) theo cùng bộ lọc bảng. status=MISMATCH → chỉ package
+   * lệch.
+   */
+  @GetMapping("/{jobId}/records/export")
+  public ResponseEntity<byte[]> exportRecords(
+      @PathVariable UUID jobId,
+      @RequestParam(required = false) String orderId,
+      @RequestParam(required = false) String packageId,
+      @RequestParam(required = false) String status,
+      @RequestParam(required = false) String invoiceNo,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+      @RequestParam(required = false) List<String> notes) {
+    byte[] csv =
+        recordService.exportCsv(jobId, orderId, packageId, status, invoiceNo, from, to, notes);
+    // Kèm TÊN KỲ vào cuối tên file (404 nếu kỳ không tồn tại).
+    String periodName = jobService.get(jobId).getSourceFile();
+    return ResponseEntity.ok()
+        .header(
+            HttpHeaders.CONTENT_DISPOSITION,
+            CostCsvFileName.contentDisposition(status, periodName))
+        .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
+        .body(csv);
   }
 }

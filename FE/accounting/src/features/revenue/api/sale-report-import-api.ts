@@ -47,19 +47,33 @@ export async function getSaleReportImportJob(jobId: string): Promise<SaleReportI
   return res.data;
 }
 
-/** GET /api/v1/sale-report-imports — lịch sử import phân trang, lọc theo khoảng ngày (yyyy-MM-dd). */
+/**
+ * GET /api/v1/sale-report-imports — lịch sử import phân trang, lọc theo khoảng ngày (yyyy-MM-dd) và
+ * tên report.
+ *
+ * @param name từ khoá tìm theo tên report (khớp một phần, không phân biệt hoa/thường); rỗng → bỏ qua
+ */
 export async function fetchSaleReportImports(
   page: number,
   size: number,
   from: string,
   to: string,
+  completed: boolean,
+  name: string,
 ): Promise<SaleReportImportHistoryPage> {
-  const params = new URLSearchParams({ page: String(page), size: String(size) });
+  const params = new URLSearchParams({
+    page: String(page),
+    size: String(size),
+    completed: String(completed),
+  });
   if (from) {
     params.set("from", from);
   }
   if (to) {
     params.set("to", to);
+  }
+  if (name.trim()) {
+    params.set("name", name.trim());
   }
   const res = await apiFetch(`/api/v1/sale-report-imports?${params.toString()}`, {
     schema: historyEnvelope,
@@ -68,6 +82,33 @@ export async function fetchSaleReportImports(
     throw new ApiError(500, "Không lấy được lịch sử import");
   }
   return res.data;
+}
+
+/** PUT /api/v1/sale-report-imports/{jobId}/complete — đánh dấu đối soát ĐÃ hoàn thành. */
+export async function completeSaleReportImport(jobId: string): Promise<void> {
+  await apiFetch(`/api/v1/sale-report-imports/${encodeURIComponent(jobId)}/complete`, {
+    method: "PUT",
+    schema: apiEnvelope(z.unknown()),
+  });
+}
+
+/** PUT /api/v1/sale-report-imports/{jobId}/reopen — đưa đối soát VỀ chưa hoàn thành. */
+export async function reopenSaleReportImport(jobId: string): Promise<void> {
+  await apiFetch(`/api/v1/sale-report-imports/${encodeURIComponent(jobId)}/reopen`, {
+    method: "PUT",
+    schema: apiEnvelope(z.unknown()),
+  });
+}
+
+/**
+ * DELETE /api/v1/sale-report-imports/{jobId} — xoá MỀM 1 lần đối soát (ẩn khỏi danh sách, dữ liệu
+ * import vẫn giữ ở BE). BE trả 422 nếu đối soát đã hoàn thành.
+ */
+export async function deleteSaleReportImport(jobId: string): Promise<void> {
+  await apiFetch(`/api/v1/sale-report-imports/${encodeURIComponent(jobId)}`, {
+    method: "DELETE",
+    schema: apiEnvelope(z.unknown()),
+  });
 }
 
 /**
@@ -81,6 +122,9 @@ export async function fetchSaleReportOrders(
   partner?: string,
   status?: string,
   orderId?: string,
+  from?: string,
+  to?: string,
+  sellerId?: string,
 ): Promise<SaleReportOrderPage> {
   const params = new URLSearchParams({ page: String(page), size: String(size) });
   if (partner) {
@@ -91,6 +135,15 @@ export async function fetchSaleReportOrders(
   }
   if (orderId) {
     params.set("orderId", orderId);
+  }
+  if (from) {
+    params.set("from", from);
+  }
+  if (to) {
+    params.set("to", to);
+  }
+  if (sellerId) {
+    params.set("sellerId", sellerId);
   }
   const res = await apiFetch(
     `/api/v1/sale-report-imports/${encodeURIComponent(jobId)}/records?${params.toString()}`,

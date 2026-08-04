@@ -71,7 +71,8 @@ public class SaleReportParser {
             .setHeader()
             .setSkipHeaderRecord(true)
             // File thực tế có thể kèm cột thừa/cột rỗng (vd file thao tác tay): cho phép cột không
-            // tên để Commons CSV KHÔNG ném "A header name is missing" → tự kiểm tra cột bắt buộc bên
+            // tên để Commons CSV KHÔNG ném "A header name is missing" → tự kiểm tra cột bắt buộc
+            // bên
             // dưới rồi báo lỗi thân thiện ("sai định dạng") thay vì lộ raw exception ra FE.
             .setAllowMissingColumnNames(true)
             .setIgnoreSurroundingSpaces(true)
@@ -108,6 +109,12 @@ public class SaleReportParser {
     if (orderId.isEmpty() || sku.isEmpty()) {
       return null; // không có khóa → bỏ qua
     }
+
+    BigDecimal discount = parseDecimal(g(rec, "DISCOUNT"));
+    if (discount == null) {
+      discount = parseDecimal(g(rec, "FULFILL_DISCOUNT"));
+    }
+
     return new ParsedSaleRow(
         rowNumber,
         orderId,
@@ -116,7 +123,7 @@ public class SaleReportParser {
         sku,
         nullIfEmpty(g(rec, "BGP_FF_SKU")),
         nullIfEmpty(g(rec, "PRODUCT")),
-        nullIfEmpty(g(rec, "S_REFERENCE_ORDER")),
+        nullIfEmpty(gAny(rec, "S_REFERENCE_ORDER", "REF_ORDER")),
         nullIfEmpty(g(rec, "ORDER_TYPE")),
         nullIfEmpty(g(rec, "STATE")),
         nullIfEmpty(g(rec, "SELLER_ID")),
@@ -137,7 +144,7 @@ public class SaleReportParser {
         parseDecimal(g(rec, "BUYER_SHIPPING_FEE")),
         parseDecimal(g(rec, "TAX")),
         parseDecimal(g(rec, "BUYER_PAID")),
-        parseDecimal(g(rec, "DISCOUNT")),
+        discount,
         parseDateTime(g(rec, "PAYMENT_DATE")),
         parseDateTime(g(rec, "D_ORDER")),
         parseDateTime(g(rec, "D_ACCEPTED")),
@@ -146,7 +153,8 @@ public class SaleReportParser {
         parseDateTime(g(rec, "REFUND_DATE")),
         nullIfEmpty(g(rec, "PAYMENT_METHOD")),
         nullIfEmpty(g(rec, "TRANSACTION_ID")),
-        nullIfEmpty(g(rec, "TRACKING_CODE")));
+        nullIfEmpty(g(rec, "TRACKING_CODE")),
+        nullIfEmpty(g(rec, "IOSS")));
   }
 
   /** {@code {"front":1,"back":1,"other":0}} từ FRONT/BACK/OTHER_SIDES (số mặt in mỗi vùng). */
@@ -174,9 +182,9 @@ public class SaleReportParser {
   // ----- helpers -----
 
   /**
-   * Kiểm tra file có đúng định dạng Sale report không: phải có cột khóa {@code S_ORDER_ID} +
-   * {@code BURGER_SKU}. Thiếu → ném lỗi thân thiện (FE hiện message này thay vì raw exception). Bắt
-   * sớm tại đây để không nhầm file (vd file thao tác tay/báo cáo) với file export hệ thống.
+   * Kiểm tra file có đúng định dạng Sale report không: phải có cột khóa {@code S_ORDER_ID} + {@code
+   * BURGER_SKU}. Thiếu → ném lỗi thân thiện (FE hiện message này thay vì raw exception). Bắt sớm
+   * tại đây để không nhầm file (vd file thao tác tay/báo cáo) với file export hệ thống.
    */
   private static void validateHeaders(CSVParser parser) {
     Map<String, Integer> headers = parser.getHeaderMap();
@@ -199,6 +207,21 @@ public class SaleReportParser {
     }
     String v = rec.get(name);
     return v == null ? "" : v.trim();
+  }
+
+  /**
+   * Giá trị của cột ĐẦU TIÊN có dữ liệu trong danh sách tên. Dùng khi cùng một thông tin nhưng mỗi
+   * nguồn đặt tên khác nhau: file export tay ghi {@code S_REFERENCE_ORDER}, query Oracle đổi tên
+   * thành {@code REF_ORDER} — đọc cả hai để không phải chọn một nguồn.
+   */
+  private static String gAny(CSVRecord rec, String... names) {
+    for (String name : names) {
+      String value = g(rec, name);
+      if (!value.isEmpty()) {
+        return value;
+      }
+    }
+    return "";
   }
 
   private static String nullIfEmpty(String s) {

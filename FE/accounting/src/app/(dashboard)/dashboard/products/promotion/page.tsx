@@ -1,19 +1,21 @@
 "use client";
 
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { ChevronLeft, ChevronRight, Flame, Upload } from "lucide-react";
 import { ImportPriceSheetDialog } from "@/components/product/ImportPriceSheetDialog";
 import { ProductCatalogTable } from "@/components/product/ProductCatalogTable";
+import { ProductFilterBar } from "@/components/product/ProductFilterBar";
 import { ProductTabs } from "@/components/product/ProductTabs";
+import { Button } from "@/components/ui/Button";
+import { useLocations } from "@/features/location/hooks/use-locations";
 import {
   useProductCatalog,
   useProductVariants,
   type VariantRowKey,
 } from "@/features/product/hooks/use-products";
-import { useLocations } from "@/features/location/hooks/use-locations";
 
 const PAGE_SIZE = 20;
 
-/** Tab "Sản phẩm khuyến mãi": y hệt danh sách sản phẩm nhưng chỉ SP có giá KM (source=PROMOTION). */
 export default function PromotionProductsPage() {
   const [page, setPage] = useState(0);
   const [expanded, setExpanded] = useState<VariantRowKey | null>(null);
@@ -67,22 +69,29 @@ export default function PromotionProductsPage() {
   };
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex items-start justify-between gap-3">
+    <div className="flex flex-col gap-5">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-xl font-bold text-brand-navy">Sản phẩm khuyến mãi</h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-2xl font-bold tracking-tight text-brand-navy">Sản phẩm khuyến mãi</h1>
+            {data ? (
+              <span className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2.5 py-0.5 text-xs font-semibold text-red-600 border border-red-200">
+                <Flame className="h-3.5 w-3.5 text-red-500" />
+                {data.totalElements} sản phẩm KM
+              </span>
+            ) : null}
+          </div>
           <p className="mt-1 text-sm text-zinc-500">
-            Chỉ các SP đang có giá khuyến mãi (file CTKM). Import file KM mới sẽ thay toàn bộ danh
-            sách này (SP rút khỏi KM tự biến mất).
+            Danh sách các sản phẩm đang áp dụng chương trình giá khuyến mãi (Source = PROMOTION).
           </p>
         </div>
-        <button
-          type="button"
+        <Button
+          variant="primary"
+          leftIcon={<Upload className="h-4 w-4" />}
           onClick={() => setImportOpen(true)}
-          className="shrink-0 rounded-md bg-brand px-3 py-2 text-sm font-medium text-white hover:bg-brand/90"
         >
-          + Import giá khuyến mãi
-        </button>
+          Import giá khuyến mãi
+        </Button>
       </div>
 
       <ProductTabs />
@@ -93,51 +102,35 @@ export default function PromotionProductsPage() {
         defaultSource="PROMOTION"
       />
 
-      <div className="flex flex-wrap items-center gap-3">
-        <input
-          type="search"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Tìm theo tên, shortcode hoặc SKU..."
-          aria-label="Tìm theo tên sản phẩm, shortcode hoặc SKU"
-          className="w-full max-w-sm rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
-        />
-        <select
-          value={tag}
-          onChange={(e) => onTagChange(e.target.value)}
-          aria-label="Lọc theo tag (location)"
-          className="rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
-        >
-          <option value="">Tất cả tag</option>
-          {tags.map((t) => (
-            <option key={t} value={t}>
-              {t}
-            </option>
-          ))}
-        </select>
-      </div>
+      <ProductFilterBar
+        search={search}
+        onSearchChange={setSearch}
+        tag={tag}
+        onTagChange={onTagChange}
+        tags={tags}
+      />
 
       {catalog.isLoading ? (
-        <p className="text-sm text-zinc-500">Đang tải sản phẩm...</p>
+        <div className="flex h-32 items-center justify-center rounded-xl border border-dashed border-zinc-200 text-sm text-zinc-500">
+          Đang tải danh sách sản phẩm khuyến mãi...
+        </div>
       ) : catalog.isError ? (
-        <div className="flex flex-col items-start gap-2 rounded-md bg-red-50 p-4 text-sm text-red-700">
+        <div className="flex flex-col items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
           <span>Không tải được danh sách sản phẩm khuyến mãi.</span>
-          <button
-            type="button"
-            onClick={() => void catalog.refetch()}
-            className="rounded-md border border-zinc-300 px-3 py-1.5 font-medium text-zinc-700 hover:bg-zinc-100"
-          >
+          <Button variant="outline" size="sm" onClick={() => void catalog.refetch()}>
             Thử lại
-          </button>
+          </Button>
         </div>
       ) : !data || data.items.length === 0 ? (
-        <p className="text-sm text-zinc-500">
-          {filtering
-            ? "Không tìm thấy sản phẩm khớp bộ lọc."
-            : "Chưa có sản phẩm khuyến mãi. Import file CTKM (chọn Loại giá = Giá khuyến mãi)."}
-        </p>
+        <div className="flex h-32 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-zinc-200 p-6 text-center text-sm text-zinc-500">
+          <p>
+            {filtering
+              ? "Không tìm thấy sản phẩm khớp bộ lọc."
+              : "Chưa có sản phẩm khuyến mãi nào. Hãy import file CTKM."}
+          </p>
+        </div>
       ) : (
-        <>
+        <div className="flex flex-col gap-4">
           <ProductCatalogTable
             groups={data.items}
             columns={data.columns}
@@ -148,42 +141,35 @@ export default function PromotionProductsPage() {
             showApplyWindow
           />
 
-          <div className="flex items-center justify-between text-sm text-zinc-600">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between text-xs text-zinc-500">
             <span>
-              Trang {page + 1} / {Math.max(totalPages, 1)} · {data.totalElements} sản phẩm
+              Hiển thị trang <strong className="font-semibold text-zinc-800">{page + 1}</strong> /{" "}
+              <strong className="font-semibold text-zinc-800">{Math.max(totalPages, 1)}</strong> · Tổng số{" "}
+              <strong className="font-semibold text-zinc-800">{data.totalElements}</strong> sản phẩm KM
             </span>
-            <div className="flex gap-2">
-              <PageButton onClick={() => goPage(page - 1)} disabled={page <= 0}>
-                ← Trước
-              </PageButton>
-              <PageButton onClick={() => goPage(page + 1)} disabled={page + 1 >= totalPages}>
-                Sau →
-              </PageButton>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                leftIcon={<ChevronLeft className="h-4 w-4" />}
+                onClick={() => goPage(page - 1)}
+                disabled={page <= 0}
+              >
+                Trang trước
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                rightIcon={<ChevronRight className="h-4 w-4" />}
+                onClick={() => goPage(page + 1)}
+                disabled={page + 1 >= totalPages}
+              >
+                Trang sau
+              </Button>
             </div>
           </div>
-        </>
+        </div>
       )}
     </div>
-  );
-}
-
-function PageButton({
-  children,
-  onClick,
-  disabled,
-}: {
-  children: ReactNode;
-  onClick: () => void;
-  disabled: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      className="rounded-md border border-zinc-300 px-3 py-1.5 font-medium text-zinc-700 transition-colors hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50"
-    >
-      {children}
-    </button>
   );
 }

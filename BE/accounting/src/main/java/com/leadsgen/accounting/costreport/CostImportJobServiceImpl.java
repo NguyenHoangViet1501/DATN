@@ -2,15 +2,20 @@ package com.leadsgen.accounting.costreport;
 
 import com.leadsgen.accounting.costreport.domain.CostImportJob;
 import com.leadsgen.accounting.costreport.domain.CostImportStatus;
+import com.leadsgen.accounting.costreport.domain.ReconStatus;
 import com.leadsgen.accounting.costreport.dto.CostImportJobPageResponse;
 import com.leadsgen.accounting.costreport.dto.CostImportJobResponse;
 import com.leadsgen.accounting.costreport.dto.CostImportSummary;
 import com.leadsgen.accounting.costreport.dto.WorkshopApplyResult;
 import com.leadsgen.accounting.costreport.exception.CostImportJobNotFoundException;
+import com.leadsgen.accounting.shared.error.ErrorCode;
+import com.leadsgen.accounting.shared.exception.BusinessException;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
@@ -22,8 +27,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Vòng đời job import giá vốn. {@code submit} lưu job PENDING (commit ngay) rồi phát event để worker
- * \@Async xử lý nền. Các mark* chạy transaction riêng để trạng thái luôn được ghi kể cả khi
+ * Vòng đời job import giá vốn. {@code submit} lưu job PENDING (commit ngay) rồi phát event để
+ * worker \@Async xử lý nền. Các mark* chạy transaction riêng để trạng thái luôn được ghi kể cả khi
  * transaction import chính rollback.
  */
 @Service
@@ -37,15 +42,17 @@ public class CostImportJobServiceImpl implements CostImportJobService {
   private static final LocalDate MAX_DATE = LocalDate.of(9999, 12, 31);
 
   private final CostImportJobRepository jobRepository;
+  private final CostRecordRepository recordRepository;
   private final ApplicationEventPublisher eventPublisher;
 
   @Override
   public CostImportJob submit(byte[] content, String sourceFile) {
-    return submit(content, sourceFile, null);
+    return submit(content, sourceFile, null, null);
   }
 
   @Override
-  public CostImportJob submit(byte[] content, String sourceFile, byte[] workshopContent) {
+  public CostImportJob submit(
+      byte[] content, String sourceFile, byte[] workshopContent, String workshopSourceFile) {
     CostImportJob job =
         jobRepository.save(
             CostImportJob.builder()
@@ -53,7 +60,8 @@ public class CostImportJobServiceImpl implements CostImportJobService {
                 .status(CostImportStatus.PENDING)
                 .build());
     eventPublisher.publishEvent(
-        new CostReportImportSubmittedEvent(job.getId(), content, sourceFile, workshopContent));
+        new CostReportImportSubmittedEvent(
+            job.getId(), content, sourceFile, workshopContent, workshopSourceFile));
     return job;
   }
 
@@ -67,22 +75,75 @@ public class CostImportJobServiceImpl implements CostImportJobService {
 
   @Override
   @Transactional(readOnly = true)
-  public CostImportJobPageResponse listJobs(int page, int size, LocalDate from, LocalDate to) {
+  public CostImportJobResponse getJobResponse(UUID id) {
+    CostImportJob job = get(id);
+    Map<UUID, Map<String, Long>> countsByJob = statusCountsByJob(List.of(job));
+    return CostImportJobResponse.from(job, countsByJob.getOrDefault(id, Map.of()));
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public CostImportJobPageResponse listJobs(
+      int page, int size, LocalDate from, LocalDate to, boolean completed, String name) {
     Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"));
     Instant fromInstant = (from == null ? MIN_DATE : from).atStartOfDay(VN_ZONE).toInstant();
     Instant toExclusive =
         (to == null ? MAX_DATE : to).plusDays(1).atStartOfDay(VN_ZONE).toInstant();
     Page<CostImportJob> result =
-        jobRepository.findByCreatedAtGreaterThanEqualAndCreatedAtLessThan(
-            fromInstant, toExclusive, pageable);
+        jobRepository.searchByName(
+            completed, fromInstant, toExclusive, blankToNull(name), pageable);
+    List<CostImportJob> jobs = result.getContent();
+    Map<UUID, Map<String, Long>> countsByJob = statusCountsByJob(jobs);
     List<CostImportJobResponse> items =
-        result.getContent().stream().map(CostImportJobResponse::from).toList();
+        jobs.stream()
+            .map(j -> CostImportJobResponse.from(j, countsByJob.getOrDefault(j.getId(), Map.of())))
+            .toList();
     return new CostImportJobPageResponse(
         items,
         result.getNumber(),
         result.getSize(),
         result.getTotalElements(),
         result.getTotalPages());
+  }
+
+  @Override
+  @Transactional
+  public void setCompleted(UUID id, boolean completed) {
+    CostImportJob job = get(id);
+    job.setCompleted(completed);
+    job.setCompletedAt(completed ? Instant.now() : null);
+    jobRepository.save(job);
+  }
+
+  @Override
+  @Transactional
+  public void softDelete(UUID id) {
+    CostImportJob job = get(id);
+    if (job.isCompleted()) {
+      throw new BusinessException(ErrorCode.COST_IMPORT_JOB_COMPLETED);
+    }
+    if (job.isDeleted()) {
+      return;
+    }
+    job.setDeleted(true);
+    job.setDeletedAt(Instant.now());
+    jobRepository.save(job);
+  }
+
+  /** Map job_id → (trạng thái → số package) cho tập job (1 query batch, tránh N+1). */
+  private Map<UUID, Map<String, Long>> statusCountsByJob(List<CostImportJob> jobs) {
+    List<UUID> ids = jobs.stream().map(CostImportJob::getId).toList();
+    Map<UUID, Map<String, Long>> out = new HashMap<>();
+    if (ids.isEmpty()) {
+      return out;
+    }
+    for (Object[] row : recordRepository.countPackagesByStatus(ids)) {
+      UUID jobId = (UUID) row[0];
+      ReconStatus status = (ReconStatus) row[1];
+      long count = ((Number) row[2]).longValue();
+      out.computeIfAbsent(jobId, k -> new HashMap<>()).put(status.name(), count);
+    }
+    return out;
   }
 
   @Override
@@ -102,9 +163,7 @@ public class CostImportJobServiceImpl implements CostImportJobService {
     job.setWorkshopMatched(result.matched());
     job.setWorkshopUnmatched(result.unmatched());
     job.setWorkshopConflicts(
-        result.conflicts().isEmpty()
-            ? null
-            : cap(String.join("\n", result.conflicts()), MAX_TEXT));
+        result.conflicts().isEmpty() ? null : cap(String.join("\n", result.conflicts()), MAX_TEXT));
     jobRepository.save(job);
   }
 
@@ -123,6 +182,24 @@ public class CostImportJobServiceImpl implements CostImportJobService {
 
   @Override
   @Transactional
+  public void addImportedRows(UUID id, CostImportSummary summary) {
+    CostImportJob job = get(id);
+    job.setRowsTotal(job.getRowsTotal() + summary.rowsTotal());
+    job.setRowsImported(job.getRowsImported() + summary.rowsImported());
+    job.setRowsSkipped(job.getRowsSkipped() + summary.rowsSkipped());
+    jobRepository.save(job);
+  }
+
+  @Override
+  @Transactional
+  public void rename(UUID id, String name) {
+    CostImportJob job = get(id);
+    job.setSourceFile(name);
+    jobRepository.save(job);
+  }
+
+  @Override
+  @Transactional
   public void markFailed(UUID id, String errorMessage) {
     CostImportJob job = get(id);
     job.setStatus(CostImportStatus.FAILED);
@@ -136,5 +213,14 @@ public class CostImportJobServiceImpl implements CostImportJobService {
       return null;
     }
     return s.length() <= max ? s : s.substring(0, max);
+  }
+
+  /** Từ khoá rỗng/toàn khoảng trắng → null để query bỏ qua điều kiện tên. */
+  private static String blankToNull(String s) {
+    if (s == null) {
+      return null;
+    }
+    String trimmed = s.trim();
+    return trimmed.isEmpty() ? null : trimmed;
   }
 }

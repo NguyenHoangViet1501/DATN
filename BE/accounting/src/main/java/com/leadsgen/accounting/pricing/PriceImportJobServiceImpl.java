@@ -16,6 +16,8 @@ import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -40,20 +42,31 @@ public class PriceImportJobServiceImpl implements PriceImportJobService {
   private static final LocalDate MIN_DATE = LocalDate.of(1970, 1, 1);
   private static final LocalDate MAX_DATE = LocalDate.of(9999, 12, 31);
 
+  private static final Logger log = LoggerFactory.getLogger(PriceImportJobServiceImpl.class);
+
   private final PriceImportJobRepository jobRepository;
   private final PriceImportJobDetailRepository detailRepository;
   private final ApplicationEventPublisher eventPublisher;
+  private final VariantPriceSheetRepository sheetRepository;
+  private final VariantTierPriceRepository tierRepository;
+  private final VariantSideFeeRepository sideFeeRepository;
+  private final VariantAddonFeeRepository addonRepository;
+  private final VariantShippingPriceRepository shippingRepository;
 
   @Override
-  public PriceImportJob submit(byte[] content, String sourceFile, PriceSource source) {
+  public PriceImportJob submit(
+      byte[] content, String sourceFile, PriceSource source, ImportWindow window) {
     PriceImportJob job =
         jobRepository.save(
             PriceImportJob.builder()
                 .sourceFile(sourceFile)
+                .priceSource(source)
+                .applyFrom(window == null ? null : window.applyFrom())
+                .applyTo(window == null ? null : window.applyTo())
                 .status(PriceImportStatus.PENDING)
                 .build());
     eventPublisher.publishEvent(
-        new PriceImportSubmittedEvent(job.getId(), content, sourceFile, source));
+        new PriceImportSubmittedEvent(job.getId(), content, sourceFile, source, window));
     return job;
   }
 
@@ -89,6 +102,71 @@ public class PriceImportJobServiceImpl implements PriceImportJobService {
         result.getSize(),
         result.getTotalElements(),
         result.getTotalPages());
+  }
+
+  @Override
+  @Transactional
+  public PriceImportJobResponse revoke(UUID id) {
+    PriceImportJob job = get(id);
+    if (job.getRevokedAt() != null) {
+      return PriceImportJobResponse.from(job); // idempotent: đã thu hồi rồi → không đổi gì
+    }
+    if (job.getPriceSource() == PriceSource.PROMOTION) {
+      return revokePromotion(job);
+    }
+    // FACTORY: tắt active toàn bộ giá của batch → đối soát fallback sang window khác của variant.
+    int n =
+        sheetRepository.deactivateByBatchId(id)
+            + tierRepository.deactivateByBatchId(id)
+            + sideFeeRepository.deactivateByBatchId(id)
+            + addonRepository.deactivateByBatchId(id)
+            + shippingRepository.deactivateByBatchId(id);
+    job.setRevokedAt(Instant.now());
+    jobRepository.save(job);
+    log.info(
+        "Thu hồi import giá xưởng {} ({}): tắt active {} dòng giá.", id, job.getSourceFile(), n);
+    return PriceImportJobResponse.from(job);
+  }
+
+  /**
+   * Thu hồi 1 batch KM: KM là full-replace (import mới đã tắt toàn bộ KM cũ) nên chỉ tắt batch này là
+   * KHÔNG đủ — sẽ rơi về giá xưởng. Vì vậy: (1) tắt active KM của batch này; (2) BẬT LẠI toàn bộ KM
+   * của batch KM SUCCEEDED liền trước (chưa thu hồi) để khôi phục đúng bảng KM lần trước. Không có
+   * batch trước → về giá xưởng (không bật lại gì).
+   */
+  private PriceImportJobResponse revokePromotion(PriceImportJob job) {
+    UUID id = job.getId();
+    int off =
+        sheetRepository.deactivatePromotionByBatchId(id)
+            + tierRepository.deactivatePromotionByBatchId(id)
+            + sideFeeRepository.deactivatePromotionByBatchId(id)
+            + addonRepository.deactivatePromotionByBatchId(id)
+            + shippingRepository.deactivatePromotionByBatchId(id);
+    PriceImportJob prev =
+        jobRepository
+            .findFirstByPriceSourceAndStatusAndRevokedAtIsNullAndCreatedAtLessThanOrderByCreatedAtDesc(
+                PriceSource.PROMOTION, PriceImportStatus.SUCCEEDED, job.getCreatedAt())
+            .orElse(null);
+    int on = 0;
+    if (prev != null) {
+      String prevId = prev.getId().toString();
+      on =
+          sheetRepository.reactivatePromotionByBatchId(prevId)
+              + tierRepository.reactivatePromotionByBatchId(prevId)
+              + sideFeeRepository.reactivatePromotionByBatchId(prevId)
+              + addonRepository.reactivatePromotionByBatchId(prevId)
+              + shippingRepository.reactivatePromotionByBatchId(prevId);
+    }
+    job.setRevokedAt(Instant.now());
+    jobRepository.save(job);
+    log.info(
+        "Thu hồi import giá KM {} ({}): tắt {} dòng; khôi phục KM lần trước {} ({} dòng bật lại).",
+        id,
+        job.getSourceFile(),
+        off,
+        prev == null ? "(không có → về giá xưởng)" : prev.getId(),
+        on);
+    return PriceImportJobResponse.from(job);
   }
 
   @Override

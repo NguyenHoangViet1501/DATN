@@ -27,7 +27,8 @@ public record SaleReportLineResponse(
     BigDecimal refundAmount,
     LocalDateTime paymentDate,
     LocalDateTime orderDate,
-    String trackingCode) {
+    String trackingCode,
+    BigDecimal discount) {
 
   public static SaleReportLineResponse from(SaleReportRecord r) {
     return new SaleReportLineResponse(
@@ -52,6 +53,7 @@ public record SaleReportLineResponse(
         r.getRefundAmount(),
         r.getPaymentDate(),
         r.getOrderDate(),
-        r.getTrackingCode());
+        r.getTrackingCode(),
+        r.getDiscount());
   }
 }

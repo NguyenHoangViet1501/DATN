@@ -4,6 +4,7 @@ import com.leadsgen.accounting.costreport.domain.CostImportJob;
 import com.leadsgen.accounting.costreport.dto.CostImportJobPageResponse;
 import com.leadsgen.accounting.costreport.dto.CostImportSummary;
 import com.leadsgen.accounting.costreport.dto.WorkshopApplyResult;
+import com.leadsgen.accounting.costreport.dto.CostImportJobResponse;
 import java.time.LocalDate;
 import java.util.UUID;
 
@@ -12,12 +13,38 @@ public interface CostImportJobService {
 
   CostImportJob submit(byte[] content, String sourceFile);
 
-  /** Import report + kèm file xưởng (template) áp luôn sau import. {@code workshopContent} có thể null. */
-  CostImportJob submit(byte[] content, String sourceFile, byte[] workshopContent);
+  /**
+   * Import report + kèm file xưởng (template) áp luôn sau import. {@code workshopContent} có thể
+   * null.
+   */
+  CostImportJob submit(
+      byte[] content, String sourceFile, byte[] workshopContent, String workshopSourceFile);
 
   CostImportJob get(UUID id);
 
-  CostImportJobPageResponse listJobs(int page, int size, LocalDate from, LocalDate to);
+  /** Lấy thông tin job kèm theo statusCounts (đếm số package theo từng trạng thái đối soát). */
+  CostImportJobResponse getJobResponse(UUID id);
+
+  /**
+   * Lịch sử import theo trang, lọc theo khoảng ngày + tab hoàn thành.
+   *
+   * @param name tìm theo TÊN report (khớp một phần, không phân biệt hoa/thường); null/rỗng → không
+   *     lọc theo tên
+   */
+  CostImportJobPageResponse listJobs(
+      int page, int size, LocalDate from, LocalDate to, boolean completed, String name);
+
+  /** Đánh dấu đối soát đã hoàn thành (true) hoặc đưa lại chưa hoàn thành (false). */
+  void setCompleted(UUID id, boolean completed);
+
+  /**
+   * Xoá MỀM 1 lần đối soát → ẩn khỏi danh sách, dữ liệu đã import vẫn giữ. Idempotent (xoá lại không
+   * lỗi).
+   *
+   * @throws com.leadsgen.accounting.shared.exception.BusinessException nếu đối soát ĐÃ HOÀN THÀNH
+   *     (phải "Đưa lại" tab chưa hoàn thành trước khi xoá)
+   */
+  void softDelete(UUID id);
 
   void markRunning(UUID id);
 
@@ -27,4 +54,10 @@ public interface CostImportJobService {
   void markSucceeded(UUID id, CostImportSummary summary);
 
   void markFailed(UUID id, String errorMessage);
+
+  /** Cộng dồn số dòng khi BỔ SUNG report vào job đã có (append). */
+  void addImportedRows(UUID id, CostImportSummary summary);
+
+  /** Đổi TÊN hiển thị của job (mặc định là tên file import). Ném lỗi nếu job không tồn tại. */
+  void rename(UUID id, String name);
 }

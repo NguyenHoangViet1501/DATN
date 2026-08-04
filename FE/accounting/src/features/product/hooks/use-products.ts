@@ -8,10 +8,11 @@ export function useProductCatalog(
   q = "",
   tag = "",
   source: PriceSource = "FACTORY",
+  date = "",
 ) {
   return useQuery({
-    queryKey: ["product-catalog", page, size, q, tag, source],
-    queryFn: () => fetchProductCatalog(page, size, q, tag, source),
+    queryKey: ["product-catalog", page, size, q, tag, source, date],
+    queryFn: () => fetchProductCatalog(page, size, q, tag, source, date),
     placeholderData: keepPreviousData,
   });
 }

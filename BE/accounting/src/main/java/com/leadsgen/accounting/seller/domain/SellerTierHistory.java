@@ -62,6 +62,11 @@ public class SellerTierHistory {
   @Column(name = "effective_to")
   private LocalDateTime effectiveTo;
 
+  /** Xoá mềm kỳ tier (import tay sai): true → ẩn khỏi danh sách + đối soát. Import lại đúng hồi sinh. */
+  @Builder.Default
+  @Column(nullable = false)
+  private boolean deleted = false;
+
   @Version private Long version;
 
   @CreationTimestamp

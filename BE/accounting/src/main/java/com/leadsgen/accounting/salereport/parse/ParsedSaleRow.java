@@ -52,4 +52,5 @@ public record ParsedSaleRow(
     // trace thanh toán
     String paymentMethod,
     String transactionId,
-    String trackingCode) {}
+    String trackingCode,
+    String ioss) {}

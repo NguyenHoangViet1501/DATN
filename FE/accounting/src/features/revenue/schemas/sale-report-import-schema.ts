@@ -13,19 +13,25 @@ export const saleReportImportJobSchema = z
     rows_skipped: z.number(),
     error_message: z.string().nullish(),
     skipped_reasons: z.string().nullish(),
+    completed: z.boolean().default(false),
+    completed_at: z.string().nullish(),
     created_at: z.string().nullish(),
     started_at: z.string().nullish(),
     finished_at: z.string().nullish(),
+    status_counts: z.record(z.string(), z.number()).default({}),
   })
   .transform((j) => ({
     jobId: j.job_id ?? null,
     status: j.status as SaleReportImportStatus,
+    statusCounts: j.status_counts,
     sourceFile: j.source_file ?? null,
     rowsTotal: j.rows_total,
     rowsImported: j.rows_imported,
     rowsSkipped: j.rows_skipped,
     errorMessage: j.error_message ?? null,
     skippedReasons: j.skipped_reasons ?? null,
+    completed: j.completed,
+    completedAt: j.completed_at ?? null,
     createdAt: j.created_at ?? null,
     startedAt: j.started_at ?? null,
     finishedAt: j.finished_at ?? null,
@@ -75,6 +81,7 @@ const saleReportLineSchema = z
     payment_date: z.string().nullish(),
     order_date: z.string().nullish(),
     tracking_code: z.string().nullish(),
+    discount: z.number().nullish(),
   })
   .transform((l) => ({
     packageId: l.package_id ?? null,
@@ -99,6 +106,7 @@ const saleReportLineSchema = z
     paymentDate: l.payment_date ?? null,
     orderDate: l.order_date ?? null,
     trackingCode: l.tracking_code ?? null,
+    discount: l.discount ?? null,
   }));
 export type SaleReportLine = z.infer<typeof saleReportLineSchema>;
 

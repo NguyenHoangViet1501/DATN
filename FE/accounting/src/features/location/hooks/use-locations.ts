@@ -1,11 +1,23 @@
-import { useQuery } from "@tanstack/react-query";
-import { fetchLocations } from "../api/location-api";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { fetchLocations, updateLocationFlags } from "../api/location-api";
+import type { TagFlags } from "../schemas/location-schema";
 
-/** §2.8: server state qua TanStack Query. Master data ít đổi → staleTime 5 phút. */
+/** Master data ít đổi → staleTime 5 phút. */
 export function useLocations() {
   return useQuery({
     queryKey: ["locations"],
     queryFn: fetchLocations,
     staleTime: 5 * 60 * 1000,
+  });
+}
+
+/** Lưu cờ EU/US theo tag → invalidate ["locations"] để bảng tải lại dữ liệu mới. */
+export function useUpdateLocationFlags() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (items: TagFlags[]) => updateLocationFlags(items),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["locations"] });
+    },
   });
 }

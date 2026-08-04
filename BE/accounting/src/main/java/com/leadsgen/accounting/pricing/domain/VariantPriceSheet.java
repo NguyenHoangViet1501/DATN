@@ -76,13 +76,19 @@ public class VariantPriceSheet {
   @Column(name = "source_file", length = 255)
   private String sourceFile;
 
-  /** Cửa sổ hiệu lực KM (đọc từ note "Apply from"). NULL = không giới hạn ngày (áp như cũ). */
+  /**
+   * Cửa sổ hiệu lực: với FACTORY là START (bắt buộc) của 1 window giá xưởng — nhiều window cùng
+   * active/variant, đối soát chọn theo payment_date. Với KM đọc từ note "Apply from". NULL = không
+   * giới hạn ngày (áp như cũ). DATETIME (chính xác đến giờ).
+   */
   @Column(name = "apply_from")
-  private java.time.LocalDate applyFrom;
+  private java.time.LocalDateTime applyFrom;
 
-  /** Hạn cuối hiệu lực KM. NULL (mà apply_from != null) = từ apply_from trở đi, không hạn cuối. */
+  /**
+   * Hạn cuối (END, tùy chọn). NULL (mà apply_from != null) = từ apply_from trở đi, không hạn cuối.
+   */
   @Column(name = "apply_to")
-  private java.time.LocalDate applyTo;
+  private java.time.LocalDateTime applyTo;
 
   @Builder.Default
   @Column(nullable = false)

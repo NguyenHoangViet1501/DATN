@@ -1,31 +1,66 @@
 "use client";
 
-import { type ReactNode, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
+import { Download, Plus, Sparkles, Users } from "lucide-react";
+import { AutoSellerTierUpdateDialog } from "@/components/seller/AutoSellerTierUpdateDialog";
 import { ImportSellerTierDialog } from "@/components/seller/ImportSellerTierDialog";
-import { useSellers } from "@/features/seller/hooks/use-sellers";
+import { SellerFilterBar } from "@/components/seller/SellerFilterBar";
+import { SellerTable } from "@/components/seller/SellerTable";
+import { Button } from "@/components/ui/Button";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { useDeleteSellerTier, useSellers } from "@/features/seller/hooks/use-sellers";
 import type { SellerTier } from "@/features/seller/schemas/seller-schema";
+import { useToastStore } from "@/stores/toast-store";
 
 const PAGE_SIZE = 20;
 
-/** Nhãn bậc tier 0–6 (0–5 = Starter→Diamond; 6 = Tier 6). */
-const TIER_LABEL: Record<number, string> = {
-  0: "Starter",
-  1: "Bronze",
-  2: "Silver",
-  3: "Gold",
-  4: "Platinum",
-  5: "Diamond",
-  6: "Tier 6",
-};
+function downloadTierTemplate() {
+  const header = "S_USER_ID,S_NAME,S_EMAIL,N_TIER,D_CREATE,D_EXPIRE";
+  const rows = [
+    "A36124,Nguyen Van A,sellera@example.com,3,2026-07-01 00:00:00,2026-12-31 23:59:59",
+    "A36125,Tran Thi B,sellerb@example.com,5,2026-07-01 00:00:00,",
+  ];
+  const csv = "﻿" + [header, ...rows].join("\r\n") + "\r\n";
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "mau_import_tier_seller.csv";
+  a.click();
+  URL.revokeObjectURL(url);
+}
 
 export default function SellersPage() {
   const [page, setPage] = useState(0);
   const [search, setSearch] = useState("");
   const [appliedQ, setAppliedQ] = useState("");
   const [tier, setTier] = useState<number | null>(null);
-  const [importOpen, setImportOpen] = useState(false);
+  const [month, setMonth] = useState(() => {
+    const now = new Date();
+    const yyyy = now.getFullYear();
+    const mm = String(now.getMonth() + 1).padStart(2, "0");
+    return `${yyyy}-${mm}`;
+  });
 
-  // Debounce ô tìm kiếm 300ms → đổi appliedQ + về trang đầu.
+  const [importOpen, setImportOpen] = useState(false);
+  const [autoOpen, setAutoOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<SellerTier | null>(null);
+  const del = useDeleteSellerTier();
+  const showToast = useToastStore((s) => s.show);
+
+  const confirmDelete = () => {
+    if (!deleteTarget) {
+      return;
+    }
+    del.mutate(deleteTarget.id, {
+      onSuccess: () => {
+        setDeleteTarget(null);
+        showToast("Đã xóa kỳ tier seller.", "success");
+      },
+      onError: () => showToast("Xóa kỳ tier thất bại.", "error"),
+    });
+  };
+
   useEffect(() => {
     const timer = setTimeout(() => {
       setAppliedQ(search.trim());
@@ -34,178 +69,116 @@ export default function SellersPage() {
     return () => clearTimeout(timer);
   }, [search]);
 
-  const query = useSellers(page, PAGE_SIZE, appliedQ, tier);
+  const query = useSellers(page, PAGE_SIZE, appliedQ, tier, month);
   const data = query.data;
   const totalPages = data?.totalPages ?? 0;
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex items-start justify-between gap-3">
+    <div className="flex flex-col gap-5">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-xl font-bold text-brand-navy">Quản lý seller</h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-2xl font-bold tracking-tight text-brand-navy">Quản lý Seller</h1>
+            {data ? (
+              <span className="inline-flex items-center gap-1 rounded-full bg-orange-50 px-2.5 py-0.5 text-xs font-semibold text-brand border border-orange-200">
+                <Users className="h-3 w-3" />
+                {data.totalElements} kỳ tier
+              </span>
+            ) : null}
+          </div>
           <p className="mt-1 text-sm text-zinc-500">
-            Tier (bậc) của seller theo từng kỳ hiệu lực. Dùng để chọn giá base khi đối soát.
-            {data ? <> · {data.totalElements} kỳ tier</> : null}
+            Quản lý bậc (Tier) của seller theo từng kỳ hiệu lực dùng cho việc tính giá base khi đối soát.
           </p>
         </div>
-        <div className="flex shrink-0 gap-2">
-          <button
-            type="button"
-            onClick={() => setImportOpen(true)}
-            className="rounded-md bg-brand px-3 py-2 text-sm font-medium text-white hover:bg-brand/90"
+
+        <div className="flex flex-wrap shrink-0 items-center gap-2">
+          <Button
+            variant="ghost"
+            leftIcon={<Download className="h-4 w-4 text-zinc-500" />}
+            onClick={downloadTierTemplate}
+            title="Tải file CSV mẫu để import tier seller"
           >
-            + Import file Tier
-          </button>
+            Tải mẫu CSV
+          </Button>
+          <Button
+            variant="outline"
+            leftIcon={<Sparkles className="h-4 w-4 text-brand" />}
+            onClick={() => setAutoOpen(true)}
+          >
+            Tự động cập nhật (Oracle)
+          </Button>
+          <Button
+            variant="primary"
+            leftIcon={<Plus className="h-4 w-4" />}
+            onClick={() => setImportOpen(true)}
+          >
+            Import File Tier
+          </Button>
         </div>
       </div>
 
       <ImportSellerTierDialog open={importOpen} onClose={() => setImportOpen(false)} />
+      <AutoSellerTierUpdateDialog open={autoOpen} onClose={() => setAutoOpen(false)} />
 
+      <ConfirmDialog
+        open={deleteTarget != null}
+        title="Xóa kỳ tier seller"
+        message={
+          deleteTarget
+            ? `Bạn có chắc muốn xóa kỳ tier của seller ${deleteTarget.sellerId} (Tier ${deleteTarget.tier})?`
+            : ""
+        }
+        confirmLabel="Xóa kỳ tier"
+        danger
+        loading={del.isPending}
+        onConfirm={confirmDelete}
+        onCancel={() => setDeleteTarget(null)}
+      />
 
-      <div className="flex flex-wrap items-center gap-3">
-        <input
-          type="search"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Tìm theo Seller ID, tên hoặc email..."
-          aria-label="Tìm seller theo ID, tên hoặc email"
-          className="w-full max-w-sm rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
-        />
-        <select
-          value={tier ?? ""}
-          onChange={(e) => {
-            setTier(e.target.value === "" ? null : Number(e.target.value));
-            setPage(0);
-          }}
-          aria-label="Lọc theo tier"
-          className="rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
-        >
-          <option value="">Tất cả tier</option>
-          {Object.entries(TIER_LABEL).map(([value, label]) => (
-            <option key={value} value={value}>
-              {label}
-            </option>
-          ))}
-        </select>
-      </div>
+      <SellerFilterBar
+        search={search}
+        onSearchChange={setSearch}
+        tier={tier}
+        onTierChange={(val) => {
+          setTier(val);
+          setPage(0);
+        }}
+        month={month}
+        onMonthChange={(val) => {
+          setMonth(val);
+          setPage(0);
+        }}
+      />
 
       {query.isLoading ? (
-        <p className="text-sm text-zinc-500">Đang tải danh sách seller...</p>
+        <div className="flex h-32 items-center justify-center rounded-xl border border-dashed border-zinc-200 text-sm text-zinc-500">
+          Đang tải danh sách seller...
+        </div>
       ) : query.isError ? (
-        <div className="flex flex-col items-start gap-2 rounded-md bg-red-50 p-4 text-sm text-red-700">
+        <div className="flex flex-col items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
           <span>Không tải được danh sách seller.</span>
-          <button
-            type="button"
-            onClick={() => void query.refetch()}
-            className="rounded-md border border-zinc-300 px-3 py-1.5 font-medium text-zinc-700 hover:bg-zinc-100"
-          >
+          <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
             Thử lại
-          </button>
+          </Button>
         </div>
       ) : !data || data.items.length === 0 ? (
-        <p className="text-sm text-zinc-500">
-          {appliedQ || tier !== null
-            ? "Không tìm thấy seller khớp bộ lọc."
-            : "Chưa có dữ liệu tier seller."}
-        </p>
+        <div className="flex h-32 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-zinc-200 p-6 text-center text-sm text-zinc-500">
+          <p>
+            {appliedQ || tier !== null || month
+              ? "Không tìm thấy seller nào khớp với bộ lọc hiện tại."
+              : "Chưa có dữ liệu tier seller."}
+          </p>
+        </div>
       ) : (
-        <>
-          <div className="overflow-x-auto rounded-md border border-zinc-200">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-zinc-200 bg-zinc-100 text-left text-zinc-600">
-                  <Th>Seller ID</Th>
-                  <Th>Tên</Th>
-                  <Th>Email</Th>
-                  <Th>Tier</Th>
-                  <Th>Hiệu lực từ</Th>
-                  <Th>Đến</Th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.items.map((s) => (
-                  <SellerRow key={s.id} seller={s} />
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          <div className="flex items-center justify-between text-sm text-zinc-600">
-            <span>
-              Trang {page + 1} / {Math.max(totalPages, 1)} · {data.totalElements} kỳ tier
-            </span>
-            <div className="flex gap-2">
-              <PageButton onClick={() => setPage(page - 1)} disabled={page <= 0}>
-                ← Trước
-              </PageButton>
-              <PageButton onClick={() => setPage(page + 1)} disabled={page + 1 >= totalPages}>
-                Sau →
-              </PageButton>
-            </div>
-          </div>
-        </>
+        <SellerTable
+          items={data.items}
+          page={page}
+          totalPages={totalPages}
+          totalElements={data.totalElements}
+          onPageChange={setPage}
+          onDelete={setDeleteTarget}
+        />
       )}
     </div>
   );
-}
-
-function SellerRow({ seller }: { seller: SellerTier }) {
-  return (
-    <tr className="border-b border-zinc-100 last:border-0 hover:bg-zinc-50">
-      <Td mono>{seller.sellerId}</Td>
-      <Td>{seller.sellerName ?? "—"}</Td>
-      <Td>{seller.sellerEmail ?? "—"}</Td>
-      <Td>
-        <span className="rounded bg-brand/10 px-1.5 py-0.5 text-xs font-medium text-brand-navy">
-          {TIER_LABEL[seller.tier] ?? `Tier ${seller.tier}`}
-        </span>
-      </Td>
-      <Td>{fmtDate(seller.effectiveFrom)}</Td>
-      <Td>{fmtDate(seller.effectiveTo)}</Td>
-    </tr>
-  );
-}
-
-function Th({ children }: { children: ReactNode }) {
-  return <th className="whitespace-nowrap px-3 py-2 font-semibold">{children}</th>;
-}
-
-function Td({ children, mono }: { children: ReactNode; mono?: boolean }) {
-  return (
-    <td className={`whitespace-nowrap px-3 py-2 text-zinc-700 ${mono ? "font-mono" : ""}`}>
-      {children}
-    </td>
-  );
-}
-
-function PageButton({
-  children,
-  onClick,
-  disabled,
-}: {
-  children: ReactNode;
-  onClick: () => void;
-  disabled: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      className="rounded-md border border-zinc-300 px-3 py-1.5 font-medium text-zinc-700 transition-colors hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50"
-    >
-      {children}
-    </button>
-  );
-}
-
-/** LocalDateTime (không TZ) → ngày giờ nguyên văn, không convert. */
-function fmtDate(s: string | null): string {
-  if (!s) {
-    return "—";
-  }
-  return s
-    .replace("T", " ")
-    .replace(/\.\d+$/, "")
-    .slice(0, 19);
 }

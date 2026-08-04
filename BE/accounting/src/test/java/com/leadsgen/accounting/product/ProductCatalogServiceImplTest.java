@@ -80,7 +80,8 @@ class ProductCatalogServiceImplTest {
     when(shippingRepository.findByVariantIdInAndPriceSource(anyCollection(), any()))
         .thenReturn(List.of(ship("v-black", ShippingMethod.STANDARD, "US_STATE", "7.99", "1.50")));
 
-    ProductCatalogPageResponse res = service.listCatalog(0, 20, null, null, PriceSource.FACTORY);
+    ProductCatalogPageResponse res =
+        service.listCatalog(0, 20, null, null, PriceSource.FACTORY, null);
 
     assertThat(res.totalElements()).isEqualTo(1);
     assertThat(res.items()).hasSize(1);
@@ -107,7 +108,8 @@ class ProductCatalogServiceImplTest {
         .thenReturn(new PageImpl<>(List.of(p), PageRequest.of(0, 20), 1));
     when(variantRepository.findByProductShortcodeIn(anyCollection())).thenReturn(List.of());
 
-    ProductCatalogPageResponse res = service.listCatalog(0, 20, null, null, PriceSource.FACTORY);
+    ProductCatalogPageResponse res =
+        service.listCatalog(0, 20, null, null, PriceSource.FACTORY, null);
 
     assertThat(res.items()).hasSize(1);
     assertThat(res.items().get(0).rows()).isEmpty();

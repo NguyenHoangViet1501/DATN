@@ -1,0 +1,490 @@
+package com.leadsgen.accounting.costreport;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import com.leadsgen.accounting.costreport.domain.CostRecord;
+import com.leadsgen.accounting.costreport.domain.CostRecordNote;
+import com.leadsgen.accounting.costreport.domain.ReconStatus;
+import com.leadsgen.accounting.costreport.parse.CostReportParser;
+import com.leadsgen.accounting.costreport.parse.WorkshopCostParser;
+import jakarta.persistence.EntityManager;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.ss.usermodel.Workbook;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.transaction.support.SimpleTransactionStatus;
+import org.mockito.junit.jupiter.MockitoSettings;
+import org.mockito.quality.Strictness;
+import org.springframework.transaction.PlatformTransactionManager;
+
+/**
+ * Đối soát phí ship theo bên trả ship: bên CMS chỉ lấy khi paid-by rỗng/PARTNER, còn bên XƯỞNG thì
+ * LUÔN lấy — cột paid-by do hệ thống mình fill nên fill sai phải lộ ra ở chênh lệch.
+ */
+@ExtendWith(MockitoExtension.class)
+@MockitoSettings(strictness = Strictness.LENIENT)
+class CostReportImportServiceImplTest {
+
+  @Mock private CostRecordRepository recordRepository;
+  @Mock private CostRecordNoteRepository noteRepository;
+  @Mock private CostSupplementRecorder supplementRecorder;
+  @Mock private EntityManager entityManager;
+  @Mock private PlatformTransactionManager transactionManager;
+
+  private static final UUID JOB_ID = UUID.randomUUID();
+
+  private final UUID jobId = JOB_ID;
+
+  private CostReportImportServiceImpl service() {
+    return new CostReportImportServiceImpl(
+        new CostReportParser(),
+        new WorkshopCostParser(),
+        recordRepository,
+        noteRepository,
+        supplementRecorder,
+        entityManager,
+        transactionManager);
+  }
+
+  /** 1 dòng CMS của 1 package: base 10, ship 2 — {@code countShip} = có tính ship bên CMS. */
+  private static CostRecord cmsRecord(String packageId, boolean countShip) {
+    CostRecord r = new CostRecord();
+    r.setOrderId("O1");
+    r.setPackageId(packageId);
+    r.setBurgerSku("BSKU1");
+    r.setSupSku("SSKU1");
+    r.setShippingSeq("");
+    r.setSupCost(new BigDecimal("10.00"));
+    r.setSupShippingFee(new BigDecimal("2.00"));
+    r.setCountShippingFee(countShip);
+    return r;
+  }
+
+  private static byte[] workshopCsv(String shippingFee, String totalAmount) {
+    String csv =
+        "PackageID,Base cost,Shipping fee,Total amount,Partner,Invoice no.\n"
+            + "PKG1,10.00,%s,%s,TSC,INV-1\n".formatted(shippingFee, totalAmount);
+    return csv.getBytes(StandardCharsets.UTF_8);
+  }
+
+  /** File xưởng CHỈ ghi tổng: 4 cột base/ship/label/tax để trống. */
+  private static byte[] workshopTotalOnlyCsv(String totalAmount) {
+    String csv =
+        "PackageID,Base cost,Shipping fee,Label fee,Tax,Total amount,Partner,Invoice no.\n"
+            + "PKG1,,,,,%s,TSC,INV-1\n".formatted(totalAmount);
+    return csv.getBytes(StandardCharsets.UTF_8);
+  }
+
+  @Test
+  void applyWorkshopCosts_nonPartnerButInvoiceHasShip_countsWorkshopShipIntoDiff() {
+    List<CostRecord> records = List.of(cmsRecord("PKG1", false));
+    when(recordRepository.findByImportJobId(jobId)).thenReturn(records);
+
+    service().applyWorkshopCosts(jobId, workshopCsv("3.00", "13.00"), "xuong.csv");
+
+    CostRecord r = records.get(0);
+    // Ship bên CMS KHÔNG lấy (paid-by không phải PARTNER) → cột CMS trống.
+    assertThat(r.getPkgShipCms()).isNull();
+    // Nhưng xưởng vẫn báo ship 3.00 → chênh lệch ship = 0 − 3.00, KHÔNG được bỏ qua.
+    assertThat(r.getShipDiff()).isEqualByComparingTo("-3.00");
+    // Tổng CMS = base 10 (không ship); tổng xưởng = 13.00 nguyên vẹn → chênh lệch tổng = −3.00,
+    // đúng bằng phần ship của xưởng.
+    assertThat(r.getTotalCms()).isEqualByComparingTo("10.00");
+    assertThat(r.getTotalDiff()).isEqualByComparingTo("-3.00");
+    assertThat(r.getBaseDiff()).isEqualByComparingTo("0.00");
+    assertThat(r.getReconStatus()).isEqualTo(ReconStatus.MISMATCH);
+  }
+
+  @Test
+  void applyWorkshopCosts_nonPartnerAndInvoiceHasNoShip_leavesShipDiffEmpty() {
+    List<CostRecord> records = List.of(cmsRecord("PKG1", false));
+    when(recordRepository.findByImportJobId(jobId)).thenReturn(records);
+
+    service().applyWorkshopCosts(jobId, workshopCsv("", "10.00"), "xuong.csv");
+
+    CostRecord r = records.get(0);
+    // Cả hai phía đều không có ship → không có gì để đối soát, để trống (FE hiện "—").
+    assertThat(r.getPkgShipCms()).isNull();
+    assertThat(r.getShipDiff()).isNull();
+    assertThat(r.getTotalDiff()).isEqualByComparingTo("0.00");
+    assertThat(r.getReconStatus()).isEqualTo(ReconStatus.MATCHED);
+  }
+
+  @Test
+  void applyWorkshopCosts_packageOnlyInWorkshopFile_isStillShownWithEmptyCmsSide() {
+    // File xưởng thừa PKG9 (report không có). Trước đây bị bỏ qua hoàn toàn → kế toán không thấy.
+    List<CostRecord> records = new ArrayList<>(List.of(cmsRecord("PKG1", true)));
+    when(recordRepository.findByImportJobId(jobId)).thenReturn(records);
+    String csv =
+        "PackageID,Base cost,Shipping fee,Total amount,Partner,Invoice no.\n"
+            + "PKG1,10.00,2.00,12.00,TSC,INV-1\n"
+            + "PKG9,7.50,0.50,8.00,GM,INV-9\n";
+
+    service().applyWorkshopCosts(jobId, csv.getBytes(StandardCharsets.UTF_8), "xuong.csv");
+
+    ArgumentCaptor<List<CostRecord>> saved = ArgumentCaptor.forClass(List.class);
+    verify(recordRepository).saveAll(saved.capture());
+    CostRecord orphan =
+        saved.getValue().stream()
+            .filter(r -> "PKG9".equals(r.getPackageId()))
+            .findFirst()
+            .orElseThrow();
+    // Số XƯỞNG giữ nguyên như lúc import.
+    assertThat(orphan.getBaseCost()).isEqualByComparingTo("7.50");
+    assertThat(orphan.getShippingFee()).isEqualByComparingTo("0.50");
+    assertThat(orphan.getTotalAmount()).isEqualByComparingTo("8.00");
+    assertThat(orphan.getPartner()).isEqualTo("GM");
+    assertThat(orphan.getInvoiceNo()).isEqualTo("INV-9");
+    // Phần CMS + chênh lệch để TRỐNG, trạng thái "chưa có thông tin".
+    assertThat(orphan.getPkgBaseCms()).isNull();
+    assertThat(orphan.getTotalCms()).isNull();
+    assertThat(orphan.getBaseDiff()).isNull();
+    assertThat(orphan.getShipDiff()).isNull();
+    assertThat(orphan.getTotalDiff()).isNull();
+    assertThat(orphan.getReconStatus()).isEqualTo(ReconStatus.NO_INFO);
+    // Không đụng vào package khớp bình thường.
+    assertThat(records.get(0).getReconStatus()).isEqualTo(ReconStatus.MATCHED);
+  }
+
+  @Test
+  void applyWorkshopCosts_reapplyingSameFile_doesNotDuplicateWorkshopOnlyRow() {
+    // Dòng chỉ-có-ở-xưởng của lần áp trước (đã lưu, có id) phải được CẬP NHẬT, không tạo thêm.
+    CostRecord existingOrphan = new CostRecord();
+    existingOrphan.setOrderId("");
+    existingOrphan.setPackageId("PKG9");
+    existingOrphan.setBurgerSku("");
+    existingOrphan.setSupSku("");
+    existingOrphan.setShippingSeq("");
+    existingOrphan.setBaseCost(new BigDecimal("1.00"));
+    List<CostRecord> records = new ArrayList<>(List.of(existingOrphan));
+    when(recordRepository.findByImportJobId(jobId)).thenReturn(records);
+    String csv =
+        "PackageID,Base cost,Total amount,Partner,Invoice no.\n" + "PKG9,7.50,7.50,GM,INV-9\n";
+
+    service().applyWorkshopCosts(jobId, csv.getBytes(StandardCharsets.UTF_8), "xuong.csv");
+
+    ArgumentCaptor<List<CostRecord>> saved = ArgumentCaptor.forClass(List.class);
+    verify(recordRepository).saveAll(saved.capture());
+    assertThat(saved.getValue()).hasSize(1);
+    assertThat(saved.getValue().get(0).getBaseCost()).isEqualByComparingTo("7.50");
+    assertThat(saved.getValue().get(0).getReconStatus()).isEqualTo(ReconStatus.NO_INFO);
+  }
+
+  @Test
+  void applyWorkshopCosts_reportAddedLater_removesWorkshopOnlyRow() {
+    // Bổ sung file report sau khi đã áp xưởng: package giờ CÓ dòng thật → xoá dòng chỉ-có-ở-xưởng
+    // để bảng không hiện package 2 lần.
+    CostRecord staleOrphan = new CostRecord();
+    staleOrphan.setId(99L);
+    staleOrphan.setOrderId("");
+    staleOrphan.setPackageId("PKG1");
+    staleOrphan.setBurgerSku("");
+    staleOrphan.setSupSku("");
+    staleOrphan.setShippingSeq("");
+    List<CostRecord> records = new ArrayList<>(List.of(staleOrphan, cmsRecord("PKG1", true)));
+    when(recordRepository.findByImportJobId(jobId)).thenReturn(records);
+
+    service().applyWorkshopCosts(jobId, workshopCsv("2.00", "12.00"), "xuong.csv");
+
+    ArgumentCaptor<List<CostRecord>> deleted = ArgumentCaptor.forClass(List.class);
+    verify(recordRepository).deleteAll(deleted.capture());
+    assertThat(deleted.getValue()).containsExactly(staleOrphan);
+    ArgumentCaptor<List<CostRecord>> saved = ArgumentCaptor.forClass(List.class);
+    verify(recordRepository).saveAll(saved.capture());
+    assertThat(saved.getValue()).doesNotContain(staleOrphan);
+    assertThat(saved.getValue()).hasSize(1);
+  }
+
+  @Test
+  void applyWorkshopCosts_workshopHasOnlyTotal_reconcilesTotalOnly() {
+    // CMS: base 10 + ship 2 = 12 (paid-by PARTNER nên lấy ship). Xưởng chỉ ghi tổng 12.00.
+    List<CostRecord> records = List.of(cmsRecord("PKG1", true));
+    when(recordRepository.findByImportJobId(jobId)).thenReturn(records);
+
+    service().applyWorkshopCosts(jobId, workshopTotalOnlyCsv("12.00"), "xuong.csv");
+
+    CostRecord r = records.get(0);
+    // Số CMS từng cột VẪN hiển thị.
+    assertThat(r.getPkgBaseCms()).isEqualByComparingTo("10.00");
+    assertThat(r.getPkgShipCms()).isEqualByComparingTo("2.00");
+    // Nhưng KHÔNG tính chênh lệch từng cột — nếu tính sẽ ra "CMS − 0" và báo lệch giả.
+    assertThat(r.getBaseDiff()).isNull();
+    assertThat(r.getShipDiff()).isNull();
+    assertThat(r.getLabelDiff()).isNull();
+    assertThat(r.getTaxDiff()).isNull();
+    // Chỉ đối soát ở cột tổng.
+    assertThat(r.getTotalCms()).isEqualByComparingTo("12.00");
+    assertThat(r.getTotalDiff()).isEqualByComparingTo("0.00");
+    assertThat(r.getReconStatus()).isEqualTo(ReconStatus.MATCHED);
+  }
+
+  @Test
+  void applyWorkshopCosts_workshopHasOnlyTotal_stillDropsCmsShipForNonPartner() {
+    // Luật Shipping Paid By vẫn áp dụng cho tổng CMS: không phải PARTNER → bỏ ship 2.00 bên CMS,
+    // nên tổng CMS = 10.00 và khớp với tổng xưởng 10.00.
+    List<CostRecord> records = List.of(cmsRecord("PKG1", false));
+    when(recordRepository.findByImportJobId(jobId)).thenReturn(records);
+
+    service().applyWorkshopCosts(jobId, workshopTotalOnlyCsv("10.00"), "xuong.csv");
+
+    CostRecord r = records.get(0);
+    assertThat(r.getPkgShipCms()).isNull();
+    assertThat(r.getTotalCms()).isEqualByComparingTo("10.00");
+    assertThat(r.getTotalDiff()).isEqualByComparingTo("0.00");
+    assertThat(r.getShipDiff()).isNull();
+    assertThat(r.getReconStatus()).isEqualTo(ReconStatus.MATCHED);
+  }
+
+  @Test
+  void applyWorkshopCosts_workshopHasOnlyTotal_flagsMismatchOnTotal() {
+    List<CostRecord> records = List.of(cmsRecord("PKG1", true));
+    when(recordRepository.findByImportJobId(jobId)).thenReturn(records);
+
+    service().applyWorkshopCosts(jobId, workshopTotalOnlyCsv("11.50"), "xuong.csv");
+
+    CostRecord r = records.get(0);
+    // Tổng CMS 12.00 vs tổng xưởng 11.50 → lệch 0.50, trạng thái suy từ MỘT cột tổng.
+    assertThat(r.getTotalDiff()).isEqualByComparingTo("0.50");
+    assertThat(r.getBaseDiff()).isNull();
+    assertThat(r.getReconStatus()).isEqualTo(ReconStatus.MISMATCH);
+  }
+
+  @Test
+  void applyWorkshopCosts_partnerPaysShip_comparesBothSides() {
+    List<CostRecord> records = List.of(cmsRecord("PKG1", true));
+    when(recordRepository.findByImportJobId(jobId)).thenReturn(records);
+
+    service().applyWorkshopCosts(jobId, workshopCsv("2.00", "12.00"), "xuong.csv");
+
+    CostRecord r = records.get(0);
+    assertThat(r.getPkgShipCms()).isEqualByComparingTo("2.00");
+    assertThat(r.getShipDiff()).isEqualByComparingTo("0.00");
+    assertThat(r.getTotalCms()).isEqualByComparingTo("12.00");
+    assertThat(r.getTotalDiff()).isEqualByComparingTo("0.00");
+    assertThat(r.getReconStatus()).isEqualTo(ReconStatus.MATCHED);
+  }
+
+  @Test
+  void changed_ignoresPrecisionBeyondWhatTheColumnStores() {
+    // File report có thể xuất số lẻ quá 4 chữ số; DB DECIMAL(18,4) làm tròn khi ghi. Import LẠI
+    // đúng file cũ thì DB (đã tròn) vs file (nguyên bản) phải coi là KHÔNG đổi — nếu không, lịch sử
+    // đầy dòng "đổi giá" mà giá cũ hiện y hệt giá mới (cả hai cùng bị làm tròn lúc lưu).
+    assertThat(CostSupplementRecorder.changed(new BigDecimal("5.9880"), new BigDecimal("5.98795")))
+        .isFalse();
+    assertThat(CostSupplementRecorder.changed(new BigDecimal("8.2200"), new BigDecimal("8.22")))
+        .isFalse();
+    // Khác từ chữ số thập phân thứ 4 → vẫn là đổi giá thật.
+    assertThat(CostSupplementRecorder.changed(new BigDecimal("5.9880"), new BigDecimal("5.9881")))
+        .isTrue();
+    // Làm tròn HALF_UP giống DB: 5.98795 → 5.9880 (khớp), 5.98785 → 5.9879 (khác).
+    assertThat(CostSupplementRecorder.changed(new BigDecimal("5.9880"), new BigDecimal("5.98785")))
+        .isTrue();
+    assertThat(CostSupplementRecorder.changed(null, new BigDecimal("1.00"))).isTrue();
+    assertThat(CostSupplementRecorder.changed((BigDecimal) null, null)).isFalse();
+  }
+
+  @Test
+  void applyWorkshopCosts_fromRefundSheet_savesRefundNote() throws IOException {
+    List<CostRecord> records = List.of(cmsRecord("PKG_RF1", true));
+    when(recordRepository.findByImportJobId(jobId)).thenReturn(records);
+    when(noteRepository.findByJobIdAndOrderIdAndPackageId(jobId, "O1", "PKG_RF1"))
+        .thenReturn(Optional.empty());
+
+    byte[] xlsx;
+    try (Workbook wb = new XSSFWorkbook();
+        ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+      Sheet sheet = wb.createSheet("Refund");
+      Row h = sheet.createRow(0);
+      h.createCell(0).setCellValue("PackageID");
+      h.createCell(1).setCellValue("Base cost");
+      h.createCell(2).setCellValue("Total amount");
+      Row r = sheet.createRow(1);
+      r.createCell(0).setCellValue("PKG_RF1");
+      r.createCell(1).setCellValue(10.00);
+      r.createCell(2).setCellValue(10.00);
+      wb.write(out);
+      xlsx = out.toByteArray();
+    }
+
+    service().applyWorkshopCosts(jobId, xlsx, "refund.xlsx");
+
+    ArgumentCaptor<CostRecordNote> noteCaptor = ArgumentCaptor.forClass(CostRecordNote.class);
+    verify(noteRepository).save(noteCaptor.capture());
+    assertThat(noteCaptor.getValue().getNote()).isEqualTo("refund");
+    assertThat(noteCaptor.getValue().getPackageId()).isEqualTo("PKG_RF1");
+  }
+
+  @Test
+  void recomputeJob_reportAddedAfterWorkshop_keepsWorkshopNumbersOnReportRow() {
+    // Thứ tự: áp file xưởng TRƯỚC (tạo dòng chỉ-có-ở-xưởng), report bổ sung SAU mang dòng thật.
+    // Dọn placeholder mà không chuyển số xưởng sang thì package mất sạch số xưởng → NO_INFO, dù
+    // đã áp file xưởng rồi (đúng lỗi gặp ở job import thật).
+    CostRecord placeholder = workshopOnlyRow("PKG1");
+    CostRecord reportRow = reportRow("PKG1", "A45474-CT-5695421");
+    when(recordRepository.findByImportJobId(jobId))
+        .thenReturn(new ArrayList<>(List.of(placeholder, reportRow)));
+
+    service().recomputeJob(jobId);
+
+    // Số xưởng chuyển sang dòng report...
+    assertThat(reportRow.getBaseCost()).isEqualByComparingTo("5.75");
+    assertThat(reportRow.getTotalAmount()).isEqualByComparingTo("5.75");
+    assertThat(reportRow.getPartner()).isEqualTo("TSC");
+    assertThat(reportRow.getInvoiceNo()).isEqualTo("INV-1");
+    // ...nên đối soát ra kết quả thật, KHÔNG còn "chưa có thông tin".
+    assertThat(reportRow.getTotalCms()).isEqualByComparingTo("5.75");
+    assertThat(reportRow.getTotalDiff()).isEqualByComparingTo("0.00");
+    assertThat(reportRow.getReconStatus()).isEqualTo(ReconStatus.MATCHED);
+    // Placeholder bị dọn để package không hiện 2 lần.
+    ArgumentCaptor<List<CostRecord>> deleted = ArgumentCaptor.forClass(List.class);
+    verify(recordRepository).deleteAll(deleted.capture());
+    assertThat(deleted.getValue()).containsExactly(placeholder);
+  }
+
+  @Test
+  void recomputeJob_reportAddedAfterWorkshop_movesRefundNoteToRealOrderId() {
+    // Note "refund" ghi lúc áp file xưởng gắn với order RỖNG (placeholder). Report mang order thật
+    // nên khoá (order, package) không khớp nữa → note biến mất khỏi bảng nếu không đổi khoá.
+    CostRecord placeholder = workshopOnlyRow("PKG1");
+    CostRecord reportRow = reportRow("PKG1", "A45474-CT-5695421");
+    when(recordRepository.findByImportJobId(jobId))
+        .thenReturn(new ArrayList<>(List.of(placeholder, reportRow)));
+    CostRecordNote oldNote =
+        CostRecordNote.builder().jobId(jobId).orderId("").packageId("PKG1").note("refund").build();
+    when(noteRepository.findByJobIdAndOrderIdAndPackageId(jobId, "", "PKG1"))
+        .thenReturn(Optional.of(oldNote));
+    when(noteRepository.findByJobIdAndOrderIdAndPackageId(jobId, "A45474-CT-5695421", "PKG1"))
+        .thenReturn(Optional.empty());
+
+    service().recomputeJob(jobId);
+
+    ArgumentCaptor<CostRecordNote> saved = ArgumentCaptor.forClass(CostRecordNote.class);
+    verify(noteRepository).save(saved.capture());
+    assertThat(saved.getValue().getOrderId()).isEqualTo("A45474-CT-5695421");
+    assertThat(saved.getValue().getNote()).isEqualTo("refund");
+    // Note cũ (khoá order rỗng) không còn dòng nào dùng → xoá đi cho khỏi rác.
+    verify(noteRepository).delete(oldNote);
+  }
+
+  /** Dòng chỉ-có-ở-file-xưởng: order/SKU rỗng, mang số xưởng của package. */
+  private static CostRecord workshopOnlyRow(String packageId) {
+    CostRecord r = new CostRecord();
+    r.setId(1L);
+    r.setImportJobId(JOB_ID);
+    r.setOrderId("");
+    r.setPackageId(packageId);
+    r.setBurgerSku("");
+    r.setSupSku("");
+    r.setShippingSeq("");
+    r.setBaseCost(new BigDecimal("5.75"));
+    r.setTotalAmount(new BigDecimal("5.75"));
+    r.setPartner("TSC");
+    r.setInvoiceNo("INV-1");
+    return r;
+  }
+
+  /** Dòng thật từ report: có khoá order + SKU, chưa có số xưởng. */
+  private static CostRecord reportRow(String packageId, String orderId) {
+    CostRecord r = new CostRecord();
+    r.setId(2L);
+    r.setImportJobId(JOB_ID);
+    r.setOrderId(orderId);
+    r.setPackageId(packageId);
+    r.setBurgerSku("USTG5000-White-S");
+    r.setSupSku("SUP1");
+    r.setShippingSeq("");
+    r.setSupCost(new BigDecimal("5.75"));
+    r.setCountShippingFee(true);
+    return r;
+  }
+
+  @Test
+  void appendCostReport_shippingSeqChanged_updatesExistingRowInsteadOfDuplicating() {
+    // shipping_seq do ROW_NUMBER() sinh ra: nhiều dòng cùng phí ship thì thứ hạng có thể đổi giữa
+    // 2 lần export. Khớp cứng theo seq thì cùng 1 line-item bị coi là dòng mới → NHÂN ĐÔI dữ liệu,
+    // tổng package sai (đúng lỗi gặp ở đơn A28416-CT-5802072).
+    CostRecord existing = new CostRecord();
+    existing.setId(42L);
+    existing.setImportJobId(JOB_ID);
+    existing.setOrderId("O1");
+    existing.setPackageId("PKG1");
+    existing.setBurgerSku("BG1");
+    existing.setSupSku("SUP1");
+    existing.setShippingSeq("2");
+    existing.setSupCost(new BigDecimal("8.50"));
+    when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+    // File mới xếp line-item này thành seq 3 → khớp cứng theo seq KHÔNG ra kết quả...
+    when(recordRepository
+            .findByImportJobIdAndOrderIdAndPackageIdAndBurgerSkuAndSupSkuAndShippingSeq(
+                JOB_ID, "O1", "PKG1", "BG1", "SUP1", "3"))
+        .thenReturn(Optional.empty());
+    // ...nhưng còn ĐÚNG 1 dòng cùng (order, package, burger, sup) → phải nhận là chính nó.
+    when(recordRepository.findByImportJobIdAndOrderIdAndPackageIdAndBurgerSkuAndSupSku(
+            JOB_ID, "O1", "PKG1", "BG1", "SUP1"))
+        .thenReturn(List.of(existing));
+    when(recordRepository.findByImportJobId(JOB_ID)).thenReturn(new ArrayList<>(List.of(existing)));
+    String csv =
+        "S_ORDER_ID,PACKAGE_ID,BURGER_SKU,SUP_SKU,SHIPPING_SEQ,SUP_COST\n"
+            + "O1,PKG1,BG1,SUP1,3,8.50\n";
+
+    service().appendCostReport(csv.getBytes(StandardCharsets.UTF_8), "report.csv", JOB_ID);
+
+    ArgumentCaptor<CostRecord> saved = ArgumentCaptor.forClass(CostRecord.class);
+    verify(recordRepository).save(saved.capture());
+    // Cập nhật ĐÚNG dòng cũ (giữ id) — không sinh dòng thứ hai.
+    assertThat(saved.getValue().getId()).isEqualTo(42L);
+    // shipping_seq GIỮ NGUYÊN số cũ: nó nằm trong UNIQUE KEY, ghi đè bằng số của file sẽ đụng khoá
+    // với dòng anh em cùng nhóm đang giữ số đó. Cột này chỉ để hiển thị, không dùng đối soát.
+    assertThat(saved.getValue().getShippingSeq()).isEqualTo("2");
+  }
+
+  @Test
+  void appendCostReport_twoRealShipmentsSameSku_pairsBothWithoutDuplicating() {
+    // Package có 2 KIỆN thật cùng SKU, chỉ khác giá. shipping_seq trong file đã bị xáo (5 và 4),
+    // nhưng ghép theo SỐ THỨ TỰ XUẤT HIỆN (xếp theo giá) nên vẫn trúng đúng 2 dòng cũ — không đẻ
+    // thêm dòng nào. Đây đúng ca của package VID2731949 trên dữ liệu thật.
+    CostRecord re = new CostRecord();
+    re.setId(1L);
+    re.setShippingSeq("2");
+    re.setSupCost(new BigDecimal("8.68"));
+    CostRecord dat = new CostRecord();
+    dat.setId(2L);
+    dat.setShippingSeq("5");
+    dat.setSupCost(new BigDecimal("12.18"));
+    when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+    when(recordRepository.findByImportJobIdAndOrderIdAndPackageIdAndBurgerSkuAndSupSku(
+            JOB_ID, "O1", "PKG1", "BG1", "SUP1"))
+        .thenReturn(List.of(re, dat));
+    when(recordRepository.findByImportJobId(JOB_ID)).thenReturn(new ArrayList<>());
+    String csv =
+        "S_ORDER_ID,PACKAGE_ID,BURGER_SKU,SUP_SKU,SHIPPING_SEQ,SUP_COST\n"
+            + "O1,PKG1,BG1,SUP1,5,12.18\n"
+            + "O1,PKG1,BG1,SUP1,4,8.68\n";
+
+    service().appendCostReport(csv.getBytes(StandardCharsets.UTF_8), "report.csv", JOB_ID);
+
+    ArgumentCaptor<CostRecord> saved = ArgumentCaptor.forClass(CostRecord.class);
+    verify(recordRepository, times(2)).save(saved.capture());
+    // Cả 2 lần lưu đều trúng dòng CŨ (có id) — không dòng nào là dòng mới.
+    assertThat(saved.getAllValues())
+        .extracting(CostRecord::getId)
+        .containsExactlyInAnyOrder(1L, 2L);
+  }
+}

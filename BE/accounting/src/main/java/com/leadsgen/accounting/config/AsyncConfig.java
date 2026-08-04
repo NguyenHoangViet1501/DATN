@@ -35,6 +35,35 @@ public class AsyncConfig {
     return importExecutor("cost-report-import-");
   }
 
+  /**
+   * Pool nền cho query Sale report từ Oracle. Cố ý dùng PLATFORM thread (ThreadPoolTaskExecutor)
+   * chứ KHÔNG virtual thread: query Oracle nặng + ojdbc giữ synchronized (§1.13 tránh pinning) và
+   * để interrupt của request không đụng tới socket JDBC.
+   */
+  @Bean(name = "saleReportOracleExecutor")
+  public Executor saleReportOracleExecutor() {
+    return importExecutor("sale-report-oracle-");
+  }
+
+  /**
+   * Pool chạy song song TỪNG NGÀY của 1 query Sale report. Tách riêng khỏi worker executor để worker
+   * (đang block chờ các ngày) không giành thread với chính các task ngày. Số luồng ≤ pool Oracle (4).
+   */
+  @Bean(name = "saleReportDayExecutor")
+  public Executor saleReportDayExecutor() {
+    ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+    // ≤ 3 để chừa 1 connection Oracle (pool 4) cho job single-day / cancel chạy đồng thời.
+    executor.setCorePoolSize(3);
+    executor.setMaxPoolSize(3);
+    executor.setQueueCapacity(64);
+    executor.setThreadNamePrefix("sale-report-day-");
+    executor.setRejectedExecutionHandler(new ThreadPoolExecutor.CallerRunsPolicy());
+    executor.setWaitForTasksToCompleteOnShutdown(true);
+    executor.setAwaitTerminationSeconds(120);
+    executor.initialize();
+    return executor;
+  }
+
   /** Pool nhỏ cho tác vụ import I/O-bound (DB); cấu hình rõ core/max/queue/rejection (§1.13). */
   private Executor importExecutor(String threadPrefix) {
     ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();

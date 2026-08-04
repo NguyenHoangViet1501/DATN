@@ -56,7 +56,8 @@ class SellerServiceImplTest {
     when(parser.parse(content)).thenReturn(sheet);
 
     // Mock existing records in database:
-    // A1 has two records with the same date but different times (simulating duplicates from previous bug)
+    // A1 has two records with the same date but different times (simulating duplicates from
+    // previous bug)
     SellerTierHistory existingA1_1 =
         SellerTierHistory.builder()
             .id(100L)
@@ -80,7 +81,8 @@ class SellerServiceImplTest {
     SellerImportResultResponse result = service.importSellers(content);
 
     // Verify statistics (rowsTotal = 3 rows in sheet + 1 skipped in sheet = 4 total)
-    // uniqueRows = 2 unique keys -> unique parsed = 2 -> total duplicates skipped = 1 -> skipped = 1 + 1 = 2
+    // uniqueRows = 2 unique keys -> unique parsed = 2 -> total duplicates skipped = 1 -> skipped =
+    // 1 + 1 = 2
     assertThat(result.rowsTotal()).isEqualTo(4);
     assertThat(result.rowsSkipped()).isEqualTo(2);
     assertThat(result.rowsUpdated()).isEqualTo(1); // A1 updated
@@ -115,6 +117,58 @@ class SellerServiceImplTest {
     assertThat(deleted.get(0).getId()).isEqualTo(101L);
 
     // Verify reset tiers of other sellers not in CSV is called
-    verify(repository).resetTiersForSellersNotIn(List.of("A1", "A2"));
+    verify(repository).closeActiveTiersForSellersNotIn(List.of("A1", "A2"), nowMidnight.minusDays(1).toLocalDate().atStartOfDay(), nowMidnight);
+    verify(repository).resetNewActiveTiersForSellersNotIn(List.of("A1", "A2"), nowMidnight);
+  }
+
+  @Test
+  void importSellers_closesOverlappingOlderPeriod() {
+    // Seller A1 đã có kỳ Tier 6 dài (1/1/2025 → 30/6/2026). Import file thêm kỳ Starter tháng 6
+    // (1/6/2026, D_CREATE khác → INSERT kỳ mới). 2 kỳ cùng phủ tháng 6 → phải ĐÓNG kỳ cũ: Tier 6
+    // effective_to lùi về 31/5/2026 (trọn ngày trước 1/6) để không chồng lấn.
+    byte[] content = "dummy".getBytes();
+    LocalDateTime juneStart = LocalDateTime.of(2026, 6, 1, 0, 0, 0);
+
+    List<SellerTierRow> rows =
+        List.of(
+            new SellerTierRow(
+                "A1",
+                "Phan Le",
+                "davidhaidesign@gmail.com",
+                0,
+                juneStart,
+                LocalDateTime.of(2026, 6, 30, 23, 59, 59)));
+    when(parser.parse(content)).thenReturn(new ParsedSellerSheet(rows, 0));
+
+    SellerTierHistory oldTier6 =
+        SellerTierHistory.builder()
+            .id(200L)
+            .sellerId("A1")
+            .sellerName("Phan Le")
+            .sellerEmail("davidhaidesign@gmail.com")
+            .tier(6)
+            .effectiveFrom(LocalDateTime.of(2025, 1, 1, 0, 0, 0))
+            .effectiveTo(LocalDateTime.of(2026, 6, 30, 0, 0, 0))
+            .build();
+    when(repository.findBySellerIdIn(any())).thenReturn(List.of(oldTier6));
+
+    service.importSellers(content);
+
+    ArgumentCaptor<List<SellerTierHistory>> saveCaptor = ArgumentCaptor.forClass(List.class);
+    verify(repository).saveAll(saveCaptor.capture());
+    List<SellerTierHistory> saved = saveCaptor.getValue();
+
+    // Kỳ Tier 6 (id 200) bị đóng về 31/5/2026 và được đưa vào danh sách lưu.
+    SellerTierHistory savedTier6 =
+        saved.stream().filter(e -> Long.valueOf(200L).equals(e.getId())).findFirst().orElseThrow();
+    assertThat(savedTier6.getTier()).isEqualTo(6);
+    assertThat(savedTier6.getEffectiveTo())
+        .isEqualTo(LocalDateTime.of(2026, 5, 31, 0, 0, 0)); // đóng trước 1/6
+
+    // Kỳ Starter tháng 6 (mới insert) giữ nguyên mốc.
+    SellerTierHistory savedJune =
+        saved.stream().filter(e -> e.getId() == null).findFirst().orElseThrow();
+    assertThat(savedJune.getTier()).isEqualTo(0);
+    assertThat(savedJune.getEffectiveFrom()).isEqualTo(juneStart);
   }
 }

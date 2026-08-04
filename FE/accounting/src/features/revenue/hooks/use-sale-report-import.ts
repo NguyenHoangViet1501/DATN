@@ -1,9 +1,12 @@
-import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  completeSaleReportImport,
+  deleteSaleReportImport,
   fetchSaleReportImports,
   fetchSaleReportOrders,
   fetchSaleReportPartners,
   getSaleReportImportJob,
+  reopenSaleReportImport,
   submitSaleReportImport,
 } from "../api/sale-report-import-api";
 
@@ -28,12 +31,46 @@ export function useSaleReportImportJob(jobId: string | null) {
   });
 }
 
-/** Lịch sử import Sale report phân trang + lọc khoảng ngày. */
-export function useSaleReportImportHistory(page: number, size: number, from: string, to: string) {
+/** Lịch sử import Sale report phân trang + lọc khoảng ngày + trạng thái hoàn thành (tab). */
+export function useSaleReportImportHistory(
+  page: number,
+  size: number,
+  from: string,
+  to: string,
+  completed: boolean,
+  name: string,
+) {
   return useQuery({
-    queryKey: ["sale-report-import-history", page, size, from, to],
-    queryFn: () => fetchSaleReportImports(page, size, from, to),
+    queryKey: ["sale-report-import-history", page, size, from, to, completed, name],
+    queryFn: () => fetchSaleReportImports(page, size, from, to, completed, name),
     placeholderData: keepPreviousData,
+  });
+}
+
+/**
+ * Đánh dấu đối soát đã/chưa hoàn thành → refetch list (job đổi tab) VÀ query job đơn lẻ (badge trạng
+ * thái ở trang chi tiết cập nhật ngay).
+ */
+export function useSetImportCompleted() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ jobId, completed }: { jobId: string; completed: boolean }) =>
+      completed ? completeSaleReportImport(jobId) : reopenSaleReportImport(jobId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["sale-report-import-history"] });
+      void queryClient.invalidateQueries({ queryKey: ["sale-report-import-job"] });
+    },
+  });
+}
+
+/** Xoá mềm 1 lần đối soát (chỉ job CHƯA hoàn thành) → refetch lịch sử để job biến mất khỏi list. */
+export function useDeleteSaleReportImport() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (jobId: string) => deleteSaleReportImport(jobId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["sale-report-import-history"] });
+    },
   });
 }
 
@@ -45,10 +82,27 @@ export function useSaleReportOrders(
   partner?: string,
   status?: string,
   orderId?: string,
+  from?: string,
+  to?: string,
+  sellerId?: string,
+  enabled: boolean = true,
 ) {
   return useQuery({
-    queryKey: ["sale-report-orders", jobId, page, size, partner ?? "", status ?? "", orderId ?? ""],
-    queryFn: () => fetchSaleReportOrders(jobId, page, size, partner, status, orderId),
+    queryKey: [
+      "sale-report-orders",
+      jobId,
+      page,
+      size,
+      partner ?? "",
+      status ?? "",
+      orderId ?? "",
+      from ?? "",
+      to ?? "",
+      sellerId ?? "",
+    ],
+    queryFn: () =>
+      fetchSaleReportOrders(jobId, page, size, partner, status, orderId, from, to, sellerId),
+    enabled,
     placeholderData: keepPreviousData,
   });
 }

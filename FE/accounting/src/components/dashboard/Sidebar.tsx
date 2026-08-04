@@ -4,10 +4,11 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
+import { ChevronRight, PanelLeftOpen } from "lucide-react";
 import { useUiStore } from "@/stores/ui-store";
 import { NAV_ITEMS, type NavItem, type NavLeaf } from "./nav-items";
 
-/** Sidebar trái: logo + menu. Hỗ trợ link đơn và nhóm có dropdown. Active theo pathname. */
+/** Sidebar trái hỗ trợ 2 chế độ: Mở rộng (w-64) và Thu gọn dạng mini-bar chỉ hiện icon (w-16). Bấm vào bất kỳ đâu trên mini sidebar sẽ tự động mở rộng. */
 export function Sidebar() {
   const pathname = usePathname();
   const sidebarOpen = useUiStore((s) => s.sidebarOpen);
@@ -15,41 +16,94 @@ export function Sidebar() {
 
   return (
     <>
+      {/* Mobile Backdrop */}
       {sidebarOpen ? (
         <button
           type="button"
           aria-label="Đóng menu"
-          className="fixed inset-0 z-20 bg-black/30 md:hidden"
+          className="fixed inset-0 z-20 bg-black/40 backdrop-blur-xs md:hidden transition-opacity"
           onClick={() => setSidebarOpen(false)}
         />
       ) : null}
 
       <aside
         className={
-          "fixed z-30 flex h-full w-60 flex-col border-r border-zinc-200 bg-white transition-transform " +
-          (sidebarOpen ? "translate-x-0 md:static md:translate-x-0" : "-translate-x-full md:hidden")
+          "fixed z-30 flex h-full flex-col border-r border-zinc-200/80 bg-white transition-all duration-300 shadow-2xs " +
+          (sidebarOpen
+            ? "w-64 translate-x-0 md:static md:translate-x-0"
+            : "w-16 -translate-x-full md:static md:translate-x-0")
         }
       >
-        <div className="flex h-16 items-center border-b border-zinc-200 px-5">
-          <Link href="/dashboard" onClick={() => setSidebarOpen(false)} aria-label="Về trang dashboard">
-            <Image src="/logobpg.png" alt="BurgerPrints" width={150} height={30} priority />
-          </Link>
+        {/* Top Logo - Khi đang thu gọn, bấm vào Logo sẽ tự động mở rộng Sidebar */}
+        <div
+          className={
+            "flex h-16 items-center border-b border-zinc-200/80 bg-zinc-50/50 transition-all " +
+            (sidebarOpen ? "justify-between px-5" : "justify-center px-2 cursor-pointer hover:bg-zinc-100/80")
+          }
+          onClick={!sidebarOpen ? () => setSidebarOpen(true) : undefined}
+          title={!sidebarOpen ? "Bấm để mở rộng sidebar" : undefined}
+        >
+          {sidebarOpen ? (
+            <Link href="/dashboard" aria-label="Về trang dashboard">
+              <Image src="/logobpg.png" alt="BurgerPrints" width={140} height={28} priority />
+            </Link>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(true)}
+              aria-label="Mở rộng sidebar"
+              className="group flex items-center justify-center"
+            >
+              <Image
+                src="/icon.png"
+                alt="BurgerPrints"
+                width={32}
+                height={32}
+                priority
+                className="rounded-lg shadow-2xs transition-transform group-hover:scale-105"
+              />
+            </button>
+          )}
         </div>
-        <nav className="flex flex-1 flex-col gap-1 overflow-y-auto p-3">
+
+        {/* Navigation Items */}
+        <nav className="flex flex-1 flex-col gap-1.5 overflow-y-auto p-2 sm:p-3">
           {NAV_ITEMS.map((item) =>
             item.children ? (
-              <NavGroup key={item.label} item={item} pathname={pathname} onNavigate={() => setSidebarOpen(false)} />
+              <NavGroup
+                key={item.label}
+                item={item}
+                pathname={pathname}
+                sidebarOpen={sidebarOpen}
+                setSidebarOpen={setSidebarOpen}
+              />
             ) : (
               <NavLink
                 key={item.label}
                 href={item.href ?? "#"}
                 label={item.label}
+                icon={item.icon}
                 active={pathname === item.href}
-                onNavigate={() => setSidebarOpen(false)}
+                sidebarOpen={sidebarOpen}
+                setSidebarOpen={setSidebarOpen}
               />
             ),
           )}
         </nav>
+
+        {/* Nút Mở rộng nhanh ở góc dưới khi ở chế độ mini */}
+        {!sidebarOpen ? (
+          <div className="border-t border-zinc-100 p-2 flex justify-center">
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(true)}
+              title="Mở rộng sidebar"
+              className="flex h-9 w-9 items-center justify-center rounded-lg text-zinc-500 hover:bg-brand/10 hover:text-brand transition-colors"
+            >
+              <PanelLeftOpen className="h-5 w-5" />
+            </button>
+          </div>
+        ) : null}
       </aside>
     </>
   );
@@ -58,28 +112,53 @@ export function Sidebar() {
 function NavLink({
   href,
   label,
+  icon: IconComponent,
   active,
-  onNavigate,
+  sidebarOpen,
+  setSidebarOpen,
   nested = false,
 }: {
   href: string;
   label: string;
+  icon?: NavItem["icon"];
   active: boolean;
-  onNavigate: () => void;
+  sidebarOpen: boolean;
+  setSidebarOpen: (open: boolean) => void;
   nested?: boolean;
 }) {
+  const handleClick = () => {
+    if (!sidebarOpen) {
+      setSidebarOpen(true);
+    }
+  };
+
   return (
     <Link
       href={href}
-      onClick={onNavigate}
+      onClick={handleClick}
+      title={!sidebarOpen ? label : undefined}
       aria-current={active ? "page" : undefined}
       className={
-        "rounded-md px-3 py-2 text-sm font-medium transition-colors " +
-        (nested ? "ml-3 " : "") +
-        (active ? "bg-brand/10 text-brand" : "text-zinc-700 hover:bg-zinc-100 hover:text-brand-navy")
+        "group flex items-center gap-2.5 rounded-lg transition-all " +
+        (sidebarOpen
+          ? nested
+            ? "ml-6 px-3 py-1.5 text-sm text-zinc-600 "
+            : "px-3 py-2 text-sm font-medium "
+          : "justify-center p-2.5 ") +
+        (active
+          ? "bg-brand/10 text-brand font-semibold shadow-2xs"
+          : "text-zinc-700 hover:bg-zinc-100/80 hover:text-brand-navy")
       }
     >
-      {label}
+      {IconComponent ? (
+        <IconComponent
+          className={
+            "h-5 w-5 shrink-0 transition-colors " +
+            (active ? "text-brand" : "text-zinc-500 group-hover:text-brand-navy")
+          }
+        />
+      ) : null}
+      {sidebarOpen ? <span className="truncate">{label}</span> : null}
     </Link>
   );
 }
@@ -87,39 +166,113 @@ function NavLink({
 function NavGroup({
   item,
   pathname,
-  onNavigate,
+  sidebarOpen,
+  setSidebarOpen,
 }: {
   item: NavItem;
   pathname: string;
-  onNavigate: () => void;
+  sidebarOpen: boolean;
+  setSidebarOpen: (open: boolean) => void;
 }) {
   const children = item.children ?? [];
   const containsActive = children.some((c: NavLeaf) => c.href === pathname);
   const [open, setOpen] = useState(containsActive);
+  const IconComponent = item.icon;
+
+  if (!sidebarOpen) {
+    // Mini Icon mode: Render single icon button for group with tooltip & active indicator
+    // Bấm vào icon sẽ tự động mở rộng sidebar và mở menu con
+    return (
+      <div className="relative group/mini flex justify-center">
+        <button
+          type="button"
+          onClick={() => {
+            setOpen(true);
+            setSidebarOpen(true);
+          }}
+          title={item.label}
+          className={
+            "flex h-10 w-10 items-center justify-center rounded-lg transition-all " +
+            (containsActive
+              ? "bg-brand/10 text-brand font-semibold shadow-2xs"
+              : "text-zinc-700 hover:bg-zinc-100/80 hover:text-brand-navy")
+          }
+        >
+          {IconComponent ? (
+            <IconComponent
+              className={
+                "h-5 w-5 shrink-0 transition-colors " +
+                (containsActive ? "text-brand" : "text-zinc-500")
+              }
+            />
+          ) : null}
+        </button>
+
+        {/* Hover Flyout for Mini Bar Submenu */}
+        <div className="absolute left-14 top-0 z-50 hidden min-w-[180px] flex-col rounded-xl border border-zinc-200/80 bg-white p-2 shadow-lg group-hover/mini:flex">
+          <div className="px-2 py-1 text-xs font-bold text-brand-navy border-b border-zinc-100 mb-1">
+            {item.label}
+          </div>
+          {children.map((child) => (
+            <Link
+              key={child.href}
+              href={child.href}
+              onClick={() => setSidebarOpen(true)}
+              className={
+                "rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors " +
+                (pathname === child.href
+                  ? "bg-brand/10 text-brand font-semibold"
+                  : "text-zinc-700 hover:bg-zinc-100")
+              }
+            >
+              {child.label}
+            </Link>
+          ))}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col">
-      {/* Cha: chỉ xổ/thu menu con, KHÔNG điều hướng, KHÔNG tô cam */}
       <button
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className="flex items-center justify-between rounded-md px-3 py-2 text-sm font-medium text-zinc-700 transition-colors hover:bg-zinc-100 hover:text-brand-navy"
+        className={
+          "group flex items-center justify-between rounded-lg px-3 py-2 text-sm font-medium transition-all " +
+          (containsActive ? "text-brand font-semibold" : "text-zinc-700 hover:bg-zinc-100/80 hover:text-brand-navy")
+        }
       >
-        {item.label}
-        <span aria-hidden className={"transition-transform " + (open ? "rotate-90" : "")}>
-          ›
-        </span>
+        <div className="flex items-center gap-2.5">
+          {IconComponent ? (
+            <IconComponent
+              className={
+                "h-5 w-5 shrink-0 transition-colors " +
+                (containsActive ? "text-brand" : "text-zinc-500 group-hover:text-brand-navy")
+              }
+            />
+          ) : null}
+          <span className="truncate">{item.label}</span>
+        </div>
+        <ChevronRight
+          aria-hidden
+          className={
+            "h-4 w-4 shrink-0 text-zinc-400 transition-transform duration-200 " +
+            (open ? "rotate-90 text-brand" : "")
+          }
+        />
       </button>
       {open ? (
-        <div className="mt-1 flex flex-col gap-1">
+        <div className="mt-1 flex flex-col gap-0.5 border-l-2 border-zinc-100 ml-5 pl-1">
           {children.map((child) => (
             <NavLink
               key={child.href}
               href={child.href}
               label={child.label}
               active={pathname === child.href}
-              onNavigate={onNavigate}
+              sidebarOpen={sidebarOpen}
+              setSidebarOpen={setSidebarOpen}
               nested
             />
           ))}

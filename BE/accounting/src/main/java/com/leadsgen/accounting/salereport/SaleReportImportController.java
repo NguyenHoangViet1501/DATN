@@ -1,12 +1,20 @@
 package com.leadsgen.accounting.salereport;
 
+import com.leadsgen.accounting.reconciliation.CheckDetailService;
+import com.leadsgen.accounting.reconciliation.RefundImportService;
 import com.leadsgen.accounting.reconciliation.RevenueReconciliationService;
+import com.leadsgen.accounting.reconciliation.dto.CheckDetailFilter;
+import com.leadsgen.accounting.reconciliation.dto.CheckDetailPageResponse;
+import com.leadsgen.accounting.reconciliation.dto.CheckDetailRow;
 import com.leadsgen.accounting.reconciliation.dto.FactorySummaryResponse;
 import com.leadsgen.accounting.reconciliation.dto.ImportReconcileResponse;
 import com.leadsgen.accounting.reconciliation.dto.LineCorrectionSummary;
 import com.leadsgen.accounting.reconciliation.dto.LineReconResponse;
 import com.leadsgen.accounting.reconciliation.dto.OrderReconPageResponse;
+import com.leadsgen.accounting.reconciliation.dto.PaymentDateRange;
 import com.leadsgen.accounting.reconciliation.dto.ReconciliationResponse;
+import com.leadsgen.accounting.reconciliation.dto.RepriceSummary;
+import com.leadsgen.accounting.reconciliation.dto.SellerDailySummaryResponse;
 import com.leadsgen.accounting.reconciliation.dto.SellerNoteRequest;
 import com.leadsgen.accounting.reconciliation.dto.SellerSummaryResponse;
 import com.leadsgen.accounting.salereport.domain.SaleReportImportJob;
@@ -19,6 +27,7 @@ import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -26,6 +35,7 @@ import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -51,15 +61,44 @@ public class SaleReportImportController {
   private final SaleReportImportJobService jobService;
   private final SaleReportRecordService recordService;
   private final RevenueReconciliationService reconciliationService;
+  private final CheckDetailService checkDetailService;
+  private final RefundImportService refundImportService;
 
   @GetMapping
   public ApiResponse<SaleReportImportJobPageResponse> list(
       @RequestParam(defaultValue = "0") int page,
       @RequestParam(defaultValue = "10") int size,
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
-      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+      @RequestParam(defaultValue = "false") boolean completed,
+      @RequestParam(required = false) String name) {
     int safeSize = Math.min(Math.max(size, 1), MAX_SIZE);
-    return ApiResponse.ok(jobService.listJobs(Math.max(page, 0), safeSize, from, to));
+    return ApiResponse.ok(
+        jobService.listJobs(Math.max(page, 0), safeSize, from, to, completed, name));
+  }
+
+  /** Đánh dấu 1 lần đối soát ĐÃ HOÀN THÀNH (chuyển sang tab đã hoàn thành). */
+  @PutMapping("/{jobId}/complete")
+  public ApiResponse<Void> completeReconciliation(@PathVariable UUID jobId) {
+    jobService.setCompleted(jobId, true);
+    return ApiResponse.ok(null);
+  }
+
+  /** Đưa 1 lần đối soát VỀ chưa hoàn thành. */
+  @PutMapping("/{jobId}/reopen")
+  public ApiResponse<Void> reopenReconciliation(@PathVariable UUID jobId) {
+    jobService.setCompleted(jobId, false);
+    return ApiResponse.ok(null);
+  }
+
+  /**
+   * DELETE /{jobId} — xoá MỀM 1 lần đối soát (ẩn khỏi danh sách, giữ dữ liệu đã import). Đối soát ĐÃ
+   * HOÀN THÀNH trả 422.
+   */
+  @DeleteMapping("/{jobId}")
+  public ApiResponse<Void> softDelete(@PathVariable UUID jobId) {
+    jobService.softDelete(jobId);
+    return ApiResponse.ok(null);
   }
 
   @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -83,7 +122,7 @@ public class SaleReportImportController {
 
   @GetMapping("/{jobId}")
   public ApiResponse<SaleReportImportJobResponse> status(@PathVariable UUID jobId) {
-    return ApiResponse.ok(SaleReportImportJobResponse.from(jobService.get(jobId)));
+    return ApiResponse.ok(jobService.getJobResponse(jobId));
   }
 
   /**
@@ -113,16 +152,40 @@ public class SaleReportImportController {
       @RequestParam(defaultValue = "20") int size,
       @RequestParam(required = false) String partner,
       @RequestParam(required = false) String status,
-      @RequestParam(required = false) String orderId) {
+      @RequestParam(required = false) String orderId,
+      @RequestParam(required = false) String sellerId,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
     int safeSize = Math.min(Math.max(size, 1), MAX_SIZE);
     return ApiResponse.ok(
-        recordService.ordersForJob(jobId, Math.max(page, 0), safeSize, partner, status, orderId));
+        recordService.ordersForJob(
+            jobId, Math.max(page, 0), safeSize, partner, status, orderId, sellerId, from, to));
   }
 
   /** Danh sách partner (distinct) có trong 1 job — đổ vào dropdown lọc trên trang chi tiết. */
   @GetMapping("/{jobId}/partners")
   public ApiResponse<List<String>> partners(@PathVariable UUID jobId) {
     return ApiResponse.ok(recordService.partnersForJob(jobId));
+  }
+
+  /**
+   * XEM CHÊNH LỆCH GIÁ THEO TIER (what-if, KHÔNG ghi DB): tính LẠI đối soát các đơn của 1 {@code
+   * sellerId} như thể seller đó ở {@code targetTier} (0..5) thay vì tier theo lịch sử — để so giá
+   * khi đổi tier. Dùng chung công thức đối soát hiện có; trả cùng shape với /reconciliation-results
+   * (order-level + line lồng trong) để FE dựng bảng giống trang chi tiết.
+   */
+  @GetMapping("/{jobId}/tier-diff-preview")
+  public ApiResponse<OrderReconPageResponse> tierDiffPreview(
+      @PathVariable UUID jobId,
+      @RequestParam String sellerId,
+      @RequestParam int targetTier,
+      @RequestParam(required = false) String orderId,
+      @RequestParam(defaultValue = "0") int page,
+      @RequestParam(defaultValue = "20") int size) {
+    int safeSize = Math.min(Math.max(size, 1), MAX_SIZE);
+    return ApiResponse.ok(
+        reconciliationService.previewSellerTierDiff(
+            jobId, sellerId, targetTier, orderId, Math.max(page, 0), safeSize));
   }
 
   /** Đối soát doanh thu (B1) của 1 lần import: doanh thu theo ngày + đối soát từng order (LIVE). */
@@ -147,11 +210,13 @@ public class SaleReportImportController {
       @RequestParam(defaultValue = "20") int size,
       @RequestParam(required = false) String partner,
       @RequestParam(required = false) String status,
-      @RequestParam(required = false) String orderId) {
+      @RequestParam(required = false) String orderId,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
     int safeSize = Math.min(Math.max(size, 1), MAX_SIZE);
     return ApiResponse.ok(
         reconciliationService.storedResults(
-            jobId, Math.max(page, 0), safeSize, partner, status, orderId));
+            jobId, Math.max(page, 0), safeSize, partner, status, orderId, from, to));
   }
 
   /**
@@ -165,11 +230,13 @@ public class SaleReportImportController {
       @RequestParam(defaultValue = "20") int size,
       @RequestParam(required = false) String partner,
       @RequestParam(required = false) String status,
-      @RequestParam(required = false) String orderId) {
+      @RequestParam(required = false) String orderId,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
     int safeSize = Math.min(Math.max(size, 1), MAX_SIZE);
     return ApiResponse.ok(
         reconciliationService.storedLineResults(
-            jobId, Math.max(page, 0), safeSize, partner, status, orderId));
+            jobId, Math.max(page, 0), safeSize, partner, status, orderId, from, to));
   }
 
   /**
@@ -181,9 +248,13 @@ public class SaleReportImportController {
   public ResponseEntity<byte[]> exportReconciliationResults(
       @PathVariable UUID jobId,
       @RequestParam(required = false) String partner,
-      @RequestParam(defaultValue = "false") boolean mismatchOnly) {
-    byte[] csv = reconciliationService.exportResultsCsv(jobId, partner, mismatchOnly);
-    String filename = "doi-soat-" + jobId + (mismatchOnly ? "-chua-khop" : "-tat-ca") + ".csv";
+      @RequestParam(defaultValue = "false") boolean mismatchOnly,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+    byte[] csv = reconciliationService.exportResultsCsv(jobId, partner, mismatchOnly, from, to);
+    String filename =
+        "doi-soat" + (mismatchOnly ? "-chua-khop" : "-tat-ca") + "_" + dateSuffix(jobId, from, to)
+            + ".csv";
     return ResponseEntity.ok()
         .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
         .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
@@ -212,6 +283,25 @@ public class SaleReportImportController {
     return ApiResponse.ok(reconciliationService.importLineCorrections(jobId, file.getBytes()));
   }
 
+  /**
+   * Import file "Order Remake List" (cột Order ID + Old FF ID): loại package CŨ bị remade khỏi đối
+   * soát của job (cộng dồn) rồi tính lại. Trả số package remade thuộc kỳ đã lưu.
+   */
+  @PostMapping(path = "/{jobId}/remakes", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+  public ApiResponse<Integer> importRemakes(
+      @PathVariable UUID jobId, @RequestParam("file") MultipartFile file) throws IOException {
+    return ApiResponse.ok(reconciliationService.importRemakes(jobId, file.getBytes()));
+  }
+
+  /**
+   * ĐỐI SOÁT LẠI PHẦN LỆCH theo bảng giá hiện tại (dùng khi vừa bổ sung bảng giá còn thiếu). Chỉ
+   * đụng đơn CHƯA khớp và CHƯA sửa tay; đơn đã sửa tier còn lệch thì tính theo đúng tier đã sửa.
+   */
+  @PostMapping("/{jobId}/reprice")
+  public ApiResponse<RepriceSummary> reprice(@PathVariable UUID jobId) {
+    return ApiResponse.ok(reconciliationService.repriceWithCurrentPrices(jobId));
+  }
+
   /** Đọc báo cáo Seller của job. Lọc theo payment_date khi {@code from}/{@code to} != null. */
   @GetMapping("/{jobId}/seller-summaries")
   public ApiResponse<List<SellerSummaryResponse>> sellerSummaries(
@@ -221,13 +311,104 @@ public class SaleReportImportController {
     return ApiResponse.ok(reconciliationService.storedSellerSummaries(jobId, from, to));
   }
 
-  /** Đọc báo cáo xưởng của job: số lượng và doanh thu tự tính của từng xưởng. Lọc theo payment_date khi {@code from}/{@code to} != null. */
+  /** Đọc báo cáo Seller theo ngày của job. Lọc theo payment_date khi {@code from}/{@code to} != null. */
+  @GetMapping("/{jobId}/seller-daily-summaries")
+  public ApiResponse<List<SellerDailySummaryResponse>> sellerDailySummaries(
+      @PathVariable UUID jobId,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+    return ApiResponse.ok(reconciliationService.storedSellerDailySummaries(jobId, from, to));
+  }
+
+  /**
+   * Khoảng payment_date (min–max) của job — để FE đặt tên file khi xuất báo cáo nhóm xưởng lúc KHÔNG
+   * lọc ngày (bảng đó dựng CSV client-side, không tự suy được min–max từ dữ liệu).
+   */
+  @GetMapping("/{jobId}/payment-date-range")
+  public ApiResponse<PaymentDateRange> paymentDateRange(@PathVariable UUID jobId) {
+    return ApiResponse.ok(reconciliationService.paymentDateRange(jobId));
+  }
+
+  /**
+   * Đọc báo cáo xưởng của job: số lượng và doanh thu tự tính của từng xưởng. Lọc theo payment_date
+   * khi {@code from}/{@code to} != null.
+   */
   @GetMapping("/{jobId}/factory-summaries")
   public ApiResponse<List<FactorySummaryResponse>> factorySummaries(
       @PathVariable UUID jobId,
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
     return ApiResponse.ok(reconciliationService.getFactorySummaries(jobId, from, to));
+  }
+
+  /**
+   * Import file refund cho 1 job (gom Refund quantity + Amount refund vào báo cáo nhóm xưởng). Chỉ
+   * nhận dòng Refund Type=refund; re-import = ghi đè. Trả số dòng refund đã lưu.
+   */
+  @PostMapping(path = "/{jobId}/refunds", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+  public ApiResponse<Integer> importRefunds(
+      @PathVariable UUID jobId, @RequestParam("file") MultipartFile file) throws IOException {
+    return ApiResponse.ok(refundImportService.importRefunds(jobId, file.getBytes()));
+  }
+
+  /** Lưu ghi chú (note) cho 1 order trong báo cáo Check detail của job. */
+  @PutMapping("/{jobId}/check-detail/{orderId}/note")
+  public ApiResponse<Void> saveCheckDetailNote(
+      @PathVariable UUID jobId,
+      @PathVariable String orderId,
+      @Valid @RequestBody SellerNoteRequest request) {
+    checkDetailService.saveNote(jobId, orderId, request.note());
+    return ApiResponse.ok(null);
+  }
+
+  /**
+   * Báo cáo "Check detail" phân trang (đối soát theo order, cột sup gom theo tag xưởng). Lọc theo
+   * payment_date khi {@code from}/{@code to} != null. Phân trang server-side (20 order/trang mặc
+   * định) để giảm payload và tránh FE render quá nhiều dòng cùng lúc.
+   */
+  @GetMapping("/{jobId}/check-detail")
+  public ApiResponse<CheckDetailPageResponse> checkDetail(
+      @PathVariable UUID jobId,
+      @RequestParam(defaultValue = "0") int page,
+      @RequestParam(defaultValue = "20") int size,
+      @RequestParam(required = false) String search,
+      @RequestParam(required = false) List<String> sellerIds,
+      @RequestParam(required = false) List<String> notes,
+      @RequestParam(required = false) List<String> sups,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) List<LocalDate> paymentDates,
+      @RequestParam(required = false) List<java.math.BigDecimal> buyerPaidSelfs,
+      @RequestParam(required = false) List<java.math.BigDecimal> buyerPaidActuals,
+      @RequestParam(required = false) List<java.math.BigDecimal> cls,
+      @RequestParam(required = false) List<java.math.BigDecimal> totalSelfWithFees,
+      @RequestParam(required = false) List<java.math.BigDecimal> buyerPaidCmss,
+      @RequestParam(required = false) List<java.math.BigDecimal> diffSelfCmss,
+      @RequestParam(required = false) List<java.math.BigDecimal> scanlabels,
+      @RequestParam(required = false) List<java.math.BigDecimal> discounts,
+      @RequestParam(required = false) List<java.math.BigDecimal> sellerPaidReports,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+    int safeSize = Math.min(Math.max(size, 1), MAX_SIZE);
+    CheckDetailFilter filter = new CheckDetailFilter(
+        from, to, search, sellerIds, notes, sups, paymentDates, buyerPaidSelfs, buyerPaidActuals, cls,
+        totalSelfWithFees, buyerPaidCmss, diffSelfCmss, scanlabels, discounts, sellerPaidReports);
+    return ApiResponse.ok(
+        checkDetailService.getCheckDetailPaged(jobId, filter, Math.max(page, 0), safeSize));
+  }
+
+  /** Xuất Excel (.xlsx có màu) báo cáo Check detail. Lọc theo payment_date khi từ/đến != null. */
+  @GetMapping("/{jobId}/check-detail/export")
+  public ResponseEntity<byte[]> exportCheckDetail(
+      @PathVariable UUID jobId,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+    byte[] xlsx = checkDetailService.exportXlsx(jobId, from, to);
+    String filename = "check-detail_" + dateSuffix(jobId, from, to) + ".xlsx";
+    return ResponseEntity.ok()
+        .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
+        .contentType(
+            MediaType.parseMediaType(
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+        .body(xlsx);
   }
 
   /** Lưu ghi chú (note) cho 1 seller trong báo cáo Seller của job. */
@@ -247,10 +428,54 @@ public class SaleReportImportController {
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
     byte[] csv = reconciliationService.exportSellerSummariesCsv(jobId, from, to);
-    String filename = "bao-cao-seller-" + jobId + ".csv";
+    String filename = "bao-cao-seller_" + dateSuffix(jobId, from, to) + ".csv";
     return ResponseEntity.ok()
         .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
         .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
         .body(csv);
+  }
+
+  /** Xuất Excel báo cáo Seller theo ngày (cùng cấu trúc bảng trên FE). */
+  @GetMapping("/{jobId}/seller-daily-summaries/export")
+  public ResponseEntity<byte[]> exportSellerDailySummaries(
+      @PathVariable UUID jobId,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+    byte[] xlsx = reconciliationService.exportSellerDailySummariesExcel(jobId, from, to);
+    String filename = "bao-cao-seller-theo-ngay_" + dateSuffix(jobId, from, to) + ".xlsx";
+    return ResponseEntity.ok()
+        .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
+        .contentType(MediaType.parseMediaType(
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+        .body(xlsx);
+  }
+
+  private static final DateTimeFormatter FILE_DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd");
+
+  /**
+   * Hậu tố NGÀY cho tên file xuất, phản ánh đúng payment_date của dữ liệu: có lọc → dùng from/to
+   * (from==to → 1 ngày); không lọc → khoảng min–max payment_date của job. Job chưa có payment_date →
+   * fallback về jobId để tên file không rỗng. {@code to} là ngày người dùng chọn (inclusive) nên
+   * hiển thị nguyên văn.
+   */
+  private String dateSuffix(UUID jobId, LocalDate from, LocalDate to) {
+    LocalDate lo = from;
+    LocalDate hi = to;
+    if (lo == null || hi == null) {
+      PaymentDateRange range = reconciliationService.paymentDateRange(jobId);
+      if (lo == null) {
+        lo = range.min();
+      }
+      if (hi == null) {
+        hi = range.max();
+      }
+    }
+    if (lo == null && hi == null) {
+      return jobId.toString();
+    }
+    if (lo != null && hi != null && !lo.equals(hi)) {
+      return FILE_DATE.format(lo) + "_den_" + FILE_DATE.format(hi);
+    }
+    return FILE_DATE.format(lo != null ? lo : hi);
   }
 }

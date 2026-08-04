@@ -80,4 +80,13 @@ public interface ProductVariantRepository extends JpaRepository<ProductVariant, 
           + " where lower(v.sku) like lower(concat('%', :q, '%'))")
   List<String> findDistinctShortcodesBySkuLike(
       @org.springframework.data.repository.query.Param("q") String q);
+
+  /** Shortcode có variant với sku chứa q trong tập location (khi lọc xưởng + SKU). */
+  @Query(
+      "select distinct v.productShortcode from ProductVariant v"
+          + " where lower(v.sku) like lower(concat('%', :q, '%'))"
+          + " and v.locationId in :locationIds")
+  List<String> findDistinctShortcodesBySkuLikeAndLocationIdIn(
+      @org.springframework.data.repository.query.Param("q") String q,
+      @org.springframework.data.repository.query.Param("locationIds") Collection<String> locationIds);
 }

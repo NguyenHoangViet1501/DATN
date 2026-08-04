@@ -42,6 +42,16 @@ public class Location {
   @Column(nullable = false)
   private boolean active = true;
 
+  /** Xưởng thuộc khu vực EU (dùng cho tính tax VAT EU/UK). Đặt theo tag ở màn Quản lý xưởng. */
+  @Builder.Default
+  @Column(nullable = false)
+  private boolean eu = false;
+
+  /** Xưởng thuộc khu vực US. Đặt theo tag ở màn Quản lý xưởng. */
+  @Builder.Default
+  @Column(nullable = false)
+  private boolean us = false;
+
   @Version private Long version;
 
   @CreationTimestamp

@@ -4,8 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.leadsgen.accounting.location.LocationRepository;
 import com.leadsgen.accounting.pricing.CountryCodeResolver;
 import com.leadsgen.accounting.pricing.ShippingZoneResolver;
 import com.leadsgen.accounting.pricing.VariantAddonFeeRepository;
@@ -29,15 +32,22 @@ import com.leadsgen.accounting.reconciliation.domain.OrderReconciliationLineResu
 import com.leadsgen.accounting.reconciliation.domain.OrderReconciliationResult;
 import com.leadsgen.accounting.reconciliation.dto.OrderReconResponse;
 import com.leadsgen.accounting.reconciliation.dto.ReconciliationResponse;
+import com.leadsgen.accounting.reconciliation.dto.LineCorrection;
+import com.leadsgen.accounting.reconciliation.dto.LineCorrectionSummary;
 import com.leadsgen.accounting.salereport.SaleReportRecordRepository;
 import com.leadsgen.accounting.salereport.domain.SaleReportRecord;
 import com.leadsgen.accounting.salereport.parse.PaymentHistoryParser;
 import com.leadsgen.accounting.seller.SellerTierHistoryRepository;
 import com.leadsgen.accounting.tax.eu.EuTaxRateRepository;
+import com.leadsgen.accounting.location.domain.Location;
+import com.leadsgen.accounting.tax.vat.VatExemptSellerRepository;
 import com.leadsgen.accounting.tax.eu.domain.EuTaxRate;
+import com.leadsgen.accounting.tax.importtax.VariantImportTaxRepository;
+import com.leadsgen.accounting.tax.importtax.domain.VariantImportTax;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -74,7 +84,20 @@ class RevenueReconciliationServiceImplTest {
   @Mock private ProductRepository productRepository;
   @Mock private VariantPriceSheetRepository priceSheetRepository;
   @Mock private SellerSummaryNoteRepository sellerNoteRepository;
+  @Mock private LocationRepository locationRepository;
+  @Mock private VatExemptSellerRepository vatExemptSellerRepository;
+  @Mock private VariantImportTaxRepository variantImportTaxRepository;
+  @Mock private RemadePackageRepository remadePackageRepository;
+  @Mock private ReconciliationCorrectionParser correctionParser;
   @InjectMocks private RevenueReconciliationServiceImpl service;
+
+  @org.junit.jupiter.api.BeforeEach
+  void setUp() {
+    when(vatExemptSellerRepository.findByState(any())).thenReturn(List.of());
+    when(locationRepository.findAll()).thenReturn(List.of());
+    when(variantImportTaxRepository.findByCalcTypeAndDeletedFalse(any())).thenReturn(List.of());
+    when(remadePackageRepository.findByJobId(any())).thenReturn(List.of());
+  }
 
   private SaleReportRecord line(String orderId, String sku, String sellerPaid) {
     return SaleReportRecord.builder()
@@ -182,16 +205,43 @@ class RevenueReconciliationServiceImplTest {
 
   private void stubPage(List<String> orderIds, List<SaleReportRecord> records) {
     Page<String> page = new PageImpl<>(orderIds, PageRequest.of(0, 20), orderIds.size());
-    when(recordRepository.findDistinctOrderIdsByImportJobId(any(), any(), any(), any(), any()))
+    when(recordRepository.findDistinctOrderIdsByImportJobId(
+            any(), any(), any(), any(), any(), any(), any(), any()))
         .thenReturn(page);
     when(recordRepository.findByImportJobIdAndOrderIdInOrderByOrderIdAscPackageIdAscShippingSeqAsc(
             any(), any()))
         .thenReturn(records);
     when(recordRepository.revenueByDay(any())).thenReturn(List.of());
     when(tierHistoryRepository.findBySellerIdIn(any())).thenReturn(List.of());
+    when(tierHistoryRepository.findBySellerIdInAndDeletedFalse(any())).thenReturn(List.of());
     when(sideFeeRepository.findByVariantIdIn(any())).thenReturn(List.of());
     when(addonRepository.findByVariantIdIn(any())).thenReturn(List.of());
     when(productRepository.findByShortcodeIn(any())).thenReturn(List.of());
+  }
+
+  @Test
+  void reconcileAndPersist_loadsPriceCatalogOnceAcrossChunks() {
+    // >PERSIST_CHUNK (200) đơn → nhiều chunk GHI, nhưng bảng giá chỉ nạp 1 LẦN (không lặp loadPrices
+    // mỗi chunk như trước). Chỉ kiểm số lần gọi query, không phụ thuộc kết quả định giá.
+    List<SaleReportRecord> records = new ArrayList<>();
+    for (int i = 0; i < 201; i++) {
+      records.add(line("O" + i, "S1", "1.00"));
+    }
+    when(recordRepository.findByImportJobIdOrderByOrderIdAscPackageIdAscShippingSeqAsc(JOB))
+        .thenReturn(records);
+    when(variantRepository.findBySkuIn(any())).thenReturn(List.of());
+    when(euTaxRateRepository.findAll()).thenReturn(List.of());
+    when(tierHistoryRepository.findBySellerIdIn(any())).thenReturn(List.of());
+    when(tierHistoryRepository.findBySellerIdInAndDeletedFalse(any())).thenReturn(List.of());
+
+    service.reconcileAndPersist(JOB);
+
+    // Catalog (variant + thuế suất) nạp đúng 1 lần dù có 2 chunk ghi (201 đơn / 200).
+    verify(variantRepository, times(1)).findBySkuIn(any());
+    verify(recordRepository, times(1))
+        .findByImportJobIdOrderByOrderIdAscPackageIdAscShippingSeqAsc(JOB);
+    // Phần GHI vẫn chia chunk: 2 lần saveAll snapshot order (200 + 1).
+    verify(resultRepository, times(2)).saveAll(any());
   }
 
   @Test
@@ -355,9 +405,10 @@ class RevenueReconciliationServiceImplTest {
   /** Order EU/IOSS dropship: stub thuế suất + chuẩn hoá country → ISO-2. */
   private void stubEuTax() {
     when(euTaxRateRepository.findAll())
-        .thenReturn(List.of(euRate("DE", "0.1900"), euRate("FR", "0.2000")));
+        .thenReturn(List.of(euRate("DE", "0.1900"), euRate("FR", "0.2000"), euRate("GB", "0.2000")));
     when(countryCodeResolver.toIso2("Germany")).thenReturn("DE");
     when(countryCodeResolver.toIso2("France")).thenReturn("FR");
+    when(countryCodeResolver.toIso2("United Kingdom")).thenReturn("GB");
   }
 
   /** {@code reportTax} = cột TAX của report (null = report không có tax → KHÔNG tự tính). */
@@ -1121,7 +1172,8 @@ class RevenueReconciliationServiceImplTest {
 
   @Test
   void applyPaymentHistory_tier6_matchedWhenGapEqualsCashback() {
-    // buyer_paid_self theo tier0 = 10.00; cashback (Lệch T6→T0) = 2.00; thực tế trả 8.00 (giá tier6)
+    // buyer_paid_self theo tier0 = 10.00; cashback (Lệch T6→T0) = 2.00; thực tế trả 8.00 (giá
+    // tier6)
     // → diff(tier0) = 2.00, dư = 2.00 − 2.00 = 0 → KHỚP, note "cashback tier 6".
     OrderReconciliationResult order =
         OrderReconciliationResult.builder()
@@ -1144,7 +1196,8 @@ class RevenueReconciliationServiceImplTest {
 
   @Test
   void applyPaymentHistory_tier6_mismatchKeepsResidualNote() {
-    // Thực tế trả 7.00 → diff(tier0) = 3.00, dư = 3.00 − 2.00 = 1.00 ≠ 0 → MISMATCH, note "lệch: 1.00".
+    // Thực tế trả 7.00 → diff(tier0) = 3.00, dư = 3.00 − 2.00 = 1.00 ≠ 0 → MISMATCH, note "lệch:
+    // 1.00".
     OrderReconciliationResult order =
         OrderReconciliationResult.builder()
             .jobId(JOB)
@@ -1166,7 +1219,8 @@ class RevenueReconciliationServiceImplTest {
 
   @Test
   void applyPaymentHistory_nullContentSetsAllNoPayment() {
-    // Bug 1: import mỗi report (không file payment) → mọi order về "Chưa TT" (NO_PAYMENT), KHÔNG giữ
+    // Bug 1: import mỗi report (không file payment) → mọi order về "Chưa TT" (NO_PAYMENT), KHÔNG
+    // giữ
     // trạng thái so seller_paid. Content null → KHÔNG parse (không cần mock parser).
     OrderReconciliationResult order =
         OrderReconciliationResult.builder()
@@ -1360,6 +1414,31 @@ class RevenueReconciliationServiceImplTest {
   }
 
   @Test
+  void applyPaymentHistory_sellerPaidOnly_doesNotSubtractDiscountTwice() {
+    // Đơn seller-paid-only: seller_paid (=selfTotal) ĐÃ net discount. buyer paid tính = seller_paid
+    // + scan, KHÔNG trừ discount lần nữa. selfTotal 10.00 + scan 0.50 = 10.50 = payment → MATCHED
+    // (dù discount 2.00). Nếu còn trừ discount lần nữa (8.50) sẽ ra MISMATCH sai.
+    OrderReconciliationResult o =
+        OrderReconciliationResult.builder()
+            .jobId(JOB)
+            .orderId("O1")
+            .selfTotal(new BigDecimal("10.00"))
+            .scanSelf(new BigDecimal("0.50"))
+            .discount(new BigDecimal("2.00"))
+            .buyerPaidSelf(new BigDecimal("10.50"))
+            .status("MATCHED")
+            .sellerPaidOnly(true)
+            .build();
+    when(paymentHistoryParser.parse(any())).thenReturn(Map.of("O1", new BigDecimal("10.50")));
+    when(resultRepository.findByJobId(JOB)).thenReturn(List.of(o));
+
+    service.applyPaymentHistory(JOB, "csv".getBytes(StandardCharsets.UTF_8));
+
+    assertThat(o.getStatus()).isEqualTo("MATCHED");
+    assertThat(o.getDiff()).isEqualByComparingTo("0.00");
+  }
+
+  @Test
   void exportResultsCsv_chiTietGhepReportVaTuTinh() {
     OrderReconciliationResult o =
         OrderReconciliationResult.builder()
@@ -1409,7 +1488,7 @@ class RevenueReconciliationServiceImplTest {
             .lineTotal(new BigDecimal("27.24"))
             .priced(true)
             .build();
-    when(resultRepository.findForExport(JOB, null, false)).thenReturn(List.of(o));
+    when(resultRepository.findForExport(JOB, null, false, null, null)).thenReturn(List.of(o));
     when(recordRepository.findByImportJobIdAndOrderIdInOrderByOrderIdAscPackageIdAscShippingSeqAsc(
             any(), any()))
         .thenReturn(List.of(rec));
@@ -1417,7 +1496,7 @@ class RevenueReconciliationServiceImplTest {
             any(), any()))
         .thenReturn(List.of(line));
 
-    byte[] csv = service.exportResultsCsv(JOB, null, false);
+    byte[] csv = service.exportResultsCsv(JOB, null, false, null, null);
     String text = new String(csv, StandardCharsets.UTF_8);
 
     assertThat(text).startsWith("﻿"); // BOM UTF-8 cho Excel
@@ -1445,9 +1524,9 @@ class RevenueReconciliationServiceImplTest {
   void exportResultsCsv_khôngCóOrderLệch_trảRỗngKhôngXuấtFile() {
     // mismatchOnly nhưng không có đơn lệch → trả byte rỗng (FE báo "không có order lệch", KHÔNG
     // tải).
-    when(resultRepository.findForExport(JOB, null, true)).thenReturn(List.of());
+    when(resultRepository.findForExport(JOB, null, true, null, null)).thenReturn(List.of());
 
-    byte[] csv = service.exportResultsCsv(JOB, null, true);
+    byte[] csv = service.exportResultsCsv(JOB, null, true, null, null);
 
     assertThat(csv).isEmpty();
   }
@@ -1534,11 +1613,6 @@ class RevenueReconciliationServiceImplTest {
           }
 
           @Override
-          public String getSellerEmail() {
-            return "seller1@test.com";
-          }
-
-          @Override
           public BigDecimal getBuyerPaidSelf() {
             return new BigDecimal("100.00");
           }
@@ -1553,6 +1627,8 @@ class RevenueReconciliationServiceImplTest {
             return new BigDecimal("100.00");
           }
         };
+    when(recordRepository.findSellerEmailsByJobId(jobId))
+        .thenReturn(List.<Object[]>of(new Object[]{"S1", "seller1@test.com"}));
     when(resultRepository.findSellerSummaries(jobId, null, null)).thenReturn(List.of(p1));
 
     List<com.leadsgen.accounting.reconciliation.dto.SellerSummaryResponse> res =
@@ -1566,6 +1642,48 @@ class RevenueReconciliationServiceImplTest {
   }
 
   @Test
+  void storedSellerDailySummaries_returnsMappedList() {
+    UUID jobId = UUID.randomUUID();
+    OrderReconciliationResultRepository.SellerDailySummaryProjection p1 =
+        new OrderReconciliationResultRepository.SellerDailySummaryProjection() {
+          @Override
+          public java.time.LocalDate getDay() {
+            return java.time.LocalDate.of(2026, 7, 6);
+          }
+
+          @Override
+          public String getSellerId() {
+            return "S1";
+          }
+
+          @Override
+          public BigDecimal getBuyerPaidSelf() {
+            return new BigDecimal("100.00");
+          }
+
+          @Override
+          public BigDecimal getBuyerPaidActual() {
+            return new BigDecimal("95.00");
+          }
+
+          @Override
+          public BigDecimal getDiff() {
+            return new BigDecimal("5.00");
+          }
+        };
+    when(resultRepository.findSellerDailySummaries(jobId, null, null)).thenReturn(List.of(p1));
+
+    List<com.leadsgen.accounting.reconciliation.dto.SellerDailySummaryResponse> res =
+        service.storedSellerDailySummaries(jobId, null, null);
+    assertThat(res).hasSize(1);
+    assertThat(res.get(0).day()).isEqualTo(java.time.LocalDate.of(2026, 7, 6));
+    assertThat(res.get(0).sellerId()).isEqualTo("S1");
+    assertThat(res.get(0).buyerPaidSelf()).isEqualByComparingTo("100.00");
+    assertThat(res.get(0).buyerPaidActual()).isEqualByComparingTo("95.00");
+    assertThat(res.get(0).diff()).isEqualByComparingTo("5.00");
+  }
+
+  @Test
   void storedSellerSummaries_mergesTierDiffT6T0BySeller() {
     UUID jobId = UUID.randomUUID();
     OrderReconciliationResultRepository.SellerSummaryProjection p1 =
@@ -1573,11 +1691,6 @@ class RevenueReconciliationServiceImplTest {
           @Override
           public String getSellerId() {
             return "S1";
-          }
-
-          @Override
-          public String getSellerEmail() {
-            return "seller1@test.com";
           }
 
           @Override
@@ -1607,6 +1720,8 @@ class RevenueReconciliationServiceImplTest {
             return new BigDecimal("12.50");
           }
         };
+    when(recordRepository.findSellerEmailsByJobId(jobId))
+        .thenReturn(List.<Object[]>of(new Object[]{"S1", "seller1@test.com"}));
     when(resultRepository.findSellerSummaries(jobId, null, null)).thenReturn(List.of(p1));
     when(lineResultRepository.findSellerTierDiffT6T0(jobId, null, null)).thenReturn(List.of(d1));
 
@@ -1644,11 +1759,6 @@ class RevenueReconciliationServiceImplTest {
           }
 
           @Override
-          public String getSellerEmail() {
-            return "seller1@test.com";
-          }
-
-          @Override
           public BigDecimal getBuyerPaidSelf() {
             return new BigDecimal("100.00");
           }
@@ -1663,6 +1773,8 @@ class RevenueReconciliationServiceImplTest {
             return new BigDecimal("95.00");
           }
         };
+    when(recordRepository.findSellerEmailsByJobId(jobId))
+        .thenReturn(List.<Object[]>of(new Object[]{"S1", "seller1@test.com"}));
     when(resultRepository.findSellerSummaries(jobId, null, null)).thenReturn(List.of(p1));
 
     byte[] csv = service.exportSellerSummariesCsv(jobId, null, null);
@@ -1672,13 +1784,18 @@ class RevenueReconciliationServiceImplTest {
             "Mã seller,Mail seller,Tự tính,CMS,Thực tế,CL Thực tế - Tự tính,CL Tự tính - CMS");
     // CL có dấu (net): actual−self = 95−100 = −5.00; self−cms = 100−90 = 10.00.
     assertThat(content).contains("S1,seller1@test.com,100.00,90.00,95.00,-5.00,10.00");
+    assertThat(content).contains("TỔNG CỘNG,,100.00,90.00,95.00,-5.00,10.00,0.00,");
+
+    int totalIndex = content.indexOf("TỔNG CỘNG");
+    int sellerIndex = content.indexOf("S1,seller1@test.com");
+    assertThat(totalIndex).isLessThan(sellerIndex);
   }
 
   @Test
   void reconcile_calculatesTierDiffT6T0_forTier6Seller() {
     stubPage(List.of("O1"), List.of(line("O1", "S1", "8.00")));
 
-    when(tierHistoryRepository.findBySellerIdIn(any()))
+    when(tierHistoryRepository.findBySellerIdInAndDeletedFalse(any()))
         .thenReturn(
             List.of(
                 com.leadsgen.accounting.seller.domain.SellerTierHistory.builder()
@@ -1709,7 +1826,8 @@ class RevenueReconciliationServiceImplTest {
     ReconciliationResponse res = service.reconcile(JOB, 0, 20);
 
     OrderReconResponse o = res.orders().items().get(0);
-    // Rule tier6: base tính theo tier0 (10.00), không phải tier6 (8.00). seller_paid=8.00 → diff (theo
+    // Rule tier6: base tính theo tier0 (10.00), không phải tier6 (8.00). seller_paid=8.00 → diff
+    // (theo
     // tier0) = 2.00 đúng bằng Lệch T6→T0 → KHỚP (cashback), note "cashback tier 6".
     assertThat(o.status()).isEqualTo("MATCHED");
     assertThat(o.baseSelf()).isEqualByComparingTo("10.00");
@@ -1724,7 +1842,7 @@ class RevenueReconciliationServiceImplTest {
     // tier6 8.00, tier0 10.00 → cashback 2.00. seller_paid=7.00 → diff(tier0)=3.00, dư = 3−2 = 1.00
     // ≠ 0 → MISMATCH, note "lệch: 1.00".
     stubPage(List.of("O1"), List.of(line("O1", "S1", "7.00")));
-    when(tierHistoryRepository.findBySellerIdIn(any()))
+    when(tierHistoryRepository.findBySellerIdInAndDeletedFalse(any()))
         .thenReturn(
             List.of(
                 com.leadsgen.accounting.seller.domain.SellerTierHistory.builder()
@@ -1754,13 +1872,14 @@ class RevenueReconciliationServiceImplTest {
 
     assertThat(o.status()).isEqualTo("MISMATCH");
     assertThat(o.diff()).isEqualByComparingTo("3.00");
-    assertThat(o.tierDiffT6T0()).isEqualByComparingTo("2.00");
+    assertThat(o.tierDiffT6T0()).isNull();
     assertThat(o.note()).isEqualTo("lệch: 1.00");
   }
 
   @Test
   void reconcile_discountSubtractedFromBuyerPaid() {
-    // base 10 (tier0), scan 0, discount 2.00 → buyer paid CUỐI = 10 + 0 − 2 = 8.00. selfTotal vẫn 10.
+    // base 10 (tier0), scan 0, discount 2.00 → buyer paid CUỐI = 10 + 0 − 2 = 8.00. selfTotal vẫn
+    // 10.
     SaleReportRecord rec =
         SaleReportRecord.builder()
             .orderId("O1")
@@ -1781,8 +1900,7 @@ class RevenueReconciliationServiceImplTest {
     stubPage(List.of("O1"), List.of(rec));
     ProductVariant v = ProductVariant.builder().id("v1").sku("S1").productShortcode("X").build();
     when(variantRepository.findBySkuIn(any())).thenReturn(List.of(v));
-    when(tierRepository.findByVariantIdIn(any()))
-        .thenReturn(List.of(starter("v1", "10.00")));
+    when(tierRepository.findByVariantIdIn(any())).thenReturn(List.of(starter("v1", "10.00")));
     when(zoneResolver.resolve(any(), anyString(), any(), any())).thenReturn("US");
 
     OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
@@ -1791,5 +1909,353 @@ class RevenueReconciliationServiceImplTest {
     assertThat(o.discount()).isEqualByComparingTo("2.00");
     assertThat(o.buyerPaidSelf()).isEqualByComparingTo("8.00");
     assertThat(o.status()).isEqualTo("MATCHED");
+  }
+
+  @Test
+  void tier6Match_khongGuiGia_diffZero_khopKhongNote() {
+    // Không gửi giá: thực tế trả theo giá tier0 = buyer paid tính → diff = 0 → khớp, KHÔNG note.
+    String[] r = RevenueReconciliationServiceImpl.tier6Match(new BigDecimal("0.00"), new BigDecimal("3.50"));
+    assertThat(r[0]).isEqualTo("MATCHED");
+    assertThat(r[1]).isNull();
+  }
+
+  @Test
+  void tier6Match_guiGia_diffBangLechT6T0_khopCashback() {
+    // Gửi giá: thực tế theo tier6, chênh đúng bằng Lệch T6-T0 → khớp, note cashback tier 6.
+    String[] r = RevenueReconciliationServiceImpl.tier6Match(new BigDecimal("3.50"), new BigDecimal("3.50"));
+    assertThat(r[0]).isEqualTo("MATCHED");
+    assertThat(r[1]).isEqualTo("cashback tier 6");
+  }
+
+  @Test
+  void tier6Match_lechThat_layKhoangCachGanNhat() {
+    // diff=1.00 gần điểm 0 hơn (|1| < |1-3.5|=2.5) → lệch thật 1.00.
+    String[] near0 = RevenueReconciliationServiceImpl.tier6Match(new BigDecimal("1.00"), new BigDecimal("3.50"));
+    assertThat(near0[0]).isEqualTo("MISMATCH");
+    assertThat(near0[1]).isEqualTo("lệch: 1.00");
+    // diff=3.00 gần điểm cashback hơn (residual=-0.50) → lệch thật -0.50.
+    String[] nearCashback =
+        RevenueReconciliationServiceImpl.tier6Match(new BigDecimal("3.00"), new BigDecimal("3.50"));
+    assertThat(nearCashback[0]).isEqualTo("MISMATCH");
+    assertThat(nearCashback[1]).isEqualTo("lệch: -0.50");
+  }
+
+  private SaleReportRecord customLine(String orderId, String country, String sellerId, LocalDateTime paymentDate, String reportTax, String discount, String locationId, String ioss) {
+    return SaleReportRecord.builder()
+        .orderId(orderId)
+        .packageId("P1")
+        .shippingSeq("1")
+        .sku("EUG64000-Black-XL")
+        .qty(1)
+        .side("{\"front\":1,\"back\":0,\"other\":0}")
+        .addons("{\"PRIORITY\":false,\"SCAN_LABEL\":false}")
+        .shippingMethod("standard")
+        .shippingGroup("G-" + orderId)
+        .country(country)
+        .sellerId(sellerId)
+        .paymentDate(paymentDate)
+        .sellerPaid(new BigDecimal("10.00"))
+        .systemTax(reportTax == null ? null : new BigDecimal(reportTax))
+        .discount(discount == null ? null : new BigDecimal(discount))
+        .locationId(locationId)
+        .ioss(ioss)
+        .build();
+  }
+
+  private Location location(String id, boolean eu) {
+    return Location.builder().id(id).name("Loc_" + id).eu(eu).build();
+  }
+
+  private com.leadsgen.accounting.tax.vat.domain.VatExemptSeller exemptSeller(String id) {
+    return com.leadsgen.accounting.tax.vat.domain.VatExemptSeller.builder().id(id).state("approved").build();
+  }
+
+  @Test
+  void euOrder_inWindow_workshopInEu_sellerNotExempt_vatEuCalculatedWithDiscount() {
+    LocalDateTime paymentDate = LocalDateTime.of(2026, 7, 5, 0, 0, 0);
+    SaleReportRecord r = customLine("O-DE", "Germany", "A_NOT_EXEMPT", paymentDate, "1.95", "1.00", "L_EU", null);
+    stubPage(List.of("O-DE"), List.of(r));
+    stubEuVariant("5.75");
+    stubEuTax();
+    when(locationRepository.findAll()).thenReturn(List.of(location("L_EU", true)));
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.taxSelf()).isEqualByComparingTo("1.95");
+  }
+
+  @Test
+  void euOrder_inWindow_workshopInEu_sellerExempt_vatEuZero() {
+    LocalDateTime paymentDate = LocalDateTime.of(2026, 7, 5, 0, 0, 0);
+    SaleReportRecord r = customLine("O-DE", "Germany", "A_EXEMPT", paymentDate, "0.00", "1.00", "L_EU", null);
+    stubPage(List.of("O-DE"), List.of(r));
+    stubEuVariant("5.75");
+    stubEuTax();
+    when(locationRepository.findAll()).thenReturn(List.of(location("L_EU", true)));
+    when(vatExemptSellerRepository.findByState("approved")).thenReturn(List.of(exemptSeller("A_EXEMPT")));
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.taxSelf()).isEqualByComparingTo("0.00");
+  }
+
+  @Test
+  void euOrder_inWindow_workshopNotInEu_notExemptFromIoss_iossCalculatedWithDiscount() {
+    LocalDateTime paymentDate = LocalDateTime.of(2026, 7, 5, 0, 0, 0);
+    SaleReportRecord r = customLine("O-DE", "Germany", "A_NOT_EXEMPT", paymentDate, "1.95", "1.00", "L_US", null);
+    stubPage(List.of("O-DE"), List.of(r));
+    stubEuVariant("5.75");
+    stubEuTax();
+    when(locationRepository.findAll()).thenReturn(List.of(location("L_US", false)));
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.taxSelf()).isEqualByComparingTo("1.95");
+  }
+
+  @Test
+  void euOrder_inWindow_workshopNotInEu_exemptFromIoss_iossZero() {
+    LocalDateTime paymentDate = LocalDateTime.of(2026, 7, 5, 0, 0, 0);
+    SaleReportRecord r = customLine("O-DE", "Germany", "A_NOT_EXEMPT", paymentDate, "0.00", "1.00", "L_US", "IM12345");
+    stubPage(List.of("O-DE"), List.of(r));
+    stubEuVariant("5.75");
+    stubEuTax();
+    when(locationRepository.findAll()).thenReturn(List.of(location("L_US", false)));
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.taxSelf()).isEqualByComparingTo("0.00");
+  }
+
+  @Test
+  void ukOrder_inWindow_sellerNotExempt_vatUkCalculatedWithDiscount() {
+    LocalDateTime paymentDate = LocalDateTime.of(2026, 7, 5, 0, 0, 0);
+    SaleReportRecord r = customLine("O-GB", "United Kingdom", "A_NOT_EXEMPT", paymentDate, "2.05", "1.00", "L_US", null);
+    stubPage(List.of("O-GB"), List.of(r));
+    stubEuVariant("5.75");
+    stubEuTax();
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.taxSelf()).isEqualByComparingTo("2.05");
+  }
+
+  @Test
+  void ukOrder_inWindow_sellerExempt_vatUkZero() {
+    LocalDateTime paymentDate = LocalDateTime.of(2026, 7, 5, 0, 0, 0);
+    SaleReportRecord r = customLine("O-GB", "United Kingdom", "A_EXEMPT", paymentDate, "0.00", "1.00", "L_US", null);
+    stubPage(List.of("O-GB"), List.of(r));
+    stubEuVariant("5.75");
+    stubEuTax();
+    when(vatExemptSellerRepository.findByState("approved")).thenReturn(List.of(exemptSeller("A_EXEMPT")));
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.taxSelf()).isEqualByComparingTo("0.00");
+  }
+
+  @Test
+  void euOrder_outsideWindow_oldFormulaCalculated() {
+    LocalDateTime paymentDate = LocalDateTime.of(2026, 6, 25, 0, 0, 0);
+    SaleReportRecord r = customLine("O-DE", "Germany", "A_NOT_EXEMPT", paymentDate, "1.95", "1.00", "L_US", null);
+    stubPage(List.of("O-DE"), List.of(r));
+    stubEuVariant("5.75");
+    stubEuTax();
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.taxSelf()).isEqualByComparingTo("1.95");
+  }
+
+  private void stubImportTax(String variantId, String amount) {
+    // loadImportTaxCtx() nạp qua findByDeletedFalse() (KHÔNG lọc calc_type). Stub sai method thì mock
+    // trả rỗng và thuế nhập khẩu bị bỏ qua âm thầm — test vẫn xanh dù không tính gì.
+    when(variantImportTaxRepository.findByDeletedFalse())
+        .thenReturn(
+            List.of(
+                VariantImportTax.builder()
+                    .variantId(variantId)
+                    .calcType("package")
+                    .taxEu(new BigDecimal(amount))
+                    .deleted(false)
+                    .build()));
+  }
+
+  @Test
+  void euOrder_fromJuly11_workshopNotInEu_notExemptFromIoss_iossCalculatedWithImportTaxInBase() {
+    LocalDateTime paymentDate = LocalDateTime.of(2026, 7, 12, 0, 0, 0);
+    SaleReportRecord r = customLine("O-DE", "Germany", "A_NOT_EXEMPT", paymentDate, "2.52", "1.00", "L_US", null);
+    stubPage(List.of("O-DE"), List.of(r));
+    stubEuVariant("5.75");
+    stubImportTax("vEU", "3.00");
+    stubEuTax();
+    when(locationRepository.findAll()).thenReturn(List.of(location("L_US", false)));
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    // base 5.50 + ship 5.75 - discount 1.00 + importTax 3.00 = base 13.25
+    // 13.25 * 0.19 = 2.5175 -> 2.52
+    // totalTax = vatLine + taxSurcharge = 2.52 + 3.00 = 5.52
+    assertThat(o.taxSelf()).isEqualByComparingTo("5.52");
+    assertThat(o.lines().get(0).taxSurchargeSelf()).isEqualByComparingTo("3.00");
+  }
+
+  @Test
+  void euOrder_fromJuly11_workshopInEu_sellerNotExempt_vatCalculatedWithImportTaxInBase() {
+    LocalDateTime paymentDate = LocalDateTime.of(2026, 7, 12, 0, 0, 0);
+    SaleReportRecord r = customLine("O-DE", "Germany", "A_NOT_EXEMPT", paymentDate, "1.95", "1.00", "L_EU", null);
+    stubPage(List.of("O-DE"), List.of(r));
+    stubEuVariant("5.75");
+    stubImportTax("vEU", "3.00");
+    stubEuTax();
+    when(locationRepository.findAll()).thenReturn(List.of(location("L_EU", true)));
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    // Thuế nhập khẩu đi theo VÙNG ĐÍCH + cấu hình tax_eu của variant, KHÔNG theo xưởng: variant có
+    // tax_eu thì vẫn cộng dù xưởng ở EU (thực tế variant xưởng EU không cấu hình tax_eu nên bằng 0).
+    // Nhánh xưởng EU đi VAT EU (không phải IOSS) nhưng cùng công thức nên ra cùng số.
+    // base 5.50 + ship 5.75 - discount 1.00 + importTax 3.00 = base 13.25
+    // 13.25 * 0.19 = 2.5175 -> 2.52; totalTax = 2.52 + 3.00 = 5.52
+    assertThat(o.taxSelf()).isEqualByComparingTo("5.52");
+    assertThat(o.lines().get(0).taxSurchargeSelf()).isEqualByComparingTo("3.00");
+  }
+
+  @Test
+  void ukOrder_fromJuly11_sellerNotExempt_vatUkCalculated() {
+    LocalDateTime paymentDate = LocalDateTime.of(2026, 7, 12, 0, 0, 0);
+    SaleReportRecord r = customLine("O-GB", "United Kingdom", "A_NOT_EXEMPT", paymentDate, "2.05", "1.00", "L_US", null);
+    stubPage(List.of("O-GB"), List.of(r));
+    stubEuVariant("5.75");
+    stubImportTax("vEU", "3.00");
+    stubEuTax();
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    // UK không chịu thuế nhập khẩu EU -> import tax = 0
+    // base 5.50 + ship 5.75 - discount 1.00 = base 10.25
+    // 10.25 * 0.20 = 2.05 (totalTax = 2.05)
+    assertThat(o.taxSelf()).isEqualByComparingTo("2.05");
+    assertThat(o.lines().get(0).taxSurchargeSelf()).isEqualByComparingTo("0.00");
+  }
+
+  @Test
+  void importLineCorrections_skipsMatchedOrders() {
+    byte[] content = "dummy-content".getBytes();
+    LineCorrection c1 = new LineCorrection("O1", "P1", "1", "S1", new BigDecimal("10.00"), null, null, null, null, null);
+    LineCorrection c2 = new LineCorrection("O2", "P1", "1", "S1", new BigDecimal("20.00"), null, null, null, null, null);
+    when(correctionParser.parse(content)).thenReturn(List.of(c1, c2));
+
+    OrderReconciliationResult res1 = OrderReconciliationResult.builder()
+        .orderId("O1")
+        .status("MATCHED")
+        .sellerTier(1)
+        .build();
+    OrderReconciliationResult res2 = OrderReconciliationResult.builder()
+        .orderId("O2")
+        .status("MISMATCH")
+        .sellerTier(1)
+        .build();
+    when(resultRepository.findByJobIdAndOrderIdIn(any(), any())).thenReturn(List.of(res1, res2));
+
+    OrderReconciliationLineResult line2 = OrderReconciliationLineResult.builder()
+        .orderId("O2")
+        .packageId("P1")
+        .shippingSeq("1")
+        .sku("S1")
+        .baseSelf(new BigDecimal("15.00"))
+        .priced(true)
+        .build();
+    when(lineResultRepository.findByJobIdAndOrderIdInOrderByOrderIdAscPackageIdAscShippingSeqAsc(any(), any()))
+        .thenReturn(List.of(line2));
+    when(resultRepository.findByJobId(any())).thenReturn(List.of(res2));
+
+    LineCorrectionSummary summary = service.importLineCorrections(JOB, content);
+
+    // Only O2 is active since O1 is MATCHED.
+    // 2 total lines in file, 1 line edited (O2 base 15 -> 10), 1 order affected.
+    assertThat(summary.rowsInFile()).isEqualTo(2);
+    assertThat(summary.linesEdited()).isEqualTo(1);
+    assertThat(summary.ordersAffected()).isEqualTo(1);
+  }
+
+  @Test
+  void importLineCorrections_tier6_matchedWhenGapEqualsCashback() {
+    // Bug: bước tính lại sau khi sửa (sửa số/sửa tier/remake) KHÔNG áp rule tier6 → đơn tier 6 có
+    // lệch đúng bằng Lệch T6−T0 bị đánh MISMATCH thay vì KHỚP như đơn tier 6 tính tự động.
+    byte[] content = "dummy-content".getBytes();
+    LineCorrection c =
+        new LineCorrection("O1", "P1", "1", "S1", new BigDecimal("10.00"), null, null, null, null, null);
+    when(correctionParser.parse(content)).thenReturn(List.of(c));
+
+    // buyer_paid_self (theo giá tier0) = 10.00; thực trả 8.00 (giá tier6) → diff = 2.00 = cashback.
+    OrderReconciliationResult order =
+        OrderReconciliationResult.builder()
+            .orderId("O1")
+            .status("MISMATCH")
+            .sellerTier(6)
+            .tierDiffT6T0(new BigDecimal("2.00"))
+            .buyerPaidActual(new BigDecimal("8.00"))
+            .build();
+    when(resultRepository.findByJobIdAndOrderIdIn(any(), any())).thenReturn(List.of(order));
+
+    OrderReconciliationLineResult line =
+        OrderReconciliationLineResult.builder()
+            .orderId("O1")
+            .packageId("P1")
+            .shippingSeq("1")
+            .sku("S1")
+            .baseSelf(new BigDecimal("15.00"))
+            .priced(true)
+            .build();
+    when(lineResultRepository.findByJobIdAndOrderIdInOrderByOrderIdAscPackageIdAscShippingSeqAsc(
+            any(), any()))
+        .thenReturn(List.of(line));
+    when(resultRepository.findByJobId(any())).thenReturn(List.of(order));
+
+    service.importLineCorrections(JOB, content);
+
+    assertThat(order.getDiff()).isEqualByComparingTo("2.00");
+    assertThat(order.getStatus()).isEqualTo("MATCHED");
+    assertThat(order.getNote()).contains("cashback tier 6");
+  }
+
+  @Test
+  void importLineCorrections_tier6_mismatchWhenResidualRemains() {
+    // Lệch còn dư sau khi bù cashback → vẫn MISMATCH (không nới lỏng rule cho đơn tier 6).
+    byte[] content = "dummy-content".getBytes();
+    LineCorrection c =
+        new LineCorrection("O1", "P1", "1", "S1", new BigDecimal("11.00"), null, null, null, null, null);
+    when(correctionParser.parse(content)).thenReturn(List.of(c));
+
+    OrderReconciliationResult order =
+        OrderReconciliationResult.builder()
+            .orderId("O1")
+            .status("MISMATCH")
+            .sellerTier(6)
+            .tierDiffT6T0(new BigDecimal("2.00"))
+            .buyerPaidActual(new BigDecimal("8.00"))
+            .build();
+    when(resultRepository.findByJobIdAndOrderIdIn(any(), any())).thenReturn(List.of(order));
+
+    OrderReconciliationLineResult line =
+        OrderReconciliationLineResult.builder()
+            .orderId("O1")
+            .packageId("P1")
+            .shippingSeq("1")
+            .sku("S1")
+            .baseSelf(new BigDecimal("15.00"))
+            .priced(true)
+            .build();
+    when(lineResultRepository.findByJobIdAndOrderIdInOrderByOrderIdAscPackageIdAscShippingSeqAsc(
+            any(), any()))
+        .thenReturn(List.of(line));
+    when(resultRepository.findByJobId(any())).thenReturn(List.of(order));
+
+    service.importLineCorrections(JOB, content);
+
+    assertThat(order.getDiff()).isEqualByComparingTo("3.00");
+    assertThat(order.getStatus()).isEqualTo("MISMATCH");
+    assertThat(order.getNote()).doesNotContain("cashback tier 6");
   }
 }

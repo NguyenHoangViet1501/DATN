@@ -57,7 +57,8 @@ public class SaleReportImportServiceImpl implements SaleReportImportService {
       List<ParsedSaleRow> chunk = rows.subList(from, Math.min(from + CHUNK_SIZE, rows.size()));
       tx.executeWithoutResult(
           status ->
-              imported[0] += processChunk(chunk, locationIndex, partnerNameIndex, sourceFile, jobId));
+              imported[0] +=
+                  processChunk(chunk, locationIndex, partnerNameIndex, sourceFile, jobId));
     }
     log.info(
         "Hoàn tất import Sale report: {} dòng upsert, {} dòng bỏ qua ({} ms)",
@@ -111,8 +112,10 @@ public class SaleReportImportServiceImpl implements SaleReportImportService {
     record.setStatus(row.status());
     record.setSellerId(row.sellerId());
     record.setSellerEmail(row.sellerEmail());
-    // Partner KHÔNG lấy từ cột PARTNER_NAME nữa — suy từ ĐUÔI shipping_group (BGP-SG-<số>-<partner>),
-    // normalize rồi khớp tên Location (viết liền). Khớp → tên location; không khớp → đuôi thô; không
+    // Partner KHÔNG lấy từ cột PARTNER_NAME nữa — suy từ ĐUÔI shipping_group
+    // (BGP-SG-<số>-<partner>),
+    // normalize rồi khớp tên Location (viết liền). Khớp → tên location; không khớp → đuôi thô;
+    // không
     // có đuôi BGP-SG → null. location_id vẫn resolve từ PARTNER_NAME gốc (cho pricing, không đổi).
     record.setPartnerName(partnerFromShippingGroup(row.shippingGroup(), partnerNameIndex));
     record.setLocationId(resolveLocation(row.partnerName(), locationIndex));
@@ -141,6 +144,7 @@ public class SaleReportImportServiceImpl implements SaleReportImportService {
     record.setPaymentMethod(row.paymentMethod());
     record.setTransactionId(row.transactionId());
     record.setTrackingCode(row.trackingCode());
+    record.setIoss(row.ioss());
     record.setImportJobId(jobId);
     record.setSourceFile(sourceFile);
     recordRepository.save(record);
@@ -171,7 +175,9 @@ public class SaleReportImportServiceImpl implements SaleReportImportService {
     }
   }
 
-  /** Map normalize(location.name) → name (tên gốc trong DB) — để suy partner từ đuôi shipping_group. */
+  /**
+   * Map normalize(location.name) → name (tên gốc trong DB) — để suy partner từ đuôi shipping_group.
+   */
   private Map<String, String> buildPartnerNameIndex() {
     Map<String, String> index = new HashMap<>();
     for (Location loc : locationRepository.findAll()) {
@@ -185,10 +191,12 @@ public class SaleReportImportServiceImpl implements SaleReportImportService {
 
   /**
    * Suy partner từ shipping_group "BGP-SG-&lt;số&gt;-&lt;partner&gt;": lấy phần sau dấu GẠCH NGANG
-   * CUỐI, normalize (viết liền) rồi khớp tên Location → trả tên location (gốc); không khớp → trả đuôi
-   * thô; không có gạch ngang → null. VD "BGP-SG-77-TSCTTS" + có location "TSC TTS" → "TSC TTS".
+   * CUỐI, normalize (viết liền) rồi khớp tên Location → trả tên location (gốc); không khớp → trả
+   * đuôi thô; không có gạch ngang → null. VD "BGP-SG-77-TSCTTS" + có location "TSC TTS" → "TSC
+   * TTS".
    */
-  static String partnerFromShippingGroup(String shippingGroup, Map<String, String> partnerNameIndex) {
+  static String partnerFromShippingGroup(
+      String shippingGroup, Map<String, String> partnerNameIndex) {
     String s = shippingGroup == null ? "" : shippingGroup.trim();
     int idx = s.lastIndexOf('-');
     if (idx < 0 || idx == s.length() - 1) {

@@ -1,17 +1,21 @@
 "use client";
 
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { ChevronLeft, ChevronRight, Package, Plus, Sparkles, Upload } from "lucide-react";
+import { AutoProductUpdateDialog } from "@/components/product/AutoProductUpdateDialog";
 import { ImportPriceSheetDialog } from "@/components/product/ImportPriceSheetDialog";
 import { ImportProductUpdateDialog } from "@/components/product/ImportProductUpdateDialog";
 import { ImportTier6Dialog } from "@/components/product/ImportTier6Dialog";
 import { ProductCatalogTable } from "@/components/product/ProductCatalogTable";
+import { ProductFilterBar } from "@/components/product/ProductFilterBar";
 import { ProductTabs } from "@/components/product/ProductTabs";
+import { Button } from "@/components/ui/Button";
+import { useLocations } from "@/features/location/hooks/use-locations";
 import {
   useProductCatalog,
   useProductVariants,
   type VariantRowKey,
 } from "@/features/product/hooks/use-products";
-import { useLocations } from "@/features/location/hooks/use-locations";
 
 const PAGE_SIZE = 20;
 
@@ -21,11 +25,13 @@ export default function ProductsPage() {
   const [search, setSearch] = useState("");
   const [appliedQ, setAppliedQ] = useState("");
   const [tag, setTag] = useState("");
+  const [date, setDate] = useState("");
+
   const [importOpen, setImportOpen] = useState(false);
   const [tier6Open, setTier6Open] = useState(false);
   const [updateOpen, setUpdateOpen] = useState(false);
+  const [autoUpdateOpen, setAutoUpdateOpen] = useState(false);
 
-  // Debounce ô tìm kiếm 300ms → đổi appliedQ + về trang đầu.
   useEffect(() => {
     const timer = setTimeout(() => {
       setAppliedQ(search.trim());
@@ -35,10 +41,9 @@ export default function ProductsPage() {
     return () => clearTimeout(timer);
   }, [search]);
 
-  const catalog = useProductCatalog(page, PAGE_SIZE, appliedQ, tag);
+  const catalog = useProductCatalog(page, PAGE_SIZE, appliedQ, tag, "FACTORY", date);
   const variantsQuery = useProductVariants(expanded);
 
-  // Danh sách tag lấy từ bảng locations (distinct), sắp alpha.
   const locations = useLocations();
   const tags = useMemo(() => {
     const set = new Set((locations.data ?? []).map((l) => l.tag));
@@ -72,36 +77,52 @@ export default function ProductsPage() {
   };
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex items-start justify-between gap-3">
+    <div className="flex flex-col gap-5">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div>
-          <h1 className="text-xl font-bold text-brand-navy">Danh sách sản phẩm</h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-2xl font-bold tracking-tight text-brand-navy">Danh sách sản phẩm</h1>
+            {data ? (
+              <span className="inline-flex items-center gap-1 rounded-full bg-orange-50 px-2.5 py-0.5 text-xs font-semibold text-brand border border-orange-200">
+                <Package className="h-3 w-3" />
+                {data.totalElements} sản phẩm
+              </span>
+            ) : null}
+          </div>
           <p className="mt-1 text-sm text-zinc-500">
-            Giá &amp; shipping theo bảng giá đã import. Bấm 1 sản phẩm để xem SKU chi tiết.
+            Quản lý bảng giá &amp; phí shipping theo bảng giá xưởng đã import. Bấm 1 dòng để xem chi tiết SKU.
           </p>
         </div>
-        <div className="flex shrink-0 gap-2">
-          <button
-            type="button"
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <Button
+            variant="outline"
+            leftIcon={<Plus className="h-4 w-4 text-brand" />}
             onClick={() => setTier6Open(true)}
-            className="rounded-md border border-brand px-3 py-2 text-sm font-medium text-brand hover:bg-brand/10"
           >
-            + Import giá Tier 6
-          </button>
-          <button
-            type="button"
-            onClick={() => setImportOpen(true)}
-            className="rounded-md bg-brand px-3 py-2 text-sm font-medium text-white hover:bg-brand/90"
-          >
-            + Import bảng giá
-          </button>
-          <button
-            type="button"
+            Import giá Tier 6
+          </Button>
+          <Button
+            variant="outline"
+            leftIcon={<Plus className="h-4 w-4 text-zinc-600" />}
             onClick={() => setUpdateOpen(true)}
-            className="rounded-md border border-brand px-3 py-2 text-sm font-medium text-brand hover:bg-brand/10"
           >
-            + Update sản phẩm
-          </button>
+            Update sản phẩm
+          </Button>
+          <Button
+            variant="secondary"
+            leftIcon={<Sparkles className="h-4 w-4 text-yellow-400" />}
+            onClick={() => setAutoUpdateOpen(true)}
+          >
+            Tự động cập nhật
+          </Button>
+          <Button
+            variant="primary"
+            leftIcon={<Upload className="h-4 w-4" />}
+            onClick={() => setImportOpen(true)}
+          >
+            Import bảng giá
+          </Button>
         </div>
       </div>
 
@@ -110,50 +131,39 @@ export default function ProductsPage() {
       <ImportPriceSheetDialog open={importOpen} onClose={() => setImportOpen(false)} />
       <ImportTier6Dialog open={tier6Open} onClose={() => setTier6Open(false)} />
       <ImportProductUpdateDialog open={updateOpen} onClose={() => setUpdateOpen(false)} />
+      <AutoProductUpdateDialog open={autoUpdateOpen} onClose={() => setAutoUpdateOpen(false)} />
 
-      <div className="flex flex-wrap items-center gap-3">
-        <input
-          type="search"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Tìm theo tên, shortcode hoặc SKU..."
-          aria-label="Tìm theo tên sản phẩm, shortcode hoặc SKU"
-          className="w-full max-w-sm rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
-        />
-        <select
-          value={tag}
-          onChange={(e) => onTagChange(e.target.value)}
-          aria-label="Lọc theo tag (location)"
-          className="rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
-        >
-          <option value="">Tất cả tag</option>
-          {tags.map((t) => (
-            <option key={t} value={t}>
-              {t}
-            </option>
-          ))}
-        </select>
-      </div>
+      <ProductFilterBar
+        search={search}
+        onSearchChange={setSearch}
+        tag={tag}
+        onTagChange={onTagChange}
+        tags={tags}
+        date={date}
+        onDateChange={(val) => {
+          setDate(val);
+          setPage(0);
+          setExpanded(null);
+        }}
+      />
 
       {catalog.isLoading ? (
-        <p className="text-sm text-zinc-500">Đang tải sản phẩm...</p>
+        <div className="flex h-32 items-center justify-center rounded-xl border border-dashed border-zinc-200 text-sm text-zinc-500">
+          Đang tải danh sách sản phẩm...
+        </div>
       ) : catalog.isError ? (
-        <div className="flex flex-col items-start gap-2 rounded-md bg-red-50 p-4 text-sm text-red-700">
+        <div className="flex flex-col items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
           <span>Không tải được danh sách sản phẩm.</span>
-          <button
-            type="button"
-            onClick={() => void catalog.refetch()}
-            className="rounded-md border border-zinc-300 px-3 py-1.5 font-medium text-zinc-700 hover:bg-zinc-100"
-          >
+          <Button variant="outline" size="sm" onClick={() => void catalog.refetch()}>
             Thử lại
-          </button>
+          </Button>
         </div>
       ) : !data || data.items.length === 0 ? (
-        <p className="text-sm text-zinc-500">
-          {filtering ? "Không tìm thấy sản phẩm khớp bộ lọc." : "Chưa có sản phẩm nào."}
-        </p>
+        <div className="flex h-32 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-zinc-200 p-6 text-center text-sm text-zinc-500">
+          <p>{filtering ? "Không tìm thấy sản phẩm nào khớp bộ lọc." : "Chưa có sản phẩm nào."}</p>
+        </div>
       ) : (
-        <>
+        <div className="flex flex-col gap-4">
           <ProductCatalogTable
             groups={data.items}
             columns={data.columns}
@@ -163,42 +173,35 @@ export default function ProductsPage() {
             variantsLoading={variantsQuery.isLoading}
           />
 
-          <div className="flex items-center justify-between text-sm text-zinc-600">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between text-xs text-zinc-500">
             <span>
-              Trang {page + 1} / {Math.max(totalPages, 1)} · {data.totalElements} sản phẩm
+              Hiển thị trang <strong className="font-semibold text-zinc-800">{page + 1}</strong> /{" "}
+              <strong className="font-semibold text-zinc-800">{Math.max(totalPages, 1)}</strong> · Tổng số{" "}
+              <strong className="font-semibold text-zinc-800">{data.totalElements}</strong> sản phẩm
             </span>
-            <div className="flex gap-2">
-              <PageButton onClick={() => goPage(page - 1)} disabled={page <= 0}>
-                ← Trước
-              </PageButton>
-              <PageButton onClick={() => goPage(page + 1)} disabled={page + 1 >= totalPages}>
-                Sau →
-              </PageButton>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                leftIcon={<ChevronLeft className="h-4 w-4" />}
+                onClick={() => goPage(page - 1)}
+                disabled={page <= 0}
+              >
+                Trang trước
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                rightIcon={<ChevronRight className="h-4 w-4" />}
+                onClick={() => goPage(page + 1)}
+                disabled={page + 1 >= totalPages}
+              >
+                Trang sau
+              </Button>
             </div>
           </div>
-        </>
+        </div>
       )}
     </div>
-  );
-}
-
-function PageButton({
-  children,
-  onClick,
-  disabled,
-}: {
-  children: ReactNode;
-  onClick: () => void;
-  disabled: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      className="rounded-md border border-zinc-300 px-3 py-1.5 font-medium text-zinc-700 transition-colors hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50"
-    >
-      {children}
-    </button>
   );
 }

@@ -17,6 +17,7 @@ export const lineReconSchema = z
     base_line: z.number().nullish(),
     print_self: z.number().nullish(),
     tax_self: z.number().nullish(),
+    tax_surcharge_self: z.number().nullish(),
     line_total: z.number().nullish(),
     priced: z.boolean(),
     note: z.string().nullish(),
@@ -49,6 +50,7 @@ export const lineReconSchema = z
     baseLine: l.base_line ?? null,
     printSelf: l.print_self ?? null,
     taxSelf: l.tax_self ?? null,
+    taxSurcharge: l.tax_surcharge_self ?? null,
     lineTotal: l.line_total ?? null,
     priced: l.priced,
     note: l.note ?? null,
@@ -83,6 +85,29 @@ export const lineCorrectionSummarySchema = z
   }));
 export type LineCorrectionSummary = z.infer<typeof lineCorrectionSummarySchema>;
 
+/**
+ * Kết quả "đối soát lại phần lệch theo bảng giá hiện tại". Chỉ đơn chưa khớp & chưa sửa tay được
+ * tính lại → {@code ordersMatched} là số đơn VỪA chuyển sang khớp.
+ */
+export const repriceSummarySchema = z
+  .object({
+    orders_scanned: z.number(),
+    orders_priced_now: z.number(),
+    orders_still_missing_price: z.number(),
+    orders_changed: z.number(),
+    orders_matched: z.number(),
+    orders_skipped_manual: z.number(),
+  })
+  .transform((s) => ({
+    ordersScanned: s.orders_scanned,
+    ordersPricedNow: s.orders_priced_now,
+    ordersStillMissingPrice: s.orders_still_missing_price,
+    ordersChanged: s.orders_changed,
+    ordersMatched: s.orders_matched,
+    ordersSkippedManual: s.orders_skipped_manual,
+  }));
+export type RepriceSummary = z.infer<typeof repriceSummarySchema>;
+
 /** Danh sách kết quả đối soát PER-LINE đã lưu (cho trang chi tiết, ghép theo line key). */
 export const lineReconListSchema = z.array(lineReconSchema);
 export type LineReconList = z.infer<typeof lineReconListSchema>;
@@ -113,6 +138,7 @@ export const orderReconSchema = z
     status: z.string(),
     note: z.string().nullish(),
     seller_paid_only: z.boolean().default(false),
+    tier_edited: z.boolean().default(false),
     lines: z.array(lineReconSchema).default([]),
   })
   .transform((o) => ({
@@ -137,6 +163,7 @@ export const orderReconSchema = z
     status: o.status as ReconStatus,
     note: o.note ?? null,
     sellerPaidOnly: o.seller_paid_only,
+    tierEdited: o.tier_edited,
     lines: o.lines,
   }));
 export type OrderRecon = z.infer<typeof orderReconSchema>;
@@ -171,6 +198,7 @@ const reconciliationSchema = z
         buyer_paid_self_total: z.number().nullish(),
         buyer_paid_actual_total: z.number().nullish(),
         diff_total: z.number().nullish(),
+        seller_paid_system_total: z.number().nullish(),
       })
       .transform((o) => ({
         items: o.items,
@@ -181,6 +209,7 @@ const reconciliationSchema = z
         buyerPaidSelfTotal: o.buyer_paid_self_total ?? null,
         buyerPaidActualTotal: o.buyer_paid_actual_total ?? null,
         diffTotal: o.diff_total ?? null,
+        sellerPaidSystemTotal: o.seller_paid_system_total ?? null,
       })),
   })
   .transform((r) => ({ revenue: r.revenue, orders: r.orders }));
@@ -216,6 +245,7 @@ export const orderReconResultsPageSchema = z
     buyer_paid_self_total: z.number().nullish(),
     buyer_paid_actual_total: z.number().nullish(),
     diff_total: z.number().nullish(),
+    seller_paid_system_total: z.number().nullish(),
     tier_diff_t6_t0_total: z.number().nullish(),
   })
   .transform((p) => ({
@@ -227,6 +257,7 @@ export const orderReconResultsPageSchema = z
     buyerPaidSelfTotal: p.buyer_paid_self_total ?? null,
     buyerPaidActualTotal: p.buyer_paid_actual_total ?? null,
     diffTotal: p.diff_total ?? null,
+    sellerPaidSystemTotal: p.seller_paid_system_total ?? null,
     tierDiffT6T0Total: p.tier_diff_t6_t0_total ?? null,
   }));
 export type OrderReconResultsPage = z.infer<typeof orderReconResultsPageSchema>;
@@ -241,6 +272,7 @@ export const sellerSummarySchema = z
     buyer_paid_actual: z.number().nullish(),
     tier_diff_t6_t0: z.number().nullish(),
     note: z.string().nullish(),
+    daily_self: z.record(z.string(), z.number()).nullish(),
   })
   .transform((s) => ({
     sellerId: s.seller_id ?? null,
@@ -250,24 +282,164 @@ export const sellerSummarySchema = z
     buyerPaidActual: s.buyer_paid_actual ?? null,
     tierDiffT6T0: s.tier_diff_t6_t0 ?? null,
     note: s.note ?? "",
+    // Giá "tự tính" theo ngày (key = ngày ISO yyyy-MM-dd). Rỗng → không có cột ngày.
+    dailySelf: s.daily_self ?? {},
   }));
 export type SellerSummary = z.infer<typeof sellerSummarySchema>;
 
 export const sellerSummaryListSchema = z.array(sellerSummarySchema);
 export type SellerSummaryList = z.infer<typeof sellerSummaryListSchema>;
 
+/** Báo cáo Seller theo ngày của 1 job. */
+export const sellerDailySummarySchema = z
+  .object({
+    day: z.string(),
+    seller_id: z.string().nullish(),
+    buyer_paid_self: z.number().nullish(),
+    buyer_paid_actual: z.number().nullish(),
+    diff: z.number().nullish(),
+    note: z.string().nullish(),
+  })
+  .transform((s) => ({
+    day: s.day,
+    sellerId: s.seller_id ?? null,
+    buyerPaidSelf: s.buyer_paid_self ?? null,
+    buyerPaidActual: s.buyer_paid_actual ?? null,
+    diff: s.diff ?? null,
+    note: s.note ?? "",
+  }));
+export type SellerDailySummary = z.infer<typeof sellerDailySummarySchema>;
+
+export const sellerDailySummaryListSchema = z.array(sellerDailySummarySchema);
+export type SellerDailySummaryList = z.infer<typeof sellerDailySummaryListSchema>;
+
 export const factorySummarySchema = z
   .object({
     partner_name: z.string().nullish(),
     total_quantity: z.number().nullish(),
     total_revenue: z.number().nullish(),
+    refund_quantity: z.number().nullish(),
+    amount_refund: z.number().nullish(),
   })
   .transform((f) => ({
     partnerName: f.partner_name ?? null,
     totalQuantity: f.total_quantity ?? 0,
     totalRevenue: f.total_revenue ?? 0,
+    refundQuantity: f.refund_quantity ?? 0,
+    amountRefund: f.amount_refund ?? 0,
   }));
 export type FactorySummary = z.infer<typeof factorySummarySchema>;
 
 export const factorySummaryListSchema = z.array(factorySummarySchema);
 export type FactorySummaryList = z.infer<typeof factorySummaryListSchema>;
+
+/** 1 dòng báo cáo Check detail (đối soát theo order, sup đã gom theo tag). */
+export const checkDetailRowSchema = z
+  .object({
+    order_id: z.string().nullish(),
+    seller_id: z.string().nullish(),
+    buyer_paid_self: z.number().nullish(),
+    buyer_paid_actual: z.number().nullish(),
+    cl: z.number().nullish(),
+    total_self_with_fee: z.number().nullish(),
+    buyer_paid_cms: z.number().nullish(),
+    diff_self_cms: z.number().nullish(),
+    note: z.string().nullish(),
+    payment_date: z.string().nullish(),
+    sup: z.string().nullish(),
+    scanlabel: z.number().nullish(),
+    discount: z.number().nullish(),
+    seller_paid_report: z.number().nullish(),
+  })
+  .transform((r) => ({
+    orderId: r.order_id ?? null,
+    sellerId: r.seller_id ?? null,
+    buyerPaidSelf: r.buyer_paid_self ?? null,
+    buyerPaidActual: r.buyer_paid_actual ?? null,
+    cl: r.cl ?? null,
+    totalSelfWithFee: r.total_self_with_fee ?? null,
+    buyerPaidCms: r.buyer_paid_cms ?? null,
+    diffSelfCms: r.diff_self_cms ?? null,
+    note: r.note ?? null,
+    paymentDate: r.payment_date ?? null,
+    sup: r.sup ?? null,
+    scanlabel: r.scanlabel ?? null,
+    discount: r.discount ?? null,
+    sellerPaidReport: r.seller_paid_report ?? null,
+  }));
+export type CheckDetailRow = z.infer<typeof checkDetailRowSchema>;
+
+export const checkDetailListSchema = z.array(checkDetailRowSchema);
+export type CheckDetailList = z.infer<typeof checkDetailListSchema>;
+
+/** Tổng các cột tiền trên TOÀN BỘ orders (không theo trang) — cho hàng TỔNG luôn đúng. */
+const checkDetailGrandTotalsSchema = z
+  .object({
+    buyer_paid_self: z.number().nullish(),
+    buyer_paid_actual: z.number().nullish(),
+    cl: z.number().nullish(),
+    total_self_with_fee: z.number().nullish(),
+    buyer_paid_cms: z.number().nullish(),
+    diff_self_cms: z.number().nullish(),
+    scanlabel: z.number().nullish(),
+    discount: z.number().nullish(),
+    seller_paid_report: z.number().nullish(),
+  })
+  .transform((t) => ({
+    buyerPaidSelf: t.buyer_paid_self ?? 0,
+    buyerPaidActual: t.buyer_paid_actual ?? 0,
+    cl: t.cl ?? 0,
+    totalSelfWithFee: t.total_self_with_fee ?? 0,
+    buyerPaidCms: t.buyer_paid_cms ?? 0,
+    diffSelfCms: t.diff_self_cms ?? 0,
+    scanlabel: t.scanlabel ?? 0,
+    discount: t.discount ?? 0,
+    sellerPaidReport: t.seller_paid_report ?? 0,
+  }));
+export type CheckDetailGrandTotals = z.infer<typeof checkDetailGrandTotalsSchema>;
+
+/** Trang kết quả Check detail phân trang (server-side). */
+export const checkDetailPageSchema = z
+  .object({
+    items: z.array(checkDetailRowSchema).default([]),
+    page: z.number(),
+    size: z.number(),
+    total_elements: z.number(),
+    total_pages: z.number(),
+    grand_totals: checkDetailGrandTotalsSchema,
+    all_seller_ids: z.array(z.string()).default([]),
+    all_notes: z.array(z.string()).default([]),
+    all_sups: z.array(z.string()).default([]),
+    all_payment_dates: z.array(z.string()).default([]),
+    all_buyer_paid_selfs: z.array(z.number()).default([]),
+    all_buyer_paid_actuals: z.array(z.number()).default([]),
+    all_cls: z.array(z.number()).default([]),
+    all_total_self_with_fees: z.array(z.number()).default([]),
+    all_buyer_paid_cmss: z.array(z.number()).default([]),
+    all_diff_self_cmss: z.array(z.number()).default([]),
+    all_scanlabels: z.array(z.number()).default([]),
+    all_discounts: z.array(z.number()).default([]),
+    all_seller_paid_reports: z.array(z.number()).default([]),
+  })
+  .transform((p) => ({
+    items: p.items,
+    page: p.page,
+    size: p.size,
+    totalElements: p.total_elements,
+    totalPages: p.total_pages,
+    grandTotals: p.grand_totals,
+    allSellerIds: p.all_seller_ids,
+    allNotes: p.all_notes,
+    allSups: p.all_sups,
+    allPaymentDates: p.all_payment_dates,
+    allBuyerPaidSelfs: p.all_buyer_paid_selfs,
+    allBuyerPaidActuals: p.all_buyer_paid_actuals,
+    allCls: p.all_cls,
+    allTotalSelfWithFees: p.all_total_self_with_fees,
+    allBuyerPaidCmss: p.all_buyer_paid_cmss,
+    allDiffSelfCmss: p.all_diff_self_cmss,
+    allScanlabels: p.all_scanlabels,
+    allDiscounts: p.all_discounts,
+    allSellerPaidReports: p.all_seller_paid_reports,
+  }));
+export type CheckDetailPage = z.infer<typeof checkDetailPageSchema>;

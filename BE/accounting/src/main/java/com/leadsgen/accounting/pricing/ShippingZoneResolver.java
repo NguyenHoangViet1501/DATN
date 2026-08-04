@@ -5,6 +5,7 @@ import com.leadsgen.accounting.location.domain.Location;
 import com.leadsgen.accounting.pricing.domain.PriceSource;
 import com.leadsgen.accounting.pricing.domain.ShippingZoneMember;
 import com.leadsgen.accounting.pricing.domain.ShippingZones;
+import com.leadsgen.accounting.pricing.domain.ZoneKind;
 import java.util.Locale;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
@@ -46,11 +47,14 @@ public class ShippingZoneResolver {
   public String resolve(String locationId, String country, String state, PriceSource source) {
     String tag = tagOf(locationId);
     if (isUnitedStates(country)) {
-      String zone = lookup(tag, state, source);
+      // Đơn US: CHỈ tra thành viên US_STATE — không để state (vd "CA" = California) ăn nhầm member
+      // COUNTRY cùng mã ("CA" = Canada). Không khớp state → US đất liền.
+      String zone = lookup(tag, state, source, ZoneKind.US_STATE);
       return zone != null ? zone : ShippingZones.US;
     }
     // Report ghi tên nước đầy đủ ("United Kingdom") còn member_code là mã ISO-2 ("GB") → chuẩn hóa.
-    String zone = lookup(tag, countryCodeResolver.toIso2(country), source);
+    // Đơn ngoài US: CHỈ tra thành viên COUNTRY.
+    String zone = lookup(tag, countryCodeResolver.toIso2(country), source, ZoneKind.COUNTRY);
     return zone != null ? zone : ShippingZones.WW;
   }
 
@@ -61,12 +65,13 @@ public class ShippingZoneResolver {
     return locationRepository.findById(locationId).map(Location::getTag).orElse(null);
   }
 
-  private String lookup(String tag, String code, PriceSource source) {
+  private String lookup(String tag, String code, PriceSource source, ZoneKind kind) {
     if (tag == null || code == null || code.isBlank()) {
       return null;
     }
     return memberRepository
-        .findByTagAndMemberCodeAndPriceSource(tag, code.trim().toUpperCase(Locale.ROOT), source)
+        .findByTagAndMemberCodeAndPriceSourceAndKind(
+            tag, code.trim().toUpperCase(Locale.ROOT), source, kind)
         .map(ShippingZoneMember::getZoneKey)
         .orElse(null);
   }

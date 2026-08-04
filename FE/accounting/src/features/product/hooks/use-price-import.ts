@@ -2,16 +2,20 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import {
   fetchImportHistory,
   getPriceImportJob,
+  revokeImportJob,
   submitPriceImport,
   submitTier6Import,
   type PriceSource,
 } from "../api/price-import-api";
 
-/** Upload file giá bán (kèm loại giá: xưởng/KM) → job PENDING (component lưu jobId rồi poll). */
+/**
+ * Upload file giá bán (kèm loại giá: xưởng/KM) → job PENDING (component lưu jobId rồi poll). Giá
+ * xưởng kèm cửa sổ hiệu lực: applyFrom (bắt buộc) + applyTo (tùy chọn), ISO datetime.
+ */
 export function useSubmitPriceImport() {
   return useMutation({
-    mutationFn: (vars: { file: File; source: PriceSource }) =>
-      submitPriceImport(vars.file, vars.source),
+    mutationFn: (vars: { file: File; source: PriceSource; applyFrom?: string; applyTo?: string }) =>
+      submitPriceImport(vars.file, vars.source, vars.applyFrom, vars.applyTo),
   });
 }
 
@@ -21,6 +25,19 @@ export function useSubmitTier6Import() {
   return useMutation({
     mutationFn: (file: File) => submitTier6Import(file),
     onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["product-catalog"] });
+      void queryClient.invalidateQueries({ queryKey: ["product-variants"] });
+    },
+  });
+}
+
+/** Thu hồi 1 lần import giá xưởng → refresh lịch sử + catalog (giá đã đổi). */
+export function useRevokeImportJob() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (jobId: string) => revokeImportJob(jobId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["price-import-history"] });
       void queryClient.invalidateQueries({ queryKey: ["product-catalog"] });
       void queryClient.invalidateQueries({ queryKey: ["product-variants"] });
     },

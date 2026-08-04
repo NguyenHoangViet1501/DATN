@@ -12,8 +12,7 @@ class SellerTierParserTest {
 
   private final SellerTierParser parser = new SellerTierParser();
 
-  private static final String HEADER =
-      "S_ID,S_NAME,S_EMAIL,N_TIER,D_CREATE,D_UPDATE";
+  private static final String HEADER = "S_ID,S_NAME,S_EMAIL,N_TIER,D_CREATE,D_UPDATE";
 
   private ParsedSellerSheet parse(String body) {
     return parser.parse((HEADER + "\n" + body).getBytes(StandardCharsets.UTF_8));
@@ -51,12 +50,12 @@ class SellerTierParserTest {
   void parsesAlternateHeaderSchema() {
     String header = "S_USER_ID,S_NAME,S_EMAIL,N_TIER,D_CREATE,D_EXPIRE";
     String csv = "A3416,Phuc Vinh,phucduong2601@gmail.com,1,01-JUN-26,30-JUN-26";
-    
+
     ParsedSellerSheet sheet = parser.parse((header + "\n" + csv).getBytes(StandardCharsets.UTF_8));
-    
+
     assertThat(sheet.rows()).hasSize(1);
     assertThat(sheet.skipped()).isZero();
-    
+
     SellerTierRow r = sheet.rows().get(0);
     assertThat(r.sellerId()).isEqualTo("A3416");
     assertThat(r.sellerName()).isEqualTo("Phuc Vinh");

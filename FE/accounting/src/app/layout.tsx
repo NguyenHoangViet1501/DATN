@@ -24,7 +24,13 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="vi" className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}>
+    // suppressHydrationWarning: extension trình duyệt / next/font hay chèn/đổi thuộc tính trên <html>
+    // trước khi hydrate → cảnh báo mismatch cấp thẻ html (chỉ tắt 1 cấp, không giấu mismatch bên trong).
+    <html
+      lang="vi"
+      suppressHydrationWarning
+      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+    >
       <body className="flex min-h-full flex-col">
         <Providers>{children}</Providers>
       </body>

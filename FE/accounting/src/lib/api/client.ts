@@ -78,7 +78,13 @@ export async function apiFetch<T>(path: string, options: RequestOptions<T> = {})
  * Tải file nhị phân (CSV/xlsx…) kèm auth — trả Blob, KHÔNG parse JSON. Dùng cho export.
  * Timeout dài hơn mặc định vì export có thể nhiều dòng.
  */
-export async function apiDownload(path: string, timeoutMs = 30_000): Promise<Blob> {
+export interface DownloadResult {
+  blob: Blob;
+  /** Tên file từ Content-Disposition của server; null nếu không đọc được (vd cross-origin chưa expose header). */
+  filename: string | null;
+}
+
+export async function apiDownload(path: string, timeoutMs = 30_000): Promise<DownloadResult> {
   const token = authTokenProvider();
   const res = await fetch(`${BASE_URL}${path}`, {
     headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) },
@@ -87,5 +93,25 @@ export async function apiDownload(path: string, timeoutMs = 30_000): Promise<Blo
   if (!res.ok) {
     throw new ApiError(res.status, `Download ${path} failed with ${res.status}`);
   }
-  return res.blob();
+  return {
+    blob: await res.blob(),
+    filename: parseContentDispositionFilename(res.headers.get("content-disposition")),
+  };
+}
+
+/** Rút tên file từ header Content-Disposition (ưu tiên filename*=UTF-8'' rồi filename="..."). */
+function parseContentDispositionFilename(header: string | null): string | null {
+  if (!header) {
+    return null;
+  }
+  const star = /filename\*=(?:UTF-8'')?([^;]+)/i.exec(header);
+  if (star?.[1]) {
+    try {
+      return decodeURIComponent(star[1].replace(/^"|"$/g, "").trim());
+    } catch {
+      // Giá trị không decode được → thử filename thường bên dưới.
+    }
+  }
+  const plain = /filename="?([^";]+)"?/i.exec(header);
+  return plain?.[1]?.trim() ?? null;
 }

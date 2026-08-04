@@ -167,6 +167,9 @@ public class SaleReportRecord {
   @Column(name = "tracking_code", length = 64)
   private String trackingCode;
 
+  @Column(name = "ioss", length = 64)
+  private String ioss;
+
   // ----- snapshot (điền ở bước đối soát) -----
   @Column(name = "seller_tier")
   private Integer sellerTier;

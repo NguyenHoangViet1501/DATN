@@ -5,6 +5,8 @@ import com.leadsgen.accounting.salereport.dto.SaleReportLineResponse;
 import com.leadsgen.accounting.salereport.dto.SaleReportOrderPageResponse;
 import com.leadsgen.accounting.salereport.dto.SaleReportOrderResponse;
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -31,12 +33,31 @@ public class SaleReportRecordServiceImpl implements SaleReportRecordService {
   @Override
   @Transactional(readOnly = true)
   public SaleReportOrderPageResponse ordersForJob(
-      UUID jobId, int page, int size, String partner, String status, String orderId) {
+      UUID jobId,
+      int page,
+      int size,
+      String partner,
+      String status,
+      String orderId,
+      String sellerId,
+      LocalDate from,
+      LocalDate to) {
     Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.ASC, "orderId"));
     String partnerFilter = blankToNull(partner);
+    // payment_date là LocalDateTime → from = đầu ngày, to = đầu ngày kế tiếp (mốc loại trừ, bao
+    // trọn ngày to).
+    LocalDateTime fromDt = from == null ? null : from.atStartOfDay();
+    LocalDateTime toDt = to == null ? null : to.plusDays(1).atStartOfDay();
     Page<String> orderIdsPage =
         recordRepository.findDistinctOrderIdsByImportJobId(
-            jobId, partnerFilter, blankToNull(status), blankToNull(orderId), pageable);
+            jobId,
+            partnerFilter,
+            blankToNull(status),
+            blankToNull(orderId),
+            blankToNull(sellerId),
+            fromDt,
+            toDt,
+            pageable);
     List<String> orderIds = orderIdsPage.getContent();
 
     List<SaleReportOrderResponse> items =
