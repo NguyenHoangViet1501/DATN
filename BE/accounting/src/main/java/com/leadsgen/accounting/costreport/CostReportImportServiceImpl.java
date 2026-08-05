@@ -1,13 +1,14 @@
 package com.leadsgen.accounting.costreport;
 
 import com.leadsgen.accounting.costreport.domain.CostRecord;
+import com.leadsgen.accounting.costreport.domain.CostRecordNote;
 import com.leadsgen.accounting.costreport.domain.CostSupplementChangeType;
 import com.leadsgen.accounting.costreport.domain.CostSupplementDetail;
 import com.leadsgen.accounting.costreport.domain.CostSupplementKind;
 import com.leadsgen.accounting.costreport.domain.ReconStatus;
-import com.leadsgen.accounting.costreport.domain.CostRecordNote;
 import com.leadsgen.accounting.costreport.dto.CostImportSummary;
 import com.leadsgen.accounting.costreport.dto.WorkshopApplyResult;
+import com.leadsgen.accounting.costreport.exception.CostReportImportException;
 import com.leadsgen.accounting.costreport.parse.CostReportParser;
 import com.leadsgen.accounting.costreport.parse.ParsedCostRow;
 import com.leadsgen.accounting.costreport.parse.ParsedCostSheet;
@@ -16,6 +17,7 @@ import com.leadsgen.accounting.costreport.parse.ParsedWorkshopSheet;
 import com.leadsgen.accounting.costreport.parse.WorkshopCostParser;
 import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
+import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.IdentityHashMap;
@@ -58,23 +60,52 @@ public class CostReportImportServiceImpl implements CostReportImportService {
 
   @Override
   public CostImportSummary importCostReport(byte[] content, String sourceFile, UUID jobId) {
+    return importCostReport(content, sourceFile, jobId, null);
+  }
+
+  @Override
+  public CostImportSummary importCostReport(
+      byte[] content, String sourceFile, UUID jobId, YearMonth month) {
     // Lần import ĐẦU của kỳ → KHÔNG ghi lịch sử bổ sung (xem thẳng bảng đối soát là biết).
-    return doImportReport(content, sourceFile, jobId, false);
+    return doImportReport(content, sourceFile, jobId, false, month);
   }
 
   @Override
   public CostImportSummary appendCostReport(byte[] content, String sourceFile, UUID jobId) {
-    return doImportReport(content, sourceFile, jobId, true);
+    return appendCostReport(content, sourceFile, jobId, null);
+  }
+
+  @Override
+  public CostImportSummary appendCostReport(
+      byte[] content, String sourceFile, UUID jobId, YearMonth month) {
+    return doImportReport(content, sourceFile, jobId, true, month);
   }
 
   /**
    * Parse + upsert file report vào job. {@code trackHistory} = ghi lịch sử bổ sung (chỉ những dòng
-   * ĐỔI GIÁ hoặc mới thêm) để xem lại và thu hồi được.
+   * ĐỔI GIÁ hoặc mới thêm) để xem lại và thu hồi được. {@code month} khác null (luồng invoice theo
+   * tháng) → CHỈ giữ dòng có {@code order_date} trong tháng đó.
    */
   private CostImportSummary doImportReport(
-      byte[] content, String sourceFile, UUID jobId, boolean trackHistory) {
+      byte[] content, String sourceFile, UUID jobId, boolean trackHistory, YearMonth month) {
     ParsedCostSheet sheet = parser.parse(content);
-    List<ParsedCostRow> rows = sheet.rows();
+    List<ParsedCostRow> parsed = sheet.rows();
+    List<ParsedCostRow> rows = month == null ? parsed : inMonth(parsed, month);
+    int outOfMonth = parsed.size() - rows.size();
+    if (month != null) {
+      log.info(
+          "Import invoice theo tháng {}: giữ {}/{} dòng (loại {} dòng vì D_ORDER ngoài tháng)",
+          month,
+          rows.size(),
+          parsed.size(),
+          outOfMonth);
+    }
+    if (rows.isEmpty()) {
+      // Chỉ xảy ra ở luồng theo tháng (parser đã ném lỗi khi file không có dòng hợp lệ nào). Báo rõ
+      // để kế toán biết là chọn sai tháng / sai file, thay vì tạo ra một kỳ rỗng.
+      throw new CostReportImportException(
+          "File không có đơn nào có ngày tạo đơn (D_ORDER) trong tháng %s.".formatted(month));
+    }
     log.info("Bắt đầu import {} dòng giá vốn (file {}, job {})", rows.size(), sourceFile, jobId);
 
     int[] imported = {0};
@@ -82,16 +113,19 @@ public class CostReportImportServiceImpl implements CostReportImportService {
     // Phải tính trên TOÀN BỘ file trước khi chia lô: số thứ tự xuất hiện cần thấy hết các dòng
     // trùng khoá nghiệp vụ, chia lô rồi mới đếm thì mỗi lô đếm lại từ đầu.
     Map<ParsedCostRow, Integer> lineNumbers = lineNumbers(rows);
+    List<ParsedCostRow> upsertOrder = byLineNumber(rows, lineNumbers);
     long startedAt = System.currentTimeMillis();
     TransactionTemplate tx = new TransactionTemplate(transactionManager);
-    for (int from = 0; from < rows.size(); from += CHUNK_SIZE) {
-      List<ParsedCostRow> chunk = rows.subList(from, Math.min(from + CHUNK_SIZE, rows.size()));
+    for (int from = 0; from < upsertOrder.size(); from += CHUNK_SIZE) {
+      List<ParsedCostRow> chunk =
+          upsertOrder.subList(from, Math.min(from + CHUNK_SIZE, upsertOrder.size()));
       tx.executeWithoutResult(
           status ->
               imported[0] +=
                   processChunk(chunk, sourceFile, jobId, changes, trackHistory, lineNumbers));
     }
-    // Sau khi upsert hết: tính TỔNG CMS theo PACKAGE (cần đủ item của package) — chưa có số xưởng nên
+    // Sau khi upsert hết: tính TỔNG CMS theo PACKAGE (cần đủ item của package) — chưa có số xưởng
+    // nên
     // chênh lệch/trạng thái = NO_INFO cho tới khi áp file xưởng.
     tx.executeWithoutResult(
         status -> {
@@ -115,7 +149,44 @@ public class CostReportImportServiceImpl implements CostReportImportService {
         imported[0],
         sheet.skipped(),
         sheet.shipExcluded(),
+        outOfMonth,
         sheet.skipReasons());
+  }
+
+  /**
+   * Chỉ giữ dòng có ngày TẠO ĐƠN ({@code D_ORDER}) thuộc {@code month} — luật lọc của luồng import
+   * invoice theo tháng. Dòng KHÔNG có ngày tạo đơn cũng bị loại: không chứng minh được nó thuộc
+   * tháng nào thì không được tính vào hoá đơn của tháng.
+   */
+  private static List<ParsedCostRow> inMonth(List<ParsedCostRow> rows, YearMonth month) {
+    return rows.stream()
+        .filter(r -> r.orderDate() != null && YearMonth.from(r.orderDate()).equals(month))
+        .toList();
+  }
+
+  /**
+   * Thứ tự UPSERT: các dòng xếp theo SỐ THỨ TỰ trong nhóm khoá nghiệp vụ tăng dần (xem {@link
+   * #lineNumbers}), thay vì thứ tự dòng trong file.
+   *
+   * <p>Bắt buộc phải theo thứ tự này, nếu không nhóm có 2 kiện sẽ MẤT 1 dòng. Ví dụ nhóm (order,
+   * package, BG SKU, Sup SKU) có 2 dòng ship 1.02 (số thứ tự 2, xếp theo giá) và 1.01 (số thứ tự
+   * 1), mà file lại để dòng 1.02 lên trước:
+   *
+   * <ol>
+   *   <li>dòng 1.02 — số thứ tự 2, DB chưa có dòng nào của nhóm → tạo dòng mới;
+   *   <li>dòng 1.01 — số thứ tự 1, DB đang có 1 dòng → lấy {@code siblings.get(0)} tức chính dòng
+   *       vừa tạo → GHI ĐÈ lên nó. Kết quả: 2 dòng của file chỉ còn 1 dòng trong DB.
+   * </ol>
+   *
+   * <p>Xử lý theo số thứ tự tăng dần thì dòng thứ n luôn thấy đúng n−1 dòng anh em đã lưu, nên
+   * không bao giờ giành chỗ của nhau. Sắp xếp ỔN ĐỊNH nên các dòng cùng số thứ tự (khác nhóm) vẫn
+   * giữ thứ tự file, chỉ ảnh hưởng cách chia lô chứ không đổi dữ liệu.
+   */
+  private static List<ParsedCostRow> byLineNumber(
+      List<ParsedCostRow> rows, Map<ParsedCostRow, Integer> lineNumbers) {
+    List<ParsedCostRow> ordered = new ArrayList<>(rows);
+    ordered.sort(Comparator.comparingInt(r -> lineNumbers.getOrDefault(r, 1)));
+    return ordered;
   }
 
   /** flush+clear mỗi dòng để giữ persistence context nhỏ (O(n)). */
@@ -175,7 +246,8 @@ public class CostReportImportServiceImpl implements CostReportImportService {
     record.setPackageId(row.packageId());
     record.setBurgerSku(row.burgerSku());
     record.setSupSku(row.supSku());
-    // Trạng thái đơn của report + 5 cột số đếm: chỉ hiển thị/xuất file, không vào phép tính đối soát.
+    // Trạng thái đơn của report + 5 cột số đếm: chỉ hiển thị/xuất file, không vào phép tính đối
+    // soát.
     record.setState(row.state());
     record.setQuantity(row.quantity());
     record.setSide(row.side());
@@ -192,9 +264,11 @@ public class CostReportImportServiceImpl implements CostReportImportService {
     record.setShippingPaidBy(row.shippingPaidBy());
     record.setCountShippingFee(row.countShippingFee());
     record.setPaymentDate(row.paymentDate());
+    record.setOrderDate(row.orderDate());
     record.setImportJobId(jobId);
     record.setSourceFile(sourceFile);
-    // Tổng CMS theo package + chênh lệch/trạng thái tính ở recomputePackages (cần đủ item của package).
+    // Tổng CMS theo package + chênh lệch/trạng thái tính ở recomputePackages (cần đủ item của
+    // package).
     recordRepository.save(record);
     return change;
   }
@@ -231,9 +305,7 @@ public class CostReportImportServiceImpl implements CostReportImportService {
   private static Map<ParsedCostRow, Integer> lineNumbers(List<ParsedCostRow> rows) {
     Map<String, List<ParsedCostRow>> byBusinessKey = new LinkedHashMap<>();
     for (ParsedCostRow row : rows) {
-      byBusinessKey
-          .computeIfAbsent(businessKey(row), k -> new ArrayList<>())
-          .add(row);
+      byBusinessKey.computeIfAbsent(businessKey(row), k -> new ArrayList<>()).add(row);
     }
     Map<ParsedCostRow, Integer> out = new IdentityHashMap<>();
     for (List<ParsedCostRow> group : byBusinessKey.values()) {
@@ -268,10 +340,10 @@ public class CostReportImportServiceImpl implements CostReportImportService {
 
   /**
    * Tính lại các trường THEO PACKAGE cho toàn bộ dòng của 1 job: tổng CMS (base/ship/tổng) = Σ theo
-   * package; chênh lệch = tổng CMS package − số xưởng package (đã gán ở {@link #applyWorkshopCosts},
-   * giống nhau mọi dòng của package); trạng thái suy từ 3 chênh lệch. Giá trị package lặp trên mọi
-   * dòng của package (FE hiển thị 1 lần ở dòng đầu). Chưa áp xưởng → chênh lệch null, trạng thái
-   * NO_INFO.
+   * package; chênh lệch = tổng CMS package − số xưởng package (đã gán ở {@link
+   * #applyWorkshopCosts}, giống nhau mọi dòng của package); trạng thái suy từ 3 chênh lệch. Giá trị
+   * package lặp trên mọi dòng của package (FE hiển thị 1 lần ở dòng đầu). Chưa áp xưởng → chênh
+   * lệch null, trạng thái NO_INFO.
    *
    * <p>Hai luật riêng về phạm vi đối soát:
    *
@@ -288,8 +360,9 @@ public class CostReportImportServiceImpl implements CostReportImportService {
     Map<String, ReconStatus> statusByPackage = new LinkedHashMap<>();
     Map<String, List<CostRecord>> byPackage =
         records.stream()
-            .collect(Collectors.groupingBy(CostRecord::getPackageId, LinkedHashMap::new,
-                Collectors.toList()));
+            .collect(
+                Collectors.groupingBy(
+                    CostRecord::getPackageId, LinkedHashMap::new, Collectors.toList()));
     // Dòng chỉ-có-ở-file-xưởng đã thừa vì report bổ sung sau đó đã có package này → xoá, tránh nhân
     // đôi package trên bảng.
     List<CostRecord> obsolete = new ArrayList<>();
@@ -392,8 +465,7 @@ public class CostReportImportServiceImpl implements CostReportImportService {
         .burgerSku(row.burgerSku())
         .supSku(row.supSku())
         .shippingSeq(shippingSeq)
-        .changeType(
-            isNew ? CostSupplementChangeType.ADDED : CostSupplementChangeType.UPDATED)
+        .changeType(isNew ? CostSupplementChangeType.ADDED : CostSupplementChangeType.UPDATED)
         .oldBase(before.getSupCost())
         .newBase(row.supCost())
         .oldShip(before.getSupShippingFee())
@@ -414,11 +486,10 @@ public class CostReportImportServiceImpl implements CostReportImportService {
    *
    * <p>Số xưởng lúc này đang nằm trên dòng placeholder, còn dòng report thì chưa có. Phải CHUYỂN
    * sang dòng report trước khi xoá, nếu không package mất sạch số xưởng → trạng thái quay về
-   * NO_INFO dù đã áp file xưởng rồi. Note "refund" cũng phải đổi khoá theo (xem
-   * {@link #moveNoteToReportRows}) vì note gắn theo (order, package) mà placeholder có order rỗng.
+   * NO_INFO dù đã áp file xưởng rồi. Note "refund" cũng phải đổi khoá theo (xem {@link
+   * #moveNoteToReportRows}) vì note gắn theo (order, package) mà placeholder có order rỗng.
    */
-  private boolean dropObsoleteWorkshopOnlyRows(
-      List<CostRecord> group, List<CostRecord> obsolete) {
+  private boolean dropObsoleteWorkshopOnlyRows(List<CostRecord> group, List<CostRecord> obsolete) {
     if (group.stream().noneMatch(CostReportImportServiceImpl::isReportLine)) {
       return false;
     }
@@ -516,8 +587,8 @@ public class CostReportImportServiceImpl implements CostReportImportService {
    *
    * <p>Khi đó không có số xưởng nào để so theo từng cột, nên chỉ đối soát ở cột TỔNG: tổng CMS
    * (base + ship + label + tax, ship có lấy hay không vẫn theo luật {@code Shipping Paid By}) so
-   * với {@code total_amount}. Bốn cột chênh lệch để trống — nếu vẫn tính thì mỗi cột sẽ ra
-   * "CMS − 0 = CMS", báo lệch giả trong khi tổng vẫn khớp.
+   * với {@code total_amount}. Bốn cột chênh lệch để trống — nếu vẫn tính thì mỗi cột sẽ ra "CMS − 0
+   * = CMS", báo lệch giả trong khi tổng vẫn khớp.
    */
   private static boolean workshopTotalOnly(CostRecord rep) {
     return rep.getTotalAmount() != null
@@ -634,8 +705,7 @@ public class CostReportImportServiceImpl implements CostReportImportService {
     if (trackHistory) {
       for (CostRecord added : workshopOnly) {
         changesByPackage.put(
-            added.getPackageId(),
-            workshopChange(added, byPackage.get(added.getPackageId()), true));
+            added.getPackageId(), workshopChange(added, byPackage.get(added.getPackageId()), true));
       }
     }
     for (CostRecord added : workshopOnly) {
@@ -722,8 +792,9 @@ public class CostReportImportServiceImpl implements CostReportImportService {
   private static List<CostRecord> workshopOnlyRecords(
       UUID jobId, Map<String, ParsedWorkshopRow> byPackage, List<CostRecord> existing) {
     Set<String> known =
-        existing.stream().map(CostRecord::getPackageId).collect(Collectors.toCollection(
-            LinkedHashSet::new));
+        existing.stream()
+            .map(CostRecord::getPackageId)
+            .collect(Collectors.toCollection(LinkedHashSet::new));
     List<CostRecord> out = new ArrayList<>();
     byPackage.forEach(
         (packageId, ws) -> {

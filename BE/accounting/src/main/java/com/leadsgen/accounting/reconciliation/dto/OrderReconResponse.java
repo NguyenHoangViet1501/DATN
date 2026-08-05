@@ -32,6 +32,12 @@ public record OrderReconResponse(
     String status,
     String note,
     boolean sellerPaidOnly,
+    /**
+     * Đơn refund (report điền {@code refund_amount}). KHÔNG lưu DB — chỉ dùng trong luồng tính để
+     * biết phải so TỔNG thay vì so từng thành phần (report ZERO base/ship/tax khi refund) và để cho
+     * phép tính lại từ dòng khi sửa tier. Cờ persist là {@code seller_paid_only}.
+     */
+    boolean refunded,
     // Rule tier6: tổng chênh T6→T0 của order (Σ (giá tier0 − giá tier6) × qty). null nếu không phải
     // tier6.
     BigDecimal tierDiffT6T0,

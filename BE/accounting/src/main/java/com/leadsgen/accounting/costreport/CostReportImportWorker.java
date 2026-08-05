@@ -30,7 +30,9 @@ public class CostReportImportWorker {
     jobService.markRunning(event.jobId());
     CostImportSummary summary;
     try {
-      summary = importService.importCostReport(event.content(), event.sourceFile(), event.jobId());
+      summary =
+          importService.importCostReport(
+              event.content(), event.sourceFile(), event.jobId(), event.invoiceMonth());
     } catch (BusinessException e) {
       log.warn("Import giá vốn lỗi nghiệp vụ cho job {}: {}", event.jobId(), e.getMessage());
       jobService.markFailed(event.jobId(), e.getMessage());

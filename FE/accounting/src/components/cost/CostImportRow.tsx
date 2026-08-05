@@ -28,6 +28,12 @@ function formatDate(iso: string | null): string {
   return Number.isNaN(d.getTime()) ? "—" : DATE_FMT.format(d);
 }
 
+/** "2026-07-01" → "07/2026"; giá trị lạ thì giữ nguyên để không che mất dữ liệu sai. */
+function monthLabel(isoDate: string): string {
+  const [year, month] = isoDate.split("-");
+  return year && month ? `${month}/${year}` : isoDate;
+}
+
 const STATUS_BADGE: Record<CostImportStatus, { label: string; cls: string }> = {
   SUCCEEDED: { label: "Thành công", cls: "bg-emerald-50 text-emerald-700 border border-emerald-200" },
   FAILED: { label: "Thất bại", cls: "bg-red-50 text-red-700 border border-red-200" },
@@ -151,6 +157,12 @@ export function CostImportRow({ job }: { job: CostImportJob }) {
             <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold ${badge.cls}`}>
               {badge.label}
             </span>
+            {/* Kỳ invoice theo tháng: hiện luôn tháng đã chốt để không lẫn với kỳ đối soát giá vốn. */}
+            {job.kind === "MONTHLY_INVOICE" && job.invoiceMonth ? (
+              <span className="shrink-0 rounded-full border border-sky-200 bg-sky-50 px-2.5 py-0.5 text-xs font-semibold text-sky-800">
+                Tháng {monthLabel(job.invoiceMonth)}
+              </span>
+            ) : null}
           </div>
           <p className="mt-1 text-xs text-zinc-500 flex items-center gap-1.5 flex-wrap">
             <span>{formatDate(job.createdAt)}</span>

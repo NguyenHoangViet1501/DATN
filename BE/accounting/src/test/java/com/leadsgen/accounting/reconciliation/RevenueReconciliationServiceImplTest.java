@@ -2258,4 +2258,115 @@ class RevenueReconciliationServiceImplTest {
     assertThat(order.getStatus()).isEqualTo("MISMATCH");
     assertThat(order.getNote()).doesNotContain("cashback tier 6");
   }
+
+  // ----- Đơn REFUND (report điền refund_amount): phải HIỆN CHÊNH LỆCH để còn sửa được tier -----
+
+  /**
+   * Dòng report của đơn REFUND: report ZERO base/ship/tax nhưng seller_paid vẫn giữ nguyên (đúng dữ
+   * liệu thật của A36932-CT-5816110).
+   */
+  private SaleReportRecord refundLine(String sku, String sellerPaid, String refundAmount) {
+    return SaleReportRecord.builder()
+        .orderId("O1")
+        .packageId("P1")
+        .shippingSeq("1")
+        .sku(sku)
+        .qty(1)
+        .side("{\"front\":1,\"back\":0,\"other\":0}")
+        .addons("{\"PRIORITY\":false,\"SCAN_LABEL\":false}")
+        .shippingMethod("standard")
+        .shippingGroup("G-O1")
+        .country("United States")
+        .sellerId("A1")
+        .status("delivered")
+        .paymentDate(LocalDateTime.of(2026, 6, 5, 0, 0, 0))
+        .sellerPaid(new BigDecimal(sellerPaid))
+        .refundAmount(new BigDecimal(refundAmount))
+        .systemBaseCost(BigDecimal.ZERO)
+        .systemShippingFee(BigDecimal.ZERO)
+        .systemTax(BigDecimal.ZERO)
+        .buyerPaid(BigDecimal.ZERO)
+        .build();
+  }
+
+  /** Giá tier: tier0 = {@code tier0}, tier6 = {@code tier6} (null = không set tier6). */
+  private void stubTierPrices(String tier0, String tier6) {
+    ProductVariant v = ProductVariant.builder().id("v1").sku("S1").productShortcode("X").build();
+    when(variantRepository.findBySkuIn(any())).thenReturn(List.of(v));
+    List<VariantTierPrice> prices = new java.util.ArrayList<>();
+    prices.add(
+        VariantTierPrice.builder()
+            .variantId("v1")
+            .tierCode(TierCode.STARTER)
+            .price(new BigDecimal(tier0))
+            .build());
+    if (tier6 != null) {
+      prices.add(
+          VariantTierPrice.builder()
+              .variantId("v1")
+              .tierCode(TierCode.TIER_6)
+              .price(new BigDecimal(tier6))
+              .build());
+    }
+    when(tierRepository.findByVariantIdIn(any())).thenReturn(prices);
+    when(zoneResolver.resolve(any(), anyString(), any(), any())).thenReturn("US");
+  }
+
+  @Test
+  void reconcile_refund_hienLechChuKhongTuKhop() {
+    // Trước đây đơn refund ăn lối tắt "self = seller_paid" → luôn MATCHED diff 0 → kế toán KHÔNG sửa
+    // được tier (import file sửa đối soát bỏ qua đơn đã MATCHED). Giờ phải hiện lệch thật:
+    // self (tier0) = 9.00 vs seller_paid 12.50 → diff −3.50.
+    stubPage(List.of("O1"), List.of(refundLine("S1", "12.50", "12.50")));
+    stubTierPrices("9.00", null);
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.status()).isEqualTo("MISMATCH");
+    assertThat(o.selfTotal()).isEqualByComparingTo("9.00");
+    assertThat(o.diff()).isEqualByComparingTo("-3.50");
+    assertThat(o.note()).isEqualTo("đơn refund");
+    assertThat(o.sellerPaidOnly()).isTrue();
+    assertThat(o.refunded()).isTrue();
+  }
+
+  @Test
+  void reconcile_refund_khopKhiTongDung_dùKhongCoBaseShipReport() {
+    // Report ZERO base/ship/tax khi refund → so TỪNG THÀNH PHẦN sẽ luôn lệch. Chỉ được so TỔNG:
+    // self 9.00 = seller_paid 9.00 → KHỚP (nếu component-wise vẫn áp thì test này đỏ).
+    stubPage(List.of("O1"), List.of(refundLine("S1", "9.00", "9.00")));
+    stubTierPrices("9.00", null);
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.status()).isEqualTo("MATCHED");
+    assertThat(o.diff()).isEqualByComparingTo("0.00");
+    assertThat(o.note()).isEqualTo("đơn refund");
+  }
+
+  @Test
+  void reconcile_refund_tier6_khopTheoCashbackVaGiuNhanRefund() {
+    // Ca thật A36932-CT-5816110: base tính theo tier0 = 9.00 còn seller trả theo giá tier6 = 12.50
+    // (giá tier 6 CAO hơn, seller được cashback sau) → Lệch T6−T0 = 9.00 − 12.50 = −3.50 và diff
+    // cũng = −3.50 → dư 0 → KHỚP kèm nhãn cashback, GIỮ nhãn "đơn refund".
+    stubPage(List.of("O1"), List.of(refundLine("S1", "12.50", "12.50")));
+    when(tierHistoryRepository.findBySellerIdInAndDeletedFalse(any()))
+        .thenReturn(
+            List.of(
+                com.leadsgen.accounting.seller.domain.SellerTierHistory.builder()
+                    .sellerId("A1")
+                    .tier(6)
+                    .effectiveFrom(LocalDateTime.MIN)
+                    .effectiveTo(LocalDateTime.MAX)
+                    .build()));
+    stubTierPrices("9.00", "12.50");
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.status()).isEqualTo("MATCHED");
+    assertThat(o.selfTotal()).isEqualByComparingTo("9.00");
+    assertThat(o.diff()).isEqualByComparingTo("-3.50");
+    assertThat(o.tierDiffT6T0()).isEqualByComparingTo("-3.50");
+    assertThat(o.note()).isEqualTo("đơn refund | cashback tier 6");
+  }
 }

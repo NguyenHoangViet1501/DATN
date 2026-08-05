@@ -12,6 +12,9 @@ public interface CostRecordNoteRepository extends JpaRepository<CostRecordNote, 
   /** Toàn bộ note của 1 job — để dựng map (order|package) → note khi hiển thị/xuất báo cáo. */
   List<CostRecordNote> findByJobId(UUID jobId);
 
+  /** Note của NHIỀU job — tab "Invoice theo tháng" gộp nhiều lần đối soát nên nạp 1 lượt. */
+  List<CostRecordNote> findByJobIdIn(java.util.Collection<UUID> jobIds);
+
   /** 1 note theo package (upsert khi lưu ghi chú). */
   Optional<CostRecordNote> findByJobIdAndOrderIdAndPackageId(
       UUID jobId, String orderId, String packageId);

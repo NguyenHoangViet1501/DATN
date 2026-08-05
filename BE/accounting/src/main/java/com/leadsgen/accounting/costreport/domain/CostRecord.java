@@ -59,10 +59,10 @@ public class CostRecord {
    * Trạng thái đơn BÊN REPORT — cột {@code STATE}, lưu nguyên văn (kể cả "not proccesed" viết sai
    * trong report).
    *
-   * <p>KHÔNG lẫn với {@link #reconStatus}: đây là trạng thái của đơn do report ghi, còn
-   * {@code reconStatus} là trạng thái ĐỐI SOÁT do mình suy ra từ chênh lệch. CHỈ để hiển thị/xuất
-   * file — không tham gia phép tính đối soát nào. null = file report không có cột đó, hoặc dòng
-   * import trước khi bổ sung cột này.
+   * <p>KHÔNG lẫn với {@link #reconStatus}: đây là trạng thái của đơn do report ghi, còn {@code
+   * reconStatus} là trạng thái ĐỐI SOÁT do mình suy ra từ chênh lệch. CHỈ để hiển thị/xuất file —
+   * không tham gia phép tính đối soát nào. null = file report không có cột đó, hoặc dòng import
+   * trước khi bổ sung cột này.
    */
   @Column(length = 32)
   private String state;
@@ -134,6 +134,17 @@ public class CostRecord {
   @Column(name = "payment_date")
   private LocalDateTime paymentDate;
 
+  /**
+   * Ngày TẠO đơn từ file report (cột {@code D_ORDER} / {@code "Created Date"}) — khác {@link
+   * #paymentDate} là ngày thanh toán.
+   *
+   * <p>Import invoice theo tháng LỌC đơn theo cột này (chỉ giữ đơn tạo trong tháng đã chọn); import
+   * đối soát giá vốn cũng lưu để đối chiếu nhưng KHÔNG dùng vào phép tính nào. null = file không có
+   * cột, ô trống, hoặc dòng import trước khi bổ sung cột này.
+   */
+  @Column(name = "order_date")
+  private LocalDateTime orderDate;
+
   // ----- Dữ liệu XƯỞNG (file template) — bổ sung sau, khớp theo PackageID -----
 
   @Column(name = "partner", length = 128)
@@ -175,7 +186,9 @@ public class CostRecord {
   @Column(name = "tax_diff", precision = 18, scale = 4)
   private BigDecimal taxDiff;
 
-  /** Tổng base CMS THEO PACKAGE = Σ sup_cost các item cùng package. Lặp trên mọi dòng của package. */
+  /**
+   * Tổng base CMS THEO PACKAGE = Σ sup_cost các item cùng package. Lặp trên mọi dòng của package.
+   */
   @Column(name = "pkg_base_cms", precision = 18, scale = 4)
   private BigDecimal pkgBaseCms;
 
