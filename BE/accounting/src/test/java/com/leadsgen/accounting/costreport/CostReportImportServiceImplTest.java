@@ -595,6 +595,37 @@ class CostReportImportServiceImplTest {
   }
 
   @Test
+  void importCostReport_withMonth_handlesMonthsOfDifferentLengths() {
+    // Lọc so (năm, tháng) chứ KHÔNG dựng khoảng ngày cứng, nên tháng 30 ngày / 31 ngày / tháng 2
+    // nhuận đều đúng: ngày cuối tháng luôn được giữ, ngày 01 tháng sau luôn bị loại.
+    when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+    when(recordRepository.findByImportJobId(JOB_ID)).thenReturn(new ArrayList<>());
+    String csv =
+        "S_ORDER_ID,PACKAGE_ID,BURGER_SKU,SUP_SKU,D_ACCEPTED,SUP_COST\n"
+            + "O30,PKG30,BG1,SUP1,30/06/2026 23:59,10.00\n"
+            + "O31,PKG31,BG1,SUP1,01/07/2026 00:00,20.00\n";
+    byte[] content = csv.getBytes(StandardCharsets.UTF_8);
+
+    // Tháng 6 có 30 ngày → giữ dòng 30/06, loại dòng 01/07.
+    CostImportSummary june =
+        service().importCostReport(content, "report.csv", JOB_ID, YearMonth.of(2026, 6));
+    assertThat(june.rowsImported()).isEqualTo(1);
+    assertThat(june.rowsOutOfMonth()).isEqualTo(1);
+
+    // Tháng 2 nhuận: 29/02 vẫn thuộc tháng 2, 01/03 thì không.
+    String feb =
+        "S_ORDER_ID,PACKAGE_ID,BURGER_SKU,SUP_SKU,D_ACCEPTED,SUP_COST\n"
+            + "O29,PKG29,BG1,SUP1,29/02/2028 12:00,10.00\n"
+            + "O01,PKG01,BG1,SUP1,01/03/2028 00:00,20.00\n";
+    CostImportSummary leap =
+        service()
+            .importCostReport(
+                feb.getBytes(StandardCharsets.UTF_8), "report.csv", JOB_ID, YearMonth.of(2028, 2));
+    assertThat(leap.rowsImported()).isEqualTo(1);
+    assertThat(leap.rowsOutOfMonth()).isEqualTo(1);
+  }
+
+  @Test
   void importCostReport_withoutMonth_keepsEveryRow() {
     // Đối soát giá vốn thường: không lọc gì, kể cả dòng thiếu D_ACCEPTED → hành vi cũ không đổi.
     when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
