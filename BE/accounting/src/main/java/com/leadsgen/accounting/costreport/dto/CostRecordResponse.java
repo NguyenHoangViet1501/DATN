@@ -11,6 +11,11 @@ import java.time.LocalDateTime;
  */
 public record CostRecordResponse(
     LocalDateTime paymentDate,
+    /**
+     * Ngày đơn được DUYỆT (report {@code D_ACCEPTED} / {@code "Date Accepted"}) — kỳ invoice theo
+     * tháng lọc theo cột này; chỉ hiển thị, không vào phép tính.
+     */
+    LocalDateTime acceptedDate,
     String orderId,
     String packageId,
     String burgerSku,
@@ -66,6 +71,7 @@ public record CostRecordResponse(
   public static CostRecordResponse from(CostRecord r, String note) {
     return new CostRecordResponse(
         r.getPaymentDate(),
+        r.getAcceptedDate(),
         r.getOrderId(),
         r.getPackageId(),
         r.getBurgerSku(),

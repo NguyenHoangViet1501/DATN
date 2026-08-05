@@ -109,13 +109,15 @@ class CostRecordServiceImplExportTest {
 
     // 1 header + 3 line-item (KHÔNG gộp về 1 dòng/package như trước).
     assertThat(rows).hasSize(4);
-    assertThat(rows.get(0).size()).isEqualTo(37);
+    assertThat(rows.get(0).size()).isEqualTo(38);
     assertThat(rows.get(0).get(0)).isEqualTo("Payment date");
+    // Accepted date (ngày duyệt đơn) nằm NGAY SAU Payment date, khớp thứ tự cột trên FE.
+    assertThat(rows.get(0).get(1)).isEqualTo("Accepted date");
     // Status (trạng thái đơn của report) nằm NGAY TRƯỚC Quantity, khớp thứ tự cột trên FE.
-    assertThat(rows.get(0).get(5)).isEqualTo("Status");
-    assertThat(rows.get(0).get(6)).isEqualTo("Quantity");
-    assertThat(rows.get(0).get(10)).isEqualTo("Other sides");
-    assertThat(rows.get(0).get(36)).isEqualTo("Ghi chú");
+    assertThat(rows.get(0).get(6)).isEqualTo("Status");
+    assertThat(rows.get(0).get(7)).isEqualTo("Quantity");
+    assertThat(rows.get(0).get(11)).isEqualTo("Other sides");
+    assertThat(rows.get(0).get(37)).isEqualTo("Ghi chú");
   }
 
   @Test
@@ -125,12 +127,12 @@ class CostRecordServiceImplExportTest {
     // Dòng 2 của PKG1: khóa + Status + 5 số đếm + SUP_COST vẫn ghi đủ (giống FE).
     CSVRecord second = rows.get(2);
     assertThat(second.get(0)).isEqualTo("04/07/2026");
-    assertThat(second.get(3)).isEqualTo("BG-B");
-    assertThat(second.get(5)).isEqualTo("shipped"); // Status: theo dòng, KHÔNG chỉ dòng đầu package
-    assertThat(second.get(6)).isEqualTo("1"); // Quantity
-    assertThat(second.get(7)).isEqualTo("1"); // Side
-    assertThat(second.get(10)).isEmpty(); // Other sides để trống → ô rỗng
-    assertThat(second.get(15)).isEqualTo("10.00"); // SUP_COST (CMS)
+    assertThat(second.get(4)).isEqualTo("BG-B");
+    assertThat(second.get(6)).isEqualTo("shipped"); // Status: theo dòng, KHÔNG chỉ dòng đầu package
+    assertThat(second.get(7)).isEqualTo("1"); // Quantity
+    assertThat(second.get(8)).isEqualTo("1"); // Side
+    assertThat(second.get(11)).isEmpty(); // Other sides để trống → ô rỗng
+    assertThat(second.get(16)).isEqualTo("10.00"); // SUP_COST (CMS)
   }
 
   @Test
@@ -140,20 +142,20 @@ class CostRecordServiceImplExportTest {
     CSVRecord first = rows.get(1);
     CSVRecord second = rows.get(2);
     // Dòng ĐẦU của package: có số theo package.
-    assertThat(first.get(11)).isEqualTo("United States"); // Country
-    assertThat(first.get(14)).isEqualTo("TSC"); // Partner
-    assertThat(first.get(16)).isEqualTo("20.00"); // Tổng base/pkg
-    assertThat(first.get(33)).isEqualTo("1.00"); // Chênh lệch tổng
-    assertThat(first.get(34)).isEqualTo("INV-1");
-    assertThat(first.get(35)).isEqualTo("Lệch");
+    assertThat(first.get(12)).isEqualTo("United States"); // Country
+    assertThat(first.get(15)).isEqualTo("TSC"); // Partner
+    assertThat(first.get(17)).isEqualTo("20.00"); // Tổng base/pkg
+    assertThat(first.get(34)).isEqualTo("1.00"); // Chênh lệch tổng
+    assertThat(first.get(35)).isEqualTo("INV-1");
+    assertThat(first.get(36)).isEqualTo("Lệch");
     // Dòng SAU của cùng package: các cột theo package để TRỐNG (FE cũng để trống).
-    assertThat(second.get(11)).isEmpty();
-    assertThat(second.get(14)).isEmpty();
-    assertThat(second.get(16)).isEmpty();
-    assertThat(second.get(33)).isEmpty();
+    assertThat(second.get(12)).isEmpty();
+    assertThat(second.get(15)).isEmpty();
+    assertThat(second.get(17)).isEmpty();
     assertThat(second.get(34)).isEmpty();
     assertThat(second.get(35)).isEmpty();
+    assertThat(second.get(36)).isEmpty();
     // Package KHÁC → lại là dòng đầu nên ghi đủ.
-    assertThat(rows.get(3).get(35)).isEqualTo("Không có thông tin");
+    assertThat(rows.get(3).get(36)).isEqualTo("Không có thông tin");
   }
 }

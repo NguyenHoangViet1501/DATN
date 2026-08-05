@@ -251,7 +251,7 @@ export async function fetchCostRecords(
 
 /**
  * POST /api/v1/cost-report-imports/monthly-invoice — import INVOICE THEO THÁNG (async): cùng file
- * report như đối soát giá vốn, BE chỉ giữ đơn có ngày tạo đơn (D_ORDER) trong `month` (yyyy-MM).
+ * report như đối soát giá vốn, BE chỉ giữ đơn có ngày duyệt (D_ACCEPTED) trong `month` (yyyy-MM).
  */
 export async function submitMonthlyInvoiceImport(
   file: File,

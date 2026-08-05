@@ -1,5 +1,6 @@
 package com.leadsgen.accounting.costreport;
 
+import com.leadsgen.accounting.costreport.domain.CostAutoNote;
 import com.leadsgen.accounting.costreport.domain.CostRecord;
 import com.leadsgen.accounting.costreport.domain.CostRecordNote;
 import com.leadsgen.accounting.costreport.domain.CostSupplementChangeType;
@@ -24,6 +25,7 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -84,7 +86,7 @@ public class CostReportImportServiceImpl implements CostReportImportService {
   /**
    * Parse + upsert file report vào job. {@code trackHistory} = ghi lịch sử bổ sung (chỉ những dòng
    * ĐỔI GIÁ hoặc mới thêm) để xem lại và thu hồi được. {@code month} khác null (luồng invoice theo
-   * tháng) → CHỈ giữ dòng có {@code order_date} trong tháng đó.
+   * tháng) → CHỈ giữ dòng có {@code accepted_date} trong tháng đó.
    */
   private CostImportSummary doImportReport(
       byte[] content, String sourceFile, UUID jobId, boolean trackHistory, YearMonth month) {
@@ -94,7 +96,7 @@ public class CostReportImportServiceImpl implements CostReportImportService {
     int outOfMonth = parsed.size() - rows.size();
     if (month != null) {
       log.info(
-          "Import invoice theo tháng {}: giữ {}/{} dòng (loại {} dòng vì D_ORDER ngoài tháng)",
+          "Import invoice theo tháng {}: giữ {}/{} dòng (loại {} dòng vì D_ACCEPTED ngoài tháng)",
           month,
           rows.size(),
           parsed.size(),
@@ -104,7 +106,7 @@ public class CostReportImportServiceImpl implements CostReportImportService {
       // Chỉ xảy ra ở luồng theo tháng (parser đã ném lỗi khi file không có dòng hợp lệ nào). Báo rõ
       // để kế toán biết là chọn sai tháng / sai file, thay vì tạo ra một kỳ rỗng.
       throw new CostReportImportException(
-          "File không có đơn nào có ngày tạo đơn (D_ORDER) trong tháng %s.".formatted(month));
+          "File không có đơn nào có ngày duyệt (D_ACCEPTED) trong tháng %s.".formatted(month));
     }
     log.info("Bắt đầu import {} dòng giá vốn (file {}, job {})", rows.size(), sourceFile, jobId);
 
@@ -154,13 +156,14 @@ public class CostReportImportServiceImpl implements CostReportImportService {
   }
 
   /**
-   * Chỉ giữ dòng có ngày TẠO ĐƠN ({@code D_ORDER}) thuộc {@code month} — luật lọc của luồng import
-   * invoice theo tháng. Dòng KHÔNG có ngày tạo đơn cũng bị loại: không chứng minh được nó thuộc
-   * tháng nào thì không được tính vào hoá đơn của tháng.
+   * Chỉ giữ dòng có ngày DUYỆT ĐƠN ({@code D_ACCEPTED}) thuộc {@code month} — luật lọc của luồng
+   * import invoice theo tháng (kế toán chốt hoá đơn theo ngày duyệt, không theo ngày khách đặt).
+   * Dòng KHÔNG có ngày duyệt cũng bị loại: không chứng minh được nó thuộc tháng nào thì không được
+   * tính vào hoá đơn của tháng.
    */
   private static List<ParsedCostRow> inMonth(List<ParsedCostRow> rows, YearMonth month) {
     return rows.stream()
-        .filter(r -> r.orderDate() != null && YearMonth.from(r.orderDate()).equals(month))
+        .filter(r -> r.acceptedDate() != null && YearMonth.from(r.acceptedDate()).equals(month))
         .toList();
   }
 
@@ -265,6 +268,7 @@ public class CostReportImportServiceImpl implements CostReportImportService {
     record.setCountShippingFee(row.countShippingFee());
     record.setPaymentDate(row.paymentDate());
     record.setOrderDate(row.orderDate());
+    record.setAcceptedDate(row.acceptedDate());
     record.setImportJobId(jobId);
     record.setSourceFile(sourceFile);
     // Tổng CMS theo package + chênh lệch/trạng thái tính ở recomputePackages (cần đủ item của
@@ -353,7 +357,9 @@ public class CostReportImportServiceImpl implements CostReportImportService {
    *   <li>file xưởng chỉ ghi {@code total_amount} → chỉ đối soát cột tổng (xem {@link
    *       #workshopTotalOnly});
    *   <li>package CHỈ có ở file xưởng (report không có) → giữ số xưởng, bỏ trống phần CMS + chênh
-   *       lệch, trạng thái NO_INFO (xem {@link #clearCmsSide}).
+   *       lệch, trạng thái NO_INFO (xem {@link #clearCmsSide});
+   *   <li>package có ở CẢ sheet invoice VÀ sheet refund ({@code paid_and_refunded}) → đã trả rồi
+   *       được hoàn, KHÔNG đối soát: 5 chênh lệch = 0, trạng thái MATCHED.
    * </ul>
    */
   private Map<String, ReconStatus> recomputePackages(List<CostRecord> records) {
@@ -411,6 +417,17 @@ public class CostReportImportServiceImpl implements CostReportImportService {
       // tổng = base + ship + label + tax ở CẢ hai phía và ở cả 5 cột chênh lệch.
       BigDecimal totalDiff = hasWorkshop ? diffOrNull(pkgTotal, rep.getTotalAmount()) : null;
       ReconStatus status = ReconStatus.of(baseDiff, shipDiff, labelDiff, taxDiff, totalDiff);
+      // Package ĐÃ TRẢ RỒI ĐƯỢC HOÀN (có ở cả sheet invoice và sheet refund): tiền đã về nên không
+      // còn gì để soi → 5 chênh lệch = 0 (không phải null: null nghĩa là "chưa có thông tin") và
+      // trạng thái KHỚP. Số CMS + số xưởng vẫn hiển thị nguyên để kế toán đối chiếu.
+      if (rep.isPaidAndRefunded()) {
+        baseDiff = BigDecimal.ZERO;
+        shipDiff = BigDecimal.ZERO;
+        labelDiff = BigDecimal.ZERO;
+        taxDiff = BigDecimal.ZERO;
+        totalDiff = BigDecimal.ZERO;
+        status = ReconStatus.MATCHED;
+      }
       for (CostRecord r : group) {
         r.setPkgBaseCms(pkgBase);
         r.setPkgShipCms(pkgShip);
@@ -517,6 +534,7 @@ public class CostReportImportServiceImpl implements CostReportImportService {
       r.setTaxCost(from.getTaxCost());
       r.setTotalAmount(from.getTotalAmount());
       r.setInvoiceNo(from.getInvoiceNo());
+      r.setPaidAndRefunded(from.isPaidAndRefunded());
     }
   }
 
@@ -682,10 +700,16 @@ public class CostReportImportServiceImpl implements CostReportImportService {
       record.setTaxCost(ws.taxCost());
       record.setTotalAmount(ws.totalAmount());
       record.setInvoiceNo(ws.invoiceNo());
+      record.setPaidAndRefunded(ws.paidAndRefunded());
       matched++;
 
       if (ws.isRefund()) {
-        saveRefundNote(jobId, record.getOrderId(), record.getPackageId(), processedRefundKeys);
+        saveRefundNote(
+            jobId,
+            record.getOrderId(),
+            record.getPackageId(),
+            ws.paidAndRefunded(),
+            processedRefundKeys);
       }
 
       List<String> invoices = conflictInvoices.get(record.getPackageId());
@@ -711,7 +735,12 @@ public class CostReportImportServiceImpl implements CostReportImportService {
     for (CostRecord added : workshopOnly) {
       ParsedWorkshopRow ws = byPackage.get(added.getPackageId());
       if (ws != null && ws.isRefund()) {
-        saveRefundNote(jobId, added.getOrderId(), added.getPackageId(), processedRefundKeys);
+        saveRefundNote(
+            jobId,
+            added.getOrderId(),
+            added.getPackageId(),
+            ws.paidAndRefunded(),
+            processedRefundKeys);
       }
     }
     // Tính lại tổng CMS + chênh lệch + trạng thái THEO PACKAGE (so tổng CMS package vs số xưởng
@@ -815,6 +844,7 @@ public class CostReportImportServiceImpl implements CostReportImportService {
           r.setTaxCost(ws.taxCost());
           r.setTotalAmount(ws.totalAmount());
           r.setInvoiceNo(ws.invoiceNo());
+          r.setPaidAndRefunded(ws.paidAndRefunded());
           out.add(r);
         });
     return out;
@@ -849,25 +879,38 @@ public class CostReportImportServiceImpl implements CostReportImportService {
     return v == null ? BigDecimal.ZERO : v;
   }
 
-  /** Tự động lưu note "refund" cho đơn đọc từ sheet Refund. */
+  /**
+   * Tự động lưu ghi chú cho đơn đọc từ sheet Refund: {@link CostAutoNote#PAID_AND_REFUNDED} nếu
+   * package cũng có ở sheet invoice (đã trả rồi được hoàn), ngược lại {@link CostAutoNote#REFUND}.
+   *
+   * <p>Ghi chú kế toán tự nhập thì GIỮ NGUYÊN, trừ khi nó chưa nói gì về refund. Riêng ghi chú do
+   * chính hệ thống ghi ({@code refund}) thì được NÂNG lên "đã trả và refund" khi file xưởng lần này
+   * cho biết package có cả hai bên.
+   */
   private void saveRefundNote(
-      UUID jobId, String orderId, String packageId, Set<String> processedKeys) {
+      UUID jobId,
+      String orderId,
+      String packageId,
+      boolean paidAndRefunded,
+      Set<String> processedKeys) {
     String ord = orderId == null ? "" : orderId.trim();
     String pkg = packageId == null ? "" : packageId.trim();
     String key = ord + "|" + pkg;
     if (!processedKeys.add(key)) {
       return;
     }
+    String wanted = paidAndRefunded ? CostAutoNote.PAID_AND_REFUNDED : CostAutoNote.REFUND;
     CostRecordNote noteEntity =
         noteRepository
             .findByJobIdAndOrderIdAndPackageId(jobId, ord, pkg)
             .orElseGet(
                 () -> CostRecordNote.builder().jobId(jobId).orderId(ord).packageId(pkg).build());
-    if (noteEntity.getNote() == null || noteEntity.getNote().isBlank()) {
-      noteEntity.setNote("refund");
-      noteRepository.save(noteEntity);
-    } else if (!noteEntity.getNote().toLowerCase().contains("refund")) {
-      noteEntity.setNote("refund");
+    String current = noteEntity.getNote();
+    boolean blank = current == null || current.isBlank();
+    if (blank
+        || CostAutoNote.isAuto(current)
+        || !current.toLowerCase(Locale.ROOT).contains(CostAutoNote.REFUND)) {
+      noteEntity.setNote(wanted);
       noteRepository.save(noteEntity);
     }
   }

@@ -258,5 +258,51 @@ class WorkshopCostParserTest {
     assertThat(out.get("PKG_INV").isRefund()).isFalse();
     assertThat(out.get("PKG_REF").isRefund()).isTrue();
     assertThat(out.get("PKG_REF").baseCost()).isEqualByComparingTo("5.00");
+    // Mỗi package chỉ có ở MỘT sheet → không phải ca "đã trả và refund".
+    assertThat(out.get("PKG_INV").paidAndRefunded()).isFalse();
+    assertThat(out.get("PKG_REF").paidAndRefunded()).isFalse();
+  }
+
+  @Test
+  void parse_packageInBothSheets_keepsInvoiceAmountsAndFlagsPaidAndRefunded() throws IOException {
+    // Đơn đã trả tiền (sheet Invoice) rồi được hoàn (sheet Refund). Cộng gộp 2 bên sẽ ra tổng xưởng
+    // 10 + 5 = 15 → package báo LỆCH giả. Phải chỉ lấy số bên Invoice + gắn cờ để bỏ đối soát.
+    byte[] xlsx;
+    try (Workbook wb = new XSSFWorkbook();
+        ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+      Sheet invSheet = wb.createSheet("Invoice");
+      Row h1 = invSheet.createRow(0);
+      h1.createCell(0).setCellValue("PackageID");
+      h1.createCell(1).setCellValue("Base cost");
+      h1.createCell(2).setCellValue("Total amount");
+      h1.createCell(3).setCellValue("Invoice no.");
+      Row d1 = invSheet.createRow(1);
+      d1.createCell(0).setCellValue("PKG1");
+      d1.createCell(1).setCellValue(10.00);
+      d1.createCell(2).setCellValue(10.00);
+      d1.createCell(3).setCellValue("TSC w30-26");
+
+      Sheet refSheet = wb.createSheet("Refund");
+      Row h2 = refSheet.createRow(0);
+      h2.createCell(0).setCellValue("PackageID");
+      h2.createCell(1).setCellValue("Base cost");
+      h2.createCell(2).setCellValue("Total amount");
+      Row d2 = refSheet.createRow(1);
+      d2.createCell(0).setCellValue("PKG1");
+      d2.createCell(1).setCellValue(5.00);
+      d2.createCell(2).setCellValue(5.00);
+
+      wb.write(out);
+      xlsx = out.toByteArray();
+    }
+
+    ParsedWorkshopRow row = parser.parse(xlsx).byPackage().get("PKG1");
+
+    assertThat(row.paidAndRefunded()).isTrue();
+    assertThat(row.isRefund()).isTrue();
+    // Số tiền = số của sheet Invoice, KHÔNG cộng dòng refund.
+    assertThat(row.baseCost()).isEqualByComparingTo("10.00");
+    assertThat(row.totalAmount()).isEqualByComparingTo("10.00");
+    assertThat(row.invoiceNo()).isEqualTo("TSC w30-26");
   }
 }

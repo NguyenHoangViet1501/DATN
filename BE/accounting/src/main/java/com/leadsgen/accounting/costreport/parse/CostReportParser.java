@@ -56,9 +56,10 @@ public class CostReportParser {
   private static final Map<String, List<String>> ALIASES =
       Map.of(
           "S_ORDER_ID", List.of("Order ID"),
-          // Ngày TẠO đơn: file cũ D_ORDER, file mới đặt tên hoàn toàn khác ("Created Date") nên
-          // normalizeHeader không tự khớp được → phải khai alias.
+          // Ngày TẠO đơn / ngày DUYỆT đơn: file cũ D_ORDER / D_ACCEPTED, file mới đặt tên hoàn toàn
+          // khác ("Created Date" / "Date Accepted") nên normalizeHeader không tự khớp được.
           "D_ORDER", List.of("Created Date"),
+          "D_ACCEPTED", List.of("Date Accepted"),
           "BURGER_SKU", List.of("BG SKU"),
           "S_SHIPPING_METHOD", List.of("Shipping Method"),
           "SUP_COST", List.of("Supplier Cost"),
@@ -236,9 +237,11 @@ public class CostReportParser {
         parseDecimal(g(rec, headers, "SUP_LABEL_COST")),
         parseDecimal(g(rec, headers, "SUP_TAX_COST")),
         parseDateTime(g(rec, headers, "PAYMENT_DATE")),
-        // Ngày tạo đơn — chỉ import invoice theo tháng dùng để lọc; đối soát giá vốn lưu để đối
-        // chiếu, không tính toán.
+        // Ngày tạo đơn (chỉ lưu để đối chiếu) và ngày DUYỆT đơn — import invoice theo tháng lọc
+        // theo
+        // ngày duyệt. Cả hai đều không tham gia phép tính đối soát.
         parseDateTime(g(rec, headers, "D_ORDER")),
+        parseDateTime(g(rec, headers, "D_ACCEPTED")),
         emptyToNull(shippingPaidBy == null ? "" : shippingPaidBy),
         countShippingFee);
   }

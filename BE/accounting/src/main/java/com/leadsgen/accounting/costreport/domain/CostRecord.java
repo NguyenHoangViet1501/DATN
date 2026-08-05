@@ -136,14 +136,21 @@ public class CostRecord {
 
   /**
    * Ngày TẠO đơn từ file report (cột {@code D_ORDER} / {@code "Created Date"}) — khác {@link
-   * #paymentDate} là ngày thanh toán.
-   *
-   * <p>Import invoice theo tháng LỌC đơn theo cột này (chỉ giữ đơn tạo trong tháng đã chọn); import
-   * đối soát giá vốn cũng lưu để đối chiếu nhưng KHÔNG dùng vào phép tính nào. null = file không có
-   * cột, ô trống, hoặc dòng import trước khi bổ sung cột này.
+   * #paymentDate} là ngày thanh toán. CHỈ lưu để đối chiếu, không lọc và không tính toán. null =
+   * file không có cột, ô trống, hoặc dòng import trước khi bổ sung cột này.
    */
   @Column(name = "order_date")
   private LocalDateTime orderDate;
+
+  /**
+   * Ngày đơn được DUYỆT từ file report (cột {@code D_ACCEPTED} / {@code "Date Accepted"}).
+   *
+   * <p>Import invoice theo tháng LỌC đơn theo cột này (chỉ giữ đơn được duyệt trong tháng đã chọn);
+   * ngoài ra chỉ để hiển thị, KHÔNG tham gia phép tính đối soát nào. null = file không có cột, ô
+   * trống, hoặc dòng import trước khi bổ sung cột này.
+   */
+  @Column(name = "accepted_date")
+  private LocalDateTime acceptedDate;
 
   // ----- Dữ liệu XƯỞNG (file template) — bổ sung sau, khớp theo PackageID -----
 
@@ -169,6 +176,16 @@ public class CostRecord {
 
   @Column(name = "invoice_no", length = 128)
   private String invoiceNo;
+
+  /**
+   * Package có mặt ở CẢ sheet invoice VÀ sheet refund của file xưởng — đã trả tiền rồi được hoàn
+   * lại, nên KHÔNG đối soát nữa: 5 cột chênh lệch = 0 và trạng thái {@link ReconStatus#MATCHED}
+   * (xem {@code recomputePackages}). Giá trị lặp trên mọi dòng của package, giống các số theo
+   * package khác.
+   */
+  @Builder.Default
+  @Column(name = "paid_and_refunded", nullable = false)
+  private boolean paidAndRefunded = false;
 
   /** Chênh lệch base THEO PACKAGE = pkg_base_cms (CMS package) − base_cost (xưởng package). */
   @Column(name = "base_diff", precision = 18, scale = 4)

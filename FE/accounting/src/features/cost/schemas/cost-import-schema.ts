@@ -5,7 +5,7 @@ export type CostImportStatus = "PENDING" | "RUNNING" | "SUCCEEDED" | "FAILED";
 
 /**
  * Loại lần import (khớp CostImportJobKind ở BE): kỳ đối soát giá vốn thường, hay kỳ invoice theo
- * tháng (chỉ giữ đơn có ngày tạo đơn trong tháng đã chọn + có nút "Fill hoá đơn").
+ * tháng (chỉ giữ đơn có ngày duyệt trong tháng đã chọn + có nút "Fill hoá đơn").
  */
 export const COST_IMPORT_KINDS = ["COST_RECON", "MONTHLY_INVOICE"] as const;
 export type CostImportKind = (typeof COST_IMPORT_KINDS)[number];
@@ -92,6 +92,8 @@ export type CostReconStatus = (typeof COST_RECON_STATUSES)[number];
 const costRecordSchema = z
   .object({
     payment_date: z.string().nullish(),
+    // Ngày đơn được duyệt (report D_ACCEPTED) — kỳ invoice theo tháng lọc theo cột này.
+    accepted_date: z.string().nullish(),
     order_id: z.string().nullish(),
     package_id: z.string().nullish(),
     burger_sku: z.string().nullish(),
@@ -134,6 +136,7 @@ const costRecordSchema = z
   })
   .transform((r) => ({
     paymentDate: r.payment_date ?? null,
+    acceptedDate: r.accepted_date ?? null,
     orderId: r.order_id ?? null,
     packageId: r.package_id ?? null,
     burgerSku: r.burger_sku ?? null,

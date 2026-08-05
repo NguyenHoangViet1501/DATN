@@ -43,7 +43,7 @@ export function useSubmitCostReportImport() {
 
 /**
  * Upload file report cho kỳ INVOICE THEO THÁNG (`month` dạng yyyy-MM) → trả job PENDING để poll. BE
- * chỉ giữ đơn có ngày tạo đơn (D_ORDER) trong tháng đó.
+ * chỉ giữ đơn có ngày duyệt (D_ACCEPTED) trong tháng đó.
  */
 export function useSubmitMonthlyInvoiceImport() {
   return useMutation({

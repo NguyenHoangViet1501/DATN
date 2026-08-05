@@ -23,7 +23,7 @@ function defaultMonth(): string {
 
 /**
  * Import file report cho kỳ INVOICE THEO THÁNG. Cùng file report như đối soát giá vốn; khác duy nhất
- * một điểm: phải chọn THÁNG, và BE chỉ lưu đơn có ngày tạo đơn (D_ORDER / "Created Date") trong tháng
+ * một điểm: phải chọn THÁNG, và BE chỉ lưu đơn có ngày duyệt (D_ACCEPTED / "Date Accepted") trong tháng
  * đó — số dòng bị loại được báo lại ở phần kết quả.
  */
 export function ImportMonthlyInvoiceDialog({ open, onClose }: Props) {
@@ -87,7 +87,7 @@ export function ImportMonthlyInvoiceDialog({ open, onClose }: Props) {
           <div className="flex flex-col gap-4">
             <p className="text-sm text-zinc-500">
               Chọn file report của cả tháng và tháng cần chốt hoá đơn. Hệ thống nạp nền và chỉ lưu
-              đơn có <strong>ngày tạo đơn (D_ORDER)</strong> trong tháng đã chọn.
+              đơn có <strong>ngày duyệt (D_ACCEPTED)</strong> trong tháng đã chọn.
             </p>
             <div className="flex flex-col gap-1.5">
               <label

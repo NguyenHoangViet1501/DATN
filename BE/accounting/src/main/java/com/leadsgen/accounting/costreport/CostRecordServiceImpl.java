@@ -62,7 +62,8 @@ public class CostRecordServiceImpl implements CostRecordService {
       LocalDate to,
       List<String> noteFilters) {
     Pageable pageable = PageRequest.of(page, size);
-    // payment_date là LocalDateTime → from = đầu ngày, to = đầu ngày kế tiếp (mốc loại trừ, bao trọn
+    // payment_date là LocalDateTime → from = đầu ngày, to = đầu ngày kế tiếp (mốc loại trừ, bao
+    // trọn
     // ngày to).
     LocalDateTime fromDt = from == null ? null : from.atStartOfDay();
     LocalDateTime toDt = to == null ? null : to.plusDays(1).atStartOfDay();
@@ -82,9 +83,13 @@ public class CostRecordServiceImpl implements CostRecordService {
     Map<String, String> notes = notesByPackage(jobId);
     List<CostRecordResponse> items =
         result.getContent().stream()
-            .map(r -> CostRecordResponse.from(r, notes.get(noteKey(r.getOrderId(), r.getPackageId()))))
+            .map(
+                r ->
+                    CostRecordResponse.from(
+                        r, notes.get(noteKey(r.getOrderId(), r.getPackageId()))))
             .toList();
-    // Hàng TỔNG tính trên TOÀN BỘ dòng khớp bộ lọc (query riêng, cùng bộ lọc) — không suy từ items vì
+    // Hàng TỔNG tính trên TOÀN BỘ dòng khớp bộ lọc (query riêng, cùng bộ lọc) — không suy từ items
+    // vì
     // items chỉ là 1 trang.
     CostRecordTotals totals =
         sumTotals(
@@ -199,9 +204,12 @@ public class CostRecordServiceImpl implements CostRecordService {
             || raw.toLowerCase(Locale.ROOT).contains("refund");
 
     String finalNote;
-    if (isRefund) {
-      String additional = raw.replaceAll("(?i)^refund\\s*", "").trim();
-      finalNote = additional.isEmpty() ? "refund" : "refund " + additional;
+    if (raw.toLowerCase(Locale.ROOT).contains("refund")) {
+      // Nội dung mới đã tự nói về refund (kể cả ghi chú hệ thống "đã trả và refund") → GIỮ NGUYÊN,
+      // không chèn thêm tiền tố "refund" nữa (trước đây sinh ra "refund đã trả và refund").
+      finalNote = raw;
+    } else if (isRefund) {
+      finalNote = raw.isEmpty() ? "refund" : "refund " + raw;
     } else {
       finalNote = raw.isEmpty() ? null : raw;
     }
@@ -235,6 +243,8 @@ public class CostRecordServiceImpl implements CostRecordService {
     try (CSVPrinter csv = new CSVPrinter(sw, fmt)) {
       csv.printRecord(
           "Payment date",
+          // Ngày duyệt đơn (D_ACCEPTED) — kỳ invoice theo tháng lọc theo cột này.
+          "Accepted date",
           "S_ORDER_ID",
           "PACKAGE_ID",
           "BURGER_SKU",
@@ -281,6 +291,7 @@ public class CostRecordServiceImpl implements CostRecordService {
         prevKey = key;
         csv.printRecord(
             date(r.getPaymentDate()),
+            date(r.getAcceptedDate()),
             r.getOrderId(),
             r.getPackageId(),
             r.getBurgerSku(),
@@ -325,9 +336,7 @@ public class CostRecordServiceImpl implements CostRecordService {
     return sw.toString().getBytes(StandardCharsets.UTF_8);
   }
 
-  /**
-   * Ô của cột theo PACKAGE: chỉ ghi ở dòng đầu package, dòng sau để trống — khớp cách FE gộp ô.
-   */
+  /** Ô của cột theo PACKAGE: chỉ ghi ở dòng đầu package, dòng sau để trống — khớp cách FE gộp ô. */
   private static String firstOnly(boolean first, String value) {
     return first && value != null ? value : "";
   }

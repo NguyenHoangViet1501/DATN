@@ -102,6 +102,8 @@ function fitWidth(
 // Width cố định (px) cho các cột không ghim. Các cột ghim (order/package/burger/sup) tính động.
 const W_FIXED = {
   paymentDate: 110,
+  // Ngày DUYỆT đơn (report D_ACCEPTED) — kỳ invoice theo tháng lọc theo cột này.
+  acceptedDate: 110,
   // Trạng thái đơn BÊN REPORT (cột STATE/Status) — chỉ xem; đủ rộng cho "not proccesed".
   state: 130,
   // 5 cột số đếm lấy nguyên từ Sale report — chỉ xem, hẹp vừa đủ tiêu đề.
@@ -234,13 +236,15 @@ export function CostRecordsTable({
   // nên chỉ ra tổng của TRANG đang xem.
 
   // Offset ghim = width cộng dồn của các cột trái đứng trước.
-  const lOrder = W_FIXED.paymentDate;
+  const lAccepted = W_FIXED.paymentDate;
+  const lOrder = lAccepted + W_FIXED.acceptedDate;
   const lPackage = lOrder + keyW.orderId;
   const lBurger = lPackage + keyW.packageId;
   const lSup = lBurger + keyW.burgerSku;
 
   const totalWidth =
     W_FIXED.paymentDate +
+    W_FIXED.acceptedDate +
     keyW.orderId +
     keyW.packageId +
     keyW.burgerSku +
@@ -286,6 +290,7 @@ export function CostRecordsTable({
       >
         <colgroup>
           <col style={{ width: W_FIXED.paymentDate }} />
+          <col style={{ width: W_FIXED.acceptedDate }} />
           <col style={{ width: keyW.orderId }} />
           <col style={{ width: keyW.packageId }} />
           <col style={{ width: keyW.burgerSku }} />
@@ -327,6 +332,10 @@ export function CostRecordsTable({
           <tr style={{ height: 36 }}>
             <th style={headSticky(0)} className={TH}>
               Payment date
+            </th>
+            {/* Ngày DUYỆT đơn — kỳ invoice theo tháng lọc theo cột này. */}
+            <th style={headSticky(lAccepted)} className={TH}>
+              Accepted date
             </th>
             <th style={headSticky(lOrder)} className={TH}>
               S_ORDER_ID
@@ -451,6 +460,7 @@ export function CostRecordsTable({
             <td style={totalSticky(0)} className="border-r border-b border-zinc-300 bg-amber-100 px-3 py-2 font-bold text-center">
               TỔNG
             </td>
+            <td style={totalSticky(lAccepted)} className="border-r border-b border-zinc-300 bg-amber-100 px-3 py-2"></td>
             <td style={totalSticky(lOrder)} className="border-r border-b border-zinc-300 bg-amber-100 px-3 py-2"></td>
             <td style={totalSticky(lPackage)} className="border-r border-b border-zinc-300 bg-amber-100 px-3 py-2"></td>
             <td style={totalSticky(lBurger)} className="border-r border-b border-zinc-300 bg-amber-100 px-3 py-2"></td>
@@ -545,6 +555,9 @@ export function CostRecordsTable({
               >
                 <td style={bodySticky(0)} className={cellCls(solidBg)}>
                   {fmtDate(r.paymentDate)}
+                </td>
+                <td style={bodySticky(lAccepted)} className={cellCls(solidBg)}>
+                  {fmtDate(r.acceptedDate)}
                 </td>
                 <td
                   style={bodySticky(lOrder)}

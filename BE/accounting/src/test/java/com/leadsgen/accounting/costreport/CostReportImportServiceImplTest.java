@@ -116,6 +116,60 @@ class CostReportImportServiceImplTest {
     assertThat(r.getReconStatus()).isEqualTo(ReconStatus.MISMATCH);
   }
 
+  /**
+   * File xưởng 2 sheet: Invoice có PKG1 (10.00) và Refund cũng có PKG1 (5.00) — đã trả rồi hoàn.
+   */
+  private static byte[] workshopPaidAndRefundedXlsx() throws IOException {
+    try (Workbook wb = new XSSFWorkbook();
+        ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+      writeWorkshopSheet(wb.createSheet("Invoice"), "10.00", "INV-1");
+      writeWorkshopSheet(wb.createSheet("Refund"), "5.00", null);
+      wb.write(out);
+      return out.toByteArray();
+    }
+  }
+
+  private static void writeWorkshopSheet(Sheet sheet, String amount, String invoiceNo) {
+    Row header = sheet.createRow(0);
+    header.createCell(0).setCellValue("PackageID");
+    header.createCell(1).setCellValue("Base cost");
+    header.createCell(2).setCellValue("Total amount");
+    header.createCell(3).setCellValue("Invoice no.");
+    Row data = sheet.createRow(1);
+    data.createCell(0).setCellValue("PKG1");
+    data.createCell(1).setCellValue(Double.parseDouble(amount));
+    data.createCell(2).setCellValue(Double.parseDouble(amount));
+    if (invoiceNo != null) {
+      data.createCell(3).setCellValue(invoiceNo);
+    }
+  }
+
+  @Test
+  void applyWorkshopCosts_packageInInvoiceAndRefundSheets_skipsReconAndNotes() throws IOException {
+    // CMS 12.00 vs số xưởng bên Invoice 10.00 → bình thường là LỆCH. Nhưng package đã trả rồi được
+    // hoàn nên không cần soi nữa: 5 chênh lệch = 0, trạng thái KHỚP, ghi chú "đã trả và refund".
+    CostRecord record = cmsRecord("PKG1", true);
+    List<CostRecord> records = List.of(record);
+    when(recordRepository.findByImportJobId(jobId)).thenReturn(records);
+    when(noteRepository.findByJobIdAndOrderIdAndPackageId(jobId, "O1", "PKG1"))
+        .thenReturn(Optional.empty());
+
+    service().applyWorkshopCosts(jobId, workshopPaidAndRefundedXlsx(), "xuong.xlsx");
+
+    assertThat(record.isPaidAndRefunded()).isTrue();
+    // Số xưởng CHỈ lấy bên Invoice (không thành 15.00) để kế toán còn đối chiếu số đã trả.
+    assertThat(record.getTotalAmount()).isEqualByComparingTo("10.00");
+    assertThat(record.getBaseDiff()).isEqualByComparingTo("0");
+    assertThat(record.getShipDiff()).isEqualByComparingTo("0");
+    assertThat(record.getLabelDiff()).isEqualByComparingTo("0");
+    assertThat(record.getTaxDiff()).isEqualByComparingTo("0");
+    assertThat(record.getTotalDiff()).isEqualByComparingTo("0");
+    assertThat(record.getReconStatus()).isEqualTo(ReconStatus.MATCHED);
+    ArgumentCaptor<CostRecordNote> note = ArgumentCaptor.forClass(CostRecordNote.class);
+    verify(noteRepository).save(note.capture());
+    assertThat(note.getValue().getNote()).isEqualTo("đã trả và refund");
+  }
+
   @Test
   void applyWorkshopCosts_nonPartnerAndInvoiceHasNoShip_leavesShipDiffEmpty() {
     List<CostRecord> records = List.of(cmsRecord("PKG1", false));
@@ -460,28 +514,32 @@ class CostReportImportServiceImplTest {
   }
 
   /**
-   * File report 4 dòng: 2 đơn trong tháng 7 (gồm cả 2 biên), 1 đơn tháng 8, 1 đơn thiếu D_ORDER.
+   * File report 4 dòng, lọc theo NGÀY DUYỆT (D_ACCEPTED): 2 đơn duyệt trong tháng 7 (cả 2 biên ngày
+   * 01 và ngày cuối tháng), 1 đơn duyệt tháng 8, 1 đơn KHÔNG có ngày duyệt.
+   *
+   * <p>D_ORDER cố tình để LỆCH tháng so với D_ACCEPTED (O1 tạo tháng 6, O3 tạo tháng 7) để test bắt
+   * được nếu ai đó lọc lại theo ngày tạo đơn.
    */
   private static byte[] monthlyReportCsv() {
     String csv =
-        "S_ORDER_ID,PACKAGE_ID,BURGER_SKU,SUP_SKU,D_ORDER,SUP_COST\n"
-            + "O1,PKG1,BG1,SUP1,01/07/2026,10.00\n"
-            + "O2,PKG2,BG1,SUP1,31/07/2026 23:59,20.00\n"
-            + "O3,PKG3,BG1,SUP1,01/08/2026,30.00\n"
-            + "O4,PKG4,BG1,SUP1,,40.00\n";
+        "S_ORDER_ID,PACKAGE_ID,BURGER_SKU,SUP_SKU,D_ORDER,D_ACCEPTED,SUP_COST\n"
+            + "O1,PKG1,BG1,SUP1,28/06/2026,01/07/2026,10.00\n"
+            + "O2,PKG2,BG1,SUP1,30/07/2026,31/07/2026 23:59,20.00\n"
+            + "O3,PKG3,BG1,SUP1,29/07/2026,01/08/2026,30.00\n"
+            + "O4,PKG4,BG1,SUP1,15/07/2026,,40.00\n";
     return csv.getBytes(StandardCharsets.UTF_8);
   }
 
   @Test
-  void importCostReport_withMonth_keepsOnlyOrdersCreatedInThatMonth() {
+  void importCostReport_withMonth_keepsOnlyOrdersAcceptedInThatMonth() {
     when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
     when(recordRepository.findByImportJobId(JOB_ID)).thenReturn(new ArrayList<>());
 
     CostImportSummary summary =
         service().importCostReport(monthlyReportCsv(), "report.csv", JOB_ID, YearMonth.of(2026, 7));
 
-    // Giữ 2 dòng của tháng 7 (kể cả ngày 01 và ngày cuối tháng); loại dòng tháng 8 và dòng KHÔNG có
-    // ngày tạo đơn (không chứng minh được thuộc tháng nào).
+    // Giữ 2 dòng DUYỆT trong tháng 7 (kể cả ngày 01 và ngày cuối tháng); loại dòng duyệt tháng 8
+    // (dù tạo đơn trong tháng 7) và dòng KHÔNG có ngày duyệt.
     assertThat(summary.rowsImported()).isEqualTo(2);
     assertThat(summary.rowsOutOfMonth()).isEqualTo(2);
     ArgumentCaptor<CostRecord> saved = ArgumentCaptor.forClass(CostRecord.class);
@@ -489,8 +547,13 @@ class CostReportImportServiceImplTest {
     assertThat(saved.getAllValues())
         .extracting(CostRecord::getOrderId)
         .containsExactlyInAnyOrder("O1", "O2");
-    // order_date được lưu lại để còn đối chiếu trên bảng.
-    assertThat(saved.getAllValues()).allSatisfy(r -> assertThat(r.getOrderDate()).isNotNull());
+    // Cả 2 ngày đều được lưu để còn đối chiếu / hiển thị trên bảng.
+    assertThat(saved.getAllValues())
+        .allSatisfy(
+            r -> {
+              assertThat(r.getAcceptedDate()).isNotNull();
+              assertThat(r.getOrderDate()).isNotNull();
+            });
   }
 
   @Test
@@ -533,7 +596,7 @@ class CostReportImportServiceImplTest {
 
   @Test
   void importCostReport_withoutMonth_keepsEveryRow() {
-    // Đối soát giá vốn thường: không lọc gì, kể cả dòng không có D_ORDER → hành vi cũ không đổi.
+    // Đối soát giá vốn thường: không lọc gì, kể cả dòng thiếu D_ACCEPTED → hành vi cũ không đổi.
     when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
     when(recordRepository.findByImportJobId(JOB_ID)).thenReturn(new ArrayList<>());
 

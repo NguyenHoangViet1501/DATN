@@ -233,7 +233,7 @@ export default function CostImportRecordsPage() {
           <p className="mt-1 text-sm text-zinc-500">
             {monthlyInvoice ? (
               <>
-                Chỉ gồm đơn có ngày tạo đơn (D_ORDER) trong tháng. Số xưởng + hoá đơn lấy từ các lần
+                Chỉ gồm đơn có ngày duyệt (D_ACCEPTED) trong tháng. Số xưởng + hoá đơn lấy từ các lần
                 đối soát giá vốn ĐÃ HOÀN THÀNH qua nút “Fill hoá đơn”.
                 {invoiceFilledAt ? " Đã fill hoá đơn." : " Chưa fill hoá đơn."}
               </>

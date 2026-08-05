@@ -130,8 +130,8 @@ public class CostReportImportController {
   }
 
   /**
-   * POST /monthly-invoice — import INVOICE THEO THÁNG: cùng file report, chỉ giữ đơn có ngày tạo
-   * đơn (D_ORDER) trong {@code month} (dạng {@code yyyy-MM}). Cũng chạy nền như import thường.
+   * POST /monthly-invoice — import INVOICE THEO THÁNG: cùng file report, chỉ giữ đơn có ngày duyệt
+   * (D_ACCEPTED) trong {@code month} (dạng {@code yyyy-MM}). Cũng chạy nền như import thường.
    */
   @PostMapping(path = "/monthly-invoice", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
   public ResponseEntity<ApiResponse<CostImportJobResponse>> submitMonthlyInvoice(

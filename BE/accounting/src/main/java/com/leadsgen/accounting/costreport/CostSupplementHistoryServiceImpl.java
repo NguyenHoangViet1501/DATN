@@ -1,6 +1,8 @@
 package com.leadsgen.accounting.costreport;
 
+import com.leadsgen.accounting.costreport.domain.CostAutoNote;
 import com.leadsgen.accounting.costreport.domain.CostRecord;
+import com.leadsgen.accounting.costreport.domain.CostRecordNote;
 import com.leadsgen.accounting.costreport.domain.CostSupplementBatch;
 import com.leadsgen.accounting.costreport.domain.CostSupplementChangeType;
 import com.leadsgen.accounting.costreport.domain.CostSupplementDetail;
@@ -32,12 +34,12 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class CostSupplementHistoryServiceImpl implements CostSupplementHistoryService {
 
-  private static final Logger log =
-      LoggerFactory.getLogger(CostSupplementHistoryServiceImpl.class);
+  private static final Logger log = LoggerFactory.getLogger(CostSupplementHistoryServiceImpl.class);
 
   private final CostSupplementBatchRepository batchRepository;
   private final CostSupplementDetailRepository detailRepository;
   private final CostRecordRepository recordRepository;
+  private final CostRecordNoteRepository noteRepository;
   private final CostReportImportService importService;
 
   @Override
@@ -149,13 +151,17 @@ public class CostSupplementHistoryServiceImpl implements CostSupplementHistorySe
   /**
    * Thu hồi bổ sung XƯỞNG: mỗi bản ghi lịch sử ứng với 1 PACKAGE, số xưởng lặp trên MỌI dòng của
    * package nên phải trả lại cho tất cả. ADDED → xoá cả package (dòng đó do lần bổ sung này tạo).
+   *
+   * <p>Ngoài số tiền, còn phải gỡ 2 thứ do file xưởng sinh ra: cờ {@code paid_and_refunded} (đã trả
+   * + refund) và GHI CHÚ TỰ ĐỘNG ("refund" / "đã trả và refund") — xem {@link #clearAutoNotes}. Nếu
+   * không, package đã thu hồi số xưởng vẫn tiếp tục bị bỏ đối soát và vẫn mang ghi chú của file cũ.
    */
   private int revokeWorkshop(UUID jobId, List<CostSupplementDetail> details) {
     Map<String, List<CostRecord>> byPackage =
         recordRepository.findByImportJobId(jobId).stream()
             .collect(
-                Collectors.groupingBy(CostRecord::getPackageId, LinkedHashMap::new,
-                    Collectors.toList()));
+                Collectors.groupingBy(
+                    CostRecord::getPackageId, LinkedHashMap::new, Collectors.toList()));
     int restored = 0;
     List<CostRecord> toDelete = new ArrayList<>();
     List<CostRecord> toSave = new ArrayList<>();
@@ -186,10 +192,14 @@ public class CostSupplementHistoryServiceImpl implements CostSupplementHistorySe
             r.setTotalAmount(d.getOldTotal());
             r.setPartner(d.getOldPartner());
             r.setInvoiceNo(d.getOldInvoiceNo());
+            // Cờ "đã trả + refund" do CHÍNH file xưởng vừa thu hồi sinh ra → gỡ để package quay lại
+            // đối soát bình thường; áp lại file xưởng có refund thì cờ được đặt lại.
+            r.setPaidAndRefunded(false);
             toSave.add(r);
           }
         }
       }
+      clearAutoNotes(jobId, d.getPackageId());
       restored++;
     }
     toSave.removeIf(toDelete::contains);
@@ -200,6 +210,26 @@ public class CostSupplementHistoryServiceImpl implements CostSupplementHistorySe
       recordRepository.saveAll(toSave);
     }
     return restored;
+  }
+
+  /**
+   * Xoá ghi chú TỰ ĐỘNG ("refund" / "đã trả và refund") của 1 package trong kỳ — đưa ô ghi chú về
+   * trống như trước khi áp file xưởng.
+   *
+   * <p>Ghi chú kế toán tự viết thì GIỮ NGUYÊN (xem {@link CostAutoNote#isAuto}); nếu chỉ bỏ nội
+   * dung thì để lại bản ghi rỗng nên xoá hẳn dòng note cho sạch. 1 package có thể gắn với nhiều
+   * order (kể cả order rỗng của dòng chỉ-có-ở-xưởng) nên phải quét theo package, không theo 1
+   * order.
+   */
+  private void clearAutoNotes(UUID jobId, String packageId) {
+    List<CostRecordNote> autoNotes =
+        noteRepository.findByJobId(jobId).stream()
+            .filter(n -> packageId != null && packageId.equals(n.getPackageId()))
+            .filter(n -> CostAutoNote.isAuto(n.getNote()))
+            .toList();
+    if (!autoNotes.isEmpty()) {
+      noteRepository.deleteAll(autoNotes);
+    }
   }
 
   /** Dòng chỉ-có-ở-file-xưởng: không có khoá report (order + BG SKU đều rỗng). */
@@ -217,6 +247,7 @@ public class CostSupplementHistoryServiceImpl implements CostSupplementHistorySe
     r.setTaxCost(null);
     r.setTotalAmount(null);
     r.setInvoiceNo(null);
+    r.setPaidAndRefunded(false);
   }
 
   private CostSupplementBatch requireBatchOfJob(UUID jobId, UUID batchId) {
@@ -226,8 +257,7 @@ public class CostSupplementHistoryServiceImpl implements CostSupplementHistorySe
             .orElseThrow(
                 () ->
                     new BusinessException(
-                        ErrorCode.RESOURCE_NOT_FOUND,
-                        "Không tìm thấy lần bổ sung: " + batchId));
+                        ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy lần bổ sung: " + batchId));
     if (!batch.getImportJobId().equals(jobId)) {
       throw new BusinessException(
           ErrorCode.RESOURCE_NOT_FOUND, "Lần bổ sung không thuộc kỳ đối soát này.");

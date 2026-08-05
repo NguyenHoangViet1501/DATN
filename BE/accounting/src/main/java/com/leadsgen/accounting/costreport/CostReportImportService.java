@@ -17,7 +17,7 @@ public interface CostReportImportService {
   CostImportSummary importCostReport(byte[] content, String sourceFile, UUID jobId);
 
   /**
-   * Như trên nhưng CHỈ giữ dòng có ngày tạo đơn ({@code D_ORDER}) trong {@code month} — luồng
+   * Như trên nhưng CHỈ giữ dòng có ngày duyệt đơn ({@code D_ACCEPTED}) trong {@code month} — luồng
    * import invoice theo tháng. {@code month} null → không lọc (giống bản không tham số).
    *
    * @throws com.leadsgen.accounting.costreport.exception.CostReportImportException nếu file không

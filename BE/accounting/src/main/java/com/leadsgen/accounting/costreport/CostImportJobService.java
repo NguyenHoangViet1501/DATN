@@ -24,7 +24,8 @@ public interface CostImportJobService {
 
   /**
    * Import INVOICE THEO THÁNG: cùng file report như đối soát giá vốn, nhưng job được đánh dấu
-   * {@code kind = MONTHLY_INVOICE} và chỉ giữ dòng có ngày tạo đơn (D_ORDER) trong {@code month}.
+   * {@code kind = MONTHLY_INVOICE} và chỉ giữ dòng có ngày duyệt đơn (D_ACCEPTED) trong {@code
+   * month}.
    */
   CostImportJob submitMonthlyInvoice(byte[] content, String sourceFile, YearMonth month);
 
