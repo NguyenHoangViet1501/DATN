@@ -147,6 +147,49 @@ class CostInvoiceFillServiceImplTest {
   }
 
   @Test
+  void fillInvoices_sourceNoLongerCompleted_clearsPreviouslyFilledNumbers() {
+    // Đã fill 1 lần, sau đó kỳ đối soát giá vốn bị đưa về CHƯA hoàn thành → lần fill này không còn
+    // nguồn: phải GỠ TRẮNG số cũ, không giữ lại (nếu giữ, package vẫn báo KHỚP theo dữ liệu đã mất
+    // hiệu lực).
+    CostRecord filled = record("O1", "PKG1", "SUP1");
+    filled.setInvoiceNo("INV-CU");
+    filled.setPartner("TSC");
+    filled.setBaseCost(new BigDecimal("18.00"));
+    filled.setTotalAmount(new BigDecimal("20.00"));
+    when(jobService.get(JOB_ID)).thenReturn(monthlyJob());
+    when(recordRepository.findByImportJobId(JOB_ID)).thenReturn(List.of(filled));
+    when(recordRepository.findInvoiceSources(any(), any(), any(), any())).thenReturn(List.of());
+
+    CostInvoiceFillResult result = service().fillInvoices(JOB_ID);
+
+    assertThat(filled.getInvoiceNo()).isNull();
+    assertThat(filled.getPartner()).isNull();
+    assertThat(filled.getBaseCost()).isNull();
+    assertThat(filled.getTotalAmount()).isNull();
+    assertThat(result.packagesCleared()).isEqualTo(1);
+    assertThat(result.packagesNotFound()).isEqualTo(1);
+    // Số CMS của report KHÔNG bị đụng tới — chỉ gỡ phần do fill ghi ra.
+    assertThat(filled.getSupCost()).isEqualByComparingTo("10.00");
+    // Trạng thái/chênh lệch tính lại sau khi gỡ.
+    verify(importService).recomputeJob(JOB_ID);
+  }
+
+  @Test
+  void fillInvoices_packageNeverFilled_isNotRewritten() {
+    // Package vốn đã trống thì không ghi lại gì — tránh update thừa hàng chục nghìn dòng mỗi lượt.
+    CostRecord empty = record("O9", "PKG9", "SUP1");
+    when(jobService.get(JOB_ID)).thenReturn(monthlyJob());
+    when(recordRepository.findByImportJobId(JOB_ID)).thenReturn(List.of(empty));
+    when(recordRepository.findInvoiceSources(any(), any(), any(), any())).thenReturn(List.of());
+
+    CostInvoiceFillResult result = service().fillInvoices(JOB_ID);
+
+    assertThat(result.packagesCleared()).isZero();
+    assertThat(result.packagesNotFound()).isEqualTo(1);
+    verify(recordRepository, never()).saveAll(any());
+  }
+
+  @Test
   void fillInvoices_ignoresHybridPairFromTwoListFilter() {
     // Query lọc bằng 2 danh sách order + package nên có thể trả cặp "lai" (order của cặp này ghép
     // package của cặp kia) — không phải đơn của kỳ, phải bỏ.

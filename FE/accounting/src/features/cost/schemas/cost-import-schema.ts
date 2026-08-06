@@ -202,12 +202,15 @@ export const costInvoiceFillResultSchema = z
     packages_total: z.number(),
     packages_filled: z.number(),
     packages_not_found: z.number(),
+    // Package bị GỠ số của lần fill trước vì lần này không còn kỳ giá vốn hoàn thành nào làm nguồn.
+    packages_cleared: z.number().default(0),
     conflicts: z.array(z.string()).nullish(),
   })
   .transform((r) => ({
     packagesTotal: r.packages_total,
     packagesFilled: r.packages_filled,
     packagesNotFound: r.packages_not_found,
+    packagesCleared: r.packages_cleared,
     conflicts: r.conflicts ?? [],
   }));
 export type CostInvoiceFillResult = z.infer<typeof costInvoiceFillResultSchema>;

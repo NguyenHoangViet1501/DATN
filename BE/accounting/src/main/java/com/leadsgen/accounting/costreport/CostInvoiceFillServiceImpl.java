@@ -71,22 +71,27 @@ public class CostInvoiceFillServiceImpl implements CostInvoiceFillService {
     List<String> conflicts = new ArrayList<>();
     Map<OrderPackage, InvoiceSourceProjection> sources =
         loadSources(byPair.keySet(), month, conflicts);
-    List<CostRecord> changed = apply(byPair, sources);
-    saveInChunks(changed);
+    Applied applied = apply(byPair, sources);
+    saveInChunks(applied.rows());
     // Có số xưởng rồi thì chênh lệch + trạng thái khớp/lệch phải tính lại (giống áp file xưởng).
     importService.recomputeJob(jobId);
     jobService.markInvoiceFilled(jobId);
     log.info(
-        "Fill hoá đơn kỳ {} (tháng {}): khớp {}/{} package, {} dòng cập nhật, {} cảnh báo trùng hoá"
-            + " đơn",
+        "Fill hoá đơn kỳ {} (tháng {}): khớp {}/{} package, gỡ {} package mất nguồn, {} dòng cập"
+            + " nhật, {} cảnh báo trùng hoá đơn",
         jobId,
         month,
         sources.size(),
         byPair.size(),
-        changed.size(),
+        applied.clearedPackages(),
+        applied.rows().size(),
         conflicts.size());
     return new CostInvoiceFillResult(
-        byPair.size(), sources.size(), byPair.size() - sources.size(), conflicts);
+        byPair.size(),
+        sources.size(),
+        byPair.size() - sources.size(),
+        applied.clearedPackages(),
+        conflicts);
   }
 
   /**
@@ -127,15 +132,35 @@ public class CostInvoiceFillServiceImpl implements CostInvoiceFillService {
             .formatted(row.getOrderId(), row.getPackageId(), invoices, row.getInvoiceNo()));
   }
 
-  /** Ghi hoá đơn + số xưởng vào các dòng của từng cặp khớp; trả về danh sách dòng có thay đổi. */
-  private static List<CostRecord> apply(
+  /** Các dòng cần lưu sau khi áp nguồn + số PACKAGE bị gỡ số vì không còn nguồn. */
+  private record Applied(List<CostRecord> rows, int clearedPackages) {}
+
+  /**
+   * Áp nguồn lên các dòng của kỳ. Cặp KHỚP → ghi hoá đơn + số xưởng; cặp KHÔNG còn nguồn hợp lệ →
+   * GỠ TRẮNG số của lần fill trước.
+   *
+   * <p>Gỡ chứ không giữ nguyên: fill lại là "chụp lại hiện trạng". Kỳ đối soát giá vốn bị đưa về
+   * CHƯA hoàn thành (hoặc xoá / đổi payment date ra ngoài tháng) thì số cũ không còn nguồn nào
+   * chứng minh; giữ lại thì chênh lệch vẫn tính ra và package tiếp tục báo KHỚP dựa trên dữ liệu đã
+   * mất hiệu lực — nguy hiểm hơn là để trống và hiện "chưa có thông tin". Cùng nguyên tắc với thu
+   * hồi file xưởng (gỡ cả cờ + ghi chú tự động).
+   */
+  private static Applied apply(
       Map<OrderPackage, List<CostRecord>> byPair,
       Map<OrderPackage, InvoiceSourceProjection> sources) {
     List<CostRecord> changed = new ArrayList<>();
+    int cleared = 0;
     for (Map.Entry<OrderPackage, List<CostRecord>> entry : byPair.entrySet()) {
       InvoiceSourceProjection source = sources.get(entry.getKey());
       if (source == null) {
-        continue; // package chưa có ở lần đối soát giá vốn nào đã hoàn thành → để trống như cũ
+        // Chỉ đụng vào package ĐANG CÓ số (do lần fill trước) — package vốn đã trống thì bỏ qua để
+        // không ghi thừa hàng chục nghìn dòng mỗi lượt fill.
+        if (entry.getValue().stream().anyMatch(CostInvoiceFillServiceImpl::hasWorkshopValue)) {
+          entry.getValue().forEach(CostInvoiceFillServiceImpl::clearWorkshopValues);
+          changed.addAll(entry.getValue());
+          cleared++;
+        }
+        continue;
       }
       for (CostRecord record : entry.getValue()) {
         // Số xưởng theo PACKAGE nên gán y nhau cho mọi dòng của package (giống áp file xưởng).
@@ -149,7 +174,29 @@ public class CostInvoiceFillServiceImpl implements CostInvoiceFillService {
         changed.add(record);
       }
     }
-    return changed;
+    return new Applied(changed, cleared);
+  }
+
+  /** Dòng đang mang số của lần fill trước (hoá đơn hoặc bất kỳ cột tiền nào của xưởng). */
+  private static boolean hasWorkshopValue(CostRecord r) {
+    return r.getInvoiceNo() != null
+        || r.getPartner() != null
+        || r.getBaseCost() != null
+        || r.getShippingFee() != null
+        || r.getLabelFee() != null
+        || r.getTaxCost() != null
+        || r.getTotalAmount() != null;
+  }
+
+  /** Gỡ đúng 7 trường mà fill ghi ra; chênh lệch/trạng thái do {@code recomputeJob} tính lại. */
+  private static void clearWorkshopValues(CostRecord r) {
+    r.setInvoiceNo(null);
+    r.setPartner(null);
+    r.setBaseCost(null);
+    r.setShippingFee(null);
+    r.setLabelFee(null);
+    r.setTaxCost(null);
+    r.setTotalAmount(null);
   }
 
   private void saveInChunks(List<CostRecord> records) {

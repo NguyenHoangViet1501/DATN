@@ -117,8 +117,12 @@ export default function CostImportRecordsPage() {
       onSuccess: (r) => {
         setFillConfirmOpen(false);
         setFillConflicts(r.conflicts);
+        // Gỡ số = package từng fill nhưng lần này kỳ giá vốn không còn hoàn thành → phải nói rõ,
+        // không thì kế toán tưởng bảng tự mất số.
+        const cleared =
+          r.packagesCleared > 0 ? `, gỡ số ${r.packagesCleared} package mất nguồn` : "";
         showToast(
-          `Đã fill hoá đơn cho ${r.packagesFilled}/${r.packagesTotal} package (${r.packagesNotFound} chưa có giá vốn).`,
+          `Đã fill hoá đơn cho ${r.packagesFilled}/${r.packagesTotal} package (${r.packagesNotFound} chưa có giá vốn${cleared}).`,
           r.packagesFilled === 0 ? "error" : "success",
         );
       },
@@ -292,8 +296,10 @@ export default function CostImportRecordsPage() {
         message={
           <>
             Lấy số hoá đơn + số xưởng từ các lần <strong>đối soát giá vốn đã hoàn thành</strong> có
-            payment date trong tháng của kỳ này, khớp theo Order ID + Package ID. Chạy lại sẽ ghi đè
-            theo dữ liệu đối soát mới nhất.
+            payment date trong tháng của kỳ này, khớp theo Order ID + Package ID. Mỗi lần chạy là
+            một <strong>ảnh chụp hiện trạng</strong>: package nào không còn kỳ giá vốn hoàn thành
+            làm nguồn (bị đưa về chưa hoàn thành / xoá) sẽ bị <strong>gỡ trắng số đã fill trước
+            đó</strong> và quay lại “chưa có thông tin”.
           </>
         }
         confirmLabel="Fill hoá đơn"
