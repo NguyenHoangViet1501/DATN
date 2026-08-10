@@ -2,6 +2,7 @@
 
 import { type ReactNode, useState } from "react";
 import { TaxImportHistoryRow } from "@/components/tax/TaxImportHistoryRow";
+import { Pagination } from "@/components/ui/Pagination";
 import { useImportTaxHistory } from "@/features/tax/hooks/use-tax-rates";
 
 const PAGE_SIZE = 10;
@@ -90,19 +91,13 @@ export function TaxImportHistorySection() {
             ))}
           </div>
 
-          <div className="flex items-center justify-between text-sm text-zinc-600">
-            <span>
-              Trang {page + 1} / {Math.max(totalPages, 1)} · {data.totalElements} lần import
-            </span>
-            <div className="flex gap-2">
-              <PageButton onClick={() => setPage(page - 1)} disabled={page <= 0}>
-                ← Trước
-              </PageButton>
-              <PageButton onClick={() => setPage(page + 1)} disabled={page + 1 >= totalPages}>
-                Sau →
-              </PageButton>
-            </div>
-          </div>
+          <Pagination
+            page={page}
+            totalPages={totalPages}
+            totalElements={data.totalElements}
+            onPageChange={setPage}
+            itemLabel="lần import"
+          />
         </>
       )}
     </div>
@@ -115,26 +110,5 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
       {label}
       {children}
     </label>
-  );
-}
-
-function PageButton({
-  children,
-  onClick,
-  disabled,
-}: {
-  children: ReactNode;
-  onClick: () => void;
-  disabled: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      className="rounded-md border border-zinc-300 px-3 py-1.5 font-medium text-zinc-700 transition-colors hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50"
-    >
-      {children}
-    </button>
   );
 }

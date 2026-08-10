@@ -1,9 +1,10 @@
 "use client";
 
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ImportMergedDialog } from "@/components/product/ImportMergedDialog";
 import { ProductCatalogTable } from "@/components/product/ProductCatalogTable";
 import { ProductTabs } from "@/components/product/ProductTabs";
+import { Pagination } from "@/components/ui/Pagination";
 import {
   useProductCatalog,
   useProductVariants,
@@ -143,42 +144,15 @@ export default function MergedProductsPage() {
             variantsLoading={variantsQuery.isLoading}
           />
 
-          <div className="flex items-center justify-between text-sm text-zinc-600">
-            <span>
-              Trang {page + 1} / {Math.max(totalPages, 1)} · {data.totalElements} sản phẩm
-            </span>
-            <div className="flex gap-2">
-              <PageButton onClick={() => goPage(page - 1)} disabled={page <= 0}>
-                ← Trước
-              </PageButton>
-              <PageButton onClick={() => goPage(page + 1)} disabled={page + 1 >= totalPages}>
-                Sau →
-              </PageButton>
-            </div>
-          </div>
+          <Pagination
+            page={page}
+            totalPages={totalPages}
+            totalElements={data.totalElements}
+            onPageChange={goPage}
+            itemLabel="sản phẩm"
+          />
         </>
       )}
     </div>
-  );
-}
-
-function PageButton({
-  children,
-  onClick,
-  disabled,
-}: {
-  children: ReactNode;
-  onClick: () => void;
-  disabled: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      className="rounded-md border border-zinc-300 px-3 py-1.5 font-medium text-zinc-700 transition-colors hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50"
-    >
-      {children}
-    </button>
   );
 }

@@ -17,6 +17,7 @@ import {
   Search,
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { Pagination } from "@/components/ui/Pagination";
 
 const PAGE_SIZE = 10;
 
@@ -247,31 +248,13 @@ export default function CostImportReportPage() {
             ))}
           </div>
 
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between text-xs text-zinc-500">
-            <span>
-              Trang <strong className="font-semibold text-zinc-800">{page + 1}</strong> /{" "}
-              <strong className="font-semibold text-zinc-800">{Math.max(totalPages, 1)}</strong> · Tổng số{" "}
-              <strong className="font-semibold text-zinc-800">{data.totalElements}</strong> lượt import
-            </span>
-            <div className="flex items-center gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setPage(page - 1)}
-                disabled={page <= 0}
-              >
-                Trang trước
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setPage(page + 1)}
-                disabled={page + 1 >= totalPages}
-              >
-                Trang sau
-              </Button>
-            </div>
-          </div>
+          <Pagination
+            page={page}
+            totalPages={totalPages}
+            totalElements={data.totalElements}
+            onPageChange={setPage}
+            itemLabel="lượt import"
+          />
         </div>
       )}
     </div>

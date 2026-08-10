@@ -1,10 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowUpFromLine, Calendar, ChevronLeft, ChevronRight, CheckCircle2, Clock, FileText, Search, X } from "lucide-react";
+import { ArrowUpFromLine, Calendar, CheckCircle2, Clock, FileText, Search, X } from "lucide-react";
 import { ImportSaleReportDialog } from "@/components/revenue/ImportSaleReportDialog";
 import { SaleReportImportRow } from "@/components/revenue/SaleReportImportRow";
 import { Button } from "@/components/ui/Button";
+import { Pagination } from "@/components/ui/Pagination";
 import { useSaleReportImportHistory } from "@/features/revenue/hooks/use-sale-report-import";
 
 const PAGE_SIZE = 10;
@@ -191,33 +192,13 @@ export default function ImportReportPage() {
             ))}
           </div>
 
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between text-xs text-zinc-500">
-            <span>
-              Hiển thị trang <strong className="font-semibold text-zinc-800">{page + 1}</strong> /{" "}
-              <strong className="font-semibold text-zinc-800">{Math.max(totalPages, 1)}</strong> · Tổng số{" "}
-              <strong className="font-semibold text-zinc-800">{data.totalElements}</strong> lượt import
-            </span>
-            <div className="flex items-center gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                leftIcon={<ChevronLeft className="h-4 w-4" />}
-                onClick={() => setPage(page - 1)}
-                disabled={page <= 0}
-              >
-                Trang trước
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                rightIcon={<ChevronRight className="h-4 w-4" />}
-                onClick={() => setPage(page + 1)}
-                disabled={page + 1 >= totalPages}
-              >
-                Trang sau
-              </Button>
-            </div>
-          </div>
+          <Pagination
+            page={page}
+            totalPages={totalPages}
+            totalElements={data.totalElements}
+            onPageChange={setPage}
+            itemLabel="lượt import"
+          />
         </div>
       )}
     </div>
