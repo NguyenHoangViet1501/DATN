@@ -554,7 +554,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       o.setDiscount(fresh.discount());
       o.setTierDiffT6T0(fresh.tierDiffT6T0());
       o.setSellerPaidOnly(fresh.sellerPaidOnly());
-      recomputeOrder(o, newLinesByOrder.getOrDefault(o.getOrderId(), List.of()));
+      recomputeOrder(o, newLinesByOrder.getOrDefault(o.getOrderId(), List.of()), fresh.refunded());
       // Đánh dấu ở Ghi chú (không nhân đôi khi áp lại).
       if (noteTag != null && (o.getNote() == null || !o.getNote().contains(noteTag))) {
         o.setNote(appendNote(o.getNote(), noteTag));
@@ -1030,6 +1030,22 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     return true;
   }
 
+  /**
+   * order_id có refund trong lô — suy từ REPORT (cột {@code refund_amount}), KHÔNG dùng note vì note
+   * là nhãn cho người xem và sửa tay được.
+   */
+  private Set<String> refundedOrderIds(UUID jobId, Set<String> orderIds) {
+    if (orderIds.isEmpty()) {
+      return Set.of();
+    }
+    return recordRepository
+        .findByImportJobIdAndOrderIdInOrderByOrderIdAscPackageIdAscShippingSeqAsc(jobId, orderIds)
+        .stream()
+        .filter(RevenueReconciliationServiceImpl::hasRefund)
+        .map(SaleReportRecord::getOrderId)
+        .collect(Collectors.toSet());
+  }
+
   /** Tính lại trạng thái các order bị sửa từ TOÀN BỘ dòng của order (gồm cả dòng không sửa). */
   private int recomputeTouchedOrders(UUID jobId, Set<String> orderIds) {
     List<OrderReconciliationResult> orders =
@@ -1042,9 +1058,13 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
             jobId, orderIds)) {
       linesByOrder.computeIfAbsent(l.getOrderId(), k -> new ArrayList<>()).add(l);
     }
+    Set<String> refundedOrders = refundedOrderIds(jobId, orderIds);
     int matched = 0;
     for (OrderReconciliationResult o : orders) {
-      recomputeOrder(o, linesByOrder.getOrDefault(o.getOrderId(), List.of()));
+      recomputeOrder(
+          o,
+          linesByOrder.getOrDefault(o.getOrderId(), List.of()),
+          refundedOrders.contains(o.getOrderId()));
       if ("MATCHED".equals(o.getStatus())) {
         matched++;
       }
@@ -1053,10 +1073,14 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     return matched;
   }
 
+  /**
+   * @param refunded đơn refund (từ REPORT, không lấy từ note) — vẫn phải tính lại từ dòng khi sửa
+   *     tier/sửa số, khác đơn not-processed (đối soát theo seller_paid nên bỏ qua).
+   */
   private void recomputeOrder(
-      OrderReconciliationResult o, List<OrderReconciliationLineResult> lines) {
-    if (o.isSellerPaidOnly() || lines.isEmpty()) {
-      return; // đơn seller-paid-only: đối soát theo seller_paid, không suy từ line
+      OrderReconciliationResult o, List<OrderReconciliationLineResult> lines, boolean refunded) {
+    if ((o.isSellerPaidOnly() && !refunded) || lines.isEmpty()) {
+      return; // đơn not-processed: đối soát theo seller_paid, không suy từ line
     }
     // Ghi chú cấp order = gom note các dòng đã sửa tay (để cột "Ghi chú" hiện rõ đơn này đã sửa).
     String editNote =
@@ -1111,8 +1135,11 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         o.setNote(appendNoteOnce(o.getNote(), TIER6_CASHBACK_NOTE.equals(r[1]) ? r[1] : null));
         return;
       }
+      // Đơn refund: report ZERO base/ship/tax → chỉ so TỔNG (xem reconcileOrder).
       o.setStatus(
-          componentsMatched(o) && diff.abs().compareTo(TOLERANCE) <= 0 ? "MATCHED" : "MISMATCH");
+          (refunded || componentsMatched(o)) && diff.abs().compareTo(TOLERANCE) <= 0
+              ? "MATCHED"
+              : "MISMATCH");
     } else {
       o.setStatus("NO_PAYMENT");
       o.setDiff(null);
@@ -1749,6 +1776,8 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         e.getStatus(),
         e.getNote(),
         e.isSellerPaidOnly(),
+        // Snapshot không lưu cờ refunded (không cần cho hiển thị) — luồng tính lại tự suy từ report.
+        false,
         e.getTierDiffT6T0(),
         e.isTierEdited(),
         List.of());
@@ -1942,6 +1971,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         o.status(),
         o.note(),
         o.sellerPaidOnly(),
+        o.refunded(),
         o.tierDiffT6T0(),
         o.tierEdited(),
         o.lines());
@@ -2336,7 +2366,10 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     // T6−T0 rồi mới so 2 tổng còn lại" do tier6Match lo (residual = diff − chênh T6−T0 ≈ 0 → khớp).
     // Cờ sellerPaidOnly + nhãn "state: not processed" vẫn giữ nguyên cho hiển thị/lọc.
     boolean tier6WithPrice = tier == 6 && tierDiffTotal.signum() != 0 && !missing;
-    if (sellerPaidOnly && !tier6WithPrice) {
+    // CHỈ đơn not-processed mới ăn lối tắt "self = seller_paid". Đơn REFUND đi nhánh thường để HIỆN
+    // CHÊNH LỆCH khi import — có lệch thì kế toán mới sửa được tier (import file sửa đối soát bỏ qua
+    // đơn đã MATCHED). Refund vẫn giữ cờ sellerPaidOnly (để so tổng, không so thành phần).
+    if (notProcessed && !tier6WithPrice) {
       status = "MATCHED";
       selfTotal = scale2(sellerPaid);
       // seller_paid (report) đã net discount → buyer paid tính = seller_paid + scan (KHÔNG trừ
@@ -2391,10 +2424,13 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         // tổng.
         // Tránh TH base lệch +x / ship lệch −x triệt tiêu nhau ở tổng → tổng khớp nhưng thực chất
         // sai.
+        // Đơn REFUND: report ZERO base/ship/tax nên so từng thành phần luôn lệch → chỉ so TỔNG với
+        // seller_paid. Đơn thường vẫn component-wise (§2.1) để lệch base/ship không triệt tiêu nhau.
         boolean componentsOk =
-            componentMatched(scale2(base), baseSystem)
-                && componentMatched(scale2(ship), shipSystem)
-                && componentMatched(taxSelf, taxSystem);
+            refunded
+                || (componentMatched(scale2(base), baseSystem)
+                    && componentMatched(scale2(ship), shipSystem)
+                    && componentMatched(taxSelf, taxSystem));
         status = componentsOk && diff.abs().compareTo(TOLERANCE) <= 0 ? "MATCHED" : "MISMATCH";
       }
     }
@@ -2420,6 +2456,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         status,
         note,
         sellerPaidOnly,
+        refunded,
         orderTierDiff,
         false, // tính mới → chưa sửa tier tay
         lineResults);

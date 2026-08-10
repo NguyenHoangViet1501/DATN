@@ -17,10 +17,24 @@ public interface CostReportImportService {
   CostImportSummary importCostReport(byte[] content, String sourceFile, UUID jobId);
 
   /**
+   * Như trên nhưng CHỈ giữ dòng có ngày duyệt đơn ({@code D_ACCEPTED}) trong {@code month} — luồng
+   * import invoice theo tháng. {@code month} null → không lọc (giống bản không tham số).
+   *
+   * @throws com.leadsgen.accounting.costreport.exception.CostReportImportException nếu file không
+   *     còn dòng nào sau khi lọc (chọn sai tháng / sai file)
+   */
+  CostImportSummary importCostReport(
+      byte[] content, String sourceFile, UUID jobId, java.time.YearMonth month);
+
+  /**
    * BỔ SUNG thêm file report vào kỳ đã có: upsert theo khoá nghiệp vụ, đồng thời ghi lịch sử những
    * dòng ĐỔI GIÁ / mới thêm.
    */
   CostImportSummary appendCostReport(byte[] content, String sourceFile, UUID jobId);
+
+  /** Bản BỔ SUNG có lọc theo tháng — dùng khi bổ sung report vào kỳ invoice theo tháng. */
+  CostImportSummary appendCostReport(
+      byte[] content, String sourceFile, UUID jobId, java.time.YearMonth month);
 
   /**
    * Áp dữ liệu XƯỞNG (file template) LẦN ĐẦU (nộp cùng lúc tạo kỳ): khớp theo PackageID → cập nhật

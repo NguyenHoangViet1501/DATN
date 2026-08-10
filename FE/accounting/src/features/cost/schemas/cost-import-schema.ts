@@ -3,6 +3,13 @@ import { z } from "zod";
 /** Trạng thái job import giá vốn (khớp CostImportStatus ở BE). */
 export type CostImportStatus = "PENDING" | "RUNNING" | "SUCCEEDED" | "FAILED";
 
+/**
+ * Loại lần import (khớp CostImportJobKind ở BE): kỳ đối soát giá vốn thường, hay kỳ invoice theo
+ * tháng (chỉ giữ đơn có ngày duyệt trong tháng đã chọn + có nút "Fill hoá đơn").
+ */
+export const COST_IMPORT_KINDS = ["COST_RECON", "MONTHLY_INVOICE"] as const;
+export type CostImportKind = (typeof COST_IMPORT_KINDS)[number];
+
 export const costImportJobSchema = z
   .object({
     job_id: z.string().nullish(),
@@ -11,6 +18,12 @@ export const costImportJobSchema = z
     rows_total: z.number(),
     rows_imported: z.number(),
     rows_skipped: z.number(),
+    kind: z.enum(COST_IMPORT_KINDS).nullish(),
+    // Chỉ có ở kỳ invoice theo tháng: tháng đã chọn (yyyy-MM-dd, ngày 01), số dòng bị loại vì ngày
+    // tạo đơn ngoài tháng, và mốc lần cuối fill hoá đơn.
+    invoice_month: z.string().nullish(),
+    rows_out_of_month: z.number().default(0),
+    invoice_filled_at: z.string().nullish(),
     error_message: z.string().nullish(),
     skipped_reasons: z.string().nullish(),
     workshop_total: z.number().nullish(),
@@ -32,6 +45,10 @@ export const costImportJobSchema = z
     rowsTotal: j.rows_total,
     rowsImported: j.rows_imported,
     rowsSkipped: j.rows_skipped,
+    kind: (j.kind ?? "COST_RECON") as CostImportKind,
+    invoiceMonth: j.invoice_month ?? null,
+    rowsOutOfMonth: j.rows_out_of_month,
+    invoiceFilledAt: j.invoice_filled_at ?? null,
     errorMessage: j.error_message ?? null,
     skippedReasons: j.skipped_reasons ?? null,
     workshopTotal: j.workshop_total ?? null,
@@ -75,6 +92,8 @@ export type CostReconStatus = (typeof COST_RECON_STATUSES)[number];
 const costRecordSchema = z
   .object({
     payment_date: z.string().nullish(),
+    // Ngày đơn được duyệt (report D_ACCEPTED) — kỳ invoice theo tháng lọc theo cột này.
+    accepted_date: z.string().nullish(),
     order_id: z.string().nullish(),
     package_id: z.string().nullish(),
     burger_sku: z.string().nullish(),
@@ -117,6 +136,7 @@ const costRecordSchema = z
   })
   .transform((r) => ({
     paymentDate: r.payment_date ?? null,
+    acceptedDate: r.accepted_date ?? null,
     orderId: r.order_id ?? null,
     packageId: r.package_id ?? null,
     burgerSku: r.burger_sku ?? null,
@@ -172,6 +192,28 @@ export const workshopApplyResultSchema = z
     conflicts: r.conflicts ?? [],
   }));
 export type WorkshopApplyResult = z.infer<typeof workshopApplyResultSchema>;
+
+/**
+ * Kết quả nút "Fill hoá đơn": số package của kỳ, số tìm được hoá đơn ở đối soát giá vốn đã hoàn
+ * thành, số không tìm được, và cảnh báo package có nhiều số hoá đơn khác nhau.
+ */
+export const costInvoiceFillResultSchema = z
+  .object({
+    packages_total: z.number(),
+    packages_filled: z.number(),
+    packages_not_found: z.number(),
+    // Package bị GỠ số của lần fill trước vì lần này không còn kỳ giá vốn hoàn thành nào làm nguồn.
+    packages_cleared: z.number().default(0),
+    conflicts: z.array(z.string()).nullish(),
+  })
+  .transform((r) => ({
+    packagesTotal: r.packages_total,
+    packagesFilled: r.packages_filled,
+    packagesNotFound: r.packages_not_found,
+    packagesCleared: r.packages_cleared,
+    conflicts: r.conflicts ?? [],
+  }));
+export type CostInvoiceFillResult = z.infer<typeof costInvoiceFillResultSchema>;
 
 /**
  * Hàng TỔNG của bảng giá vốn — BE tính trên TOÀN BỘ dòng khớp bộ lọc (không phải trang đang xem).

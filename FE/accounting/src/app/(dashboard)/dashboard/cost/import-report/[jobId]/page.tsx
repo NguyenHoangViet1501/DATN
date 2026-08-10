@@ -10,6 +10,7 @@ import {
   useCostInvoices,
   useCostRecords,
   useExportCostRecords,
+  useFillCostInvoices,
   useSaveCostNote,
   useSupplementWorkshopCosts,
   useCostReportImportJob,
@@ -28,6 +29,7 @@ import {
   CheckCircle2,
   Download,
   History,
+  ReceiptText,
   RotateCcw,
   TableProperties,
   Upload,
@@ -73,6 +75,11 @@ export default function CostImportRecordsPage() {
   const completed = jobQuery.data?.completed ?? false;
   const sourceFile = jobQuery.data?.sourceFile ?? "";
   const statusCounts = jobQuery.data?.statusCounts ?? {};
+  // Kỳ invoice theo tháng: số xưởng + hoá đơn KHÔNG đến từ file xưởng mà từ các lần đối soát giá vốn
+  // đã hoàn thành (nút "Fill hoá đơn") → ẩn nút bổ sung xưởng, hiện nút fill.
+  const monthlyInvoice = jobQuery.data?.kind === "MONTHLY_INVOICE";
+  const invoiceMonth = jobQuery.data?.invoiceMonth ?? null;
+  const invoiceFilledAt = jobQuery.data?.invoiceFilledAt ?? null;
   const setCompleted = useSetCostImportCompleted();
   const showToast = useToastStore((s) => s.show);
   const [completeConfirmOpen, setCompleteConfirmOpen] = useState(false);
@@ -102,6 +109,29 @@ export default function CostImportRecordsPage() {
   const appendReport = useAppendCostReport(jobId);
   const exportMismatch = useExportCostRecords(jobId);
   const saveNote = useSaveCostNote(jobId);
+  const fillInvoices = useFillCostInvoices(jobId);
+  const [fillConfirmOpen, setFillConfirmOpen] = useState(false);
+  const [fillConflicts, setFillConflicts] = useState<string[]>([]);
+  const handleFillInvoices = () => {
+    fillInvoices.mutate(undefined, {
+      onSuccess: (r) => {
+        setFillConfirmOpen(false);
+        setFillConflicts(r.conflicts);
+        // Gỡ số = package từng fill nhưng lần này kỳ giá vốn không còn hoàn thành → phải nói rõ,
+        // không thì kế toán tưởng bảng tự mất số.
+        const cleared =
+          r.packagesCleared > 0 ? `, gỡ số ${r.packagesCleared} package mất nguồn` : "";
+        showToast(
+          `Đã fill hoá đơn cho ${r.packagesFilled}/${r.packagesTotal} package (${r.packagesNotFound} chưa có giá vốn${cleared}).`,
+          r.packagesFilled === 0 ? "error" : "success",
+        );
+      },
+      onError: () => {
+        setFillConfirmOpen(false);
+        showToast("Fill hoá đơn thất bại. Thử lại.", "error");
+      },
+    });
+  };
   const data = records.data;
   const totalPages = data?.totalPages ?? 0;
 
@@ -181,7 +211,14 @@ export default function CostImportRecordsPage() {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-2xl font-bold tracking-tight text-brand-navy">Đối soát giá vốn</h1>
+            <h1 className="text-2xl font-bold tracking-tight text-brand-navy">
+              {monthlyInvoice ? "Invoice theo tháng" : "Đối soát giá vốn"}
+            </h1>
+            {monthlyInvoice && invoiceMonth ? (
+              <span className="rounded-full border border-sky-200 bg-sky-100 px-2.5 py-0.5 text-xs font-semibold text-sky-800">
+                Tháng {invoiceMonth.slice(5, 7)}/{invoiceMonth.slice(0, 4)}
+              </span>
+            ) : null}
             <span
               className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${completed ? "bg-emerald-100 text-emerald-800 border border-emerald-200" : "bg-amber-100 text-amber-800 border border-amber-200"
                 }`}
@@ -198,7 +235,15 @@ export default function CostImportRecordsPage() {
             ))}
           </div>
           <p className="mt-1 text-sm text-zinc-500">
-            Số CMS từ report; số xưởng + chênh lệch từ file template (khớp theo PackageID).
+            {monthlyInvoice ? (
+              <>
+                Chỉ gồm đơn có ngày duyệt (D_ACCEPTED) trong tháng. Số xưởng + hoá đơn lấy từ các lần
+                đối soát giá vốn ĐÃ HOÀN THÀNH qua nút “Fill hoá đơn”.
+                {invoiceFilledAt ? " Đã fill hoá đơn." : " Chưa fill hoá đơn."}
+              </>
+            ) : (
+              "Số CMS từ report; số xưởng + chênh lệch từ file template (khớp theo PackageID)."
+            )}
             {data ? <> · Total <strong>{data.totalElements}</strong> dòng</> : null}
           </p>
         </div>
@@ -244,6 +289,38 @@ export default function CostImportRecordsPage() {
         onConfirm={confirmToggleCompleted}
         onCancel={() => setCompleteConfirmOpen(false)}
       />
+
+      <ConfirmDialog
+        open={fillConfirmOpen}
+        title="Fill hoá đơn"
+        message={
+          <>
+            Lấy số hoá đơn + số xưởng từ các lần <strong>đối soát giá vốn đã hoàn thành</strong> có
+            payment date trong tháng của kỳ này, khớp theo Order ID + Package ID. Mỗi lần chạy là
+            một <strong>ảnh chụp hiện trạng</strong>: package nào không còn kỳ giá vốn hoàn thành
+            làm nguồn (bị đưa về chưa hoàn thành / xoá) sẽ bị <strong>gỡ trắng số đã fill trước
+            đó</strong> và quay lại “chưa có thông tin”.
+          </>
+        }
+        confirmLabel="Fill hoá đơn"
+        loading={fillInvoices.isPending}
+        onConfirm={handleFillInvoices}
+        onCancel={() => setFillConfirmOpen(false)}
+      />
+
+      {fillConflicts.length > 0 ? (
+        <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-800 shadow-xs">
+          <p className="text-sm font-semibold">
+            ⚠ Package có nhiều số hoá đơn khác nhau ở đối soát giá vốn ({fillConflicts.length} dòng)
+            — đang lấy hoá đơn đầu:
+          </p>
+          <ul className="mt-1.5 max-h-48 list-disc overflow-y-auto pl-5 leading-relaxed">
+            {fillConflicts.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
 
       {/* Export CSV Modal */}
       {exportOpen ? (
@@ -484,6 +561,20 @@ export default function CostImportRecordsPage() {
 
           {/* Row 2: Action Buttons inside filter card */}
           <div className="flex flex-wrap items-center gap-2">
+            {monthlyInvoice ? (
+              <Button
+                variant="primary"
+                size="sm"
+                leftIcon={<ReceiptText className="h-3.5 w-3.5 text-white" />}
+                onClick={() => setFillConfirmOpen(true)}
+                disabled={fillInvoices.isPending}
+                loading={fillInvoices.isPending}
+                className="bg-sky-600 hover:bg-sky-700 text-white border-0 focus-visible:ring-sky-500"
+                title="Lấy hoá đơn + số xưởng từ các lần đối soát giá vốn đã hoàn thành có payment date trong tháng này"
+              >
+                {fillInvoices.isPending ? "Đang fill..." : "Fill hoá đơn"}
+              </Button>
+            ) : null}
             <input
               ref={workshopInputRef}
               type="file"
@@ -491,16 +582,18 @@ export default function CostImportRecordsPage() {
               onChange={onWorkshopFile}
               className="hidden"
             />
-            <Button
-              variant="outline"
-              size="sm"
-              leftIcon={<Upload className="h-3.5 w-3.5 text-emerald-600" />}
-              onClick={() => workshopInputRef.current?.click()}
-              disabled={supplement.isPending}
-              loading={supplement.isPending}
-            >
-              {supplement.isPending ? "Đang import..." : "Import bổ sung (xưởng)"}
-            </Button>
+            {monthlyInvoice ? null : (
+              <Button
+                variant="outline"
+                size="sm"
+                leftIcon={<Upload className="h-3.5 w-3.5 text-emerald-600" />}
+                onClick={() => workshopInputRef.current?.click()}
+                disabled={supplement.isPending}
+                loading={supplement.isPending}
+              >
+                {supplement.isPending ? "Đang import..." : "Import bổ sung (xưởng)"}
+              </Button>
+            )}
             <input
               ref={reportInputRef}
               type="file"

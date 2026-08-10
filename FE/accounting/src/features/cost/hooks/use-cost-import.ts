@@ -9,14 +9,17 @@ import {
   fetchCostReportImports,
   fetchCostSupplementDetails,
   fetchCostSupplements,
+  fillCostInvoices,
   getCostReportImportJob,
   renameCostReportImport,
   reopenCostReportImport,
   revokeCostSupplement,
   saveCostNote,
   submitCostReportImport,
+  submitMonthlyInvoiceImport,
   supplementWorkshopCosts,
 } from "../api/cost-import-api";
+import type { CostImportKind } from "../schemas/cost-import-schema";
 
 /** Kích hoạt tải file Blob trên trình duyệt (tạo object URL tạm rồi click thẻ a ẩn). */
 function triggerBlobDownload(blob: Blob, filename: string): void {
@@ -35,6 +38,31 @@ export function useSubmitCostReportImport() {
   return useMutation({
     mutationFn: ({ file, workshopFile }: { file: File; workshopFile?: File | null }) =>
       submitCostReportImport(file, workshopFile),
+  });
+}
+
+/**
+ * Upload file report cho kỳ INVOICE THEO THÁNG (`month` dạng yyyy-MM) → trả job PENDING để poll. BE
+ * chỉ giữ đơn có ngày duyệt (D_ACCEPTED) trong tháng đó.
+ */
+export function useSubmitMonthlyInvoiceImport() {
+  return useMutation({
+    mutationFn: ({ file, month }: { file: File; month: string }) =>
+      submitMonthlyInvoiceImport(file, month),
+  });
+}
+
+/** Fill hoá đơn + số xưởng cho kỳ invoice theo tháng → refetch bảng (giá và trạng thái đã đổi). */
+export function useFillCostInvoices(jobId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => fillCostInvoices(jobId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["cost-records", jobId] });
+      void queryClient.invalidateQueries({ queryKey: ["cost-invoices", jobId] });
+      void queryClient.invalidateQueries({ queryKey: ["cost-import-job", jobId] });
+      void queryClient.invalidateQueries({ queryKey: ["cost-import-history"] });
+    },
   });
 }
 
@@ -90,18 +118,24 @@ export function useCostReportImportJob(jobId: string | null) {
   });
 }
 
-/** Lịch sử import giá vốn phân trang + lọc khoảng ngày + tab đã/chưa hoàn thành. */
+/**
+ * Lịch sử import phân trang + lọc khoảng ngày + tab đã/chưa hoàn thành.
+ *
+ * @param completed null → lấy cả hai (tab invoice theo tháng không tách trạng thái này)
+ * @param kind loại kỳ: COST_RECON (2 tab đối soát giá vốn) hoặc MONTHLY_INVOICE (tab theo tháng)
+ */
 export function useCostImportHistory(
   page: number,
   size: number,
   from: string,
   to: string,
-  completed: boolean,
+  completed: boolean | null,
   name: string,
+  kind: CostImportKind = "COST_RECON",
 ) {
   return useQuery({
-    queryKey: ["cost-import-history", page, size, from, to, completed, name],
-    queryFn: () => fetchCostReportImports(page, size, from, to, completed, name),
+    queryKey: ["cost-import-history", page, size, from, to, completed, name, kind],
+    queryFn: () => fetchCostReportImports(page, size, from, to, completed, name, kind),
     placeholderData: keepPreviousData,
   });
 }
@@ -152,6 +186,7 @@ export function useCostRecords(
     placeholderData: keepPreviousData,
   });
 }
+
 
 /** Lưu ghi chú cho 1 package (order + package) → refetch dữ liệu để hiện note mới. */
 export function useSaveCostNote(jobId: string) {

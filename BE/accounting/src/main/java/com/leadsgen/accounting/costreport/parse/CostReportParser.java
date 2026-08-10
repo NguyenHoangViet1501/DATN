@@ -36,9 +36,9 @@ import org.springframework.stereotype.Component;
  *
  * <p>Cột "ai trả phí ship" ({@code Shipping Paid By} ở file mới, {@code S_SHIPPING_PAID_BY} ở file
  * cũ) quyết định có lấy phí ship BÊN CMS vào đối soát hay không — luật giống nhau cho cả 2 định
- * dạng: lấy khi ô RỖNG hoặc {@code PARTNER}. Dòng khác VẪN ĐƯỢC LƯU và vẫn đối soát
- * base/label/tax; phí ship bên XƯỞNG cũng vẫn được đối soát (chỉ bên CMS bị bỏ). File không có cột
- * này → lấy phí ship như trước.
+ * dạng: lấy khi ô RỖNG hoặc {@code PARTNER}. Dòng khác VẪN ĐƯỢC LƯU và vẫn đối soát base/label/tax;
+ * phí ship bên XƯỞNG cũng vẫn được đối soát (chỉ bên CMS bị bỏ). File không có cột này → lấy phí
+ * ship như trước.
  */
 @Component
 public class CostReportParser {
@@ -56,6 +56,10 @@ public class CostReportParser {
   private static final Map<String, List<String>> ALIASES =
       Map.of(
           "S_ORDER_ID", List.of("Order ID"),
+          // Ngày TẠO đơn / ngày DUYỆT đơn: file cũ D_ORDER / D_ACCEPTED, file mới đặt tên hoàn toàn
+          // khác ("Created Date" / "Date Accepted") nên normalizeHeader không tự khớp được.
+          "D_ORDER", List.of("Created Date"),
+          "D_ACCEPTED", List.of("Date Accepted"),
           "BURGER_SKU", List.of("BG SKU"),
           "S_SHIPPING_METHOD", List.of("Shipping Method"),
           "SUP_COST", List.of("Supplier Cost"),
@@ -233,6 +237,11 @@ public class CostReportParser {
         parseDecimal(g(rec, headers, "SUP_LABEL_COST")),
         parseDecimal(g(rec, headers, "SUP_TAX_COST")),
         parseDateTime(g(rec, headers, "PAYMENT_DATE")),
+        // Ngày tạo đơn (chỉ lưu để đối chiếu) và ngày DUYỆT đơn — import invoice theo tháng lọc
+        // theo
+        // ngày duyệt. Cả hai đều không tham gia phép tính đối soát.
+        parseDateTime(g(rec, headers, "D_ORDER")),
+        parseDateTime(g(rec, headers, "D_ACCEPTED")),
         emptyToNull(shippingPaidBy == null ? "" : shippingPaidBy),
         countShippingFee);
   }

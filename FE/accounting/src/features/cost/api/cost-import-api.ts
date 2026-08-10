@@ -4,12 +4,15 @@ import { apiEnvelope } from "@/lib/api/envelope";
 import {
   costImportHistoryPageSchema,
   costImportJobSchema,
+  costInvoiceFillResultSchema,
   costRecordPageSchema,
   costSupplementBatchSchema,
   costSupplementDetailPageSchema,
   workshopApplyResultSchema,
   type CostImportHistoryPage,
   type CostImportJob,
+  type CostImportKind,
+  type CostInvoiceFillResult,
   type CostRecordPage,
   type CostSupplementBatch,
   type CostSupplementDetailPage,
@@ -141,21 +144,27 @@ export async function getCostReportImportJob(jobId: string): Promise<CostImportJ
  * GET /api/v1/cost-report-imports — lịch sử import phân trang, lọc theo khoảng ngày (yyyy-MM-dd),
  * trạng thái hoàn thành (completed=true → tab đã hoàn thành) và tên report.
  *
+ * @param completed null → lấy cả đã và chưa hoàn thành (tab invoice theo tháng)
  * @param name từ khoá tìm theo tên report (khớp một phần, không phân biệt hoa/thường); rỗng → bỏ qua
+ * @param kind loại kỳ cần lấy; mặc định COST_RECON (2 tab đối soát giá vốn)
  */
 export async function fetchCostReportImports(
   page: number,
   size: number,
   from: string,
   to: string,
-  completed: boolean,
+  completed: boolean | null,
   name: string,
+  kind: CostImportKind = "COST_RECON",
 ): Promise<CostImportHistoryPage> {
   const params = new URLSearchParams({
     page: String(page),
     size: String(size),
-    completed: String(completed),
+    kind,
   });
+  if (completed !== null) {
+    params.set("completed", String(completed));
+  }
   if (from) {
     params.set("from", from);
   }
@@ -235,6 +244,44 @@ export async function fetchCostRecords(
   );
   if (!res.data) {
     throw new ApiError(500, "Không lấy được dữ liệu import");
+  }
+  return res.data;
+}
+
+
+/**
+ * POST /api/v1/cost-report-imports/monthly-invoice — import INVOICE THEO THÁNG (async): cùng file
+ * report như đối soát giá vốn, BE chỉ giữ đơn có ngày duyệt (D_ACCEPTED) trong `month` (yyyy-MM).
+ */
+export async function submitMonthlyInvoiceImport(
+  file: File,
+  month: string,
+): Promise<CostImportJob> {
+  const formData = new FormData();
+  formData.append("file", file);
+  formData.append("month", month);
+  const res = await apiFetch("/api/v1/cost-report-imports/monthly-invoice", {
+    method: "POST",
+    body: formData,
+    schema: jobEnvelope,
+  });
+  if (!res.data) {
+    throw new ApiError(500, "Phản hồi import không có dữ liệu job");
+  }
+  return res.data;
+}
+
+/**
+ * POST /api/v1/cost-report-imports/{jobId}/fill-invoices — điền hoá đơn + số xưởng cho kỳ invoice
+ * theo tháng, lấy từ các lần đối soát giá vốn ĐÃ HOÀN THÀNH có payment date trong tháng của kỳ.
+ */
+export async function fillCostInvoices(jobId: string): Promise<CostInvoiceFillResult> {
+  const res = await apiFetch(
+    `/api/v1/cost-report-imports/${encodeURIComponent(jobId)}/fill-invoices`,
+    { method: "POST", schema: apiEnvelope(costInvoiceFillResultSchema), timeoutMs: 300_000 },
+  );
+  if (!res.data) {
+    throw new ApiError(500, "Phản hồi fill hoá đơn không có dữ liệu");
   }
   return res.data;
 }

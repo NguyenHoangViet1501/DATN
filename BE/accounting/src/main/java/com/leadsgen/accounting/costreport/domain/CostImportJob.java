@@ -10,6 +10,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.UUID;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -37,6 +38,31 @@ public class CostImportJob {
 
   @Column(name = "source_file", length = 255)
   private String sourceFile;
+
+  /**
+   * Loại lần import — xem {@link CostImportJobKind}. Mặc định {@code COST_RECON} để job cũ và mọi
+   * nơi tạo job không khai báo gì vẫn là lần đối soát giá vốn như trước.
+   */
+  @Builder.Default
+  @Enumerated(EnumType.STRING)
+  @Column(nullable = false, length = 24)
+  private CostImportJobKind kind = CostImportJobKind.COST_RECON;
+
+  /**
+   * Tháng đã chọn lúc import (lưu ngày 01 của tháng). Chỉ có nghĩa với {@code kind =
+   * MONTHLY_INVOICE}; null với lần đối soát giá vốn thường.
+   */
+  @Column(name = "invoice_month")
+  private LocalDate invoiceMonth;
+
+  /** Lần cuối bấm nút "Fill hoá đơn"; null = chưa fill. */
+  @Column(name = "invoice_filled_at")
+  private Instant invoiceFilledAt;
+
+  /** Số dòng bị LOẠI vì {@code order_date} không thuộc tháng đã chọn (chỉ MONTHLY_INVOICE). */
+  @Builder.Default
+  @Column(name = "rows_out_of_month", nullable = false)
+  private int rowsOutOfMonth = 0;
 
   @Enumerated(EnumType.STRING)
   @Column(nullable = false, length = 16)
@@ -86,8 +112,8 @@ public class CostImportJob {
   private Instant completedAt;
 
   /**
-   * Xoá mềm lần đối soát (report import sai/không cần nữa): true → ẩn khỏi danh sách, dữ liệu import
-   * vẫn giữ để truy vết. Đối soát đã {@link #completed} thì KHÔNG xoá được.
+   * Xoá mềm lần đối soát (report import sai/không cần nữa): true → ẩn khỏi danh sách, dữ liệu
+   * import vẫn giữ để truy vết. Đối soát đã {@link #completed} thì KHÔNG xoá được.
    */
   @Builder.Default
   @Column(nullable = false)

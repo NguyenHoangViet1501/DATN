@@ -27,6 +27,10 @@ import org.springframework.stereotype.Component;
  * <p>Ô ghi trong ngoặc ({@code "($0.50)"}) được xác định dấu bằng cách đối chiếu {@code Total
  * amount} của cùng dòng — xem {@link WorkshopRowAmounts}. Nhờ vậy dòng phí ÂM (xưởng hoàn/điều
  * chỉnh phí ship) bị TRỪ khỏi tổng chứ không bị bỏ qua.
+ *
+ * <p><b>Package có ở CẢ sheet invoice VÀ sheet refund</b> (đã trả tiền rồi được hoàn lại): số tiền
+ * chỉ lấy bên INVOICE và gắn cờ {@code paidAndRefunded} → package đó KHÔNG đối soát nữa. Xem {@link
+ * PkgAcc}.
  */
 @Component
 public class WorkshopCostParser {
@@ -92,7 +96,8 @@ public class WorkshopCostParser {
     }
 
     if (!validSheetFound && !sheets.isEmpty()) {
-      throw new CostReportImportException("File xưởng sai định dạng: thiếu cột bắt buộc PackageID.");
+      throw new CostReportImportException(
+          "File xưởng sai định dạng: thiếu cột bắt buộc PackageID.");
     }
 
     accByPackage.forEach((pkg, acc) -> out.put(pkg, acc.toRow()));
@@ -145,43 +150,74 @@ public class WorkshopCostParser {
   }
 
   /**
-   * Bộ cộng dồn 1 package: cộng tổng base/ship/total; Partner/Invoice giữ giá trị đầu (khác null).
+   * Bộ cộng dồn 1 package: cộng tổng base/ship/label/tax/total; Partner/Invoice giữ giá trị đầu
+   * (khác null).
+   *
+   * <p>Cộng RIÊNG hai bên sheet invoice và sheet refund. Package có mặt ở CẢ HAI = đã trả tiền rồi
+   * được hoàn lại: cộng gộp 2 bên sẽ ra tổng xưởng vô nghĩa (số đã trả + số hoàn) và làm package
+   * báo LỆCH giả, nên khi đó chỉ lấy số bên INVOICE và gắn cờ {@code paidAndRefunded} để bỏ đối
+   * soát. Package chỉ có ở sheet refund thì vẫn lấy số refund như trước.
    */
   private static final class PkgAcc {
     private final String packageId;
     private String partner;
     private String invoiceNo;
-    private BigDecimal baseCost;
-    private BigDecimal shippingFee;
-    private BigDecimal labelFee;
-    private BigDecimal taxCost;
-    private BigDecimal totalAmount;
-    private boolean isRefund;
+    private final Amounts invoice = new Amounts();
+    private final Amounts refund = new Amounts();
+    private boolean fromInvoiceSheet;
+    private boolean fromRefundSheet;
 
     PkgAcc(String packageId) {
       this.packageId = packageId;
     }
 
-    void add(String partner, WorkshopRowAmounts amounts, String invoiceNo, boolean isRefund) {
+    void add(String partner, WorkshopRowAmounts amounts, String invoiceNo, boolean isRefundSheet) {
       if (this.partner == null) {
         this.partner = partner;
       }
       if (this.invoiceNo == null) {
         this.invoiceNo = invoiceNo;
       }
-      if (isRefund) {
-        this.isRefund = true;
+      if (isRefundSheet) {
+        fromRefundSheet = true;
+        refund.add(amounts);
+      } else {
+        fromInvoiceSheet = true;
+        invoice.add(amounts);
       }
-      this.baseCost = addNullable(this.baseCost, amounts.baseCost());
-      this.shippingFee = addNullable(this.shippingFee, amounts.shippingFee());
-      this.labelFee = addNullable(this.labelFee, amounts.labelFee());
-      this.taxCost = addNullable(this.taxCost, amounts.taxCost());
-      this.totalAmount = addNullable(this.totalAmount, amounts.totalAmount());
     }
 
     ParsedWorkshopRow toRow() {
+      boolean paidAndRefunded = fromInvoiceSheet && fromRefundSheet;
+      Amounts money = fromInvoiceSheet ? invoice : refund;
       return new ParsedWorkshopRow(
-          packageId, partner, baseCost, shippingFee, labelFee, taxCost, totalAmount, invoiceNo, isRefund);
+          packageId,
+          partner,
+          money.baseCost,
+          money.shippingFee,
+          money.labelFee,
+          money.taxCost,
+          money.totalAmount,
+          invoiceNo,
+          fromRefundSheet,
+          paidAndRefunded);
+    }
+  }
+
+  /** 5 cột tiền cộng dồn của MỘT bên (invoice hoặc refund). */
+  private static final class Amounts {
+    private BigDecimal baseCost;
+    private BigDecimal shippingFee;
+    private BigDecimal labelFee;
+    private BigDecimal taxCost;
+    private BigDecimal totalAmount;
+
+    void add(WorkshopRowAmounts amounts) {
+      baseCost = addNullable(baseCost, amounts.baseCost());
+      shippingFee = addNullable(shippingFee, amounts.shippingFee());
+      labelFee = addNullable(labelFee, amounts.labelFee());
+      taxCost = addNullable(taxCost, amounts.taxCost());
+      totalAmount = addNullable(totalAmount, amounts.totalAmount());
     }
   }
 

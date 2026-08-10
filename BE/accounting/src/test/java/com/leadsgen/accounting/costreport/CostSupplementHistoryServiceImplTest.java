@@ -9,6 +9,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.leadsgen.accounting.costreport.domain.CostRecord;
+import com.leadsgen.accounting.costreport.domain.CostRecordNote;
 import com.leadsgen.accounting.costreport.domain.CostSupplementBatch;
 import com.leadsgen.accounting.costreport.domain.CostSupplementChangeType;
 import com.leadsgen.accounting.costreport.domain.CostSupplementDetail;
@@ -33,6 +34,7 @@ class CostSupplementHistoryServiceImplTest {
   @Mock private CostSupplementBatchRepository batchRepository;
   @Mock private CostSupplementDetailRepository detailRepository;
   @Mock private CostRecordRepository recordRepository;
+  @Mock private CostRecordNoteRepository noteRepository;
   @Mock private CostReportImportService importService;
 
   @InjectMocks private CostSupplementHistoryServiceImpl service;
@@ -169,6 +171,48 @@ class CostSupplementHistoryServiceImplTest {
   }
 
   @Test
+  void revoke_workshop_clearsPaidAndRefundedFlagAndAutoNotes() {
+    // File xưởng vừa thu hồi là thứ đã gắn cờ "đã trả + refund" và ghi chú tự động → phải gỡ cả
+    // hai,
+    // nếu không package vẫn bị bỏ đối soát và vẫn mang ghi chú của file cũ.
+    CostSupplementBatch b = batch(CostSupplementKind.WORKSHOP);
+    stubNewest(b);
+    CostSupplementDetail d =
+        CostSupplementDetail.builder()
+            .batchId(batchId)
+            .packageId("PKG1")
+            .changeType(CostSupplementChangeType.UPDATED)
+            .oldBase(new BigDecimal("10.00"))
+            .newBase(new BigDecimal("50.00"))
+            .build();
+    when(detailRepository.findByBatchIdOrderById(batchId)).thenReturn(List.of(d));
+    CostRecord record = new CostRecord();
+    record.setPackageId("PKG1");
+    record.setOrderId("O1");
+    record.setBurgerSku("BG1");
+    record.setPaidAndRefunded(true);
+    when(recordRepository.findByImportJobId(jobId)).thenReturn(List.of(record));
+    CostRecordNote autoNote =
+        CostRecordNote.builder().jobId(jobId).orderId("O1").packageId("PKG1").build();
+    autoNote.setNote("đã trả và refund");
+    CostRecordNote manualNote =
+        CostRecordNote.builder().jobId(jobId).orderId("O2").packageId("PKG1").build();
+    manualNote.setNote("kế toán ghi tay: chờ xưởng xác nhận");
+    CostRecordNote otherPackage =
+        CostRecordNote.builder().jobId(jobId).orderId("O3").packageId("PKG2").build();
+    otherPackage.setNote("refund");
+    when(noteRepository.findByJobId(jobId)).thenReturn(List.of(autoNote, manualNote, otherPackage));
+
+    service.revoke(jobId, batchId);
+
+    assertThat(record.isPaidAndRefunded()).isFalse();
+    ArgumentCaptor<List<CostRecordNote>> deleted = ArgumentCaptor.forClass(List.class);
+    verify(noteRepository).deleteAll(deleted.capture());
+    // Chỉ xoá ghi chú TỰ ĐỘNG của ĐÚNG package này; ghi chú tay và package khác giữ nguyên.
+    assertThat(deleted.getValue()).containsExactly(autoNote);
+  }
+
+  @Test
   void revoke_alreadyRevoked_isIdempotent() {
     CostSupplementBatch b = batch(CostSupplementKind.REPORT);
     b.setRevokedAt(Instant.now());
@@ -184,10 +228,7 @@ class CostSupplementHistoryServiceImplTest {
   void revoke_notTheNewestBatch_isRejected() {
     CostSupplementBatch older = batch(CostSupplementKind.REPORT);
     CostSupplementBatch newer =
-        CostSupplementBatch.builder()
-            .importJobId(jobId)
-            .kind(CostSupplementKind.REPORT)
-            .build();
+        CostSupplementBatch.builder().importJobId(jobId).kind(CostSupplementKind.REPORT).build();
     newer.setId(UUID.randomUUID());
     when(batchRepository.findById(batchId)).thenReturn(Optional.of(older));
     when(batchRepository.findFirstByImportJobIdAndRevokedAtIsNullOrderByCreatedAtDesc(jobId))

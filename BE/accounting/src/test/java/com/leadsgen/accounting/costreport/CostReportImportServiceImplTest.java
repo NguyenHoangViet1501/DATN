@@ -1,6 +1,7 @@
 package com.leadsgen.accounting.costreport;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -9,6 +10,8 @@ import static org.mockito.Mockito.when;
 import com.leadsgen.accounting.costreport.domain.CostRecord;
 import com.leadsgen.accounting.costreport.domain.CostRecordNote;
 import com.leadsgen.accounting.costreport.domain.ReconStatus;
+import com.leadsgen.accounting.costreport.dto.CostImportSummary;
+import com.leadsgen.accounting.costreport.exception.CostReportImportException;
 import com.leadsgen.accounting.costreport.parse.CostReportParser;
 import com.leadsgen.accounting.costreport.parse.WorkshopCostParser;
 import jakarta.persistence.EntityManager;
@@ -16,6 +19,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -29,10 +33,10 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.transaction.support.SimpleTransactionStatus;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.SimpleTransactionStatus;
 
 /**
  * Đối soát phí ship theo bên trả ship: bên CMS chỉ lấy khi paid-by rỗng/PARTNER, còn bên XƯỞNG thì
@@ -110,6 +114,60 @@ class CostReportImportServiceImplTest {
     assertThat(r.getTotalDiff()).isEqualByComparingTo("-3.00");
     assertThat(r.getBaseDiff()).isEqualByComparingTo("0.00");
     assertThat(r.getReconStatus()).isEqualTo(ReconStatus.MISMATCH);
+  }
+
+  /**
+   * File xưởng 2 sheet: Invoice có PKG1 (10.00) và Refund cũng có PKG1 (5.00) — đã trả rồi hoàn.
+   */
+  private static byte[] workshopPaidAndRefundedXlsx() throws IOException {
+    try (Workbook wb = new XSSFWorkbook();
+        ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+      writeWorkshopSheet(wb.createSheet("Invoice"), "10.00", "INV-1");
+      writeWorkshopSheet(wb.createSheet("Refund"), "5.00", null);
+      wb.write(out);
+      return out.toByteArray();
+    }
+  }
+
+  private static void writeWorkshopSheet(Sheet sheet, String amount, String invoiceNo) {
+    Row header = sheet.createRow(0);
+    header.createCell(0).setCellValue("PackageID");
+    header.createCell(1).setCellValue("Base cost");
+    header.createCell(2).setCellValue("Total amount");
+    header.createCell(3).setCellValue("Invoice no.");
+    Row data = sheet.createRow(1);
+    data.createCell(0).setCellValue("PKG1");
+    data.createCell(1).setCellValue(Double.parseDouble(amount));
+    data.createCell(2).setCellValue(Double.parseDouble(amount));
+    if (invoiceNo != null) {
+      data.createCell(3).setCellValue(invoiceNo);
+    }
+  }
+
+  @Test
+  void applyWorkshopCosts_packageInInvoiceAndRefundSheets_skipsReconAndNotes() throws IOException {
+    // CMS 12.00 vs số xưởng bên Invoice 10.00 → bình thường là LỆCH. Nhưng package đã trả rồi được
+    // hoàn nên không cần soi nữa: 5 chênh lệch = 0, trạng thái KHỚP, ghi chú "đã trả và refund".
+    CostRecord record = cmsRecord("PKG1", true);
+    List<CostRecord> records = List.of(record);
+    when(recordRepository.findByImportJobId(jobId)).thenReturn(records);
+    when(noteRepository.findByJobIdAndOrderIdAndPackageId(jobId, "O1", "PKG1"))
+        .thenReturn(Optional.empty());
+
+    service().applyWorkshopCosts(jobId, workshopPaidAndRefundedXlsx(), "xuong.xlsx");
+
+    assertThat(record.isPaidAndRefunded()).isTrue();
+    // Số xưởng CHỈ lấy bên Invoice (không thành 15.00) để kế toán còn đối chiếu số đã trả.
+    assertThat(record.getTotalAmount()).isEqualByComparingTo("10.00");
+    assertThat(record.getBaseDiff()).isEqualByComparingTo("0");
+    assertThat(record.getShipDiff()).isEqualByComparingTo("0");
+    assertThat(record.getLabelDiff()).isEqualByComparingTo("0");
+    assertThat(record.getTaxDiff()).isEqualByComparingTo("0");
+    assertThat(record.getTotalDiff()).isEqualByComparingTo("0");
+    assertThat(record.getReconStatus()).isEqualTo(ReconStatus.MATCHED);
+    ArgumentCaptor<CostRecordNote> note = ArgumentCaptor.forClass(CostRecordNote.class);
+    verify(noteRepository).save(note.capture());
+    assertThat(note.getValue().getNote()).isEqualTo("đã trả và refund");
   }
 
   @Test
@@ -453,6 +511,145 @@ class CostReportImportServiceImplTest {
     // shipping_seq GIỮ NGUYÊN số cũ: nó nằm trong UNIQUE KEY, ghi đè bằng số của file sẽ đụng khoá
     // với dòng anh em cùng nhóm đang giữ số đó. Cột này chỉ để hiển thị, không dùng đối soát.
     assertThat(saved.getValue().getShippingSeq()).isEqualTo("2");
+  }
+
+  /**
+   * File report 4 dòng, lọc theo NGÀY DUYỆT (D_ACCEPTED): 2 đơn duyệt trong tháng 7 (cả 2 biên ngày
+   * 01 và ngày cuối tháng), 1 đơn duyệt tháng 8, 1 đơn KHÔNG có ngày duyệt.
+   *
+   * <p>D_ORDER cố tình để LỆCH tháng so với D_ACCEPTED (O1 tạo tháng 6, O3 tạo tháng 7) để test bắt
+   * được nếu ai đó lọc lại theo ngày tạo đơn.
+   */
+  private static byte[] monthlyReportCsv() {
+    String csv =
+        "S_ORDER_ID,PACKAGE_ID,BURGER_SKU,SUP_SKU,D_ORDER,D_ACCEPTED,SUP_COST\n"
+            + "O1,PKG1,BG1,SUP1,28/06/2026,01/07/2026,10.00\n"
+            + "O2,PKG2,BG1,SUP1,30/07/2026,31/07/2026 23:59,20.00\n"
+            + "O3,PKG3,BG1,SUP1,29/07/2026,01/08/2026,30.00\n"
+            + "O4,PKG4,BG1,SUP1,15/07/2026,,40.00\n";
+    return csv.getBytes(StandardCharsets.UTF_8);
+  }
+
+  @Test
+  void importCostReport_withMonth_keepsOnlyOrdersAcceptedInThatMonth() {
+    when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+    when(recordRepository.findByImportJobId(JOB_ID)).thenReturn(new ArrayList<>());
+
+    CostImportSummary summary =
+        service().importCostReport(monthlyReportCsv(), "report.csv", JOB_ID, YearMonth.of(2026, 7));
+
+    // Giữ 2 dòng DUYỆT trong tháng 7 (kể cả ngày 01 và ngày cuối tháng); loại dòng duyệt tháng 8
+    // (dù tạo đơn trong tháng 7) và dòng KHÔNG có ngày duyệt.
+    assertThat(summary.rowsImported()).isEqualTo(2);
+    assertThat(summary.rowsOutOfMonth()).isEqualTo(2);
+    ArgumentCaptor<CostRecord> saved = ArgumentCaptor.forClass(CostRecord.class);
+    verify(recordRepository, times(2)).save(saved.capture());
+    assertThat(saved.getAllValues())
+        .extracting(CostRecord::getOrderId)
+        .containsExactlyInAnyOrder("O1", "O2");
+    // Cả 2 ngày đều được lưu để còn đối chiếu / hiển thị trên bảng.
+    assertThat(saved.getAllValues())
+        .allSatisfy(
+            r -> {
+              assertThat(r.getAcceptedDate()).isNotNull();
+              assertThat(r.getOrderDate()).isNotNull();
+            });
+  }
+
+  @Test
+  void importCostReport_twoShipmentsWithBiggerRowFirst_keepsBothRows() {
+    // Ca thật của đơn A7444-CT-5800330 / VID2729019: nhóm (order, package, BG SKU, Sup SKU) có 2
+    // kiện chỉ khác nhau chút phí ship, và FILE để dòng phí CAO lên trước. Xử lý theo thứ tự file
+    // thì dòng số-thứ-tự-1 sẽ lấy đúng dòng vừa tạo của số-thứ-tự-2 và GHI ĐÈ → mất 1 dòng.
+    when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+    when(recordRepository.findByImportJobId(JOB_ID)).thenReturn(new ArrayList<>());
+    List<CostRecord> inDb = new ArrayList<>();
+    when(recordRepository.findByImportJobIdAndOrderIdAndPackageIdAndBurgerSkuAndSupSku(
+            JOB_ID, "O1", "PKG1", "BG1", "SUP1"))
+        .thenReturn(inDb);
+    // save() trả về chính entity và "lưu" lại để lần upsert sau nhìn thấy như trong DB thật.
+    when(recordRepository.save(any()))
+        .thenAnswer(
+            inv -> {
+              CostRecord r = inv.getArgument(0);
+              if (r.getId() == null) {
+                r.setId((long) (inDb.size() + 1));
+                inDb.add(r);
+              }
+              return r;
+            });
+    String csv =
+        "S_ORDER_ID,PACKAGE_ID,BURGER_SKU,SUP_SKU,SHIPPING_SEQ,SUP_COST,SUP_SHIPPING_FEE\n"
+            + "O1,PKG1,BG1,SUP1,1,10.85,1.02\n"
+            + "O1,PKG1,BG1,SUP1,2,10.85,1.01\n";
+
+    service().importCostReport(csv.getBytes(StandardCharsets.UTF_8), "report.csv", JOB_ID);
+
+    // Phải còn ĐỦ 2 dòng, mỗi dòng giữ đúng phí ship của nó và shipping_seq khác nhau.
+    assertThat(inDb).hasSize(2);
+    assertThat(inDb)
+        .extracting(CostRecord::getSupShippingFee)
+        .usingElementComparator(java.math.BigDecimal::compareTo)
+        .containsExactlyInAnyOrder(new BigDecimal("1.02"), new BigDecimal("1.01"));
+    assertThat(inDb).extracting(CostRecord::getShippingSeq).doesNotHaveDuplicates();
+  }
+
+  @Test
+  void importCostReport_withMonth_handlesMonthsOfDifferentLengths() {
+    // Lọc so (năm, tháng) chứ KHÔNG dựng khoảng ngày cứng, nên tháng 30 ngày / 31 ngày / tháng 2
+    // nhuận đều đúng: ngày cuối tháng luôn được giữ, ngày 01 tháng sau luôn bị loại.
+    when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+    when(recordRepository.findByImportJobId(JOB_ID)).thenReturn(new ArrayList<>());
+    String csv =
+        "S_ORDER_ID,PACKAGE_ID,BURGER_SKU,SUP_SKU,D_ACCEPTED,SUP_COST\n"
+            + "O30,PKG30,BG1,SUP1,30/06/2026 23:59,10.00\n"
+            + "O31,PKG31,BG1,SUP1,01/07/2026 00:00,20.00\n";
+    byte[] content = csv.getBytes(StandardCharsets.UTF_8);
+
+    // Tháng 6 có 30 ngày → giữ dòng 30/06, loại dòng 01/07.
+    CostImportSummary june =
+        service().importCostReport(content, "report.csv", JOB_ID, YearMonth.of(2026, 6));
+    assertThat(june.rowsImported()).isEqualTo(1);
+    assertThat(june.rowsOutOfMonth()).isEqualTo(1);
+
+    // Tháng 2 nhuận: 29/02 vẫn thuộc tháng 2, 01/03 thì không.
+    String feb =
+        "S_ORDER_ID,PACKAGE_ID,BURGER_SKU,SUP_SKU,D_ACCEPTED,SUP_COST\n"
+            + "O29,PKG29,BG1,SUP1,29/02/2028 12:00,10.00\n"
+            + "O01,PKG01,BG1,SUP1,01/03/2028 00:00,20.00\n";
+    CostImportSummary leap =
+        service()
+            .importCostReport(
+                feb.getBytes(StandardCharsets.UTF_8), "report.csv", JOB_ID, YearMonth.of(2028, 2));
+    assertThat(leap.rowsImported()).isEqualTo(1);
+    assertThat(leap.rowsOutOfMonth()).isEqualTo(1);
+  }
+
+  @Test
+  void importCostReport_withoutMonth_keepsEveryRow() {
+    // Đối soát giá vốn thường: không lọc gì, kể cả dòng thiếu D_ACCEPTED → hành vi cũ không đổi.
+    when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+    when(recordRepository.findByImportJobId(JOB_ID)).thenReturn(new ArrayList<>());
+
+    CostImportSummary summary =
+        service().importCostReport(monthlyReportCsv(), "report.csv", JOB_ID);
+
+    assertThat(summary.rowsImported()).isEqualTo(4);
+    assertThat(summary.rowsOutOfMonth()).isZero();
+  }
+
+  @Test
+  void importCostReport_withMonth_noOrderInMonth_failsWithFriendlyMessage() {
+    // Chọn sai tháng / sai file → phải báo rõ thay vì tạo ra một kỳ rỗng.
+    when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+
+    assertThatThrownBy(
+            () ->
+                service()
+                    .importCostReport(
+                        monthlyReportCsv(), "report.csv", JOB_ID, YearMonth.of(2026, 9)))
+        .isInstanceOf(CostReportImportException.class)
+        .hasMessageContaining("2026-09");
   }
 
   @Test

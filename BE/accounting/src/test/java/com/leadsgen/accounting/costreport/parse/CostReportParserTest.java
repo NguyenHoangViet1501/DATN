@@ -81,6 +81,61 @@ class CostReportParserTest {
   }
 
   @Test
+  void parse_readsOrderDateFromBothFormats() {
+    // Ngày TẠO đơn — import invoice theo tháng lọc theo cột này. File cũ đặt tên D_ORDER, file mới
+    // đặt tên "Created Date" (khác hẳn nhau nên phải có alias).
+    String oldFormat =
+        "S_ORDER_ID,PACKAGE_ID,BURGER_SKU,SUP_SKU,D_ORDER,SUP_COST\n"
+            + "O1,P1,BSKU1,SSKU1,15/07/2026,3.50\n";
+    String newFormat =
+        "Order ID,Package ID,BG SKU,Sup SKU,Created Date,Supplier Cost\n"
+            + "O1,P1,BSKU1,SSKU1,15/07/2026 10:30,3.50\n";
+
+    assertThat(parser.parse(oldFormat.getBytes(StandardCharsets.UTF_8)).rows().get(0).orderDate())
+        .isEqualTo(LocalDateTime.of(2026, 7, 15, 0, 0));
+    assertThat(parser.parse(newFormat.getBytes(StandardCharsets.UTF_8)).rows().get(0).orderDate())
+        .isEqualTo(LocalDateTime.of(2026, 7, 15, 10, 30));
+  }
+
+  @Test
+  void parse_readsAcceptedDateFromBothFormats() {
+    // Ngày DUYỆT đơn — import invoice theo tháng lọc theo cột này. File cũ D_ACCEPTED, file mới
+    // "Date Accepted".
+    String oldFormat =
+        "S_ORDER_ID,PACKAGE_ID,BURGER_SKU,SUP_SKU,D_ACCEPTED,SUP_COST\n"
+            + "O1,P1,BSKU1,SSKU1,20/07/2026,3.50\n";
+    String newFormat =
+        "Order ID,Package ID,BG SKU,Sup SKU,Date Accepted,Supplier Cost\n"
+            + "O1,P1,BSKU1,SSKU1,20/07/2026 09:15,3.50\n";
+
+    assertThat(
+            parser.parse(oldFormat.getBytes(StandardCharsets.UTF_8)).rows().get(0).acceptedDate())
+        .isEqualTo(LocalDateTime.of(2026, 7, 20, 0, 0));
+    assertThat(
+            parser.parse(newFormat.getBytes(StandardCharsets.UTF_8)).rows().get(0).acceptedDate())
+        .isEqualTo(LocalDateTime.of(2026, 7, 20, 9, 15));
+  }
+
+  @Test
+  void parse_missingAcceptedDateColumnBecomesNull() {
+    // File report không có cột ngày duyệt — vẫn import được cho đối soát giá vốn thường.
+    String csv = "S_ORDER_ID,PACKAGE_ID,BURGER_SKU,SUP_SKU,SUP_COST\n" + "O1,P1,BSKU1,SSKU1,3.50\n";
+
+    assertThat(parser.parse(csv.getBytes(StandardCharsets.UTF_8)).rows().get(0).acceptedDate())
+        .isNull();
+  }
+
+  @Test
+  void parse_missingOrderDateColumnBecomesNull() {
+    // Report không có cột ngày tạo đơn — vẫn import được cho đối soát giá vốn thường (chỉ luồng
+    // invoice theo tháng mới cần cột này để lọc).
+    String csv = "S_ORDER_ID,PACKAGE_ID,BURGER_SKU,SUP_SKU,SUP_COST\n" + "O1,P1,BSKU1,SSKU1,3.50\n";
+
+    assertThat(parser.parse(csv.getBytes(StandardCharsets.UTF_8)).rows().get(0).orderDate())
+        .isNull();
+  }
+
+  @Test
   void parse_skipsRowsMissingOrderIdOrBurgerSku() {
     String csv =
         "S_ORDER_ID,PACKAGE_ID,BURGER_SKU,SUP_SKU,SUP_COST,SUP_SHIPPING_FEE\n"
@@ -250,8 +305,7 @@ class CostReportParserTest {
   void parse_readsProductDetailColumnsFromNewFormat() {
     // Tên cột định dạng mới chỉ khác hoa/thường + khoảng trắng ("Other Sides" ↔ OTHER_SIDES) nên
     // normalizeHeader tự khớp, không cần khai alias.
-    String csv =
-        "Order ID,BG SKU,Quantity,Side,Front,Back,Other Sides\n" + "O1,BSKU1,1,2,1,1,4\n";
+    String csv = "Order ID,BG SKU,Quantity,Side,Front,Back,Other Sides\n" + "O1,BSKU1,1,2,1,1,4\n";
 
     ParsedCostRow row = parser.parse(csv.getBytes(StandardCharsets.UTF_8)).rows().get(0);
 

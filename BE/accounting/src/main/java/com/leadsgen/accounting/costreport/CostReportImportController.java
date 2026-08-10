@@ -1,22 +1,29 @@
 package com.leadsgen.accounting.costreport;
 
 import com.leadsgen.accounting.costreport.domain.CostImportJob;
+import com.leadsgen.accounting.costreport.domain.CostImportJobKind;
 import com.leadsgen.accounting.costreport.dto.CostImportJobPageResponse;
 import com.leadsgen.accounting.costreport.dto.CostImportJobResponse;
 import com.leadsgen.accounting.costreport.dto.CostImportSummary;
+import com.leadsgen.accounting.costreport.dto.CostInvoiceFillResult;
 import com.leadsgen.accounting.costreport.dto.CostJobRenameRequest;
 import com.leadsgen.accounting.costreport.dto.CostNoteRequest;
 import com.leadsgen.accounting.costreport.dto.CostRecordPageResponse;
 import com.leadsgen.accounting.costreport.dto.CostSupplementBatchResponse;
 import com.leadsgen.accounting.costreport.dto.CostSupplementDetailPageResponse;
 import com.leadsgen.accounting.costreport.dto.WorkshopApplyResult;
+import com.leadsgen.accounting.shared.error.ErrorCode;
+import com.leadsgen.accounting.shared.exception.BusinessException;
 import com.leadsgen.accounting.shared.web.ApiResponse;
 import jakarta.validation.Valid;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.time.YearMonth;
+import java.time.format.DateTimeParseException;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -51,6 +58,7 @@ public class CostReportImportController {
   private final CostRecordService recordService;
   private final CostReportImportService importService;
   private final CostSupplementHistoryService supplementHistoryService;
+  private final CostInvoiceFillService invoiceFillService;
 
   @GetMapping
   public ApiResponse<CostImportJobPageResponse> list(
@@ -58,11 +66,27 @@ public class CostReportImportController {
       @RequestParam(defaultValue = "10") int size,
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
-      @RequestParam(defaultValue = "false") boolean completed,
-      @RequestParam(required = false) String name) {
+      // null = cả đã và chưa hoàn thành (tab invoice theo tháng không tách 2 trạng thái này).
+      @RequestParam(required = false) Boolean completed,
+      @RequestParam(required = false) String name,
+      @RequestParam(required = false) String kind) {
     int safeSize = Math.min(Math.max(size, 1), MAX_SIZE);
     return ApiResponse.ok(
-        jobService.listJobs(Math.max(page, 0), safeSize, from, to, completed, name));
+        jobService.listJobs(
+            Math.max(page, 0), safeSize, from, to, completed, name, parseKind(kind)));
+  }
+
+  /** Rỗng/không truyền = kỳ đối soát giá vốn (hành vi cũ); giá trị lạ trả 400. */
+  private static CostImportJobKind parseKind(String value) {
+    if (value == null || value.isBlank()) {
+      return CostImportJobKind.COST_RECON;
+    }
+    try {
+      return CostImportJobKind.valueOf(value.trim().toUpperCase(Locale.ROOT));
+    } catch (IllegalArgumentException e) {
+      throw new BusinessException(
+          ErrorCode.VALIDATION_ERROR, "kind phải là COST_RECON | MONTHLY_INVOICE");
+    }
   }
 
   /** PUT /{jobId}/complete — đánh dấu đối soát ĐÃ hoàn thành. */
@@ -80,8 +104,8 @@ public class CostReportImportController {
   }
 
   /**
-   * DELETE /{jobId} — xoá MỀM 1 lần đối soát (ẩn khỏi danh sách, giữ dữ liệu đã import). Đối soát ĐÃ
-   * HOÀN THÀNH trả 422.
+   * DELETE /{jobId} — xoá MỀM 1 lần đối soát (ẩn khỏi danh sách, giữ dữ liệu đã import). Đối soát
+   * ĐÃ HOÀN THÀNH trả 422.
    */
   @DeleteMapping("/{jobId}")
   public ApiResponse<Void> softDelete(@PathVariable UUID jobId) {
@@ -102,9 +126,32 @@ public class CostReportImportController {
             file.getOriginalFilename(),
             workshopContent,
             workshopFile == null ? null : workshopFile.getOriginalFilename());
+    return accepted(job);
+  }
+
+  /**
+   * POST /monthly-invoice — import INVOICE THEO THÁNG: cùng file report, chỉ giữ đơn có ngày duyệt
+   * (D_ACCEPTED) trong {@code month} (dạng {@code yyyy-MM}). Cũng chạy nền như import thường.
+   */
+  @PostMapping(path = "/monthly-invoice", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+  public ResponseEntity<ApiResponse<CostImportJobResponse>> submitMonthlyInvoice(
+      @RequestParam("file") MultipartFile file, @RequestParam("month") String month)
+      throws IOException {
+    CostImportJob job =
+        jobService.submitMonthlyInvoice(
+            file.getBytes(), file.getOriginalFilename(), parseMonth(month));
+    return accepted(job);
+  }
+
+  /**
+   * 202 + Location trỏ tới endpoint poll trạng thái của job. Dựng từ CONTEXT PATH chứ không từ URL
+   * request: hai endpoint submit có path khác nhau (`""` và `/monthly-invoice`) nhưng poll thì dùng
+   * chung `/{jobId}`.
+   */
+  private static ResponseEntity<ApiResponse<CostImportJobResponse>> accepted(CostImportJob job) {
     URI statusUri =
-        ServletUriComponentsBuilder.fromCurrentRequest()
-            .path("/{id}")
+        ServletUriComponentsBuilder.fromCurrentContextPath()
+            .path("/api/v1/cost-report-imports/{id}")
             .buildAndExpand(job.getId())
             .toUri();
     return ResponseEntity.accepted()
@@ -125,21 +172,26 @@ public class CostReportImportController {
   public ApiResponse<WorkshopApplyResult> supplementWorkshopCosts(
       @PathVariable UUID jobId, @RequestParam("file") MultipartFile file) throws IOException {
     return ApiResponse.ok(
-        importService.supplementWorkshopCosts(
-            jobId, file.getBytes(), file.getOriginalFilename()));
+        importService.supplementWorkshopCosts(jobId, file.getBytes(), file.getOriginalFilename()));
   }
 
   /**
-   * BỔ SUNG thêm file Sale report vào 1 job ĐÃ import (đồng bộ): upsert theo (order, package, burger,
-   * sup, seq) — dòng chưa có thì thêm, đã có thì cập nhật số mới; rồi tính lại tổng CMS/chênh lệch
-   * theo package. Trả thống kê dòng bổ sung.
+   * BỔ SUNG thêm file Sale report vào 1 job ĐÃ import (đồng bộ): upsert theo (order, package,
+   * burger, sup, seq) — dòng chưa có thì thêm, đã có thì cập nhật số mới; rồi tính lại tổng
+   * CMS/chênh lệch theo package. Trả thống kê dòng bổ sung.
    */
   @PostMapping(path = "/{jobId}/append-report", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
   public ApiResponse<CostImportSummary> appendReport(
       @PathVariable UUID jobId, @RequestParam("file") MultipartFile file) throws IOException {
-    jobService.get(jobId); // 404 nếu job không tồn tại
+    CostImportJob job = jobService.get(jobId); // 404 nếu job không tồn tại
+    // Kỳ invoice theo tháng thì file bổ sung cũng phải lọc theo ĐÚNG tháng của kỳ, không thì dòng
+    // ngoài tháng lọt vào làm sai hoá đơn tháng đó.
     CostImportSummary summary =
-        importService.appendCostReport(file.getBytes(), file.getOriginalFilename(), jobId);
+        importService.appendCostReport(
+            file.getBytes(),
+            file.getOriginalFilename(),
+            jobId,
+            job.getInvoiceMonth() == null ? null : YearMonth.from(job.getInvoiceMonth()));
     jobService.addImportedRows(jobId, summary);
     return ApiResponse.ok(summary);
   }
@@ -208,7 +260,28 @@ public class CostReportImportController {
             notes));
   }
 
-  /** GET /{jobId}/records/invoices — danh sách invoice_no distinct của job (dropdown lọc hóa đơn). */
+  /**
+   * POST /{jobId}/fill-invoices — nút "Fill hoá đơn" của kỳ invoice theo tháng: lấy hoá đơn + số
+   * xưởng từ các lần đối soát giá vốn ĐÃ HOÀN THÀNH (payment date trong tháng của kỳ), khớp theo
+   * cặp (order, package) của chính kỳ này, rồi đối soát lại.
+   */
+  @PostMapping("/{jobId}/fill-invoices")
+  public ApiResponse<CostInvoiceFillResult> fillInvoices(@PathVariable UUID jobId) {
+    return ApiResponse.ok(invoiceFillService.fillInvoices(jobId));
+  }
+
+  /** {@code yyyy-MM} → YearMonth; sai định dạng trả 400 thay vì 500. */
+  private static YearMonth parseMonth(String month) {
+    try {
+      return YearMonth.parse(month);
+    } catch (DateTimeParseException e) {
+      throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Tháng phải có dạng yyyy-MM");
+    }
+  }
+
+  /**
+   * GET /{jobId}/records/invoices — danh sách invoice_no distinct của job (dropdown lọc hóa đơn).
+   */
   @GetMapping("/{jobId}/records/invoices")
   public ApiResponse<java.util.List<String>> invoiceNos(@PathVariable UUID jobId) {
     return ApiResponse.ok(recordService.invoiceNos(jobId));
@@ -219,8 +292,7 @@ public class CostReportImportController {
   public ApiResponse<Void> saveNote(
       @PathVariable UUID jobId, @Valid @RequestBody CostNoteRequest request) {
     String ord = request.orderId() == null ? "" : request.orderId().trim();
-    recordService.saveNote(
-        jobId, ord, request.packageId(), request.note());
+    recordService.saveNote(jobId, ord, request.packageId(), request.note());
     return ApiResponse.ok(null);
   }
 
@@ -244,8 +316,7 @@ public class CostReportImportController {
     String periodName = jobService.get(jobId).getSourceFile();
     return ResponseEntity.ok()
         .header(
-            HttpHeaders.CONTENT_DISPOSITION,
-            CostCsvFileName.contentDisposition(status, periodName))
+            HttpHeaders.CONTENT_DISPOSITION, CostCsvFileName.contentDisposition(status, periodName))
         .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
         .body(csv);
   }

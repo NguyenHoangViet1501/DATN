@@ -1,6 +1,7 @@
 package com.leadsgen.accounting.costreport;
 
 import com.leadsgen.accounting.costreport.domain.CostImportJob;
+import com.leadsgen.accounting.costreport.domain.CostImportJobKind;
 import com.leadsgen.accounting.costreport.domain.CostImportStatus;
 import com.leadsgen.accounting.costreport.domain.ReconStatus;
 import com.leadsgen.accounting.costreport.dto.CostImportJobPageResponse;
@@ -12,6 +13,7 @@ import com.leadsgen.accounting.shared.error.ErrorCode;
 import com.leadsgen.accounting.shared.exception.BusinessException;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.time.ZoneId;
 import java.util.HashMap;
 import java.util.List;
@@ -53,15 +55,47 @@ public class CostImportJobServiceImpl implements CostImportJobService {
   @Override
   public CostImportJob submit(
       byte[] content, String sourceFile, byte[] workshopContent, String workshopSourceFile) {
+    return submitJob(
+        content,
+        sourceFile,
+        workshopContent,
+        workshopSourceFile,
+        CostImportJobKind.COST_RECON,
+        null);
+  }
+
+  @Override
+  public CostImportJob submitMonthlyInvoice(byte[] content, String sourceFile, YearMonth month) {
+    // Không nhận file xưởng ở luồng này: số xưởng lấy từ các lần đối soát giá vốn ĐÃ HOÀN THÀNH qua
+    // nút "Fill hoá đơn" (xem CostInvoiceFillService).
+    return submitJob(
+        content, sourceFile, null, null, CostImportJobKind.MONTHLY_INVOICE, month.atDay(1));
+  }
+
+  /** Lưu job PENDING (commit ngay) rồi phát event cho worker @Async — dùng chung cho 2 loại kỳ. */
+  private CostImportJob submitJob(
+      byte[] content,
+      String sourceFile,
+      byte[] workshopContent,
+      String workshopSourceFile,
+      CostImportJobKind kind,
+      LocalDate invoiceMonth) {
     CostImportJob job =
         jobRepository.save(
             CostImportJob.builder()
                 .sourceFile(sourceFile)
                 .status(CostImportStatus.PENDING)
+                .kind(kind)
+                .invoiceMonth(invoiceMonth)
                 .build());
     eventPublisher.publishEvent(
         new CostReportImportSubmittedEvent(
-            job.getId(), content, sourceFile, workshopContent, workshopSourceFile));
+            job.getId(),
+            content,
+            sourceFile,
+            workshopContent,
+            workshopSourceFile,
+            invoiceMonth == null ? null : YearMonth.from(invoiceMonth)));
     return job;
   }
 
@@ -84,14 +118,25 @@ public class CostImportJobServiceImpl implements CostImportJobService {
   @Override
   @Transactional(readOnly = true)
   public CostImportJobPageResponse listJobs(
-      int page, int size, LocalDate from, LocalDate to, boolean completed, String name) {
+      int page,
+      int size,
+      LocalDate from,
+      LocalDate to,
+      Boolean completed,
+      String name,
+      CostImportJobKind kind) {
     Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"));
     Instant fromInstant = (from == null ? MIN_DATE : from).atStartOfDay(VN_ZONE).toInstant();
     Instant toExclusive =
         (to == null ? MAX_DATE : to).plusDays(1).atStartOfDay(VN_ZONE).toInstant();
     Page<CostImportJob> result =
         jobRepository.searchByName(
-            completed, fromInstant, toExclusive, blankToNull(name), pageable);
+            completed,
+            fromInstant,
+            toExclusive,
+            blankToNull(name),
+            kind == null ? CostImportJobKind.COST_RECON : kind,
+            pageable);
     List<CostImportJob> jobs = result.getContent();
     Map<UUID, Map<String, Long>> countsByJob = statusCountsByJob(jobs);
     List<CostImportJobResponse> items =
@@ -175,8 +220,17 @@ public class CostImportJobServiceImpl implements CostImportJobService {
     job.setRowsTotal(summary.rowsTotal());
     job.setRowsImported(summary.rowsImported());
     job.setRowsSkipped(summary.rowsSkipped());
+    job.setRowsOutOfMonth(summary.rowsOutOfMonth());
     job.setSkippedReasons(cap(String.join("\n", summary.skipReasons()), MAX_TEXT));
     job.setFinishedAt(Instant.now());
+    jobRepository.save(job);
+  }
+
+  @Override
+  @Transactional
+  public void markInvoiceFilled(UUID id) {
+    CostImportJob job = get(id);
+    job.setInvoiceFilledAt(Instant.now());
     jobRepository.save(job);
   }
 
