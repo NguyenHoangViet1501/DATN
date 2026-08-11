@@ -38,6 +38,15 @@ public class PriceImportJobServiceImpl implements PriceImportJobService {
 
   private static final int MAX_ERROR = 1000;
   private static final int MAX_TEXT = 4000;
+
+  /** Độ dài các cột của {@code price_import_job_details} — cắt trước khi ghi cho khớp (xem V96). */
+  private static final int MAX_CODE = 64;
+
+  private static final int MAX_NAME = 255;
+
+  private static final int MAX_COLOR = 512;
+
+  private static final int MAX_REASON = 500;
   private static final ZoneId VN_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
   private static final LocalDate MIN_DATE = LocalDate.of(1970, 1, 1);
   private static final LocalDate MAX_DATE = LocalDate.of(9999, 12, 31);
@@ -129,10 +138,10 @@ public class PriceImportJobServiceImpl implements PriceImportJobService {
   }
 
   /**
-   * Thu hồi 1 batch KM: KM là full-replace (import mới đã tắt toàn bộ KM cũ) nên chỉ tắt batch này là
-   * KHÔNG đủ — sẽ rơi về giá xưởng. Vì vậy: (1) tắt active KM của batch này; (2) BẬT LẠI toàn bộ KM
-   * của batch KM SUCCEEDED liền trước (chưa thu hồi) để khôi phục đúng bảng KM lần trước. Không có
-   * batch trước → về giá xưởng (không bật lại gì).
+   * Thu hồi 1 batch KM: KM là full-replace (import mới đã tắt toàn bộ KM cũ) nên chỉ tắt batch này
+   * là KHÔNG đủ — sẽ rơi về giá xưởng. Vì vậy: (1) tắt active KM của batch này; (2) BẬT LẠI toàn bộ
+   * KM của batch KM SUCCEEDED liền trước (chưa thu hồi) để khôi phục đúng bảng KM lần trước. Không
+   * có batch trước → về giá xưởng (không bật lại gì).
    */
   private PriceImportJobResponse revokePromotion(PriceImportJob job) {
     UUID id = job.getId();
@@ -214,18 +223,20 @@ public class PriceImportJobServiceImpl implements PriceImportJobService {
   }
 
   private static PriceImportJobDetail toEntity(UUID jobId, ImportDetail d) {
+    // Cắt theo ĐÚNG độ dài cột: đây là dòng NHẬT KÝ, dữ liệu lạ trong file (ô Color là cả danh sách
+    // màu, tên sản phẩm quá dài…) không được phép làm vỡ INSERT và rollback cả lần import.
     return PriceImportJobDetail.builder()
         .jobId(jobId)
         .detailType(d.type())
-        .shortcode(d.shortcode())
-        .productName(d.productName())
-        .sizeName(d.sizeName())
-        .colorName(d.colorName())
-        .locationId(d.locationId())
-        .sku(d.sku())
-        .variantId(d.variantId())
+        .shortcode(cap(d.shortcode(), MAX_CODE))
+        .productName(cap(d.productName(), MAX_NAME))
+        .sizeName(cap(d.sizeName(), MAX_CODE))
+        .colorName(cap(d.colorName(), MAX_COLOR))
+        .locationId(cap(d.locationId(), MAX_CODE))
+        .sku(cap(d.sku(), MAX_CODE))
+        .variantId(cap(d.variantId(), MAX_CODE))
         .rowNumberInFile(d.rowNumber())
-        .reason(d.reason())
+        .reason(cap(d.reason(), MAX_REASON))
         .build();
   }
 

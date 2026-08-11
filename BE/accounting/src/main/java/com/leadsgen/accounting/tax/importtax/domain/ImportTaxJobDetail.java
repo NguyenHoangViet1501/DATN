@@ -49,7 +49,11 @@ public class ImportTaxJobDetail {
   @Column(name = "size_name", length = 64)
   private String sizeName;
 
-  @Column(name = "color_name", length = 64)
+  /**
+   * Ô "Color" lấy NGUYÊN từ file — có thể là CẢ DANH SÁCH màu ("Ash,Black,Cardinal Red,…") chứ
+   * không chỉ một màu, nên dài hơn hẳn {@code color_name} của variant (xem V96).
+   */
+  @Column(name = "color_name", length = 512)
   private String colorName;
 
   @Column(name = "location_id", length = 64)
