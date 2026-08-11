@@ -216,6 +216,41 @@ export const costInvoiceFillResultSchema = z
 export type CostInvoiceFillResult = z.infer<typeof costInvoiceFillResultSchema>;
 
 /**
+ * Một thẻ của tab "Tổng hợp invoice": tiền theo XƯỞNG của 1 số hoá đơn trong kỳ.
+ *
+ * `invoiceNo` rỗng = nhóm package chưa có số hoá đơn. `refunds` BE đã chuẩn hoá về số âm (hoặc 0) và
+ * `amountDue = orderCharges + refunds`, nên FE chỉ hiển thị, không tự tính lại.
+ */
+export const costInvoiceSummarySchema = z
+  .object({
+    invoice_no: z.string().nullish(),
+    package_count: z.number(),
+    refund_package_count: z.number(),
+    item_count: z.number(),
+    item_charges: z.number(),
+    shipping_fee: z.number(),
+    label_fee: z.number(),
+    tax_fee: z.number(),
+    order_charges: z.number(),
+    refunds: z.number(),
+    amount_due: z.number(),
+  })
+  .transform((s) => ({
+    invoiceNo: s.invoice_no ?? "",
+    packageCount: s.package_count,
+    refundPackageCount: s.refund_package_count,
+    itemCount: s.item_count,
+    itemCharges: s.item_charges,
+    shippingFee: s.shipping_fee,
+    labelFee: s.label_fee,
+    taxFee: s.tax_fee,
+    orderCharges: s.order_charges,
+    refunds: s.refunds,
+    amountDue: s.amount_due,
+  }));
+export type CostInvoiceSummary = z.infer<typeof costInvoiceSummarySchema>;
+
+/**
  * Hàng TỔNG của bảng giá vốn — BE tính trên TOÀN BỘ dòng khớp bộ lọc (không phải trang đang xem).
  * Số rỗng → 0 để bảng luôn có số hiển thị.
  */

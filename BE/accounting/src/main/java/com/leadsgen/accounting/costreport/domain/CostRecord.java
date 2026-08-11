@@ -187,6 +187,21 @@ public class CostRecord {
   @Column(name = "paid_and_refunded", nullable = false)
   private boolean paidAndRefunded = false;
 
+  /**
+   * Tiền HOÀN của package theo file xưởng = tổng cột "Total amount" của các dòng ở sheet REFUND;
+   * {@code null} = package không có dòng nào ở sheet refund.
+   *
+   * <p>Phải lưu RIÊNG chứ không suy từ {@code total_amount}: package "đã trả và refund" (có ở cả
+   * hai sheet) mang số của sheet INVOICE ở {@code total_amount} — nếu không có cột này thì số hoàn
+   * của nó mất hẳn, tab "Tổng hợp invoice" không có gì để trừ. Package chỉ có ở sheet refund thì
+   * hai cột bằng nhau, vẫn ghi để mọi nơi đọc tiền hoàn ở cùng một chỗ.
+   *
+   * <p>KHÔNG tham gia đối soát (chênh lệch vẫn so {@code total_amount} với CMS). Giá trị lặp trên
+   * mọi dòng của package.
+   */
+  @Column(name = "refund_total_amount", precision = 18, scale = 4)
+  private BigDecimal refundTotalAmount;
+
   /** Chênh lệch base THEO PACKAGE = pkg_base_cms (CMS package) − base_cost (xưởng package). */
   @Column(name = "base_diff", precision = 18, scale = 4)
   private BigDecimal baseDiff;

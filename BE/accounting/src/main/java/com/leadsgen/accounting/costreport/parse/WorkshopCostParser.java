@@ -190,6 +190,8 @@ public class WorkshopCostParser {
     ParsedWorkshopRow toRow() {
       boolean paidAndRefunded = fromInvoiceSheet && fromRefundSheet;
       Amounts money = fromInvoiceSheet ? invoice : refund;
+      // Tiền hoàn giữ RIÊNG cho mọi package có dòng ở sheet refund. Với package "đã trả và refund"
+      // thì money là số bên sheet invoice, nếu không mang theo tổng bên refund là mất hẳn số hoàn.
       return new ParsedWorkshopRow(
           packageId,
           partner,
@@ -200,7 +202,8 @@ public class WorkshopCostParser {
           money.totalAmount,
           invoiceNo,
           fromRefundSheet,
-          paidAndRefunded);
+          paidAndRefunded,
+          fromRefundSheet ? refund.totalAmount : null);
     }
   }
 

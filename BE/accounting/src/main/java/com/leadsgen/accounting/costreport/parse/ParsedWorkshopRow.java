@@ -9,6 +9,10 @@ import java.math.BigDecimal;
  * @param paidAndRefunded package có mặt ở CẢ sheet invoice VÀ sheet refund — đã trả tiền rồi được
  *     hoàn lại, nên KHÔNG đối soát nữa (xem {@code recomputePackages}). Số tiền của {@code record}
  *     này khi đó là số của sheet INVOICE (số đã trả), không cộng thêm dòng refund.
+ * @param refundTotalAmount tổng cột "Total amount" của các dòng ở sheet REFUND; {@code null} nếu
+ *     package không có ở sheet refund. Tách riêng khỏi {@code totalAmount} vì với package "đã trả
+ *     và refund" thì {@code totalAmount} là số PHẢI TRẢ bên sheet invoice — không có trường này thì
+ *     số hoàn mất hẳn (tab "Tổng hợp invoice" không có gì để trừ).
  */
 public record ParsedWorkshopRow(
     String packageId,
@@ -20,7 +24,8 @@ public record ParsedWorkshopRow(
     BigDecimal totalAmount,
     String invoiceNo,
     boolean isRefund,
-    boolean paidAndRefunded) {
+    boolean paidAndRefunded,
+    BigDecimal refundTotalAmount) {
 
   public ParsedWorkshopRow(
       String packageId,
@@ -41,6 +46,7 @@ public record ParsedWorkshopRow(
         totalAmount,
         invoiceNo,
         false,
-        false);
+        false,
+        null);
   }
 }

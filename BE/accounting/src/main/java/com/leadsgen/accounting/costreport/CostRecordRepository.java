@@ -190,6 +190,94 @@ public interface CostRecordRepository extends JpaRepository<CostRecord, Long> {
     java.math.BigDecimal getTotalDiff();
   }
 
+  /**
+   * Số liệu theo XƯỞNG (hoá đơn) gom theo TỪNG PACKAGE của 1 job — nguồn cho tab "Tổng hợp
+   * invoice". Service gom tiếp theo {@code invoice_no} thành từng thẻ hoá đơn.
+   *
+   * <p>Gom theo (order, package) chứ KHÔNG theo (invoice_no, order, package): số xưởng lặp y nhau
+   * trên mọi dòng của package nên phải {@code max} một lần cho cả package. Nếu đưa {@code
+   * invoice_no} vào {@code group by} mà các dòng của một package lại mang số hoá đơn khác nhau
+   * (hoặc có dòng chưa có số) thì package đó tách thành nhiều nhóm và {@code max} bị cộng lặp. Vì
+   * vậy hoá đơn của package lấy {@code min} (bỏ qua null) — cùng quy ước "lấy hoá đơn đầu" như
+   * {@link #findInvoiceSources}.
+   *
+   * <p>Ngược lại {@code quantity} là cột theo DÒNG nên {@code sum}.
+   *
+   * <p>KHÔNG đọc bảng ghi chú: loại đơn (phải trả / hoàn / đã trả và hoàn) suy từ hai cột {@code
+   * refund_total_amount} + {@code paid_and_refunded}. Trước đây nhận diện đơn hoàn bằng chữ
+   * "refund" trong ghi chú, nhưng ghi chú là ô kế toán sửa được nên sửa một chữ là đổi tiền của cả
+   * hoá đơn.
+   *
+   * <p>{@code paid_and_refunded} phải bọc {@code case when} vì HQL không cho {@code max()} trên
+   * kiểu boolean; giá trị lặp trên mọi dòng của package nên {@code max} chính là cờ đó.
+   */
+  @QueryHints(@QueryHint(name = "jakarta.persistence.query.timeout", value = "8000"))
+  @Query(
+      "select min(r.invoiceNo) as invoiceNo,"
+          + " sum(r.quantity) as quantity, max(r.baseCost) as baseCost,"
+          + " max(r.shippingFee) as shippingFee, max(r.labelFee) as labelFee,"
+          + " max(r.taxCost) as taxCost, max(r.totalAmount) as totalAmount,"
+          + " max(r.refundTotalAmount) as refundTotalAmount,"
+          + " max(case when r.paidAndRefunded = true then 1 else 0 end) as paidAndRefunded"
+          + " from CostRecord r"
+          + " where r.importJobId = :jobId"
+          + " group by r.orderId, r.packageId")
+  List<InvoicePackageProjection> findInvoicePackages(@Param("jobId") UUID jobId);
+
+  /** Số liệu xưởng của 1 package kèm hoá đơn + dấu hiệu tiền hoàn — service gom theo hoá đơn. */
+  interface InvoicePackageProjection {
+    /** null/rỗng = package chưa có số hoá đơn. */
+    String getInvoiceNo();
+
+    /** Tổng số lượng của các line-item trong package. */
+    Long getQuantity();
+
+    java.math.BigDecimal getBaseCost();
+
+    java.math.BigDecimal getShippingFee();
+
+    java.math.BigDecimal getLabelFee();
+
+    java.math.BigDecimal getTaxCost();
+
+    java.math.BigDecimal getTotalAmount();
+
+    /**
+     * Tiền HOÀN của package (tổng "Total amount" bên sheet refund của file xưởng); {@code null} =
+     * package không có dòng refund, hoặc dữ liệu import trước khi có cột này.
+     */
+    java.math.BigDecimal getRefundTotalAmount();
+
+    /** 1 = package có ở CẢ sheet invoice và sheet refund ("đã trả và refund"); 0 = không. */
+    Integer getPaidAndRefunded();
+  }
+
+  /**
+   * Hai dấu hiệu tiền hoàn của MỘT package — để biết ghi chú của nó có nhãn hệ thống phải giữ hay
+   * không (xem {@code CostRecordServiceImpl.saveNote}).
+   *
+   * <p>Query gộp nên KHÔNG bao giờ rỗng: package không tồn tại thì trả 1 dòng toàn null → nơi gọi
+   * hiểu là "không có tiền hoàn". Giá trị lặp trên mọi dòng của package nên {@code max} là giá trị
+   * đó.
+   */
+  @Query(
+      "select max(r.refundTotalAmount) as refundTotalAmount,"
+          + " max(case when r.paidAndRefunded = true then 1 else 0 end) as paidAndRefunded"
+          + " from CostRecord r"
+          + " where r.importJobId = :jobId and r.orderId = :orderId"
+          + "   and r.packageId = :packageId")
+  RefundFlagProjection findRefundFlags(
+      @Param("jobId") UUID jobId,
+      @Param("orderId") String orderId,
+      @Param("packageId") String packageId);
+
+  /** Dấu hiệu tiền hoàn của 1 package; cả hai trường null/0 = package phải trả bình thường. */
+  interface RefundFlagProjection {
+    java.math.BigDecimal getRefundTotalAmount();
+
+    Integer getPaidAndRefunded();
+  }
+
   /** Danh sách invoice_no distinct (không rỗng) của 1 job — nguồn cho dropdown lọc hóa đơn. */
   @Query(
       "select distinct r.invoiceNo from CostRecord r"
@@ -221,7 +309,8 @@ public interface CostRecordRepository extends JpaRepository<CostRecord, Long> {
               + " min(c.invoice_no) as invoiceNo, count(distinct c.invoice_no) as invoiceCount,"
               + " max(c.partner) as partner, max(c.base_cost) as baseCost,"
               + " max(c.shipping_fee) as shippingFee, max(c.label_fee) as labelFee,"
-              + " max(c.tax_cost) as taxCost, max(c.total_amount) as totalAmount"
+              + " max(c.tax_cost) as taxCost, max(c.total_amount) as totalAmount,"
+              + " max(c.refund_total_amount) as refundTotalAmount"
               + " from cost_records c"
               + " join cost_import_jobs cj on cj.id = c.import_job_id"
               + "   and cj.completed = 1 and cj.deleted = 0 and cj.kind = 'COST_RECON'"
@@ -260,5 +349,8 @@ public interface CostRecordRepository extends JpaRepository<CostRecord, Long> {
     java.math.BigDecimal getTaxCost();
 
     java.math.BigDecimal getTotalAmount();
+
+    /** Tiền hoàn của package (sheet refund file xưởng); null = không có dòng refund. */
+    java.math.BigDecimal getRefundTotalAmount();
   }
 }

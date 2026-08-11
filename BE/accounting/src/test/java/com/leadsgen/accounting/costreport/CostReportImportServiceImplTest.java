@@ -159,6 +159,10 @@ class CostReportImportServiceImplTest {
     assertThat(record.isPaidAndRefunded()).isTrue();
     // Số xưởng CHỈ lấy bên Invoice (không thành 15.00) để kế toán còn đối chiếu số đã trả.
     assertThat(record.getTotalAmount()).isEqualByComparingTo("10.00");
+    // Nhưng tiền hoàn bên sheet Refund vẫn phải được LƯU, không thì tab "Tổng hợp invoice" mất số
+    // để
+    // trừ ra khỏi amount due.
+    assertThat(record.getRefundTotalAmount()).isEqualByComparingTo("5.00");
     assertThat(record.getBaseDiff()).isEqualByComparingTo("0");
     assertThat(record.getShipDiff()).isEqualByComparingTo("0");
     assertThat(record.getLabelDiff()).isEqualByComparingTo("0");
