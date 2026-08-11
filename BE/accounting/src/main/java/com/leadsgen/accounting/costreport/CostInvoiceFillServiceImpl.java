@@ -171,6 +171,7 @@ public class CostInvoiceFillServiceImpl implements CostInvoiceFillService {
         record.setLabelFee(source.getLabelFee());
         record.setTaxCost(source.getTaxCost());
         record.setTotalAmount(source.getTotalAmount());
+        record.setRefundTotalAmount(source.getRefundTotalAmount());
         changed.add(record);
       }
     }
@@ -185,10 +186,11 @@ public class CostInvoiceFillServiceImpl implements CostInvoiceFillService {
         || r.getShippingFee() != null
         || r.getLabelFee() != null
         || r.getTaxCost() != null
-        || r.getTotalAmount() != null;
+        || r.getTotalAmount() != null
+        || r.getRefundTotalAmount() != null;
   }
 
-  /** Gỡ đúng 7 trường mà fill ghi ra; chênh lệch/trạng thái do {@code recomputeJob} tính lại. */
+  /** Gỡ đúng 8 trường mà fill ghi ra; chênh lệch/trạng thái do {@code recomputeJob} tính lại. */
   private static void clearWorkshopValues(CostRecord r) {
     r.setInvoiceNo(null);
     r.setPartner(null);
@@ -197,6 +199,7 @@ public class CostInvoiceFillServiceImpl implements CostInvoiceFillService {
     r.setLabelFee(null);
     r.setTaxCost(null);
     r.setTotalAmount(null);
+    r.setRefundTotalAmount(null);
   }
 
   private void saveInChunks(List<CostRecord> records) {

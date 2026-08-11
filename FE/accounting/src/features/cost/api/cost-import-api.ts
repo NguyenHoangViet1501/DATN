@@ -5,6 +5,7 @@ import {
   costImportHistoryPageSchema,
   costImportJobSchema,
   costInvoiceFillResultSchema,
+  costInvoiceSummarySchema,
   costRecordPageSchema,
   costSupplementBatchSchema,
   costSupplementDetailPageSchema,
@@ -13,6 +14,7 @@ import {
   type CostImportJob,
   type CostImportKind,
   type CostInvoiceFillResult,
+  type CostInvoiceSummary,
   type CostRecordPage,
   type CostSupplementBatch,
   type CostSupplementDetailPage,
@@ -23,6 +25,7 @@ const jobEnvelope = apiEnvelope(costImportJobSchema);
 const historyEnvelope = apiEnvelope(costImportHistoryPageSchema);
 const recordPageEnvelope = apiEnvelope(costRecordPageSchema);
 const invoicesEnvelope = apiEnvelope(z.array(z.string()));
+const invoiceSummaryEnvelope = apiEnvelope(z.array(costInvoiceSummarySchema));
 const supplementListEnvelope = apiEnvelope(z.array(costSupplementBatchSchema));
 const supplementDetailEnvelope = apiEnvelope(costSupplementDetailPageSchema);
 const supplementBatchEnvelope = apiEnvelope(costSupplementBatchSchema);
@@ -291,6 +294,18 @@ export async function fetchCostInvoices(jobId: string): Promise<string[]> {
   const res = await apiFetch(
     `/api/v1/cost-report-imports/${encodeURIComponent(jobId)}/records/invoices`,
     { schema: invoicesEnvelope },
+  );
+  return res.data ?? [];
+}
+
+/**
+ * GET /api/v1/cost-report-imports/{jobId}/records/invoice-summary — tab "Tổng hợp invoice": mỗi số
+ * hoá đơn của kỳ là 1 thẻ tổng tiền theo xưởng (đã trừ refund).
+ */
+export async function fetchCostInvoiceSummaries(jobId: string): Promise<CostInvoiceSummary[]> {
+  const res = await apiFetch(
+    `/api/v1/cost-report-imports/${encodeURIComponent(jobId)}/records/invoice-summary`,
+    { schema: invoiceSummaryEnvelope },
   );
   return res.data ?? [];
 }

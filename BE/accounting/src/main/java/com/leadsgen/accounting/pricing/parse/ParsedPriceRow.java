@@ -1,6 +1,7 @@
 package com.leadsgen.accounting.pricing.parse;
 
 import com.leadsgen.accounting.pricing.domain.TierCode;
+import com.leadsgen.accounting.shared.catalog.ColorSizeRules;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
@@ -78,8 +79,7 @@ public record ParsedPriceRow(
    * color"/"All colors") vì file mỗi xưởng ghi khác nhau (vd Sierra ghi "All colors").
    */
   public boolean isAllColor() {
-    String c = color == null ? "" : color.trim();
-    return c.equalsIgnoreCase("All color") || c.equalsIgnoreCase("All colors");
+    return ColorSizeRules.isAllColor(color);
   }
 
   /**
@@ -88,11 +88,7 @@ public record ParsedPriceRow(
    * số ít/số nhiều.
    */
   public boolean isRestColor() {
-    String c = color == null ? "" : color.trim();
-    return c.equalsIgnoreCase("The rest color")
-        || c.equalsIgnoreCase("The rest colors")
-        || c.equalsIgnoreCase("Rest color")
-        || c.equalsIgnoreCase("Rest colors");
+    return ColorSizeRules.isRestColor(color);
   }
 
   /**

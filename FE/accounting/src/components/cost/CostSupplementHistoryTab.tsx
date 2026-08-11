@@ -4,6 +4,7 @@ import { useState } from "react";
 import { RotateCcw, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { Pagination } from "@/components/ui/Pagination";
 import {
   useCostSupplementDetails,
   useCostSupplements,
@@ -241,32 +242,14 @@ function SupplementBatchRow({ jobId, batch }: { jobId: string; batch: CostSupple
           ) : (
             <>
               <SupplementDetailTable kind={batch.kind} items={details.data?.items ?? []} />
-              {(details.data?.totalPages ?? 0) > 1 ? (
-                <div className="mt-2 flex items-center justify-between text-xs text-zinc-500">
-                  <span>
-                    Trang {page + 1} / {details.data?.totalPages ?? 1} ·{" "}
-                    {details.data?.totalElements ?? 0} dòng
-                  </span>
-                  <div className="flex items-center gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setPage(page - 1)}
-                      disabled={page <= 0}
-                    >
-                      Trang trước
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setPage(page + 1)}
-                      disabled={page + 1 >= (details.data?.totalPages ?? 1)}
-                    >
-                      Trang sau
-                    </Button>
-                  </div>
-                </div>
-              ) : null}
+              <Pagination
+                page={page}
+                totalPages={details.data?.totalPages ?? 1}
+                totalElements={details.data?.totalElements}
+                onPageChange={(p) => setPage(p)}
+                itemLabel="dòng"
+                className="mt-2"
+              />
             </>
           )}
         </div>

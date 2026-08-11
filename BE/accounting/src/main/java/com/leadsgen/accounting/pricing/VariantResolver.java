@@ -5,18 +5,16 @@ import com.leadsgen.accounting.product.ProductRepository;
 import com.leadsgen.accounting.product.ProductVariantRepository;
 import com.leadsgen.accounting.product.domain.Product;
 import com.leadsgen.accounting.product.domain.ProductVariant;
+import com.leadsgen.accounting.shared.catalog.ColorSizeRules;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
@@ -50,7 +48,6 @@ public class VariantResolver {
 
   private static final Logger log = LoggerFactory.getLogger(VariantResolver.class);
   private static final int ID_MAX = 64;
-  private static final Pattern NON_ALNUM = Pattern.compile("[^a-z0-9]");
 
   private final ProductRepository productRepository;
   private final ProductVariantRepository variantRepository;
@@ -110,11 +107,7 @@ public class VariantResolver {
     if (row.isAllColor() || color == null || !color.contains(",")) {
       return List.of(row);
     }
-    return Arrays.stream(color.split(","))
-        .map(String::trim)
-        .filter(s -> !s.isEmpty())
-        .map(row::withColor)
-        .toList();
+    return ColorSizeRules.splitColors(color).stream().map(row::withColor).toList();
   }
 
   private List<ProductVariant> resolveSize(
@@ -328,48 +321,30 @@ public class VariantResolver {
 
   /** Variant khớp màu file nếu trùng token màu trong SKU HOẶC trùng colorName (sau chuẩn hoá). */
   private static boolean colorMatches(String fileColor, ProductVariant variant) {
-    String want = normalizeColor(fileColor);
-    if (want.isEmpty()) {
-      return false;
-    }
-    return want.equals(skuColorSegment(variant.getSku()))
-        || want.equals(normalizeColor(variant.getColorName()));
+    return ColorSizeRules.colorMatches(fileColor, variant.getColorName(), variant.getSku());
   }
 
   private static boolean isExplicit(ProductVariant variant, Set<String> excludedColors) {
-    return excludedColors.contains(skuColorSegment(variant.getSku()))
-        || excludedColors.contains(normalizeColor(variant.getColorName()));
+    return ColorSizeRules.isExplicitColor(variant.getColorName(), variant.getSku(), excludedColors);
   }
 
   /**
    * Token màu = đoạn giữa dấu '-' đầu và cuối của SKU ({@code prefix-Color-size}); đã chuẩn hoá.
    */
   static String skuColorSegment(String sku) {
-    if (sku == null) {
-      return "";
-    }
-    int first = sku.indexOf('-');
-    int last = sku.lastIndexOf('-');
-    if (first < 0 || last <= first) {
-      return "";
-    }
-    return normalizeColor(sku.substring(first + 1, last));
+    return ColorSizeRules.skuColorSegment(sku);
   }
 
   /** Chuẩn hoá tên màu để so khớp: lowercase + bỏ mọi ký tự không phải [a-z0-9]. */
   static String normalizeColor(String s) {
-    return s == null ? "" : NON_ALNUM.matcher(s.toLowerCase(Locale.ROOT)).replaceAll("");
+    return ColorSizeRules.normalizeColor(s);
   }
 
   private static boolean isAllSize(String size) {
-    if (size == null) {
-      return false;
-    }
-    String s = size.trim();
-    return s.equalsIgnoreCase("All size") || s.equalsIgnoreCase("All sizes");
+    return ColorSizeRules.isAllSize(size);
   }
 
   private static String sizeKey(String shortcode, String size) {
-    return shortcode + "|" + size;
+    return ColorSizeRules.sizeKey(shortcode, size);
   }
 }

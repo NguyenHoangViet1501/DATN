@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight, Flame, Upload } from "lucide-react";
+import { Flame, Upload } from "lucide-react";
 import { ImportPriceSheetDialog } from "@/components/product/ImportPriceSheetDialog";
 import { ProductCatalogTable } from "@/components/product/ProductCatalogTable";
 import { ProductFilterBar } from "@/components/product/ProductFilterBar";
 import { ProductTabs } from "@/components/product/ProductTabs";
 import { Button } from "@/components/ui/Button";
+import { Pagination } from "@/components/ui/Pagination";
 import { useLocations } from "@/features/location/hooks/use-locations";
 import {
   useProductCatalog,
@@ -141,33 +142,13 @@ export default function PromotionProductsPage() {
             showApplyWindow
           />
 
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between text-xs text-zinc-500">
-            <span>
-              Hiển thị trang <strong className="font-semibold text-zinc-800">{page + 1}</strong> /{" "}
-              <strong className="font-semibold text-zinc-800">{Math.max(totalPages, 1)}</strong> · Tổng số{" "}
-              <strong className="font-semibold text-zinc-800">{data.totalElements}</strong> sản phẩm KM
-            </span>
-            <div className="flex items-center gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                leftIcon={<ChevronLeft className="h-4 w-4" />}
-                onClick={() => goPage(page - 1)}
-                disabled={page <= 0}
-              >
-                Trang trước
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                rightIcon={<ChevronRight className="h-4 w-4" />}
-                onClick={() => goPage(page + 1)}
-                disabled={page + 1 >= totalPages}
-              >
-                Trang sau
-              </Button>
-            </div>
-          </div>
+          <Pagination
+            page={page}
+            totalPages={totalPages}
+            totalElements={data.totalElements}
+            onPageChange={goPage}
+            itemLabel="sản phẩm KM"
+          />
         </div>
       )}
     </div>

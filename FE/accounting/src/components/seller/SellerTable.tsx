@@ -1,5 +1,6 @@
-import { ChevronLeft, ChevronRight, Trash2 } from "lucide-react";
+import { Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { Pagination } from "@/components/ui/Pagination";
 import type { SellerTier } from "@/features/seller/schemas/seller-schema";
 import { SellerTierBadge } from "./SellerTierBadge";
 
@@ -76,33 +77,13 @@ export function SellerTable({
         </div>
       </div>
 
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between text-xs text-zinc-500">
-        <span>
-          Hiển thị trang <strong className="font-semibold text-zinc-800">{page + 1}</strong> /{" "}
-          <strong className="font-semibold text-zinc-800">{Math.max(totalPages, 1)}</strong> · Tổng số{" "}
-          <strong className="font-semibold text-zinc-800">{totalElements}</strong> kỳ tier
-        </span>
-        <div className="flex items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            leftIcon={<ChevronLeft className="h-4 w-4" />}
-            onClick={() => onPageChange(page - 1)}
-            disabled={page <= 0}
-          >
-            Trang trước
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            rightIcon={<ChevronRight className="h-4 w-4" />}
-            onClick={() => onPageChange(page + 1)}
-            disabled={page + 1 >= totalPages}
-          >
-            Trang sau
-          </Button>
-        </div>
-      </div>
+      <Pagination
+        page={page}
+        totalPages={totalPages}
+        totalElements={totalElements}
+        onPageChange={onPageChange}
+        itemLabel="kỳ tier"
+      />
     </div>
   );
 }

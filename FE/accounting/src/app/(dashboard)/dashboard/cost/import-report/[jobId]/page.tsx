@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useRef, useState } from "react";
+import { CostInvoiceSummaryTab } from "@/components/cost/CostInvoiceSummaryTab";
 import { CostRecordsTable } from "@/components/cost/CostRecordsTable";
 import { CostSupplementHistoryTab } from "@/components/cost/CostSupplementHistoryTab";
 import {
@@ -22,6 +23,7 @@ import {
 } from "@/features/cost/schemas/cost-import-schema";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { SearchableSelect } from "@/components/ui/SearchableSelect";
+import { Pagination } from "@/components/ui/Pagination";
 import { useToastStore } from "@/stores/toast-store";
 import { Button } from "@/components/ui/Button";
 import {
@@ -103,8 +105,8 @@ export default function CostImportRecordsPage() {
   // Chuỗi rỗng = không lọc (api/hook bỏ qua giá trị falsy) → khỏi cần undefined.
   const records = useCostRecords(jobId, page, PAGE_SIZE, { orderId, packageId, status, invoiceNo, from, to, notes });
   const invoicesQuery = useCostInvoices(jobId);
-  // Tab: bảng đối soát (mặc định) / lịch sử các lần import bổ sung.
-  const [tab, setTab] = useState<"records" | "history">("records");
+  // Tab: bảng đối soát (mặc định) / tổng hợp tiền theo hoá đơn / lịch sử các lần import bổ sung.
+  const [tab, setTab] = useState<"records" | "invoices" | "history">("records");
   const supplement = useSupplementWorkshopCosts(jobId);
   const appendReport = useAppendCostReport(jobId);
   const exportMismatch = useExportCostRecords(jobId);
@@ -428,6 +430,21 @@ export default function CostImportRecordsPage() {
         </button>
         <button
           type="button"
+          onClick={() => setTab("invoices")}
+          className={
+            "flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-all " +
+            (tab === "invoices"
+              ? "bg-emerald-50 text-emerald-900 border border-emerald-200 shadow-2xs"
+              : "text-zinc-600 hover:bg-zinc-100")
+          }
+        >
+          <ReceiptText
+            className={"h-3.5 w-3.5 " + (tab === "invoices" ? "text-emerald-600" : "text-zinc-400")}
+          />
+          <span>Tổng hợp invoice</span>
+        </button>
+        <button
+          type="button"
           onClick={() => setTab("history")}
           className={
             "flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-all " +
@@ -442,6 +459,8 @@ export default function CostImportRecordsPage() {
           <span>Lịch sử bổ sung</span>
         </button>
       </div>
+
+      {tab === "invoices" ? <CostInvoiceSummaryTab jobId={jobId} /> : null}
 
       {tab === "history" ? <CostSupplementHistoryTab jobId={jobId} /> : null}
 
@@ -667,31 +686,13 @@ export default function CostImportRecordsPage() {
             }
           />
 
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between text-xs text-zinc-500">
-            <span>
-              Trang <strong className="font-semibold text-zinc-800">{page + 1}</strong> /{" "}
-              <strong className="font-semibold text-zinc-800">{Math.max(totalPages, 1)}</strong> · Tổng số{" "}
-              <strong className="font-semibold text-zinc-800">{data.totalElements}</strong> dòng
-            </span>
-            <div className="flex items-center gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => handlePageChange(page - 1)}
-                disabled={page <= 0}
-              >
-                Trang trước
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => handlePageChange(page + 1)}
-                disabled={page + 1 >= totalPages}
-              >
-                Trang sau
-              </Button>
-            </div>
-          </div>
+          <Pagination
+            page={page}
+            totalPages={totalPages}
+            totalElements={data.totalElements}
+            onPageChange={handlePageChange}
+            itemLabel="dòng"
+          />
         </>
       )}
         </>

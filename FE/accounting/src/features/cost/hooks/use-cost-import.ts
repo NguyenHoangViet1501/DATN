@@ -5,6 +5,7 @@ import {
   deleteCostReportImport,
   exportCostRecordsCsv,
   fetchCostInvoices,
+  fetchCostInvoiceSummaries,
   fetchCostRecords,
   fetchCostReportImports,
   fetchCostSupplementDetails,
@@ -59,6 +60,7 @@ export function useFillCostInvoices(jobId: string) {
     mutationFn: () => fillCostInvoices(jobId),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["cost-records", jobId] });
+      void queryClient.invalidateQueries({ queryKey: ["cost-invoice-summary", jobId] });
       void queryClient.invalidateQueries({ queryKey: ["cost-invoices", jobId] });
       void queryClient.invalidateQueries({ queryKey: ["cost-import-job", jobId] });
       void queryClient.invalidateQueries({ queryKey: ["cost-import-history"] });
@@ -73,6 +75,7 @@ export function useSupplementWorkshopCosts(jobId: string) {
     mutationFn: (file: File) => supplementWorkshopCosts(jobId, file),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["cost-records", jobId] });
+      void queryClient.invalidateQueries({ queryKey: ["cost-invoice-summary", jobId] });
       void queryClient.invalidateQueries({ queryKey: ["cost-import-job", jobId] });
       void queryClient.invalidateQueries({ queryKey: ["cost-import-history"] });
     },
@@ -86,6 +89,7 @@ export function useAppendCostReport(jobId: string) {
     mutationFn: (file: File) => appendCostReport(jobId, file),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["cost-records", jobId] });
+      void queryClient.invalidateQueries({ queryKey: ["cost-invoice-summary", jobId] });
       void queryClient.invalidateQueries({ queryKey: ["cost-import-job", jobId] });
       void queryClient.invalidateQueries({ queryKey: ["cost-import-history"] });
     },
@@ -203,6 +207,7 @@ export function useSaveCostNote(jobId: string) {
     }) => saveCostNote(jobId, orderId, packageId, note),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["cost-records", jobId] });
+      void queryClient.invalidateQueries({ queryKey: ["cost-invoice-summary", jobId] });
     },
   });
 }
@@ -213,6 +218,14 @@ export function useCostInvoices(jobId: string) {
     queryKey: ["cost-invoices", jobId],
     queryFn: () => fetchCostInvoices(jobId),
     staleTime: 5 * 60_000,
+  });
+}
+
+/** Các thẻ tổng hợp theo số hoá đơn của kỳ (tab "Tổng hợp invoice"). */
+export function useCostInvoiceSummaries(jobId: string) {
+  return useQuery({
+    queryKey: ["cost-invoice-summary", jobId],
+    queryFn: () => fetchCostInvoiceSummaries(jobId),
   });
 }
 
@@ -273,6 +286,7 @@ export function useRevokeCostSupplement(jobId: string) {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["cost-supplements", jobId] });
       void queryClient.invalidateQueries({ queryKey: ["cost-records", jobId] });
+      void queryClient.invalidateQueries({ queryKey: ["cost-invoice-summary", jobId] });
       void queryClient.invalidateQueries({ queryKey: ["cost-import-job", jobId] });
       void queryClient.invalidateQueries({ queryKey: ["cost-import-history"] });
     },

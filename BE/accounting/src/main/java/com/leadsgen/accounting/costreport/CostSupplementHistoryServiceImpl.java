@@ -193,8 +193,10 @@ public class CostSupplementHistoryServiceImpl implements CostSupplementHistorySe
             r.setPartner(d.getOldPartner());
             r.setInvoiceNo(d.getOldInvoiceNo());
             // Cờ "đã trả + refund" do CHÍNH file xưởng vừa thu hồi sinh ra → gỡ để package quay lại
-            // đối soát bình thường; áp lại file xưởng có refund thì cờ được đặt lại.
+            // đối soát bình thường; áp lại file xưởng có refund thì cờ được đặt lại. Tiền hoàn cũng
+            // do file đó mang tới nên gỡ theo (lịch sử không lưu số hoàn cũ để trả lại).
             r.setPaidAndRefunded(false);
+            r.setRefundTotalAmount(null);
             toSave.add(r);
           }
         }
@@ -248,6 +250,7 @@ public class CostSupplementHistoryServiceImpl implements CostSupplementHistorySe
     r.setTotalAmount(null);
     r.setInvoiceNo(null);
     r.setPaidAndRefunded(false);
+    r.setRefundTotalAmount(null);
   }
 
   private CostSupplementBatch requireBatchOfJob(UUID jobId, UUID batchId) {

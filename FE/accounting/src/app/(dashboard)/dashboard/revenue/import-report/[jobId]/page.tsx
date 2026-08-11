@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { SaleReportRecordsTable } from "@/components/revenue/SaleReportRecordsTable";
 import { SellerSummaryTable } from "@/components/revenue/SellerSummaryTable";
+import { Pagination } from "@/components/ui/Pagination";
 import {
   useExportReconciliationResults,
   useImportLineCorrections,
@@ -1077,31 +1078,13 @@ export default function ImportRecordsPage() {
               totals={totals}
             />
 
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between text-xs text-zinc-500">
-              <span>
-                Trang <strong className="font-semibold text-zinc-800">{page + 1}</strong> /{" "}
-                <strong className="font-semibold text-zinc-800">{Math.max(totalPages, 1)}</strong> · Tổng số{" "}
-                <strong className="font-semibold text-zinc-800">{data.totalElements}</strong> order
-              </span>
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => handlePageChange(page - 1)}
-                  disabled={page <= 0}
-                >
-                  Trang trước
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => handlePageChange(page + 1)}
-                  disabled={page + 1 >= totalPages}
-                >
-                  Trang sau
-                </Button>
-              </div>
-            </div>
+            <Pagination
+              page={page}
+              totalPages={totalPages}
+              totalElements={data.totalElements}
+              onPageChange={handlePageChange}
+              itemLabel="order"
+            />
           </>
         )
       ) : activeTab === "sellers" ? (
@@ -1174,37 +1157,13 @@ export default function ImportRecordsPage() {
               hideStatusColumn
             />
 
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between text-xs text-zinc-500">
-              <span>
-                Trang <strong className="font-semibold text-zinc-800">{tierPage + 1}</strong> /{" "}
-                <strong className="font-semibold text-zinc-800">
-                  {Math.max(tierRecordsQuery.data.totalPages, 1)}
-                </strong>{" "}
-                ·{" "}
-                <strong className="font-semibold text-zinc-800">
-                  {tierRecordsQuery.data.totalElements}
-                </strong>{" "}
-                order · Tier {targetTier}
-              </span>
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => handleTierPageChange(tierPage - 1)}
-                  disabled={tierPage <= 0}
-                >
-                  Trang trước
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => handleTierPageChange(tierPage + 1)}
-                  disabled={tierPage + 1 >= tierRecordsQuery.data.totalPages}
-                >
-                  Trang sau
-                </Button>
-              </div>
-            </div>
+            <Pagination
+              page={tierPage}
+              totalPages={tierRecordsQuery.data.totalPages}
+              totalElements={tierRecordsQuery.data.totalElements}
+              onPageChange={handleTierPageChange}
+              itemLabel={`order · Tier ${targetTier}`}
+            />
           </>
         )
       ) : (

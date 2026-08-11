@@ -6,6 +6,7 @@ import com.leadsgen.accounting.costreport.dto.CostImportJobPageResponse;
 import com.leadsgen.accounting.costreport.dto.CostImportJobResponse;
 import com.leadsgen.accounting.costreport.dto.CostImportSummary;
 import com.leadsgen.accounting.costreport.dto.CostInvoiceFillResult;
+import com.leadsgen.accounting.costreport.dto.CostInvoiceSummaryResponse;
 import com.leadsgen.accounting.costreport.dto.CostJobRenameRequest;
 import com.leadsgen.accounting.costreport.dto.CostNoteRequest;
 import com.leadsgen.accounting.costreport.dto.CostRecordPageResponse;
@@ -59,6 +60,7 @@ public class CostReportImportController {
   private final CostReportImportService importService;
   private final CostSupplementHistoryService supplementHistoryService;
   private final CostInvoiceFillService invoiceFillService;
+  private final CostInvoiceSummaryService invoiceSummaryService;
 
   @GetMapping
   public ApiResponse<CostImportJobPageResponse> list(
@@ -285,6 +287,15 @@ public class CostReportImportController {
   @GetMapping("/{jobId}/records/invoices")
   public ApiResponse<java.util.List<String>> invoiceNos(@PathVariable UUID jobId) {
     return ApiResponse.ok(recordService.invoiceNos(jobId));
+  }
+
+  /**
+   * GET /{jobId}/records/invoice-summary — tab "Tổng hợp invoice": mỗi số hoá đơn của kỳ là 1 thẻ
+   * tổng tiền theo xưởng (item/ship/label/tax → order charges, trừ refund → amount due).
+   */
+  @GetMapping("/{jobId}/records/invoice-summary")
+  public ApiResponse<List<CostInvoiceSummaryResponse>> invoiceSummary(@PathVariable UUID jobId) {
+    return ApiResponse.ok(invoiceSummaryService.invoiceSummaries(jobId));
   }
 
   /** PUT /{jobId}/records/note — lưu ghi chú kế toán cho 1 package (order + package). */

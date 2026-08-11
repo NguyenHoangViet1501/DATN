@@ -1,6 +1,8 @@
 package com.leadsgen.accounting.costreport;
 
 import com.leadsgen.accounting.costreport.CostRecordRepository.PackageTotalProjection;
+import com.leadsgen.accounting.costreport.CostRecordRepository.RefundFlagProjection;
+import com.leadsgen.accounting.costreport.domain.CostAutoNote;
 import com.leadsgen.accounting.costreport.domain.CostRecord;
 import com.leadsgen.accounting.costreport.domain.CostRecordNote;
 import com.leadsgen.accounting.costreport.domain.ReconStatus;
@@ -198,24 +200,38 @@ public class CostRecordServiceImpl implements CostRecordService {
             .orElseGet(
                 () -> CostRecordNote.builder().jobId(jobId).orderId(ord).packageId(pkg).build());
 
-    String existingNote = entity.getNote();
-    boolean isRefund =
-        (existingNote != null && existingNote.toLowerCase(Locale.ROOT).contains("refund"))
-            || raw.toLowerCase(Locale.ROOT).contains("refund");
-
-    String finalNote;
-    if (raw.toLowerCase(Locale.ROOT).contains("refund")) {
-      // Nội dung mới đã tự nói về refund (kể cả ghi chú hệ thống "đã trả và refund") → GIỮ NGUYÊN,
-      // không chèn thêm tiền tố "refund" nữa (trước đây sinh ra "refund đã trả và refund").
-      finalNote = raw;
-    } else if (isRefund) {
-      finalNote = raw.isEmpty() ? "refund" : "refund " + raw;
-    } else {
-      finalNote = raw.isEmpty() ? null : raw;
-    }
-
-    entity.setNote(finalNote);
+    entity.setNote(withAutoLabel(jobId, ord, pkg, raw));
     noteRepository.save(entity);
+  }
+
+  /**
+   * Ghép nhãn hệ thống ("refund" / "đã trả và refund") vào trước ghi chú kế toán vừa nhập, nếu file
+   * xưởng đã định nghĩa package đó là đơn có tiền hoàn.
+   *
+   * <p>Nhãn suy từ DỮ LIỆU ({@code refund_total_amount} + {@code paid_and_refunded}) chứ không từ
+   * chữ trong ghi chú cũ. Nhờ vậy đơn file xưởng đã định nghĩa thì xoá trắng ghi chú vẫn quay lại
+   * đúng nhãn (kế toán không gỡ được nhãn của xưởng), còn đơn phải trả bình thường bị gõ nhầm
+   * "refund" thì xoá là sạch — trước đây dính vĩnh viễn vì nhãn suy từ chính chuỗi note.
+   *
+   * <p>Tiền của tab "Tổng hợp invoice" KHÔNG đọc chuỗi này (nó đọc thẳng 2 cột, xem {@link
+   * CostInvoiceSummaryServiceImpl}), nên ghi chú chỉ còn là nhãn để đọc và lọc.
+   */
+  private String withAutoLabel(UUID jobId, String orderId, String packageId, String note) {
+    RefundFlagProjection flags = recordRepository.findRefundFlags(jobId, orderId, packageId);
+    boolean paidAndRefunded =
+        flags != null && flags.getPaidAndRefunded() != null && flags.getPaidAndRefunded() != 0;
+    boolean hasRefundAmount = flags != null && flags.getRefundTotalAmount() != null;
+    String label = CostAutoNote.labelFor(paidAndRefunded, hasRefundAmount);
+    if (label == null) {
+      return note.isEmpty() ? null : note;
+    }
+    if (note.isEmpty()) {
+      return label;
+    }
+    // Kế toán tự gõ lại nhãn thì không nhân đôi.
+    return note.toLowerCase(Locale.ROOT).contains(label.toLowerCase(Locale.ROOT))
+        ? note
+        : label + " " + note;
   }
 
   /** Map (order|package) → note của cả job (1 query) để ghép vào response/CSV, tránh N+1. */

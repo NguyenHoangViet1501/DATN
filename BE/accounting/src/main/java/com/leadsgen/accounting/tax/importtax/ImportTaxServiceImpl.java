@@ -6,6 +6,7 @@ import com.leadsgen.accounting.product.ProductRepository;
 import com.leadsgen.accounting.product.ProductVariantRepository;
 import com.leadsgen.accounting.product.domain.Product;
 import com.leadsgen.accounting.product.domain.ProductVariant;
+import com.leadsgen.accounting.shared.catalog.ColorSizeRules;
 import com.leadsgen.accounting.shared.error.ErrorCode;
 import com.leadsgen.accounting.shared.exception.BusinessException;
 import com.leadsgen.accounting.tax.importtax.domain.ImportTaxJob;
@@ -21,6 +22,7 @@ import com.leadsgen.accounting.tax.importtax.dto.ImportTaxProductRowResponse;
 import com.leadsgen.accounting.tax.importtax.dto.ImportTaxSummaryResponse;
 import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.io.InputStreamReader;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
@@ -28,7 +30,6 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -54,9 +55,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/**
- * Service trien khai logic import va truy van thue nhap khau.
- */
+/** Service trien khai logic import va truy van thue nhap khau. */
 @Service
 @RequiredArgsConstructor
 public class ImportTaxServiceImpl implements ImportTaxService {
@@ -65,6 +64,15 @@ public class ImportTaxServiceImpl implements ImportTaxService {
   private static final List<String> SIZE_ORDER =
       List.of("XS", "S", "M", "L", "XL", "2XL", "3XL", "4XL", "5XL");
   private static final int MAX_TEXT = 4000;
+
+  /** Độ dài các cột của {@code import_tax_job_details} — cắt trước khi ghi cho khớp (xem V96). */
+  private static final int MAX_CODE = 64;
+
+  private static final int MAX_NAME = 255;
+
+  private static final int MAX_COLOR = 512;
+
+  private static final int MAX_REASON = 500;
   private static final ZoneId VN_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
   private static final LocalDate MIN_DATE = LocalDate.of(1970, 1, 1);
   private static final LocalDate MAX_DATE = LocalDate.of(9999, 12, 31);
@@ -85,49 +93,52 @@ public class ImportTaxServiceImpl implements ImportTaxService {
     Pageable pageable = PageRequest.of(page, size);
     String type = (calcType == null) ? "quantity" : calcType.split(",")[0].trim();
 
-    Page<Product> productPage = productRepository
-        .findProductsWithTax(query, tagFilter, type, pageable);
+    Page<Product> productPage =
+        productRepository.findProductsWithTax(query, tagFilter, type, pageable);
 
     List<Product> products = productPage.getContent();
     List<String> shortcodes = products.stream().map(Product::getShortcode).toList();
 
-    List<Location> tagLocations = tagFilter == null ? List.of()
-        : locationRepository.findByTag(tagFilter);
+    List<Location> tagLocations =
+        tagFilter == null ? List.of() : locationRepository.findByTag(tagFilter);
     List<String> tagLocationIds = tagLocations.stream().map(Location::getId).toList();
 
     List<ProductVariant> allVariants;
     if (shortcodes.isEmpty()) {
       allVariants = List.of();
     } else if (!tagLocationIds.isEmpty()) {
-      allVariants = variantRepository.findByProductShortcodeInAndLocationIdIn(
-          shortcodes, tagLocationIds);
+      allVariants =
+          variantRepository.findByProductShortcodeInAndLocationIdIn(shortcodes, tagLocationIds);
     } else {
       allVariants = variantRepository.findByProductShortcodeIn(shortcodes);
     }
 
     List<String> allVariantIds = allVariants.stream().map(ProductVariant::getId).toList();
-    List<VariantImportTax> taxes = allVariantIds.isEmpty() ? List.of()
-        : repository.findByVariantIdInAndCalcTypeAndDeletedFalse(allVariantIds, type);
-    Map<String, VariantImportTax> taxByVariantId = taxes.stream()
-        .collect(Collectors.toMap(VariantImportTax::getVariantId, Function.identity()));
+    List<VariantImportTax> taxes =
+        allVariantIds.isEmpty()
+            ? List.of()
+            : repository.findByVariantIdInAndCalcTypeAndDeletedFalse(allVariantIds, type);
+    Map<String, VariantImportTax> taxByVariantId =
+        taxes.stream()
+            .collect(Collectors.toMap(VariantImportTax::getVariantId, Function.identity()));
 
-    List<ProductVariant> variants = allVariants.stream()
-        .filter(v -> taxByVariantId.containsKey(v.getId()))
-        .toList();
+    List<ProductVariant> variants =
+        allVariants.stream().filter(v -> taxByVariantId.containsKey(v.getId())).toList();
 
     Map<String, String> locNames = loadLocationNames(variants);
-    Map<String, List<ProductVariant>> byShortcode = variants.stream()
-        .collect(Collectors.groupingBy(ProductVariant::getProductShortcode));
+    Map<String, List<ProductVariant>> byShortcode =
+        variants.stream().collect(Collectors.groupingBy(ProductVariant::getProductShortcode));
 
     List<ImportTaxProductGroupResponse> items = new ArrayList<>();
     for (Product p : products) {
       List<ProductVariant> prodVariants = byShortcode.getOrDefault(p.getShortcode(), List.of());
-      Map<String, List<ProductVariant>> grouped = prodVariants.stream()
-          .collect(Collectors.groupingBy(
-              v -> v.getSizeName() + "|" + v.getLocationId(),
-              LinkedHashMap::new,
-              Collectors.toList()
-          ));
+      Map<String, List<ProductVariant>> grouped =
+          prodVariants.stream()
+              .collect(
+                  Collectors.groupingBy(
+                      v -> v.getSizeName() + "|" + v.getLocationId(),
+                      LinkedHashMap::new,
+                      Collectors.toList()));
 
       List<ImportTaxProductRowResponse> rows = new ArrayList<>();
       for (Map.Entry<String, List<ProductVariant>> entry : grouped.entrySet()) {
@@ -143,79 +154,74 @@ public class ImportTaxServiceImpl implements ImportTaxService {
         }
 
         String locationName = locNames.getOrDefault(rep.getLocationId(), rep.getLocationId());
-        rows.add(new ImportTaxProductRowResponse(
-            rep.getSizeName(),
-            "All color",
-            locationName,
-            rep.getLocationId(),
-            null,
-            tax != null ? tax.getTaxUs() : null,
-            tax != null ? tax.getTaxEu() : null,
-            tax != null ? tax.getTaxWw() : null,
-            tax != null ? tax.getId() : null
-        ));
+        rows.add(
+            new ImportTaxProductRowResponse(
+                rep.getSizeName(),
+                "All color",
+                locationName,
+                rep.getLocationId(),
+                null,
+                tax != null ? tax.getTaxUs() : null,
+                tax != null ? tax.getTaxEu() : null,
+                tax != null ? tax.getTaxWw() : null,
+                tax != null ? tax.getId() : null));
       }
 
-      rows.sort(Comparator.comparingInt((ImportTaxProductRowResponse r) -> sizeRank(r.size()))
-          .thenComparing(ImportTaxProductRowResponse::locationName));
+      rows.sort(
+          Comparator.comparingInt((ImportTaxProductRowResponse r) -> sizeRank(r.size()))
+              .thenComparing(ImportTaxProductRowResponse::locationName));
 
-      items.add(new ImportTaxProductGroupResponse(
-          p.getShortcode(),
-          p.getName(),
-          p.getCategory(),
-          rows
-      ));
+      items.add(
+          new ImportTaxProductGroupResponse(p.getShortcode(), p.getName(), p.getCategory(), rows));
     }
 
     return new ImportTaxCatalogPageResponse(
-        items,
-        productPage.getTotalElements(),
-        productPage.getTotalPages()
-    );
+        items, productPage.getTotalElements(), productPage.getTotalPages());
   }
 
   @Override
   @Transactional(readOnly = true)
   public List<ImportTaxProductRowResponse> listVariants(
-      String shortcode,
-      String size,
-      String locationId,
-      String calcType
-  ) {
+      String shortcode, String size, String locationId, String calcType) {
     String type = (calcType == null) ? "quantity" : calcType.split(",")[0].trim();
-    List<ProductVariant> allVariants = variantRepository
-        .findByProductShortcodeAndSizeNameAndLocationId(shortcode, size, locationId);
+    List<ProductVariant> allVariants =
+        variantRepository.findByProductShortcodeAndSizeNameAndLocationId(
+            shortcode, size, locationId);
     List<String> variantIds = allVariants.stream().map(ProductVariant::getId).toList();
-    List<VariantImportTax> taxes = variantIds.isEmpty() ? List.of()
-        : repository.findByVariantIdInAndCalcTypeAndDeletedFalse(variantIds, type);
-    Map<String, VariantImportTax> taxByVariantId = taxes.stream()
-        .collect(Collectors.toMap(VariantImportTax::getVariantId, Function.identity()));
+    List<VariantImportTax> taxes =
+        variantIds.isEmpty()
+            ? List.of()
+            : repository.findByVariantIdInAndCalcTypeAndDeletedFalse(variantIds, type);
+    Map<String, VariantImportTax> taxByVariantId =
+        taxes.stream()
+            .collect(Collectors.toMap(VariantImportTax::getVariantId, Function.identity()));
 
-    List<ProductVariant> variants = allVariants.stream()
-        .filter(v -> taxByVariantId.containsKey(v.getId()))
-        .toList();
+    List<ProductVariant> variants =
+        allVariants.stream().filter(v -> taxByVariantId.containsKey(v.getId())).toList();
 
     Map<String, String> locNames = loadLocationNames(variants);
 
     return variants.stream()
-        .sorted(Comparator.comparing((ProductVariant v) -> nullSafe(v.getColorName()))
-            .thenComparing(ProductVariant::getSku))
-        .map(v -> {
-          VariantImportTax tax = taxByVariantId.get(v.getId());
-          String locationName = locNames.getOrDefault(v.getLocationId(), v.getLocationId());
-          return new ImportTaxProductRowResponse(
-              v.getSizeName(),
-              v.getColorName() == null || v.getColorName().isBlank()
-                  ? "All color" : v.getColorName(),
-              locationName,
-              v.getLocationId(),
-              v.getSku(),
-              tax != null ? tax.getTaxUs() : null,
-              tax != null ? tax.getTaxEu() : null,
-              tax != null ? tax.getTaxWw() : null,
-              tax != null ? tax.getId() : null
-          );
-        })
+        .sorted(
+            Comparator.comparing((ProductVariant v) -> nullSafe(v.getColorName()))
+                .thenComparing(ProductVariant::getSku))
+        .map(
+            v -> {
+              VariantImportTax tax = taxByVariantId.get(v.getId());
+              String locationName = locNames.getOrDefault(v.getLocationId(), v.getLocationId());
+              return new ImportTaxProductRowResponse(
+                  v.getSizeName(),
+                  v.getColorName() == null || v.getColorName().isBlank()
+                      ? "All color"
+                      : v.getColorName(),
+                  locationName,
+                  v.getLocationId(),
+                  v.getSku(),
+                  tax != null ? tax.getTaxUs() : null,
+                  tax != null ? tax.getTaxEu() : null,
+                  tax != null ? tax.getTaxWw() : null,
+                  tax != null ? tax.getId() : null);
+            })
         .toList();
   }
 
@@ -230,58 +236,72 @@ public class ImportTaxServiceImpl implements ImportTaxService {
     List<String> details = new ArrayList<>();
     // Chi tiet co cau truc (base chua co tren DB / dong bi bo) luu vao job de xem o Lich su import.
     List<ImportTaxJobDetail> jobDetails = new ArrayList<>();
-    // Dedupe canh bao "base chua co tren DB" theo shortcode (nhieu dong cung shortcode chi bao 1 lan).
+    // Dedupe canh bao "base chua co tren DB" theo shortcode (nhieu dong cung shortcode chi bao 1
+    // lan).
     Set<String> notFoundShortcodes = new HashSet<>();
     String type = (calcType == null) ? "quantity" : calcType.split(",")[0].trim();
 
-    ImportTaxJob job = jobRepository.save(
-        ImportTaxJob.builder()
-            .sourceFile(sourceFile)
-            .calcType(type)
-            .status(ImportTaxJobStatus.RUNNING)
-            .startedAt(Instant.now())
-            .build());
+    ImportTaxJob job =
+        jobRepository.save(
+            ImportTaxJob.builder()
+                .sourceFile(sourceFile)
+                .calcType(type)
+                .status(ImportTaxJobStatus.RUNNING)
+                .startedAt(Instant.now())
+                .build());
     UUID batchId = job.getId();
 
     try {
       List<CSVRecord> records;
-      try (BufferedReader reader = new BufferedReader(
-          new InputStreamReader(new ByteArrayInputStream(csvBytes), StandardCharsets.UTF_8));
+      try (BufferedReader reader =
+              new BufferedReader(
+                  new InputStreamReader(
+                      new ByteArrayInputStream(csvBytes), StandardCharsets.UTF_8));
           CSVParser parser = new CSVParser(reader, CSVFormat.DEFAULT.withNullString(""))) {
         records = parser.getRecords();
       }
 
       Set<String> csvShortcodes = new HashSet<>();
+      // Index màu ĐƯỢC LIỆT KÊ TƯỜNG MINH theo (tag|shortcode|size) — nguồn cho dòng "The rest
+      // color" biết phải loại những màu nào ra. Phải quét TRƯỚC vì dòng rest color có thể nằm trên
+      // dòng màu cụ thể trong file.
+      Map<String, Set<String>> explicitColors = new HashMap<>();
       for (CSVRecord record : records) {
         if (record.size() < 6) {
           continue;
         }
         String shortcode = record.get(4);
         String locationLabel = record.get(5);
-        if (shortcode == null || shortcode.isBlank()
+        if (shortcode == null
+            || shortcode.isBlank()
             || shortcode.equalsIgnoreCase("Shortcode")
-            || locationLabel == null || locationLabel.isBlank()
+            || locationLabel == null
+            || locationLabel.isBlank()
             || locationLabel.equalsIgnoreCase("Location")) {
           continue;
         }
         csvShortcodes.add(shortcode.trim());
+        indexExplicitColors(explicitColors, locationLabel, shortcode, record.get(2), record.get(3));
       }
 
       List<Location> allLocations = locationRepository.findAll();
-      Map<String, List<Location>> locationsByTag = allLocations.stream()
-          .filter(l -> l.getTag() != null)
-          .collect(Collectors.groupingBy(Location::getTag));
+      Map<String, List<Location>> locationsByTag =
+          allLocations.stream()
+              .filter(l -> l.getTag() != null)
+              .collect(Collectors.groupingBy(Location::getTag));
 
-      List<ProductVariant> allVariants = csvShortcodes.isEmpty() ? List.of()
-          : variantRepository.findByProductShortcodeIn(csvShortcodes);
-      Map<String, List<ProductVariant>> variantsByShortcode = allVariants.stream()
-          .collect(Collectors.groupingBy(ProductVariant::getProductShortcode));
+      List<ProductVariant> allVariants =
+          csvShortcodes.isEmpty()
+              ? List.of()
+              : variantRepository.findByProductShortcodeIn(csvShortcodes);
+      Map<String, List<ProductVariant>> variantsByShortcode =
+          allVariants.stream().collect(Collectors.groupingBy(ProductVariant::getProductShortcode));
 
       List<String> allVariantIds = allVariants.stream().map(ProductVariant::getId).toList();
       Map<String, VariantImportTax> taxByVariantIdAndType = new HashMap<>();
       if (!allVariantIds.isEmpty()) {
-        List<VariantImportTax> existingTaxes = repository
-            .findByVariantIdInAndCalcType(allVariantIds, type);
+        List<VariantImportTax> existingTaxes =
+            repository.findByVariantIdInAndCalcType(allVariantIds, type);
         for (VariantImportTax t : existingTaxes) {
           taxByVariantIdAndType.put(t.getVariantId(), t);
         }
@@ -297,9 +317,11 @@ public class ImportTaxServiceImpl implements ImportTaxService {
         String shortcode = record.get(4);
         String locationLabel = record.get(5);
 
-        if (shortcode == null || shortcode.isBlank()
+        if (shortcode == null
+            || shortcode.isBlank()
             || shortcode.equalsIgnoreCase("Shortcode")
-            || locationLabel == null || locationLabel.isBlank()
+            || locationLabel == null
+            || locationLabel.isBlank()
             || locationLabel.equalsIgnoreCase("Location")) {
           continue;
         }
@@ -312,17 +334,31 @@ public class ImportTaxServiceImpl implements ImportTaxService {
         int rowNumber = (int) record.getRecordNumber();
 
         // Base (shortcode) chua co product/variant nao tren DB -> khong ap duoc thue, canh bao.
-        List<ProductVariant> shortcodeVariants = variantsByShortcode
-            .getOrDefault(shortcode.trim(), List.of());
+        List<ProductVariant> shortcodeVariants =
+            variantsByShortcode.getOrDefault(shortcode.trim(), List.of());
         if (shortcodeVariants.isEmpty()) {
           skippedRows++;
-          details.add("Dòng " + rowNumber + ": shortcode '" + shortcode
-              + "' chưa có sản phẩm/variant nào trên hệ thống (cần tạo trước khi nạp thuế).");
+          details.add(
+              "Dòng "
+                  + rowNumber
+                  + ": shortcode '"
+                  + shortcode
+                  + "' chưa có sản phẩm/variant nào trên hệ thống (cần tạo trước khi nạp thuế).");
           if (notFoundShortcodes.add(shortcode.trim())) {
             productsNotFound++;
-            jobDetails.add(detail(batchId, TaxJobDetailType.PRODUCT_NOT_FOUND, shortcode.trim(),
-                product, null, color, locationLabel, null, null, rowNumber,
-                "shortcode chưa có product/variant trên DB"));
+            jobDetails.add(
+                detail(
+                    batchId,
+                    TaxJobDetailType.PRODUCT_NOT_FOUND,
+                    shortcode.trim(),
+                    product,
+                    null,
+                    color,
+                    locationLabel,
+                    null,
+                    null,
+                    rowNumber,
+                    "shortcode chưa có product/variant trên DB"));
           }
           continue;
         }
@@ -330,65 +366,79 @@ public class ImportTaxServiceImpl implements ImportTaxService {
         List<Location> tagLocations = locationsByTag.get(locationLabel.trim());
         if (tagLocations == null || tagLocations.isEmpty()) {
           skippedRows++;
-          details.add("Dòng " + rowNumber
-              + ": tag '" + locationLabel + "' không tồn tại trong hệ thống.");
-          jobDetails.add(detail(batchId, TaxJobDetailType.SKIPPED, shortcode.trim(), product,
-              sizeName, color, locationLabel, null, null, rowNumber, "tag không tồn tại"));
+          details.add(
+              "Dòng " + rowNumber + ": tag '" + locationLabel + "' không tồn tại trong hệ thống.");
+          jobDetails.add(
+              detail(
+                  batchId,
+                  TaxJobDetailType.SKIPPED,
+                  shortcode.trim(),
+                  product,
+                  sizeName,
+                  color,
+                  locationLabel,
+                  null,
+                  null,
+                  rowNumber,
+                  "tag không tồn tại"));
           continue;
         }
 
         List<String> locationIds = tagLocations.stream().map(Location::getId).toList();
 
-        boolean isAllSize = sizeName.trim().equalsIgnoreCase("All size")
-            || sizeName.trim().equalsIgnoreCase("All sizes");
-        boolean isAllColor = color.trim().equalsIgnoreCase("All color")
-            || color.trim().equalsIgnoreCase("All colors");
+        boolean isAllSize = ColorSizeRules.isAllSize(sizeName);
 
         List<ProductVariant> candidates = shortcodeVariants;
         if (!isAllSize) {
-          // Cột size có thể gộp nhiều size "S,M,L,XL" (cùng cách tách như sizeNames() bên
-          // import giá) → tách theo dấu phẩy rồi khớp từng size.
-          Set<String> wantSizes = Arrays.stream(sizeName.split(","))
-              .map(String::trim)
-              .filter(s -> !s.isEmpty())
-              .map(s -> s.toLowerCase(Locale.ROOT))
-              .collect(Collectors.toSet());
-          candidates = candidates.stream()
-              .filter(v -> v.getSizeName() != null
-                  && wantSizes.contains(v.getSizeName().trim().toLowerCase(Locale.ROOT)))
-              .toList();
+          // Cột size có thể gộp nhiều size "S,M,L,XL" → tách theo dấu phẩy rồi khớp từng size (cùng
+          // luật với import giá, xem ColorSizeRules).
+          Set<String> wantSizes =
+              ColorSizeRules.splitSizes(sizeName).stream()
+                  .map(s -> s.toLowerCase(Locale.ROOT))
+                  .collect(Collectors.toSet());
+          candidates =
+              candidates.stream()
+                  .filter(
+                      v ->
+                          v.getSizeName() != null
+                              && wantSizes.contains(
+                                  v.getSizeName().trim().toLowerCase(Locale.ROOT)))
+                  .toList();
         }
-        candidates = candidates.stream()
-            .filter(v -> v.getLocationId() != null && locationIds.contains(v.getLocationId()))
-            .toList();
+        candidates =
+            candidates.stream()
+                .filter(v -> v.getLocationId() != null && locationIds.contains(v.getLocationId()))
+                .toList();
 
-        List<ProductVariant> matched;
-        if (isAllColor) {
-          matched = candidates;
-        } else {
-          Set<String> wantColors = Arrays.stream(color.split(","))
-              .map(String::trim)
-              .map(ImportTaxServiceImpl::normalizeColor)
-              .filter(s -> !s.isEmpty())
-              .collect(Collectors.toSet());
-
-          matched = candidates.stream()
-              .filter(v -> {
-                String variantColor = ImportTaxServiceImpl.normalizeColor(v.getColorName());
-                String skuColor = ImportTaxServiceImpl.skuColorSegment(v.getSku());
-                return wantColors.contains(variantColor) || wantColors.contains(skuColor);
-              })
-              .toList();
-        }
+        List<ProductVariant> matched =
+            matchColor(candidates, locationLabel, sizeName, color, explicitColors);
 
         if (matched.isEmpty()) {
+          // Dòng "The rest color" mà mọi màu đều đã được dòng khác liệt kê là chuyện BÌNH THƯỜNG —
+          // ghi lý do riêng để không lẫn với ca đáng lo (file ghi màu/size không có trên hệ thống).
+          boolean nothingLeftForRestColor =
+              ColorSizeRules.isRestColor(color) && !candidates.isEmpty();
+          String reason =
+              nothingLeftForRestColor
+                  ? "không còn màu nào chưa được liệt kê ở dòng khác"
+                  : "không tìm thấy variant khớp size/màu";
           skippedRows++;
-          details.add("Dòng " + rowNumber
-              + ": không tìm thấy variant nào khớp ("
-              + shortcode + " - " + sizeName + " - " + color + ").");
-          jobDetails.add(detail(batchId, TaxJobDetailType.SKIPPED, shortcode.trim(), product,
-              sizeName, color, locationLabel, null, null, rowNumber,
-              "không tìm thấy variant khớp size/màu"));
+          details.add(
+              "Dòng " + rowNumber + ": " + reason + " (" + shortcode + " - " + sizeName + " - "
+                  + color + ").");
+          jobDetails.add(
+              detail(
+                  batchId,
+                  TaxJobDetailType.SKIPPED,
+                  shortcode.trim(),
+                  product,
+                  sizeName,
+                  color,
+                  locationLabel,
+                  null,
+                  null,
+                  rowNumber,
+                  reason));
           continue;
         }
 
@@ -405,10 +455,7 @@ public class ImportTaxServiceImpl implements ImportTaxService {
         for (ProductVariant variant : matched) {
           VariantImportTax tax = taxByVariantIdAndType.get(variant.getId());
           if (tax == null) {
-            tax = VariantImportTax.builder()
-                .variantId(variant.getId())
-                .calcType(type)
-                .build();
+            tax = VariantImportTax.builder().variantId(variant.getId()).calcType(type).build();
             createdRows++;
             taxByVariantIdAndType.put(variant.getId(), tax);
           } else {
@@ -447,22 +494,24 @@ public class ImportTaxServiceImpl implements ImportTaxService {
 
     } catch (BusinessException e) {
       throw e;
-    } catch (Exception e) {
-      log.error("Lỗi khi import file thuế nhập khẩu: ", e);
+    } catch (IOException | IllegalArgumentException e) {
+      // Lỗi ĐỌC file (CSV hỏng, thiếu cột…) — đây mới thật sự là "sai định dạng".
+      log.error("Không đọc được file thuế nhập khẩu {}: ", sourceFile, e);
       throw new BusinessException(
-          ErrorCode.VALIDATION_ERROR,
-          "Định dạng file import không hợp lệ."
-      );
+          ErrorCode.VALIDATION_ERROR, "Định dạng file import không hợp lệ.");
+    } catch (RuntimeException e) {
+      // Mọi lỗi còn lại là lỗi HỆ THỐNG (ghi DB, hết bộ nhớ…). Trước đây gộp chung vào câu "sai
+      // định
+      // dạng file" nên người dùng đi sửa header trong khi thật ra cột DB tràn — xem V96.
+      log.error("Lỗi hệ thống khi import file thuế nhập khẩu {}: ", sourceFile, e);
+      throw new BusinessException(
+          ErrorCode.INTERNAL_ERROR,
+          "Import thuế thất bại do lỗi hệ thống (không phải định dạng file). Xem log để biết chi"
+              + " tiết.");
     }
 
     return new ImportTaxSummaryResponse(
-        job.getId().toString(),
-        totalRows,
-        pricedRows,
-        createdRows,
-        skippedRows,
-        details
-    );
+        job.getId().toString(), totalRows, pricedRows, createdRows, skippedRows, details);
   }
 
   @Override
@@ -472,8 +521,9 @@ public class ImportTaxServiceImpl implements ImportTaxService {
     Instant fromInstant = (from == null ? MIN_DATE : from).atStartOfDay(VN_ZONE).toInstant();
     Instant toExclusive =
         (to == null ? MAX_DATE : to).plusDays(1).atStartOfDay(VN_ZONE).toInstant();
-    Page<ImportTaxJob> result = jobRepository
-        .findByCreatedAtGreaterThanEqualAndCreatedAtLessThan(fromInstant, toExclusive, pageable);
+    Page<ImportTaxJob> result =
+        jobRepository.findByCreatedAtGreaterThanEqualAndCreatedAtLessThan(
+            fromInstant, toExclusive, pageable);
     List<ImportTaxJobResponse> items =
         result.getContent().stream().map(ImportTaxJobResponse::from).toList();
     return new ImportTaxJobPageResponse(
@@ -487,18 +537,26 @@ public class ImportTaxServiceImpl implements ImportTaxService {
   @Override
   @Transactional(readOnly = true)
   public ImportTaxJobResponse getJob(UUID jobId) {
-    ImportTaxJob job = jobRepository.findById(jobId)
-        .orElseThrow(() -> new BusinessException(
-            ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy job import thuế: " + jobId));
+    ImportTaxJob job =
+        jobRepository
+            .findById(jobId)
+            .orElseThrow(
+                () ->
+                    new BusinessException(
+                        ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy job import thuế: " + jobId));
     return ImportTaxJobResponse.from(job, jobDetailRepository.findByJobIdOrderById(jobId));
   }
 
   @Override
   @Transactional
   public ImportTaxJobResponse revoke(UUID jobId) {
-    ImportTaxJob job = jobRepository.findById(jobId)
-        .orElseThrow(() -> new BusinessException(
-            ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy job import thuế: " + jobId));
+    ImportTaxJob job =
+        jobRepository
+            .findById(jobId)
+            .orElseThrow(
+                () ->
+                    new BusinessException(
+                        ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy job import thuế: " + jobId));
     if (job.getRevokedAt() != null) {
       return ImportTaxJobResponse.from(job); // idempotent: đã thu hồi rồi
     }
@@ -521,19 +579,29 @@ public class ImportTaxServiceImpl implements ImportTaxService {
       String variantId,
       Integer rowNumber,
       String reason) {
+    // Cắt theo ĐÚNG độ dài cột: đây là dòng NHẬT KÝ, dữ liệu lạ trong file (ô Color là cả danh sách
+    // màu, tên sản phẩm quá dài…) không được phép làm vỡ INSERT và rollback cả lần import.
     return ImportTaxJobDetail.builder()
         .jobId(jobId)
         .detailType(type)
-        .shortcode(shortcode)
-        .productName(productName)
-        .sizeName(sizeName)
-        .colorName(colorName)
-        .locationId(locationId)
-        .sku(sku)
-        .variantId(variantId)
+        .shortcode(cap(shortcode, MAX_CODE))
+        .productName(cap(productName, MAX_NAME))
+        .sizeName(cap(sizeName, MAX_CODE))
+        .colorName(cap(colorName, MAX_COLOR))
+        .locationId(cap(locationId, MAX_CODE))
+        .sku(cap(sku, MAX_CODE))
+        .variantId(cap(variantId, MAX_CODE))
         .rowNumberInFile(rowNumber)
-        .reason(reason)
+        .reason(cap(reason, MAX_REASON))
         .build();
+  }
+
+  /** Cắt chuỗi cho vừa cột; null giữ null. */
+  private static String cap(String s, int max) {
+    if (s == null) {
+      return null;
+    }
+    return s.length() <= max ? s : s.substring(0, max);
   }
 
   private static String cap(String s) {
@@ -546,21 +614,24 @@ public class ImportTaxServiceImpl implements ImportTaxService {
   @Override
   @Transactional
   public void delete(Long id) {
-    VariantImportTax tax = repository.findById(id)
-        .orElseThrow(() -> new BusinessException(
-            ErrorCode.RESOURCE_NOT_FOUND,
-            "Không tìm thấy cấu hình thuế nhập khẩu."
-        ));
+    VariantImportTax tax =
+        repository
+            .findById(id)
+            .orElseThrow(
+                () ->
+                    new BusinessException(
+                        ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy cấu hình thuế nhập khẩu."));
     tax.setDeleted(true);
     repository.save(tax);
     log.info("Xoá mềm thuế nhập khẩu id={}", id);
   }
 
   private Map<String, String> loadLocationNames(List<ProductVariant> variants) {
-    Set<String> ids = variants.stream()
-        .map(ProductVariant::getLocationId)
-        .filter(Objects::nonNull)
-        .collect(Collectors.toSet());
+    Set<String> ids =
+        variants.stream()
+            .map(ProductVariant::getLocationId)
+            .filter(Objects::nonNull)
+            .collect(Collectors.toSet());
     if (ids.isEmpty()) {
       return Map.of();
     }
@@ -584,23 +655,85 @@ public class ImportTaxServiceImpl implements ImportTaxService {
     }
   }
 
-  private static String normalizeColor(String s) {
-    if (s == null) {
-      return "";
+  /**
+   * Ghi các màu LIỆT KÊ TƯỜNG MINH của một dòng vào index (bỏ qua dòng "All color"/"The rest
+   * color"). Khoá gồm cả TAG vì một file có thể chứa nhiều xưởng, mỗi xưởng liệt kê màu khác nhau.
+   */
+  private static void indexExplicitColors(
+      Map<String, Set<String>> index,
+      String locationLabel,
+      String shortcode,
+      String sizeName,
+      String color) {
+    List<String> colors = ColorSizeRules.splitColors(color);
+    if (colors.isEmpty()) {
+      return;
     }
-    return s.toLowerCase().replaceAll("[^a-z0-9]", "");
+    for (String size : ColorSizeRules.splitSizes(sizeName)) {
+      Set<String> bucket =
+          index.computeIfAbsent(explicitKey(locationLabel, shortcode, size), k -> new HashSet<>());
+      for (String c : colors) {
+        String normalized = ColorSizeRules.normalizeColor(c);
+        if (!normalized.isEmpty()) {
+          bucket.add(normalized);
+        }
+      }
+    }
   }
 
-  private static String skuColorSegment(String sku) {
-    if (sku == null) {
-      return "";
+  private static String explicitKey(String locationLabel, String shortcode, String size) {
+    return nullSafe(locationLabel).trim()
+        + "|"
+        + ColorSizeRules.sizeKey(nullSafe(shortcode).trim(), nullSafe(size).trim());
+  }
+
+  /**
+   * Chọn variant khớp ô màu của dòng — cùng luật với import giá ({@code VariantResolver}):
+   *
+   * <ul>
+   *   <li>"All color" → mọi variant ứng viên;
+   *   <li>"The rest color" → các variant mà màu CHƯA được dòng nào khác của cùng (tag, shortcode,
+   *       size) liệt kê;
+   *   <li>còn lại → khớp từng màu trong ô (theo token màu của SKU hoặc color_name).
+   * </ul>
+   */
+  private static List<ProductVariant> matchColor(
+      List<ProductVariant> candidates,
+      String locationLabel,
+      String sizeName,
+      String color,
+      Map<String, Set<String>> explicitColors) {
+    if (ColorSizeRules.isAllColor(color)) {
+      return candidates;
     }
-    int first = sku.indexOf('-');
-    int last = sku.lastIndexOf('-');
-    if (first < 0 || last <= first) {
-      return "";
+    if (ColorSizeRules.isRestColor(color)) {
+      return candidates.stream()
+          .filter(
+              v ->
+                  !ColorSizeRules.isExplicitColor(
+                      v.getColorName(),
+                      v.getSku(),
+                      explicitColorsOf(explicitColors, locationLabel, v)))
+          .toList();
     }
-    return normalizeColor(sku.substring(first + 1, last));
+    List<String> wanted = ColorSizeRules.splitColors(color);
+    return candidates.stream()
+        .filter(
+            v ->
+                wanted.stream()
+                    .anyMatch(c -> ColorSizeRules.colorMatches(c, v.getColorName(), v.getSku())))
+        .toList();
+  }
+
+  /**
+   * Tập màu tường minh áp cho variant này — tra theo size CỦA CHÍNH VARIANT, không theo ô size của
+   * dòng: dòng "The rest color" có thể ghi "All size" hoặc gộp nhiều size, mà index thì lưu theo
+   * từng size cụ thể.
+   */
+  private static Set<String> explicitColorsOf(
+      Map<String, Set<String>> explicitColors, String locationLabel, ProductVariant variant) {
+    return explicitColors.getOrDefault(
+        explicitKey(locationLabel, variant.getProductShortcode(), variant.getSizeName()), Set.of());
   }
 
   private static int sizeRank(String size) {

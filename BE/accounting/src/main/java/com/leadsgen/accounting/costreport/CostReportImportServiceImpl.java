@@ -535,6 +535,7 @@ public class CostReportImportServiceImpl implements CostReportImportService {
       r.setTotalAmount(from.getTotalAmount());
       r.setInvoiceNo(from.getInvoiceNo());
       r.setPaidAndRefunded(from.isPaidAndRefunded());
+      r.setRefundTotalAmount(from.getRefundTotalAmount());
     }
   }
 
@@ -701,6 +702,7 @@ public class CostReportImportServiceImpl implements CostReportImportService {
       record.setTotalAmount(ws.totalAmount());
       record.setInvoiceNo(ws.invoiceNo());
       record.setPaidAndRefunded(ws.paidAndRefunded());
+      record.setRefundTotalAmount(ws.refundTotalAmount());
       matched++;
 
       if (ws.isRefund()) {
@@ -845,6 +847,7 @@ public class CostReportImportServiceImpl implements CostReportImportService {
           r.setTotalAmount(ws.totalAmount());
           r.setInvoiceNo(ws.invoiceNo());
           r.setPaidAndRefunded(ws.paidAndRefunded());
+          r.setRefundTotalAmount(ws.refundTotalAmount());
           out.add(r);
         });
     return out;
