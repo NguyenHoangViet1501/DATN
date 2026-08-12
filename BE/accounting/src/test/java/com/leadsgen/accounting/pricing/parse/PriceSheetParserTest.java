@@ -98,7 +98,8 @@ class PriceSheetParserTest {
 
     // addon: PRIORITY (1.25/1.25); ORDER_WITH_LABEL = Na/Na → không có; ProActive first=0.5
     assertThat(addon(r, AddonType.PRIORITY).firstAmount()).isEqualByComparingTo("1.25");
-    assertThat(r.addons().stream().noneMatch(a -> a.type() == AddonType.ORDER_WITH_LABEL)).isTrue();
+    assertThat(r.addons().stream().noneMatch(a -> AddonType.ORDER_WITH_LABEL.equals(a.type())))
+        .isTrue();
     assertThat(addon(r, AddonType.PROACTIVE_TRACKING).firstAmount()).isEqualByComparingTo("0.5");
 
     // shipping: Economy US 5.99/1.5 (cột Adding trống tên cột vẫn parse đúng), US_STATE 8.99, WW Na
@@ -208,7 +209,8 @@ class PriceSheetParserTest {
 
   @Test
   void shipUsUpdate15_7_26_ViniFormat_đèGiáCũ() {
-    // Vini có cột "US update 15.7.26" cho Standard shipping. stripVersion phải bóc được về "US", đè giá cũ.
+    // Vini có cột "US update 15.7.26" cho Standard shipping. stripVersion phải bóc được về "US", đè
+    // giá cũ.
     String csv =
         String.join(
             "\n",
@@ -226,7 +228,8 @@ class PriceSheetParserTest {
 
   @Test
   void secondSidePriceFrontBackUpdate_ViniFormat_mapsToFrontBack() {
-    // Vini có cột "Front/Back update 15.7.26" cho Second side price. normalizeFeeType phải chuẩn hoá về "FRONT_BACK".
+    // Vini có cột "Front/Back update 15.7.26" cho Second side price. normalizeFeeType phải chuẩn
+    // hoá về "FRONT_BACK".
     String csv =
         String.join(
             "\n",
@@ -240,7 +243,6 @@ class PriceSheetParserTest {
     assertThat(row.sideFees()).containsKey("FRONT_BACK");
     assertThat(row.sideFees().get("FRONT_BACK")).isEqualByComparingTo("3.50");
   }
-
 
   @Test
   void parseDecimal_bóc$() {
@@ -474,8 +476,68 @@ class PriceSheetParserTest {
     assertThat(row.tierPrices().get(TierCode.STARTER)).isEqualByComparingTo("6.00");
   }
 
-  private static AddonValue addon(ParsedPriceRow r, AddonType type) {
-    return r.addons().stream().filter(a -> a.type() == type).findFirst().orElseThrow();
+  /**
+   * Header Matterhorn bản 11.8.26: nhóm "Additional Service" bật thêm 6 dịch vụ mới. Parser suy key
+   * ĐỘNG từ nhãn tầng 2 nên lưu được mà không cần khai trước trong code.
+   */
+  @Test
+  void parsesNewAdditionalServiceColumnsDynamically() {
+    ParsedPriceRow r = parse(matterhornAdditionalServiceCsv("$0.75")).get(0);
+
+    assertThat(addon(r, "PACKING_SLIP").firstAmount()).isEqualByComparingTo("0.25");
+    assertThat(addon(r, "GIFT_MESSAGE").firstAmount()).isEqualByComparingTo("0.25");
+    assertThat(addon(r, "STICKER_2X2").firstAmount()).isEqualByComparingTo("0.85");
+    assertThat(addon(r, "STICKER_3X3").firstAmount()).isEqualByComparingTo("0.95");
+    assertThat(addon(r, "STICKER_3X4").firstAmount()).isEqualByComparingTo("1.00");
+    // "(pending phase 2)" bị normalizeFeeType bỏ → key gọn, không dính chú thích.
+    assertThat(addon(r, "ON_DEMAND_INSERT_PACK").firstAmount()).isEqualByComparingTo("0.75");
+    // Cột đơn giá trị (Surcharge/Pack) → chỉ first_amount.
+    assertThat(addon(r, "PACKING_SLIP").addingAmount()).isNull();
+
+    // Inside Neck Label/Item vẫn là SIDE FEE (Second side price), KHÔNG chuyển thành addon.
+    assertThat(r.sideFees().get("INSIDE_NECK_LABEL_ITEM")).isEqualByComparingTo("1.5");
+  }
+
+  /**
+   * Bảo chứng "file cũ không đổi": ở mọi file đã import, group "Additional Service" CHỈ chứa cột
+   * ProActive Tracking → nhánh catch-all mới phải KHÔNG đụng tới, key vẫn là PROACTIVE_TRACKING chứ
+   * không thành US_PROACTIVE_TRACKING.
+   */
+  @Test
+  void keepsLegacyKeysWhenAdditionalServiceHasOnlyProactiveTracking() {
+    ParsedPriceRow r = parse(matterhornAdditionalServiceCsv("Na")).get(0);
+
+    assertThat(addon(r, AddonType.PROACTIVE_TRACKING).firstAmount()).isEqualByComparingTo("0.5");
+    assertThat(addon(r, AddonType.PRIORITY).firstAmount()).isEqualByComparingTo("1.25");
+    assertThat(r.addons().stream().map(AddonValue::type))
+        .doesNotContain("US_PROACTIVE_TRACKING", "SURCHARGE_PACK");
+    // Cột Additional Service để "Na" → KHÔNG sinh dòng giá (không tạo rác trong DB).
+    assertThat(r.addons().stream().map(AddonValue::type)).doesNotContain("ON_DEMAND_INSERT_PACK");
+  }
+
+  /**
+   * 4 tầng header đúng như file thật: group / sub / tên cột / 1st-Adding. {@code insert} = ô của
+   * cột On-demand Insert ("Na" để kiểm nhánh không sinh dòng).
+   */
+  private static String matterhornAdditionalServiceCsv(String insert) {
+    return String.join(
+        "\n",
+        ",,,,,,,Production Service,,,,,,Additional Service,,,,,,",
+        ",,,,,,,Standard Price,Priority,,Second side price,,,Packing Slip,Gift Message,"
+            + "Sticker 2x2,Sticker 3x3,Sticker 3x4,On-demand Insert/Pack (pending phase 2),"
+            + "US ProActive Tracking",
+        "Category,Product,Size name,Color,Shortcode,Location,Point,Starter,Surcharge 1st item,"
+            + "Surcharge adding item,Front/Back,Sleeve,Inside Neck Label/Item,Surcharge/Pack,"
+            + "Surcharge/Pack,Surcharge/Pack,,,,Surcharge/Pack",
+        ",,,,,,,,,,,,,,,,,,,",
+        "Printed Apparel,Test Product,S,All color,USG5000,Matterhorn,0.5,$6.75,$1.25,$1.25,"
+            + "$4.00,$4.00,$1.50,$0.25,$0.25,$0.85,$0.95,$1.00,"
+            + insert
+            + ",$0.50");
+  }
+
+  private static AddonValue addon(ParsedPriceRow r, String type) {
+    return r.addons().stream().filter(a -> type.equals(a.type())).findFirst().orElseThrow();
   }
 
   private static ShippingValue shipping(ParsedPriceRow r, ShippingMethod m, String zoneKey) {

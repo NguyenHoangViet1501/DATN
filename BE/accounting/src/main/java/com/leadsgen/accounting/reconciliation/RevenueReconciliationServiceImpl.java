@@ -2535,7 +2535,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
 
   /** addon = first + adding*(qty-1) (ProActive: adding null → 0). */
   private static BigDecimal addonTotal(
-      PriceCtx ctx, String variantId, AddonType type, int qty, LocalDateTime accepted) {
+      PriceCtx ctx, String variantId, String type, int qty, LocalDateTime accepted) {
     BigDecimal[] pair = ctx.addon(variantId, type, accepted);
     if (pair == null) {
       return BigDecimal.ZERO;
@@ -2840,7 +2840,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
 
     Map<String, Map<TierCode, BigDecimal>> tier = new HashMap<>();
     Map<String, Map<String, BigDecimal>> side = new HashMap<>();
-    Map<String, Map<AddonType, BigDecimal[]>> addon = new HashMap<>();
+    Map<String, Map<String, BigDecimal[]>> addon = new HashMap<>();
     Map<String, Map<String, BigDecimal[]>> ship = new HashMap<>();
     // batch_id giá hiệu lực mỗi variant (mọi dòng cùng nguồn của 1 variant chia sẻ 1 batch sau
     // soft-delete) → ghi vào snapshot dòng để truy ngược phiên bản giá đã dùng.
@@ -3112,7 +3112,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
   }
 
   /** Đặt giá addon vào map theo addon_type (pass sau ghi đè pass trước → promo đè factory). */
-  private static void putAddon(Map<String, Map<AddonType, BigDecimal[]>> addon, VariantAddonFee a) {
+  private static void putAddon(Map<String, Map<String, BigDecimal[]>> addon, VariantAddonFee a) {
     addon
         .computeIfAbsent(a.getVariantId(), k -> new HashMap<>())
         .put(a.getAddonType(), new BigDecimal[] {a.getFirstAmount(), a.getAddingAmount()});
@@ -3238,7 +3238,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     private final Map<String, ProductVariant> variantBySku;
     private final Map<String, Map<TierCode, BigDecimal>> tier;
     private final Map<String, Map<String, BigDecimal>> side;
-    private final Map<String, Map<AddonType, BigDecimal[]>> addon;
+    private final Map<String, Map<String, BigDecimal[]>> addon;
     private final Map<String, Map<String, BigDecimal[]>> shipping;
     private final Map<String, List<SellerTierHistory>> tierHistory;
     private final Map<String, PriceSource> effectiveSource;
@@ -3271,7 +3271,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         Map<String, ProductVariant> variantBySku,
         Map<String, Map<TierCode, BigDecimal>> tier,
         Map<String, Map<String, BigDecimal>> side,
-        Map<String, Map<AddonType, BigDecimal[]>> addon,
+        Map<String, Map<String, BigDecimal[]>> addon,
         Map<String, Map<String, BigDecimal[]>> shipping,
         Map<String, List<SellerTierHistory>> tierHistory,
         Map<String, PriceSource> effectiveSource,
@@ -3467,14 +3467,14 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       return w.side.get(feeType);
     }
 
-    BigDecimal[] addon(String variantId, AddonType type, LocalDateTime accepted) {
+    BigDecimal[] addon(String variantId, String type, LocalDateTime accepted) {
       if (usePromo(variantId, accepted)) {
-        Map<AddonType, BigDecimal[]> m = addon.get(variantId);
+        Map<String, BigDecimal[]> m = addon.get(variantId);
         return m == null ? null : m.get(type);
       }
       FactoryPriceWindow w = resolveFactoryWindow(variantId, accepted);
       if (w == null) {
-        Map<AddonType, BigDecimal[]> m = addon.get(variantId);
+        Map<String, BigDecimal[]> m = addon.get(variantId);
         return m == null ? null : m.get(type);
       }
       return w.addon.get(type);

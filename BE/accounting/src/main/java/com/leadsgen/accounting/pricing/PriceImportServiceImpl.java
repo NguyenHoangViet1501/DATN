@@ -2,7 +2,6 @@ package com.leadsgen.accounting.pricing;
 
 import com.leadsgen.accounting.location.LocationRepository;
 import com.leadsgen.accounting.location.domain.Location;
-import com.leadsgen.accounting.pricing.domain.AddonType;
 import com.leadsgen.accounting.pricing.domain.PriceSource;
 import com.leadsgen.accounting.pricing.domain.ShippingZoneMember;
 import com.leadsgen.accounting.pricing.domain.TierCode;
@@ -447,7 +446,7 @@ public class PriceImportServiceImpl implements PriceImportService {
     PriceSource source = ctx.source();
     java.time.LocalDateTime applyFrom = ctx.valueApplyFrom();
     for (AddonValue addon : addons) {
-      AddonType type = addon.type();
+      String type = addon.type();
       VariantAddonFee entity =
           fresh
               ? VariantAddonFee.builder()
@@ -474,7 +473,7 @@ public class PriceImportServiceImpl implements PriceImportService {
   }
 
   private java.util.Optional<VariantAddonFee> findAddon(
-      String variantId, AddonType type, WriteCtx ctx) {
+      String variantId, String type, WriteCtx ctx) {
     return ctx.isFactory()
         ? addonRepository.findByVariantIdAndAddonTypeAndPriceSourceAndApplyFrom(
             variantId, type, ctx.source(), ctx.valueApplyFrom())

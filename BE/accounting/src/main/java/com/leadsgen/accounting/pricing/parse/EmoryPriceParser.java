@@ -506,7 +506,7 @@ public class EmoryPriceParser {
       Kind kind,
       TierCode tier,
       String sideFeeType,
-      AddonType addon,
+      String addon,
       boolean adding,
       ShippingMethod method,
       List<String> zones,
@@ -524,7 +524,7 @@ public class EmoryPriceParser {
       return new ColumnDef(i, Kind.SIDE_FEE, null, type, null, false, null, null, 0L);
     }
 
-    static ColumnDef addon(int i, AddonType a, boolean adding) {
+    static ColumnDef addon(int i, String a, boolean adding) {
       return new ColumnDef(i, Kind.ADDON, null, null, a, adding, null, null, 0L);
     }
 
@@ -548,7 +548,7 @@ public class EmoryPriceParser {
     private String shippingGroup;
     private final Map<TierCode, BigDecimal> tiers = new EnumMap<>(TierCode.class);
     private final Map<String, BigDecimal> sideFees = new LinkedHashMap<>();
-    private final Map<AddonType, BigDecimal[]> addons = new EnumMap<>(AddonType.class);
+    private final Map<String, BigDecimal[]> addons = new LinkedHashMap<>();
     private final Map<String, BigDecimal[]> shipping = new LinkedHashMap<>();
     private final Map<String, Long> shipRank = new HashMap<>();
 
@@ -558,7 +558,7 @@ public class EmoryPriceParser {
       }
     }
 
-    void putAddon(AddonType type, boolean adding, BigDecimal value) {
+    void putAddon(String type, boolean adding, BigDecimal value) {
       BigDecimal[] pair = addons.computeIfAbsent(type, k -> new BigDecimal[2]);
       int idx = adding ? 1 : 0;
       if (value != null) {

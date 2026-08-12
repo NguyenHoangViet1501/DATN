@@ -8,7 +8,6 @@ import com.leadsgen.accounting.pricing.VariantPriceSheetRepository;
 import com.leadsgen.accounting.pricing.VariantShippingPriceRepository;
 import com.leadsgen.accounting.pricing.VariantSideFeeRepository;
 import com.leadsgen.accounting.pricing.VariantTierPriceRepository;
-import com.leadsgen.accounting.pricing.domain.AddonType;
 import com.leadsgen.accounting.pricing.domain.PriceSource;
 import com.leadsgen.accounting.pricing.domain.ShippingZoneMember;
 import com.leadsgen.accounting.pricing.domain.TierCode;
@@ -377,7 +376,7 @@ public class MergedPriceImportServiceImpl implements MergedPriceImportService {
 
   private void upsertAddons(String variantId, List<AddonValue> addons, boolean fresh) {
     for (AddonValue addon : addons) {
-      AddonType type = addon.type();
+      String type = addon.type();
       VariantAddonFee e =
           fresh
               ? VariantAddonFee.builder()

@@ -1,6 +1,5 @@
 package com.leadsgen.accounting.pricing;
 
-import com.leadsgen.accounting.pricing.domain.AddonType;
 import com.leadsgen.accounting.pricing.domain.PriceSource;
 import com.leadsgen.accounting.pricing.domain.VariantAddonFee;
 import java.util.Collection;
@@ -55,8 +54,10 @@ public interface VariantAddonFeeRepository extends JpaRepository<VariantAddonFee
           + " com.leadsgen.accounting.pricing.domain.PriceSource.PROMOTION and a.active = true")
   int deactivatePromotionByBatchId(java.util.UUID batchId);
 
-  /** Khôi phục KM lần trước: bật lại active addon PROMOTION của batch. NATIVE để bypass
-   * {@code @SQLRestriction("active = 1")}; batch_id BINARY(16) → UNHEX(REPLACE(uuid,'-','')). */
+  /**
+   * Khôi phục KM lần trước: bật lại active addon PROMOTION của batch. NATIVE để bypass
+   * {@code @SQLRestriction("active = 1")}; batch_id BINARY(16) → UNHEX(REPLACE(uuid,'-','')).
+   */
   @Modifying
   @Transactional
   @Query(
@@ -79,12 +80,12 @@ public interface VariantAddonFeeRepository extends JpaRepository<VariantAddonFee
 
   /** Upsert import: 1 dòng theo (variant, addon, nguồn giá). */
   Optional<VariantAddonFee> findByVariantIdAndAddonTypeAndPriceSource(
-      String variantId, AddonType addonType, PriceSource priceSource);
+      String variantId, String addonType, PriceSource priceSource);
 
   /** Upsert theo WINDOW (giá xưởng): 1 dòng active theo (variant, addon, nguồn, apply_from). */
   Optional<VariantAddonFee> findByVariantIdAndAddonTypeAndPriceSourceAndApplyFrom(
       String variantId,
-      AddonType addonType,
+      String addonType,
       PriceSource priceSource,
       java.time.LocalDateTime applyFrom);
 
@@ -97,5 +98,5 @@ public interface VariantAddonFeeRepository extends JpaRepository<VariantAddonFee
 
   /** Tất cả loại addon có trong DB (cho bộ cột cố định toàn cục). */
   @Query("select distinct a.addonType from VariantAddonFee a")
-  List<AddonType> findDistinctAddonTypes();
+  List<String> findDistinctAddonTypes();
 }

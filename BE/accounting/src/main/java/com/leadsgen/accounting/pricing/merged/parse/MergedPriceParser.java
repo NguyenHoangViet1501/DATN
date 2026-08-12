@@ -374,7 +374,7 @@ public class MergedPriceParser {
       Kind kind,
       TierCode tier,
       String sideFeeType,
-      AddonType addon,
+      String addon,
       boolean adding,
       ShippingMethod method,
       String zone) {
@@ -395,7 +395,7 @@ public class MergedPriceParser {
       return new ColumnDef(Kind.SIDE_FEE, null, type, null, false, null, null);
     }
 
-    static ColumnDef addon(AddonType a) {
+    static ColumnDef addon(String a) {
       return new ColumnDef(Kind.ADDON, null, null, a, false, null, null);
     }
 
@@ -416,10 +416,10 @@ public class MergedPriceParser {
     private BigDecimal point;
     private final Map<TierCode, BigDecimal> tiers = new EnumMap<>(TierCode.class);
     private final Map<String, BigDecimal> sideFees = new LinkedHashMap<>();
-    private final Map<AddonType, BigDecimal[]> addons = new EnumMap<>(AddonType.class);
+    private final Map<String, BigDecimal[]> addons = new LinkedHashMap<>();
     private final Map<String, BigDecimal[]> shipping = new LinkedHashMap<>();
 
-    void putAddon(AddonType type, BigDecimal value) {
+    void putAddon(String type, BigDecimal value) {
       BigDecimal[] pair = addons.computeIfAbsent(type, k -> new BigDecimal[2]);
       if (value != null) {
         pair[0] = value; // addon dạng đơn giá trị (1st)

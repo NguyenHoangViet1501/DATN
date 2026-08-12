@@ -38,6 +38,7 @@ public class PriceSheetParser {
   private static final Logger log = LoggerFactory.getLogger(PriceSheetParser.class);
   private static final int HEADER_ROWS = 4;
   private static final String NA = "na";
+  private static final String ADDITIONAL_SERVICE_GROUP = "Additional Service";
 
   /** Đọc dòng giá (back-compat); zone defs bỏ qua. */
   public List<ParsedPriceRow> parse(Reader reader) {
@@ -212,6 +213,18 @@ public class PriceSheetParser {
       // "ProActive Tracking (Scan label)" VÀ có tiền tố vùng "US ProActive Tracking" (file Sierra).
       if (sc.toLowerCase(Locale.ROOT).contains("proactive tracking")) {
         return ColumnDef.addon(i, AddonType.PROACTIVE_TRACKING, isAdding(c));
+      }
+      // Catch-all group "Additional Service": key suy ĐỘNG từ nhãn tầng 2 qua normalizeFeeType
+      // (giống cách side fee suy từ tên cột) → xưởng bật dịch vụ mới (Packing Slip, Gift Message,
+      // Sticker 2x2/3x3/3x4, On-demand Insert…) là tự lưu, KHÔNG phải sửa code + deploy. Đặt SAU
+      // 4 nhánh trên nên PRIORITY / ORDER_WITH_LABEL / PROACTIVE_TRACKING giữ nguyên key cũ. Ở mọi
+      // file đã import, group này CHỈ có cột ProActive Tracking (đã khớp nhánh trên) → nhánh này
+      // không đổi kết quả của file cũ.
+      if (ADDITIONAL_SERVICE_GROUP.equalsIgnoreCase(clean(g))) {
+        String key = normalizeFeeType(sc);
+        if (!key.isEmpty()) {
+          return ColumnDef.addon(i, key, isAdding(c));
+        }
       }
     } else {
       ShippingMethod m = methodOf(sc);
@@ -594,7 +607,7 @@ public class PriceSheetParser {
       Kind kind,
       TierCode tier,
       String sideFeeType,
-      AddonType addon,
+      String addon,
       boolean adding,
       ShippingMethod method,
       String zone,
@@ -612,7 +625,7 @@ public class PriceSheetParser {
       return new ColumnDef(i, Kind.SIDE_FEE, null, type, null, false, null, null, null);
     }
 
-    static ColumnDef addon(int i, AddonType a, boolean adding) {
+    static ColumnDef addon(int i, String a, boolean adding) {
       return new ColumnDef(i, Kind.ADDON, null, null, a, adding, null, null, null);
     }
 
@@ -639,7 +652,7 @@ public class PriceSheetParser {
     private String shippingGroup;
     private final Map<TierCode, BigDecimal> tiers = new EnumMap<>(TierCode.class);
     private final Map<String, BigDecimal> sideFees = new LinkedHashMap<>();
-    private final Map<AddonType, BigDecimal[]> addons = new EnumMap<>(AddonType.class);
+    private final Map<String, BigDecimal[]> addons = new LinkedHashMap<>();
     private final Map<String, BigDecimal[]> shipping = new LinkedHashMap<>();
     private final List<NoteCell> notes = new ArrayList<>();
 
@@ -666,7 +679,7 @@ public class PriceSheetParser {
       }
     }
 
-    void putAddon(AddonType type, boolean adding, BigDecimal value) {
+    void putAddon(String type, boolean adding, BigDecimal value) {
       BigDecimal[] pair = addons.computeIfAbsent(type, k -> new BigDecimal[2]);
       setPair(pair, adding, value);
     }

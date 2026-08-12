@@ -45,7 +45,8 @@ class DoneFilesSmokeTest {
         .isTrue();
     boolean hasDesign =
         s.rows().stream()
-            .anyMatch(r -> r.addons().stream().anyMatch(a -> a.type() == AddonType.DESIGN_FEE));
+            .anyMatch(
+                r -> r.addons().stream().anyMatch(a -> AddonType.DESIGN_FEE.equals(a.type())));
     assertThat(hasDesign).as("%s DESIGN_FEE", name).isEqualTo(expectDesignFee);
   }
 

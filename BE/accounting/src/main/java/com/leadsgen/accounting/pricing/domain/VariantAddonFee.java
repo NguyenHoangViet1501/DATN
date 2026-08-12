@@ -44,9 +44,11 @@ public class VariantAddonFee {
   @Column(name = "variant_id", nullable = false, length = 64)
   private String variantId;
 
-  @Enumerated(EnumType.STRING)
-  @Column(name = "addon_type", nullable = false, length = 32)
-  private AddonType addonType;
+  /**
+   * Key long-format suy từ nhãn cột file giá — xem {@link AddonType} cho các key code tham chiếu.
+   */
+  @Column(name = "addon_type", nullable = false, length = 64)
+  private String addonType;
 
   @Builder.Default
   @Enumerated(EnumType.STRING)
