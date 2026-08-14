@@ -46,6 +46,7 @@ import com.leadsgen.accounting.tax.importtax.VariantImportTaxRepository;
 import com.leadsgen.accounting.tax.importtax.domain.VariantImportTax;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -1423,6 +1424,7 @@ class RevenueReconciliationServiceImplTest {
             .jobId(JOB)
             .orderId("O1")
             .selfTotal(new BigDecimal("10.00"))
+            .sellerPaidSystem(new BigDecimal("10.00")) // đơn not-processed: selfTotal = seller_paid
             .scanSelf(new BigDecimal("0.50"))
             .discount(new BigDecimal("2.00"))
             .buyerPaidSelf(new BigDecimal("10.50"))
@@ -1430,6 +1432,53 @@ class RevenueReconciliationServiceImplTest {
             .sellerPaidOnly(true)
             .build();
     when(paymentHistoryParser.parse(any())).thenReturn(Map.of("O1", new BigDecimal("10.50")));
+    when(resultRepository.findByJobId(JOB)).thenReturn(List.of(o));
+
+    service.applyPaymentHistory(JOB, "csv".getBytes(StandardCharsets.UTF_8));
+
+    assertThat(o.getStatus()).isEqualTo("MATCHED");
+    assertThat(o.getDiff()).isEqualByComparingTo("0.00");
+  }
+
+  @Test
+  void applyPaymentHistory_sellerPaidOnly_chanReportLaySoReportKhongPhaiSoTuTinh() {
+    // Phép so 3 cột phải so ĐÚNG 3 số: tính (buyer_paid_self) · report (seller_paid_system + scan) ·
+    // thực tế (payment). Trước đây chân "report" lấy self_total nên với đơn REFUND (self_total là số
+    // TỰ TÍNH, khác seller_paid) nó tự so với chính mình → co lại còn 2 cột và bỏ lọt lệch.
+    // Ở đây tính = thực tế = 12.78 nhưng report chỉ 10.65 → phải MISMATCH.
+    OrderReconciliationResult o =
+        OrderReconciliationResult.builder()
+            .jobId(JOB)
+            .orderId("O1")
+            .selfTotal(new BigDecimal("12.78"))
+            .sellerPaidSystem(new BigDecimal("10.65"))
+            .buyerPaidSelf(new BigDecimal("12.78"))
+            .status("MATCHED")
+            .sellerPaidOnly(true)
+            .build();
+    when(paymentHistoryParser.parse(any())).thenReturn(Map.of("O1", new BigDecimal("12.78")));
+    when(resultRepository.findByJobId(JOB)).thenReturn(List.of(o));
+
+    service.applyPaymentHistory(JOB, "csv".getBytes(StandardCharsets.UTF_8));
+
+    assertThat(o.getStatus()).isEqualTo("MISMATCH");
+    assertThat(o.getDiff()).isEqualByComparingTo("0.00");
+  }
+
+  @Test
+  void applyPaymentHistory_refund_khopKhiCa3CotBangNhau() {
+    // Ca A24117-CT-5833189 sau khi mở lại VAT: tính 12.78 = report 12.78 = thực tế 12.78 → MATCHED.
+    OrderReconciliationResult o =
+        OrderReconciliationResult.builder()
+            .jobId(JOB)
+            .orderId("O1")
+            .selfTotal(new BigDecimal("12.78"))
+            .sellerPaidSystem(new BigDecimal("12.78"))
+            .buyerPaidSelf(new BigDecimal("12.78"))
+            .status("MISMATCH")
+            .sellerPaidOnly(true)
+            .build();
+    when(paymentHistoryParser.parse(any())).thenReturn(Map.of("O1", new BigDecimal("12.78")));
     when(resultRepository.findByJobId(JOB)).thenReturn(List.of(o));
 
     service.applyPaymentHistory(JOB, "csv".getBytes(StandardCharsets.UTF_8));
@@ -2070,15 +2119,35 @@ class RevenueReconciliationServiceImplTest {
   private void stubImportTax(String variantId, String amount) {
     // loadImportTaxCtx() nạp qua findByDeletedFalse() (KHÔNG lọc calc_type). Stub sai method thì mock
     // trả rỗng và thuế nhập khẩu bị bỏ qua âm thầm — test vẫn xanh dù không tính gì.
+    // apply_from là cột NOT NULL: cửa sổ nền = 1/7 (mốc thuế nhập khẩu bắt đầu áp).
     when(variantImportTaxRepository.findByDeletedFalse())
-        .thenReturn(
-            List.of(
-                VariantImportTax.builder()
-                    .variantId(variantId)
-                    .calcType("package")
-                    .taxEu(new BigDecimal(amount))
-                    .deleted(false)
-                    .build()));
+        .thenReturn(List.of(importTaxWindow(variantId, amount, LocalDate.of(2026, 7, 1), null)));
+  }
+
+  /** Như {@link #importTaxWindow} nhưng mốc chính xác đến GIỜ (cửa sổ đổi mức giữa ngày). */
+  private static VariantImportTax importTaxWindowAt(
+      String variantId, String amount, LocalDateTime applyFrom, LocalDateTime applyTo) {
+    return VariantImportTax.builder()
+        .variantId(variantId)
+        .calcType("package")
+        .taxEu(new BigDecimal(amount))
+        .applyFrom(applyFrom)
+        .applyTo(applyTo)
+        .deleted(false)
+        .build();
+  }
+
+  /** 1 cửa sổ thuế nhập khẩu EU của variant: [applyFrom, applyTo] (applyTo null = cửa sổ mở). */
+  private static VariantImportTax importTaxWindow(
+      String variantId, String amount, LocalDate applyFrom, LocalDate applyTo) {
+    return VariantImportTax.builder()
+        .variantId(variantId)
+        .calcType("package")
+        .taxEu(new BigDecimal(amount))
+        .applyFrom(applyFrom.atStartOfDay())
+        .applyTo(applyTo == null ? null : applyTo.atTime(java.time.LocalTime.MAX))
+        .deleted(false)
+        .build();
   }
 
   @Test
@@ -2097,6 +2166,79 @@ class RevenueReconciliationServiceImplTest {
     // 13.25 * 0.19 = 2.5175 -> 2.52
     // totalTax = vatLine + taxSurcharge = 2.52 + 3.00 = 5.52
     assertThat(o.taxSelf()).isEqualByComparingTo("5.52");
+    assertThat(o.lines().get(0).taxSurchargeSelf()).isEqualByComparingTo("3.00");
+  }
+
+  @Test
+  void importTax_chonCuaSoTheoNgayThanhToan_donSauNgayDoiGiaAnMucMoi() {
+    // 2 cửa sổ của cùng variant: 1/7–10/7 mức 3.00, từ 11/7 mức 5.00. Đơn thanh toán 12/7 phải ăn
+    // mức MỚI (5.00) — trước đây bảng thuế chỉ có 1 bản nên đổi mức là sai hết kỳ cũ.
+    LocalDateTime paymentDate = LocalDateTime.of(2026, 7, 12, 0, 0, 0);
+    SaleReportRecord r =
+        customLine("O-DE", "Germany", "A_NOT_EXEMPT", paymentDate, "2.90", "1.00", "L_US", null);
+    stubPage(List.of("O-DE"), List.of(r));
+    stubEuVariant("5.75");
+    stubEuTax();
+    when(variantImportTaxRepository.findByDeletedFalse())
+        .thenReturn(
+            List.of(
+                importTaxWindow("vEU", "3.00", LocalDate.of(2026, 7, 1), LocalDate.of(2026, 7, 10)),
+                importTaxWindow("vEU", "5.00", LocalDate.of(2026, 7, 11), null)));
+    when(locationRepository.findAll()).thenReturn(List.of(location("L_US", false)));
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    // base 5.50 + ship 5.75 − discount 1.00 + importTax 5.00 = 15.25; ×0.19 = 2.8975 → 2.90
+    assertThat(o.lines().get(0).taxSurchargeSelf()).isEqualByComparingTo("5.00");
+    assertThat(o.taxSelf()).isEqualByComparingTo("7.90"); // 2.90 VAT + 5.00 thuế nhập khẩu
+  }
+
+  @Test
+  void importTax_doiMucGiuaNgay_chonCuaSoTheoCaGIO() {
+    // 2 cửa sổ CÙNG NGÀY 14/7: mức 3.00 đến 12:00, từ 12:00 là 5.00. Đơn thanh toán 14:00 phải ăn
+    // 5.00 — nếu code cắt payment_date về 00:00 ngày đó thì sẽ ra 3.00 (test này đỏ).
+    LocalDateTime paymentDate = LocalDateTime.of(2026, 7, 14, 14, 0, 0);
+    SaleReportRecord r =
+        customLine("O-DE", "Germany", "A_NOT_EXEMPT", paymentDate, "2.90", "1.00", "L_US", null);
+    stubPage(List.of("O-DE"), List.of(r));
+    stubEuVariant("5.75");
+    stubEuTax();
+    when(variantImportTaxRepository.findByDeletedFalse())
+        .thenReturn(
+            List.of(
+                importTaxWindowAt(
+                    "vEU",
+                    "3.00",
+                    LocalDateTime.of(2026, 7, 14, 0, 0),
+                    LocalDateTime.of(2026, 7, 14, 12, 0)),
+                importTaxWindowAt(
+                    "vEU", "5.00", LocalDateTime.of(2026, 7, 14, 12, 0), null)));
+    when(locationRepository.findAll()).thenReturn(List.of(location("L_US", false)));
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.lines().get(0).taxSurchargeSelf()).isEqualByComparingTo("5.00");
+  }
+
+  @Test
+  void importTax_donTrongKyCu_vanAnMucCu_duDaCoCuaSoMoi() {
+    // Cùng dữ liệu 2 cửa sổ như trên nhưng đơn thanh toán 5/7 → phải giữ mức CŨ 3.00.
+    LocalDateTime paymentDate = LocalDateTime.of(2026, 7, 5, 0, 0, 0);
+    SaleReportRecord r =
+        customLine("O-DE", "Germany", "A_NOT_EXEMPT", paymentDate, "1.95", "1.00", "L_US", null);
+    stubPage(List.of("O-DE"), List.of(r));
+    stubEuVariant("5.75");
+    stubEuTax();
+    when(variantImportTaxRepository.findByDeletedFalse())
+        .thenReturn(
+            List.of(
+                importTaxWindow("vEU", "3.00", LocalDate.of(2026, 7, 1), LocalDate.of(2026, 7, 10)),
+                importTaxWindow("vEU", "5.00", LocalDate.of(2026, 7, 11), null)));
+    when(locationRepository.findAll()).thenReturn(List.of(location("L_US", false)));
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    // Đơn 5/7 nằm TRƯỚC 11/7 nên thuế nhập khẩu 3.00; VAT theo công thức cũ (chưa cộng vào base).
     assertThat(o.lines().get(0).taxSurchargeSelf()).isEqualByComparingTo("3.00");
   }
 
@@ -2368,5 +2510,65 @@ class RevenueReconciliationServiceImplTest {
     assertThat(o.diff()).isEqualByComparingTo("-3.50");
     assertThat(o.tierDiffT6T0()).isEqualByComparingTo("-3.50");
     assertThat(o.note()).isEqualTo("đơn refund | cashback tier 6");
+  }
+
+  // ----- Đơn REFUND ship EU/UK: report ZERO cả 3 cột nên KHÔNG dùng systemTax làm cờ tính VAT -----
+
+  /** Dòng refund của đơn EU/UK: report ZERO base/ship/tax, seller_paid giữ nguyên (A24117). */
+  private SaleReportRecord refundEuLine(String country, String sellerPaid) {
+    SaleReportRecord r = euLine("O1", country, sellerPaid, "0.00");
+    r.setRefundAmount(new BigDecimal(sellerPaid));
+    r.setSystemBaseCost(BigDecimal.ZERO);
+    r.setSystemShippingFee(BigDecimal.ZERO);
+    r.setBuyerPaid(BigDecimal.ZERO);
+    return r;
+  }
+
+  @Test
+  void reconcile_refundUk_reportZero_vanTinhVat() {
+    // Ca A24117-CT-5833189: report xoá trắng base/ship/tax nhưng mình VẪN tự tính base 5.50 + ship
+    // 5.75 → phải tính nốt VAT UK 20% × 11.25 = 2.25, tổng 13.50 = seller_paid → MATCHED.
+    // Trước đây cờ systemTax=0 chặn VAT nên đơn lệch đúng bằng tiền thuế.
+    stubPage(List.of("O1"), List.of(refundEuLine("United Kingdom", "13.50")));
+    stubEuVariant("5.75");
+    stubEuTax();
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.taxSelf()).isEqualByComparingTo("2.25");
+    assertThat(o.selfTotal()).isEqualByComparingTo("13.50");
+    assertThat(o.diff()).isEqualByComparingTo("0.00");
+    assertThat(o.status()).isEqualTo("MATCHED");
+    assertThat(o.note()).isEqualTo("đơn refund");
+  }
+
+  @Test
+  void reconcile_refundUs_reportZero_taxVanBang0() {
+    // Đơn refund ship US: không có thuế suất → taxRate null → VAT 0, giữ nguyên hành vi cũ.
+    stubPage(List.of("O1"), List.of(refundLine("S1", "9.00", "9.00")));
+    stubTierPrices("9.00", null);
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.taxSelf()).isEqualByComparingTo("0.00");
+    assertThat(o.status()).isEqualTo("MATCHED");
+  }
+
+  @Test
+  void reconcile_refundUk_reportConSoBaseShip_giuCoCu_khongTuThemVat() {
+    // Dòng refund nhưng report VẪN còn số (base/ship khác 0) → không phải ca "report xoá trắng",
+    // giữ nguyên cờ systemTax: report tax = 0 thì KHÔNG tự tính VAT.
+    SaleReportRecord r = refundEuLine("United Kingdom", "11.25");
+    r.setSystemBaseCost(new BigDecimal("5.50"));
+    r.setSystemShippingFee(new BigDecimal("5.75"));
+    stubPage(List.of("O1"), List.of(r));
+    stubEuVariant("5.75");
+    stubEuTax();
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.taxSelf()).isEqualByComparingTo("0.00");
+    assertThat(o.selfTotal()).isEqualByComparingTo("11.25");
+    assertThat(o.status()).isEqualTo("MATCHED");
   }
 }

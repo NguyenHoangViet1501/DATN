@@ -128,6 +128,7 @@ export async function fetchImportTaxes(
   q?: string,
   tag?: string,
   calcType: string = "quantity",
+  at?: string,
 ): Promise<ImportTaxCatalogPage> {
   const params = new URLSearchParams({
     page: String(page),
@@ -136,6 +137,8 @@ export async function fetchImportTaxes(
   });
   if (q) params.set("q", q);
   if (tag) params.set("tag", tag);
+  // Thuế có hiệu lực theo ngày → luôn xem theo 1 mốc; bỏ trống thì BE lấy hôm nay.
+  if (at) params.set("at", at);
 
   const res = await apiFetch(`${IMPORT_TAX_BASE}?${params.toString()}`, {
     schema: importTaxCatalogPageEnvelope,
@@ -152,12 +155,14 @@ export async function fetchImportTaxVariants(
   size: string,
   locationId: string,
   calcType: string = "quantity",
+  at?: string,
 ): Promise<ImportTaxRow[]> {
   const params = new URLSearchParams({
     size,
     locationId,
     calcType,
   });
+  if (at) params.set("at", at);
   const res = await apiFetch(`${IMPORT_TAX_BASE}/${shortcode}/variants?${params.toString()}`, {
     schema: importTaxRowListEnvelope,
   });
@@ -167,12 +172,23 @@ export async function fetchImportTaxVariants(
   return res.data;
 }
 
-/** POST /api/v1/tax/import-taxes/import — Tải file CSV thuế nhập khẩu lên. */
-export async function importImportTaxCsv(file: File, calcType: string): Promise<ImportTaxSummary> {
+/**
+ * POST /api/v1/tax/import-taxes/import — Tải file CSV thuế nhập khẩu lên cho 1 cửa sổ hiệu lực.
+ * {@code applyFrom} bắt buộc (yyyy-MM-dd), {@code applyTo} bỏ trống = cửa sổ mở.
+ */
+export async function importImportTaxCsv(
+  file: File,
+  calcType: string,
+  applyFrom: string,
+  applyTo?: string,
+): Promise<ImportTaxSummary> {
   const formData = new FormData();
   formData.append("file", file);
 
-  const res = await apiFetch(`${IMPORT_TAX_BASE}/import?calcType=${encodeURIComponent(calcType)}`, {
+  const params = new URLSearchParams({ calcType, applyFrom });
+  if (applyTo) params.set("applyTo", applyTo);
+
+  const res = await apiFetch(`${IMPORT_TAX_BASE}/import?${params.toString()}`, {
     method: "POST",
     body: formData,
     schema: importTaxSummaryEnvelope,

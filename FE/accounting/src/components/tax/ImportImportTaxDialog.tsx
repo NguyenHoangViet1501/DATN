@@ -2,6 +2,7 @@
 
 import { type ReactNode, useState } from "react";
 import { Button } from "@/components/ui/Button";
+import { DateTime24Field } from "@/components/ui/DateTime24Field";
 import { authErrorMessage } from "@/features/auth/api/auth-api";
 import { useImportImportTaxCsv } from "@/features/tax/hooks/use-tax-rates";
 
@@ -13,12 +14,20 @@ interface Props {
 export function ImportImportTaxDialog({ open, onClose }: Props) {
   const [file, setFile] = useState<File | null>(null);
   const [calcType, setCalcType] = useState<"quantity" | "package">("quantity");
+  // Cửa sổ hiệu lực thuế (ISO yyyy-MM-ddTHH:mm, giờ 24h) — nhập giống hệt import bảng giá xưởng:
+  // chọn ngày mà không đụng giờ = 00:00 ngày đó.
+  const [applyFrom, setApplyFrom] = useState("");
+  const [applyTo, setApplyTo] = useState("");
   const importMutation = useImportImportTaxCsv();
   const result = importMutation.data;
 
   if (!open) {
     return null;
   }
+
+  // END để 00:00 = BE coi như cuối ngày → so sánh hợp lệ cũng phải dùng cuối ngày, tránh báo lỗi oan.
+  const endForCompare = applyTo.endsWith("T00:00") ? `${applyTo.slice(0, 10)}T23:59` : applyTo;
+  const invalidRange = applyFrom !== "" && applyTo !== "" && endForCompare < applyFrom;
 
   const reset = () => {
     setFile(null);
@@ -34,8 +43,14 @@ export function ImportImportTaxDialog({ open, onClose }: Props) {
   };
 
   const start = () => {
-    if (file) {
-      importMutation.mutate({ file, calcType });
+    if (file && applyFrom !== "" && !invalidRange) {
+      // exactOptionalPropertyTypes: bỏ hẳn key khi không chọn ngày kết thúc, không gán undefined.
+      importMutation.mutate({
+        file,
+        calcType,
+        applyFrom,
+        ...(applyTo === "" ? {} : { applyTo }),
+      });
     }
   };
 
@@ -104,6 +119,28 @@ export function ImportImportTaxDialog({ open, onClose }: Props) {
               </select>
             </div>
 
+            <div className="flex flex-col gap-3 rounded-md border border-zinc-200 bg-zinc-50/60 p-3">
+              <DateTime24Field
+                label="Ngày bắt đầu áp dụng"
+                required
+                value={applyFrom}
+                onChange={setApplyFrom}
+              />
+              <DateTime24Field
+                label="Ngày kết thúc (tùy chọn)"
+                value={applyTo}
+                onChange={setApplyTo}
+              />
+              <p className="text-xs text-zinc-500">
+                Giờ nhập theo định dạng 24h (00–23); chọn ngày mà không đụng giờ = 00:00 ngày đó. Để
+                trống ngày kết thúc = áp dụng vô thời hạn. Ngày kết thúc để giờ 00:00 = hết hiệu lực
+                cuối ngày đó. Đối soát lấy mức thuế theo payment date của đơn.
+              </p>
+              {invalidRange ? (
+                <p className="text-xs text-red-600">Ngày kết thúc phải sau ngày bắt đầu.</p>
+              ) : null}
+            </div>
+
             <input
               id="input-file-import-tax"
               type="file"
@@ -116,7 +153,12 @@ export function ImportImportTaxDialog({ open, onClose }: Props) {
             ) : null}
             <div className="flex justify-end gap-2 pt-2">
               <SecondaryButton id="btn-cancel-import-tax" onClick={close}>Huỷ</SecondaryButton>
-              <Button id="btn-submit-import-tax" onClick={start} loading={importMutation.isPending} disabled={!file}>
+              <Button
+                id="btn-submit-import-tax"
+                onClick={start}
+                loading={importMutation.isPending}
+                disabled={!file || applyFrom === "" || invalidRange}
+              >
                 Tải lên &amp; nạp thuế
               </Button>
             </div>

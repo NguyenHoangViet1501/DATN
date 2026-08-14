@@ -1,6 +1,7 @@
 package com.leadsgen.accounting.tax.importtax;
 
 import com.leadsgen.accounting.tax.importtax.domain.VariantImportTax;
+import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -18,13 +19,22 @@ public interface VariantImportTaxRepository
 
   /**
    * Tim cau hinh thue theo variant ID va loai tinh (bao gom ca ban ghi da xoa mem).
+   *
+   * <p>CHU Y: tu khi thue co cua so theo ngay, 1 (variant, calc_type) co the co NHIEU ban ghi —
+   * dung {@link #findByVariantIdAndCalcTypeAndApplyFrom} khi can dung 1 cua so cu the.
    */
-  Optional<VariantImportTax> findByVariantIdAndCalcType(String variantId, String calcType);
+  List<VariantImportTax> findByVariantIdAndCalcType(String variantId, String calcType);
 
   /**
-   * Tim cau hinh thue dang hoat dong theo variant ID va loai tinh.
+   * Tim ban ghi cua DUNG 1 cua so (variant + loai tinh + ngay bat dau) — khoa duy nhat moi.
    */
-  Optional<VariantImportTax> findByVariantIdAndCalcTypeAndDeletedFalse(
+  Optional<VariantImportTax> findByVariantIdAndCalcTypeAndApplyFrom(
+      String variantId, String calcType, LocalDateTime applyFrom);
+
+  /**
+   * Tim cac cua so thue dang hoat dong theo variant ID va loai tinh.
+   */
+  List<VariantImportTax> findByVariantIdAndCalcTypeAndDeletedFalse(
       String variantId, String calcType);
 
   /**

@@ -8,6 +8,7 @@ import com.leadsgen.accounting.tax.importtax.dto.ImportTaxProductRowResponse;
 import com.leadsgen.accounting.tax.importtax.dto.ImportTaxSummaryResponse;
 import java.io.IOException;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -72,8 +73,9 @@ public class ImportTaxController {
       @RequestParam(defaultValue = "20") int size,
       @RequestParam(required = false) String q,
       @RequestParam(required = false) String tag,
-      @RequestParam(defaultValue = "quantity") String calcType) {
-    return ApiResponse.ok(service.list(page, size, q, tag, calcType));
+      @RequestParam(defaultValue = "quantity") String calcType,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate at) {
+    return ApiResponse.ok(service.list(page, size, q, tag, calcType, at));
   }
 
   /**
@@ -84,19 +86,29 @@ public class ImportTaxController {
       @PathVariable String shortcode,
       @RequestParam String size,
       @RequestParam String locationId,
-      @RequestParam(defaultValue = "quantity") String calcType) {
-    return ApiResponse.ok(service.listVariants(shortcode, size, locationId, calcType));
+      @RequestParam(defaultValue = "quantity") String calcType,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate at) {
+    return ApiResponse.ok(service.listVariants(shortcode, size, locationId, calcType, at));
   }
 
   /**
-   * Import thue nhap khau tu file CSV.
+   * Import thue nhap khau tu file CSV cho 1 CUA SO hieu luc: {@code applyFrom} bat buoc,
+   * {@code applyTo} tuy chon (bo trong = cua so mo).
    */
   @PostMapping(value = "/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
   public ApiResponse<ImportTaxSummaryResponse> importTax(
       @RequestParam("file") MultipartFile file,
-      @RequestParam("calcType") String calcType) throws IOException {
+      @RequestParam("calcType") String calcType,
+      @RequestParam("applyFrom")
+          @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
+          LocalDateTime applyFrom,
+      @RequestParam(value = "applyTo", required = false)
+          @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
+          LocalDateTime applyTo)
+      throws IOException {
     return ApiResponse.ok(
-        service.importTax(file.getBytes(), file.getOriginalFilename(), calcType));
+        service.importTax(
+            file.getBytes(), file.getOriginalFilename(), calcType, applyFrom, applyTo));
   }
 
   /**

@@ -24,6 +24,22 @@ function formatDate(iso: string | null): string {
   return Number.isNaN(d.getTime()) ? "—" : DATE_FMT.format(d);
 }
 
+/**
+ * Format mốc cửa sổ (LocalDateTime "yyyy-MM-ddTHH:mm..." KHÔNG kèm timezone) theo đúng giờ đã nhập
+ * (wall-clock) → "dd/MM/yyyy HH:mm", tránh lệch do quy đổi múi giờ.
+ */
+function formatWall(iso: string | null): string {
+  if (!iso) {
+    return "—";
+  }
+  const parts = iso.split("T");
+  const [y, m, day] = (parts[0] ?? "").split("-");
+  if (!y || !m || !day) {
+    return "—";
+  }
+  return `${day}/${m}/${y} ${(parts[1] ?? "00:00").slice(0, 5)}`;
+}
+
 const STATUS_BADGE: Record<ImportTaxJobStatus, { label: string; cls: string }> = {
   SUCCEEDED: { label: "Thành công", cls: "bg-green-50 text-green-700" },
   FAILED: { label: "Thất bại", cls: "bg-red-50 text-red-700" },
@@ -98,6 +114,18 @@ export function TaxImportHistoryRow({ job }: { job: ImportTaxJob }) {
                 dòng bỏ qua
               </span>
             </p>
+            {job.applyFrom ? (
+              <p className="mt-0.5 text-xs">
+                <span className="text-zinc-500">Áp dụng: </span>
+                <span className="font-medium text-brand-navy">{formatWall(job.applyFrom)}</span>
+                <span className="text-zinc-500"> → </span>
+                {job.applyTo ? (
+                  <span className="font-medium text-brand-navy">{formatWall(job.applyTo)}</span>
+                ) : (
+                  <span className="font-medium text-emerald-700">vô thời hạn</span>
+                )}
+              </p>
+            ) : null}
           </div>
         </button>
         {canRevoke ? (

@@ -52,6 +52,7 @@ import com.leadsgen.accounting.shared.exception.BusinessException;
 import com.leadsgen.accounting.tax.eu.EuTaxRateRepository;
 import com.leadsgen.accounting.tax.eu.domain.EuTaxRate;
 import com.leadsgen.accounting.tax.importtax.VariantImportTaxRepository;
+import com.leadsgen.accounting.tax.importtax.calc.ImportTaxWindowPicker;
 import com.leadsgen.accounting.tax.importtax.domain.VariantImportTax;
 import com.leadsgen.accounting.tax.vat.VatExemptSellerRepository;
 import com.leadsgen.accounting.tax.vat.domain.VatExemptSeller;
@@ -261,13 +262,15 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
           result.setStatus("NO_PAYMENT");
           result.setDiff(null);
         } else {
-          BigDecimal selfTotal = result.getSelfTotal();
           BigDecimal buyerPaidSelf = result.getBuyerPaidSelf();
           BigDecimal scan = result.getScanSelf();
 
           // seller_paid (report) đã net discount → KHÔNG trừ discount lần nữa (tránh trừ 2 lần).
-          // Report value = seller_paid + scan.
-          BigDecimal reportCompareValue = nz(selfTotal).add(nz(scan));
+          // Report value = seller_paid + scan — lấy ĐÚNG số report (cột "Tổng Buyer Paid (report)"),
+          // KHÔNG lấy self_total. Đơn not-processed thì self_total được gán = seller_paid nên không
+          // đổi gì; đơn REFUND thì self_total là số TỰ TÍNH → trước đây chân "report" bị thay bằng
+          // chính số tự tính, phép so 3 cột co lại còn 2 cột (tính vs thực tế).
+          BigDecimal reportCompareValue = nz(result.getSellerPaidSystem()).add(nz(scan));
 
           // Đơn tier6 CÓ BẢNG GIÁ: buyer_paid tự tính đã theo giá tier0 (tính như đơn tier6 thường)
           // → xét khớp GIỐNG đơn tier6 thường: lệch so payment đúng bằng chênh T6−T0 = khớp cashback
@@ -2002,29 +2005,37 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
   private record RegionRate(BigDecimal rate, String calcType) {}
 
   /**
-   * Map thuế nhập khẩu nạp 1 lần/đối soát: theo variant cho vùng EU (tax_eu) và US (tax_us), kèm
-   * calc_type của CHÍNH bản ghi (linh hoạt package/quantity theo dữ liệu, không set cứng).
+   * Thuế nhập khẩu nạp 1 lần/đối soát: TẤT CẢ cửa sổ đang hoạt động, gom theo variant. Rate dùng cho
+   * 1 dòng chỉ chốt được khi biết payment_date của dòng đó → xem {@link #importRateAt}.
    */
-  private record ImportTaxCtx(
-      Map<String, RegionRate> euByVariant, Map<String, RegionRate> usByVariant) {}
+  private record ImportTaxCtx(Map<String, List<VariantImportTax>> byVariant) {}
 
   /**
-   * Nạp thuế nhập khẩu theo variant cho từng vùng từ bảng Import Tax (bản đang hoạt động). Variant có
-   * tax_eu → map EU; có tax_us → map US; calc lấy từ bản ghi. KHÔNG suy theo xưởng: variant cố định 1
-   * location nên bản thân variant đã "gói" xưởng — chỉ cần biết đơn ship đến vùng nào để lấy đúng rate.
+   * Nạp thuế nhập khẩu theo variant từ bảng Import Tax (mọi cửa sổ đang hoạt động). KHÔNG suy theo
+   * xưởng: variant cố định 1 location nên bản thân variant đã "gói" xưởng — chỉ cần biết đơn ship đến
+   * vùng nào để lấy đúng rate, và ngày thanh toán để lấy đúng CỬA SỔ hiệu lực.
    */
   private ImportTaxCtx loadImportTaxCtx() {
-    Map<String, RegionRate> eu = new HashMap<>();
-    Map<String, RegionRate> us = new HashMap<>();
+    Map<String, List<VariantImportTax>> byVariant = new HashMap<>();
     for (VariantImportTax t : variantImportTaxRepository.findByDeletedFalse()) {
-      if (t.getTaxEu() != null) {
-        eu.put(t.getVariantId(), new RegionRate(t.getTaxEu(), t.getCalcType()));
-      }
-      if (t.getTaxUs() != null) {
-        us.put(t.getVariantId(), new RegionRate(t.getTaxUs(), t.getCalcType()));
-      }
+      byVariant.computeIfAbsent(t.getVariantId(), k -> new ArrayList<>()).add(t);
     }
-    return new ImportTaxCtx(eu, us);
+    return new ImportTaxCtx(byVariant);
+  }
+
+  /**
+   * Rate + calc_type của variant tại mốc {@code at} cho vùng đích: cửa sổ thắng theo ngày (giống
+   * bảng giá xưởng), rồi lấy tax_eu hay tax_us tuỳ vùng. Variant chưa cấu hình / cửa sổ không có rate
+   * cho vùng đó → null (không cộng thuế).
+   */
+  private static RegionRate importRateAt(
+      ImportTaxCtx ctx, String variantId, boolean shipToEu, LocalDateTime at) {
+    VariantImportTax win = ImportTaxWindowPicker.pick(ctx.byVariant().get(variantId), at);
+    if (win == null) {
+      return null;
+    }
+    BigDecimal rate = shipToEu ? win.getTaxEu() : win.getTaxUs();
+    return rate == null ? null : new RegionRate(rate, win.getCalcType());
   }
 
   /** Xưởng của dòng có ở EU không (theo location_id dòng, fallback location của variant). */
@@ -2073,10 +2084,11 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
    */
   private static Map<SaleReportRecord, BigDecimal> perLineImportTax(
       List<SaleReportRecord> lines,
-      Map<String, RegionRate> ratesByVariant,
+      ImportTaxCtx taxCtx,
+      boolean shipToEu,
       boolean applies,
       PriceCtx ctx) {
-    if (ratesByVariant.isEmpty() || !applies) {
+    if (taxCtx.byVariant().isEmpty() || !applies) {
       return Map.of();
     }
     Map<SaleReportRecord, BigDecimal> out = new HashMap<>();
@@ -2094,9 +2106,10 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       if (variant == null) {
         continue;
       }
-      RegionRate rr = ratesByVariant.get(variant.getId());
+      // Cửa sổ thuế theo NGÀY THANH TOÁN của chính dòng đó (giống cách chọn bảng giá xưởng).
+      RegionRate rr = importRateAt(taxCtx, variant.getId(), shipToEu, pd);
       if (rr == null || rr.rate() == null) {
-        continue; // variant chưa cấu hình thuế nhập khẩu cho vùng này → không cộng
+        continue; // variant chưa cấu hình thuế nhập khẩu cho vùng/kỳ này → không cộng
       }
       if (IMPORT_TAX_US_CALC_TYPE.equalsIgnoreCase(rr.calcType())) {
         int qty = r.getQty() == null ? 1 : r.getQty();
@@ -2210,12 +2223,8 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
 
     // Thuế nhập khẩu theo VÙNG ĐÍCH: đơn ship EU → dùng rate EU; ship US → rate US (WW để sau). Lấy
     // theo variant + calc_type (package/quantity) từ bảng Import Tax; KHÔNG suy theo xưởng.
-    Map<String, RegionRate> importRates =
-        isShipToEu
-            ? importTaxCtx.euByVariant()
-            : isShipToUs ? importTaxCtx.usByVariant() : Map.of();
     Map<SaleReportRecord, BigDecimal> lineImportTax =
-        perLineImportTax(lines, importRates, isShipToEu || isShipToUs, ctx);
+        perLineImportTax(lines, importTaxCtx, isShipToEu, isShipToEu || isShipToUs, ctx);
 
     for (SaleReportRecord r : lines) {
       sellerPaid = sellerPaid.add(nz(r.getSellerPaid()));
@@ -2241,8 +2250,13 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         }
         // Thuế nhập khẩu vào EU (hàng ngoài → EU, từ 1/7) — report GỘP khoản này vào cột TAX.
         taxSurcharge = lineImportTax.getOrDefault(r, BigDecimal.ZERO);
-        // CHỈ tính VAT khi report dòng CÓ tax (systemTax != 0).
-        boolean hasReportTax = r.getSystemTax() != null && r.getSystemTax().signum() != 0;
+        // CHỈ tính VAT khi report dòng CÓ tax (systemTax != 0). NGOẠI LỆ: dòng REFUND mà report ZERO
+        // cả base/ship/tax — không thể dùng systemTax làm cờ vì report xoá hết số, trong khi mình VẪN
+        // tự tính base/ship cho dòng đó → thiếu mỗi VAT/IOSS làm đơn lệch đúng bằng tiền thuế. Dòng
+        // refund mà report còn số thì giữ nguyên cờ cũ.
+        boolean hasReportTax =
+            (hasRefund(r) && reportZeroed(r))
+                || (r.getSystemTax() != null && r.getSystemTax().signum() != 0);
         BigDecimal vatLine = BigDecimal.ZERO;
         if (hasReportTax && taxRate != null) {
           if (inWindow) {
@@ -3199,6 +3213,13 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
   /** Dòng có refund (report điền cột refund_amount khác 0) → đối soát như seller-paid-only. */
   private static boolean hasRefund(SaleReportRecord r) {
     return r.getRefundAmount() != null && r.getRefundAmount().signum() != 0;
+  }
+
+  /** Report xoá trắng cả 3 cột tiền (base/ship/tax = 0 hoặc null) — đặc trưng của dòng refund. */
+  private static boolean reportZeroed(SaleReportRecord r) {
+    return nz(r.getSystemBaseCost()).signum() == 0
+        && nz(r.getSystemShippingFee()).signum() == 0
+        && nz(r.getSystemTax()).signum() == 0;
   }
 
   private static boolean hasAddon(String addonsJson, String key) {
