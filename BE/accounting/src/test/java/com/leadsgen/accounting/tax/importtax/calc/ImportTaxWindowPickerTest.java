@@ -11,7 +11,7 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
-/** Chọn cửa sổ thuế nhập khẩu theo ngày — phải hiểu "áp dụng từ" y như bảng giá xưởng. */
+/** Chọn cửa sổ thuế nhập khẩu theo ngày: trong cửa sổ nào thì lấy mức đó, ngoài ra không thu. */
 class ImportTaxWindowPickerTest {
 
   private static VariantImportTax window(
@@ -50,40 +50,23 @@ class ImportTaxWindowPickerTest {
   }
 
   @Test
-  void truocMoiCuaSo_roiVeCuaSoNenDeKhongMatThue() {
-    // Đơn cũ hơn mọi cửa sổ → dùng cửa sổ apply_from nhỏ nhất thay vì trả null (mất thuế).
+  void truocMoiCuaSo_khongThuThue() {
+    // Đơn cũ hơn mọi cửa sổ = CHƯA tới ngày hiệu lực → không thu. Ca thật: thu hồi đợt 10/7, chỉ còn
+    // đợt 1/8 thì đơn ngày 10/7 phải sạch thuế, không được ăn mức của đợt sau.
     assertThat(ImportTaxWindowPicker.pick(List.of(CU, MOI), LocalDateTime.of(2026, 6, 1, 0, 0)))
-        .satisfies(w -> assertThat(w.getTaxEu()).isEqualByComparingTo("3.00"));
-    assertThat(ImportTaxWindowPicker.pick(List.of(CU, MOI), null).getTaxEu())
-        .isEqualByComparingTo("3.00");
+        .isNull();
+    assertThat(ImportTaxWindowPicker.pick(List.of(CU, MOI), null)).isNull();
   }
 
   @Test
-  void ngayNamGiuaHaiCuaSoDong_khongCoCuaSoNaoKhop_roiVeNen() {
+  void ngayNamGiuaHaiCuaSoDong_khongCoCuaSoNaoKhop_khongThuThue() {
     VariantImportTax dong1 =
         window("v1", "3.00", LocalDate.of(2026, 7, 1), LocalDate.of(2026, 7, 10));
     VariantImportTax dong2 =
         window("v1", "5.00", LocalDate.of(2026, 8, 1), LocalDate.of(2026, 8, 31));
 
     assertThat(ImportTaxWindowPicker.pick(List.of(dong1, dong2), LocalDateTime.of(2026, 7, 20, 0, 0)))
-        .satisfies(w -> assertThat(w.getTaxEu()).isEqualByComparingTo("3.00"));
-  }
-
-  @Test
-  void pickStrict_truocMoiCuaSo_traNull_khongRoiVeNen() {
-    // Trang tra cứu "thuế áp tại ngày X": xem 29/6 khi cửa sổ sớm nhất là 1/7 thì phải TRỐNG.
-    // Đây là khác biệt cố ý với pick(): đối soát cần fallback để không mất thuế, tra cứu thì không.
-    assertThat(ImportTaxWindowPicker.pickStrict(List.of(CU, MOI), LocalDateTime.of(2026, 6, 29, 0, 0)))
         .isNull();
-    assertThat(ImportTaxWindowPicker.pickStrict(List.of(CU, MOI), null)).isNull();
-  }
-
-  @Test
-  void pickStrict_trongCuaSo_layDungCuaSoDo() {
-    assertThat(ImportTaxWindowPicker.pickStrict(List.of(CU, MOI), LocalDateTime.of(2026, 7, 5, 0, 0)))
-        .satisfies(w -> assertThat(w.getTaxEu()).isEqualByComparingTo("3.00"));
-    assertThat(ImportTaxWindowPicker.pickStrict(List.of(CU, MOI), LocalDateTime.of(2026, 8, 14, 0, 0)))
-        .satisfies(w -> assertThat(w.getTaxEu()).isEqualByComparingTo("5.00"));
   }
 
   @Test

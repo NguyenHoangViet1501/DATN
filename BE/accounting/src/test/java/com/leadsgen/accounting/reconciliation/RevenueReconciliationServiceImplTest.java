@@ -1466,6 +1466,64 @@ class RevenueReconciliationServiceImplTest {
   }
 
   @Test
+  void applyPaymentHistory_sellerPaidOnly_khopTheoCachTinhTheoDong() {
+    // Ca thật A44536-CT-5836291: report gộp sẵn phí ProActive vào SELLER_PAID (6.75 = 5.75 base +
+    // 0.50 ship + 0.50 scan) nên lối tắt "seller_paid + scan" = 7.25 → báo lệch, dù payment 6.75
+    // khớp đúng cách tính theo dòng. Trước đây phải bấm "đối soát lại" mới về khớp.
+    OrderReconciliationResult o =
+        OrderReconciliationResult.builder()
+            .jobId(JOB)
+            .orderId("O1")
+            .selfTotal(new BigDecimal("6.75"))
+            .sellerPaidSystem(new BigDecimal("6.75"))
+            .baseSelf(new BigDecimal("5.75"))
+            .shipSelf(new BigDecimal("0.50"))
+            .taxSelf(BigDecimal.ZERO)
+            .scanSelf(new BigDecimal("0.50"))
+            .buyerPaidSelf(new BigDecimal("7.25"))
+            .status("MISMATCH")
+            .sellerPaidOnly(true)
+            .build();
+    when(paymentHistoryParser.parse(any())).thenReturn(Map.of("O1", new BigDecimal("6.75")));
+    when(resultRepository.findByJobId(JOB)).thenReturn(List.of(o));
+
+    service.applyPaymentHistory(JOB, "csv".getBytes(StandardCharsets.UTF_8));
+
+    assertThat(o.getStatus()).isEqualTo("MATCHED");
+    assertThat(o.getDiff()).isEqualByComparingTo("0.00");
+    // Số hiển thị cũng được đưa về đúng bản tính theo dòng (giống sau khi bấm "đối soát lại").
+    assertThat(o.getSelfTotal()).isEqualByComparingTo("6.25");
+    assertThat(o.getBuyerPaidSelf()).isEqualByComparingTo("6.75");
+  }
+
+  @Test
+  void applyPaymentHistory_sellerPaidOnly_lechThat_vanBaoLech() {
+    // Không được nới tay: cách tính theo dòng cũng lệch → vẫn MISMATCH và KHÔNG đụng vào số.
+    OrderReconciliationResult o =
+        OrderReconciliationResult.builder()
+            .jobId(JOB)
+            .orderId("O1")
+            .selfTotal(new BigDecimal("6.75"))
+            .sellerPaidSystem(new BigDecimal("6.75"))
+            .baseSelf(new BigDecimal("5.75"))
+            .shipSelf(new BigDecimal("0.50"))
+            .taxSelf(BigDecimal.ZERO)
+            .scanSelf(new BigDecimal("0.50"))
+            .buyerPaidSelf(new BigDecimal("7.25"))
+            .status("MATCHED")
+            .sellerPaidOnly(true)
+            .build();
+    when(paymentHistoryParser.parse(any())).thenReturn(Map.of("O1", new BigDecimal("9.00")));
+    when(resultRepository.findByJobId(JOB)).thenReturn(List.of(o));
+
+    service.applyPaymentHistory(JOB, "csv".getBytes(StandardCharsets.UTF_8));
+
+    assertThat(o.getStatus()).isEqualTo("MISMATCH");
+    assertThat(o.getSelfTotal()).isEqualByComparingTo("6.75");
+    assertThat(o.getBuyerPaidSelf()).isEqualByComparingTo("7.25");
+  }
+
+  @Test
   void applyPaymentHistory_refund_khopKhiCa3CotBangNhau() {
     // Ca A24117-CT-5833189 sau khi mở lại VAT: tính 12.78 = report 12.78 = thực tế 12.78 → MATCHED.
     OrderReconciliationResult o =

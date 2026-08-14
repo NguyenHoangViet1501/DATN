@@ -295,6 +295,16 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
               && diffSelfActual.compareTo(TOLERANCE) <= 0
               && diffReportActual.compareTo(TOLERANCE) <= 0;
 
+          // Điểm khớp THỨ HAI: tính theo DÒNG (base+ship+tax+scan−discount) thay vì lối tắt
+          // "seller_paid + scan". Lối tắt giả định SELLER_PAID của report chưa gồm phí ProActive —
+          // đúng với hầu hết đơn, nhưng có đơn report đã gộp sẵn (A44536-CT-5836291) nên lối tắt
+          // cộng scan lần nữa và báo lệch, trong khi tính lại theo dòng thì khớp. Trước đây chỉ nút
+          // "đối soát lại" mới đi đường dòng nên cùng 1 đơn cứ import là lệch, tính lại là khớp.
+          if (!matched && matchesLineTotals(result, actual)) {
+            matched = true;
+            diff = scale2(nz(result.getBuyerPaidSelf()).subtract(scale2(actual)));
+          }
+
           result.setDiff(diff);
           result.setStatus(matched ? "MATCHED" : "MISMATCH");
         }
@@ -363,8 +373,14 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
           if (TIER6_CASHBACK_NOTE.equals(r[1])) {
             result.setNote(appendNoteOnce(result.getNote(), TIER6_CASHBACK_NOTE));
           }
+        } else if (diff.abs().compareTo(TOLERANCE) <= 0) {
+          result.setStatus("MATCHED");
+        } else if (matchesLineTotals(result, actual)) {
+          // Điểm khớp thứ hai (tính theo dòng) — xem applyPaymentHistory.
+          result.setDiff(scale2(nz(result.getBuyerPaidSelf()).subtract(scale2(actual))));
+          result.setStatus("MATCHED");
         } else {
-          result.setStatus(diff.abs().compareTo(TOLERANCE) <= 0 ? "MATCHED" : "MISMATCH");
+          result.setStatus("MISMATCH");
         }
       } else if (!"MISSING_PRICE".equals(result.getStatus())) {
         BigDecimal diff = scale2(nz(result.getBuyerPaidSelf()).subtract(scale2(actual)));
@@ -989,6 +1005,30 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
                 .filter(o -> "MATCHED".equals(o.getStatus()))
                 .count();
     return new LineCorrectionSummary(corrections.size(), editedLines, affected.size(), matched);
+  }
+
+  /**
+   * Đơn seller-paid-only có khớp payment khi tính theo DÒNG không (base+ship+tax+scan−discount) —
+   * đúng công thức {@link #recomputeOrder} dùng khi bấm "đối soát lại". Khớp thì ghi lại luôn
+   * self_total/buyer_paid_self theo cách tính này để số hiển thị giống hệt bản tính lại, không còn
+   * cảnh cùng một đơn mà import ra số khác, tính lại ra số khác.
+   *
+   * @return false nếu chưa có giá (base null) hoặc lệch quá dung sai — khi đó KHÔNG đụng vào số.
+   */
+  private static boolean matchesLineTotals(OrderReconciliationResult o, BigDecimal actual) {
+    if (o.getBaseSelf() == null) {
+      return false;
+    }
+    BigDecimal lineSelfTotal =
+        scale2(nz(o.getBaseSelf()).add(nz(o.getShipSelf())).add(nz(o.getTaxSelf())));
+    BigDecimal lineBuyerPaid =
+        scale2(lineSelfTotal.add(nz(o.getScanSelf())).subtract(nz(o.getDiscount())));
+    if (lineBuyerPaid.subtract(scale2(actual)).abs().compareTo(TOLERANCE) > 0) {
+      return false;
+    }
+    o.setSelfTotal(lineSelfTotal);
+    o.setBuyerPaidSelf(lineBuyerPaid);
+    return true;
   }
 
   /** True nếu dòng file có ô base/ship/tax/scan KHÁC số đang lưu (dùng nhận diện "sửa số"). */

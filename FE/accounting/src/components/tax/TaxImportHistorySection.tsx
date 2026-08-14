@@ -1,8 +1,9 @@
 "use client";
 
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { TaxImportHistoryRow } from "@/components/tax/TaxImportHistoryRow";
 import { Pagination } from "@/components/ui/Pagination";
+import { SearchBar } from "@/components/ui/SearchBar";
 import { useImportTaxHistory } from "@/features/tax/hooks/use-tax-rates";
 
 const PAGE_SIZE = 10;
@@ -12,11 +13,22 @@ export function TaxImportHistorySection() {
   const [page, setPage] = useState(0);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
+  // Tìm theo tên file đã import; debounce 300ms để không bắn request mỗi lần gõ.
+  const [search, setSearch] = useState("");
+  const [appliedQ, setAppliedQ] = useState("");
 
-  const history = useImportTaxHistory(page, PAGE_SIZE, from, to);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setAppliedQ(search.trim());
+      setPage(0);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  const history = useImportTaxHistory(page, PAGE_SIZE, from, to, appliedQ);
   const data = history.data;
   const totalPages = data?.totalPages ?? 0;
-  const filtering = from !== "" || to !== "";
+  const filtering = from !== "" || to !== "" || appliedQ !== "";
 
   const onFrom = (value: string) => {
     setFrom(value);
@@ -29,12 +41,22 @@ export function TaxImportHistorySection() {
   const clearFilter = () => {
     setFrom("");
     setTo("");
+    setSearch("");
     setPage(0);
   };
 
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-end gap-3">
+        <Field label="Tìm file đã import">
+          <SearchBar
+            value={search}
+            onChange={setSearch}
+            placeholder="Tìm theo tên file đã import..."
+            ariaLabel="Tìm theo tên file đã import"
+            className="w-full sm:w-72"
+          />
+        </Field>
         <Field label="Từ ngày">
           <input
             type="date"

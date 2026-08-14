@@ -46,9 +46,10 @@ public interface ImportTaxService {
       LocalDateTime applyTo);
 
   /**
-   * Lay lich su import thue phan trang (moi nhat truoc), loc theo ngay created_at.
+   * Lay lich su import thue phan trang (moi nhat truoc), loc theo ngay created_at va TEN FILE
+   * ({@code q}, chua chuoi, khong phan biet hoa thuong; rong = khong loc).
    */
-  ImportTaxJobPageResponse listJobs(int page, int size, LocalDate from, LocalDate to);
+  ImportTaxJobPageResponse listJobs(int page, int size, LocalDate from, LocalDate to, String q);
 
   /**
    * Lay chi tiet 1 job import thue (kem danh sach canh bao/dong bi bo).

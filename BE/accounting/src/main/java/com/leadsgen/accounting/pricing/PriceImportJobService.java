@@ -25,7 +25,7 @@ public interface PriceImportJobService {
    * Lịch sử import phân trang, sort created_at DESC. {@code from}/{@code to} (ngày, có thể null)
    * lọc theo created_at trong múi giờ VN; null = không giới hạn đầu/cuối tương ứng.
    */
-  PriceImportJobPageResponse listJobs(int page, int size, LocalDate from, LocalDate to);
+  PriceImportJobPageResponse listJobs(int page, int size, LocalDate from, LocalDate to, String q);
 
   /** Chi tiết created/skipped của job (có cấu trúc theo trường). */
   List<PriceImportJobDetail> details(UUID id);

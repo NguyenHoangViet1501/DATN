@@ -553,14 +553,20 @@ public class ImportTaxServiceImpl implements ImportTaxService {
 
   @Override
   @Transactional(readOnly = true)
-  public ImportTaxJobPageResponse listJobs(int page, int size, LocalDate from, LocalDate to) {
+  public ImportTaxJobPageResponse listJobs(
+      int page, int size, LocalDate from, LocalDate to, String q) {
     Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"));
     Instant fromInstant = (from == null ? MIN_DATE : from).atStartOfDay(VN_ZONE).toInstant();
     Instant toExclusive =
         (to == null ? MAX_DATE : to).plusDays(1).atStartOfDay(VN_ZONE).toInstant();
+    String fileQuery = (q == null || q.isBlank()) ? null : q.trim();
     Page<ImportTaxJob> result =
-        jobRepository.findByCreatedAtGreaterThanEqualAndCreatedAtLessThan(
-            fromInstant, toExclusive, pageable);
+        fileQuery == null
+            ? jobRepository.findByCreatedAtGreaterThanEqualAndCreatedAtLessThan(
+                fromInstant, toExclusive, pageable)
+            : jobRepository
+                .findByCreatedAtGreaterThanEqualAndCreatedAtLessThanAndSourceFileContainingIgnoreCase(
+                    fromInstant, toExclusive, fileQuery, pageable);
     List<ImportTaxJobResponse> items =
         result.getContent().stream().map(ImportTaxJobResponse::from).toList();
     return new ImportTaxJobPageResponse(

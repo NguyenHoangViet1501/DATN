@@ -284,6 +284,33 @@ class ImportTaxServiceImplTest {
   }
 
   @Test
+  void lichSuImport_coTuKhoa_locTheoTenFileDaTrim() {
+    when(jobRepository
+            .findByCreatedAtGreaterThanEqualAndCreatedAtLessThanAndSourceFileContainingIgnoreCase(
+                any(), any(), any(String.class), any()))
+        .thenReturn(new org.springframework.data.domain.PageImpl<>(List.of()));
+
+    service().listJobs(0, 10, null, null, "  Fansipan ");
+
+    ArgumentCaptor<String> captor = ArgumentCaptor.forClass(String.class);
+    verify(jobRepository)
+        .findByCreatedAtGreaterThanEqualAndCreatedAtLessThanAndSourceFileContainingIgnoreCase(
+            any(), any(), captor.capture(), any());
+    assertThat(captor.getValue()).isEqualTo("Fansipan");
+  }
+
+  @Test
+  void lichSuImport_tuKhoaRong_chiLocTheoNgay() {
+    when(jobRepository.findByCreatedAtGreaterThanEqualAndCreatedAtLessThan(any(), any(), any()))
+        .thenReturn(new org.springframework.data.domain.PageImpl<>(List.of()));
+
+    service().listJobs(0, 10, null, null, "   ");
+
+    verify(jobRepository)
+        .findByCreatedAtGreaterThanEqualAndCreatedAtLessThan(any(), any(), any());
+  }
+
+  @Test
   void thieuNgayBatDau_baoLoiRoRang() {
     assertThatThrownBy(
             () ->

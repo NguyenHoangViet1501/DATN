@@ -215,10 +215,13 @@ export async function fetchImportTaxHistory(
   size: number,
   from: string,
   to: string,
+  q?: string,
 ): Promise<ImportTaxJobPage> {
   const params = new URLSearchParams({ page: String(page), size: String(size) });
   if (from) params.set("from", from);
   if (to) params.set("to", to);
+  // Tìm theo TÊN FILE đã import (chứa chuỗi, không phân biệt hoa thường).
+  if (q) params.set("q", q);
   const res = await apiFetch(`${IMPORT_TAX_BASE}/imports?${params.toString()}`, {
     schema: importTaxJobPageEnvelope,
   });

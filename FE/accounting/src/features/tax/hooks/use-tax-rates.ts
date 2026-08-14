@@ -164,10 +164,16 @@ export function useDeleteImportTax() {
 }
 
 /** Lịch sử import thuế phân trang (10/trang) + lọc khoảng ngày. Giữ data cũ khi đổi trang. */
-export function useImportTaxHistory(page: number, size: number, from: string, to: string) {
+export function useImportTaxHistory(
+  page: number,
+  size: number,
+  from: string,
+  to: string,
+  q?: string,
+) {
   return useQuery({
-    queryKey: [...IMPORT_TAX_HISTORY_KEY, page, size, from, to],
-    queryFn: () => fetchImportTaxHistory(page, size, from, to),
+    queryKey: [...IMPORT_TAX_HISTORY_KEY, page, size, from, to, q],
+    queryFn: () => fetchImportTaxHistory(page, size, from, to, q),
     placeholderData: keepPreviousData,
   });
 }

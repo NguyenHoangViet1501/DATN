@@ -16,6 +16,11 @@ public interface PriceImportJobRepository extends JpaRepository<PriceImportJob, 
   Page<PriceImportJob> findByCreatedAtGreaterThanEqualAndCreatedAtLessThan(
       Instant from, Instant toExclusive, Pageable pageable);
 
+  /** Như trên + lọc theo TÊN FILE đã import (chứa chuỗi, không phân biệt hoa thường). */
+  Page<PriceImportJob>
+      findByCreatedAtGreaterThanEqualAndCreatedAtLessThanAndSourceFileContainingIgnoreCase(
+          Instant from, Instant toExclusive, String sourceFile, Pageable pageable);
+
   /**
    * Batch giá LIỀN TRƯỚC theo nguồn: job cùng {@code priceSource}, đã SUCCEEDED, CHƯA thu hồi, tạo
    * trước {@code createdAt} — mới nhất trước đó. Dùng khi thu hồi KM để khôi phục bảng KM lần trước.
