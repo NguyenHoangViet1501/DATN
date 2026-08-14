@@ -27,6 +27,8 @@ export default function ImportTaxPage() {
   const [appliedQ, setAppliedQ] = useState("");
   const [tag, setTag] = useState("");
   const [importOpen, setImportOpen] = useState(false);
+  // Thuế nhập khẩu có hiệu lực theo ngày → bảng xem tại 1 mốc; rỗng = hôm nay (BE tự lấy).
+  const [viewAt, setViewAt] = useState("");
 
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
   const [expandedRowKey, setExpandedRowKey] = useState<ImportTaxVariantRowKey | null>(null);
@@ -41,7 +43,7 @@ export default function ImportTaxPage() {
     return () => clearTimeout(timer);
   }, [search]);
 
-  const query = useImportTaxes(page, PAGE_SIZE, appliedQ, tag, calcType);
+  const query = useImportTaxes(page, PAGE_SIZE, appliedQ, tag, calcType, viewAt);
   const variantsQuery = useImportTaxVariants(expandedRowKey);
   const deleteMutation = useDeleteImportTax();
 
@@ -61,6 +63,13 @@ export default function ImportTaxPage() {
     setExpandedRowKey(null);
   };
 
+  const onViewAtChange = (value: string) => {
+    setViewAt(value);
+    setPage(0);
+    setExpandedKey(null);
+    setExpandedRowKey(null);
+  };
+
   const onTagChange = (value: string) => {
     setTag(value);
     setPage(0);
@@ -75,7 +84,7 @@ export default function ImportTaxPage() {
       setExpandedRowKey(null);
     } else {
       setExpandedKey(key);
-      setExpandedRowKey({ shortcode, size, locationId, calcType });
+      setExpandedRowKey({ shortcode, size, locationId, calcType, at: viewAt });
     }
   };
 
@@ -130,6 +139,8 @@ export default function ImportTaxPage() {
             tag={tag}
             onTagChange={onTagChange}
             tags={tags}
+            date={viewAt}
+            onDateChange={onViewAtChange}
           />
 
           {query.isLoading ? (

@@ -1,4 +1,26 @@
-import type { AmountPair, CatalogColumns, ProductRow } from "../schemas/product-schema";
+import type {
+  AmountPair,
+  CatalogColumns,
+  ProductGroup,
+  ProductRow,
+} from "../schemas/product-schema";
+
+/** Có giá trị thật? null/undefined = "Na"/chưa import → coi như không có. */
+function has(n: number | null | undefined): boolean {
+  return n != null;
+}
+
+/**
+ * MỌI dòng bảng đang vẽ ra giá: dòng summary của từng nhóm + dòng SKU của nhóm đang bung. Phải gom
+ * đủ cả hai vì {@link buildPriceColumns} ẩn cột không có giá — sót nguồn nào là ẩn nhầm cột mà bên
+ * trong lại có số. Thà hiện dư cột (khi bung nhóm) còn hơn giấu mất một con số có thật.
+ */
+export function visiblePriceRows(
+  groups: ProductGroup[],
+  variants: ProductRow[] | undefined,
+): ProductRow[] {
+  return [...groups.flatMap((g) => g.rows), ...(variants ?? [])];
+}
 
 /** 1 cột giá (leaf): cách lấy giá trị từ 1 dòng + nhãn + nhóm để vẽ header. */
 export interface PriceColumn {
@@ -45,10 +67,17 @@ function splitMethodZone(key: string): [string, string] {
 }
 
 /**
- * Dựng cột giá từ bộ cột CỐ ĐỊNH (BE trả union toàn DB) — mọi trang cùng cấu trúc; product thiếu
- * loại nào thì ô để trống. Thứ tự: tier → side fee → addon (1st/thêm) → shipping (1st/thêm).
+ * Dựng cột giá. tier + shipping giữ nguyên bộ cột BE trả. Riêng **phụ phí** và **phí in thêm mặt**:
+ * BE trả union TOÀN DB (mọi xưởng) nên lọc 1 xưởng vẫn phải xem hàng chục cột rỗng → chỉ giữ cột
+ * CÓ ÍT NHẤT 1 Ô CÓ GIÁ trong {@link rows}, giống cách cột shipping đã làm (BE chỉ trả method-zone
+ * có giá trong tập đang xem). Thứ tự vẫn theo bộ cột BE (đã sắp sẵn), chỉ bỏ bớt.
+ *
+ * Cột "(thêm)" của phụ phí cũng chỉ hiện khi thực sự có giá adding — phần lớn dịch vụ (ProActive,
+ * Packing Slip, Sticker…) chỉ có 1 mức giá nên cột này luôn rỗng.
+ *
+ * @param rows mọi dòng đang hiển thị (dòng summary + variant đã mở nếu có). Rỗng → không cột nào.
  */
-export function buildPriceColumns(columns: CatalogColumns): PriceColumn[] {
+export function buildPriceColumns(columns: CatalogColumns, rows: ProductRow[]): PriceColumn[] {
   const cols: PriceColumn[] = [];
 
   columns.tiers.forEach((k) =>
@@ -61,28 +90,35 @@ export function buildPriceColumns(columns: CatalogColumns): PriceColumn[] {
   );
 
   columns.addons.forEach((k) => {
-    cols.push({
-      key: `addon:${k}:1`,
-      group: "Phụ phí",
-      label: `${humanize(k)} (1st)`,
-      get: (r) => pairValue(r.prices.addons[k], "first"),
-    });
-    cols.push({
-      key: `addon:${k}:a`,
-      group: "Phụ phí",
-      label: `${humanize(k)} (thêm)`,
-      get: (r) => pairValue(r.prices.addons[k], "adding"),
-    });
+    const pairs = rows.map((r) => r.prices.addons[k]);
+    if (pairs.some((p) => has(p?.first))) {
+      cols.push({
+        key: `addon:${k}:1`,
+        group: "Phụ phí",
+        label: `${humanize(k)} (1st)`,
+        get: (r) => pairValue(r.prices.addons[k], "first"),
+      });
+    }
+    if (pairs.some((p) => has(p?.adding))) {
+      cols.push({
+        key: `addon:${k}:a`,
+        group: "Phụ phí",
+        label: `${humanize(k)} (thêm)`,
+        get: (r) => pairValue(r.prices.addons[k], "adding"),
+      });
+    }
   });
 
-  columns.sideFees.forEach((k) =>
-    cols.push({
-      key: `side:${k}`,
-      group: "Phí in thêm mặt",
-      label: humanize(k),
-      get: (r) => fmt(r.prices.sideFees[k]),
-    }),
-  );
+  columns.sideFees
+    .filter((k) => rows.some((r) => has(r.prices.sideFees[k])))
+    .forEach((k) =>
+      cols.push({
+        key: `side:${k}`,
+        group: "Phí in thêm mặt",
+        label: humanize(k),
+        get: (r) => fmt(r.prices.sideFees[k]),
+      }),
+    );
 
   columns.shipping.forEach((k) => {
     const [m, z] = splitMethodZone(k);

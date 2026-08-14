@@ -1,6 +1,7 @@
 package com.leadsgen.accounting.tax.importtax;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -15,6 +16,8 @@ import com.leadsgen.accounting.product.domain.ProductVariant;
 import com.leadsgen.accounting.tax.importtax.domain.ImportTaxJob;
 import com.leadsgen.accounting.tax.importtax.domain.VariantImportTax;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -35,6 +38,9 @@ import org.mockito.quality.Strictness;
 class ImportTaxServiceImplTest {
 
   private static final String LOCATION_ID = "LOC-DENALI";
+
+  /** Mốc bắt đầu áp dụng (chính xác đến giờ) của cửa sổ thuế dùng chung cho các test import. */
+  private static final LocalDateTime APPLY_FROM = LocalDate.of(2026, 7, 1).atStartOfDay();
 
   @Mock private VariantImportTaxRepository repository;
   @Mock private ProductVariantRepository variantRepository;
@@ -120,7 +126,9 @@ class ImportTaxServiceImplTest {
                 "Printed Apparel,Unisex T-Shirt,S,\"Ash,Black\",USG5000,Denali,3.5,",
                 "Printed Apparel,Unisex T-Shirt,S,The rest color,USG5000,Denali,4.5,"),
             "tax.csv",
-            "package");
+            "package",
+            APPLY_FROM,
+            null);
 
     Map<String, VariantImportTax> saved = savedByVariantId();
     assertThat(saved).hasSize(4);
@@ -143,7 +151,9 @@ class ImportTaxServiceImplTest {
                 "Printed Apparel,Unisex T-Shirt,S,The rest color,USG5000,Denali,4.5,",
                 "Printed Apparel,Unisex T-Shirt,S,Ash,USG5000,Denali,3.5,"),
             "tax.csv",
-            "package");
+            "package",
+            APPLY_FROM,
+            null);
 
     Map<String, VariantImportTax> saved = savedByVariantId();
     assertThat(saved.get("V-Ash-S").getTaxEu()).isEqualByComparingTo("3.5");
@@ -162,7 +172,9 @@ class ImportTaxServiceImplTest {
                 "Printed Apparel,Unisex T-Shirt,S,Ash,USG5000,Denali,3.5,",
                 "Printed Apparel,Unisex T-Shirt,M,The rest color,USG5000,Denali,4.5,"),
             "tax.csv",
-            "package");
+            "package",
+            APPLY_FROM,
+            null);
 
     Map<String, VariantImportTax> saved = savedByVariantId();
     assertThat(saved.get("V-Ash-S").getTaxEu()).isEqualByComparingTo("3.5");
@@ -183,11 +195,147 @@ class ImportTaxServiceImplTest {
                     "Printed Apparel,Unisex T-Shirt,S,Ash,USG5000,Denali,3.5,",
                     "Printed Apparel,Unisex T-Shirt,S,The rest color,USG5000,Denali,4.5,"),
                 "tax.csv",
-                "package");
+                "package",
+                APPLY_FROM,
+                null);
 
     assertThat(summary.skippedRows()).isEqualTo(1);
     assertThat(summary.details())
         .anyMatch(d -> d.contains("không còn màu nào chưa được liệt kê ở dòng khác"));
+  }
+
+  @Test
+  void importCuaSoMoi_taoBanGhiMoi_khongDeCuaSoCu() {
+    // Variant đã có cửa sổ 1/7; import cho cửa sổ 11/7 phải TẠO bản ghi mới (giữ mức cũ cho kỳ cũ),
+    // không sửa đè bản 1/7 — nếu đè thì đối soát lại kỳ trước sẽ ra số của kỳ sau.
+    when(variantRepository.findByProductShortcodeIn(any())).thenReturn(List.of(variant("Ash", "S")));
+    VariantImportTax cuaSoCu =
+        VariantImportTax.builder()
+            .id(1L)
+            .variantId("V-Ash-S")
+            .calcType("package")
+            .taxEu(new java.math.BigDecimal("3.00"))
+            .applyFrom(APPLY_FROM)
+            .build();
+    // Stub SAU khi dựng service: service() tự stub finder này về rỗng.
+    ImportTaxServiceImpl svc = service();
+    when(repository.findByVariantIdInAndCalcType(anyList(), anyString()))
+        .thenReturn(List.of(cuaSoCu));
+
+    svc.importTax(
+        csv("Printed Apparel,Unisex T-Shirt,S,Ash,USG5000,Denali,4.5,"),
+        "tax.csv",
+        "package",
+        LocalDate.of(2026, 7, 11).atStartOfDay(),
+        null);
+
+    Map<String, VariantImportTax> saved = savedByVariantId();
+    VariantImportTax moi = saved.get("V-Ash-S");
+    assertThat(moi.getId()).isNull(); // bản ghi MỚI, không phải bản 1/7
+    assertThat(moi.getTaxEu()).isEqualByComparingTo("4.5");
+    assertThat(moi.getApplyFrom()).isEqualTo(LocalDate.of(2026, 7, 11).atStartOfDay());
+    assertThat(moi.getApplyTo()).isNull();
+    assertThat(cuaSoCu.getTaxEu()).isEqualByComparingTo("3.00"); // cửa sổ cũ giữ nguyên
+  }
+
+  @Test
+  void importLaiCungCuaSo_ghiDeDungBanGhiDo() {
+    // Re-import đúng ngày bắt đầu cũ = sửa lại chính cửa sổ đó (không đẻ thêm bản trùng).
+    when(variantRepository.findByProductShortcodeIn(any())).thenReturn(List.of(variant("Ash", "S")));
+    VariantImportTax cuaSoCu =
+        VariantImportTax.builder()
+            .id(1L)
+            .variantId("V-Ash-S")
+            .calcType("package")
+            .taxEu(new java.math.BigDecimal("3.00"))
+            .applyFrom(APPLY_FROM)
+            .build();
+    ImportTaxServiceImpl svc = service();
+    when(repository.findByVariantIdInAndCalcType(anyList(), anyString()))
+        .thenReturn(List.of(cuaSoCu));
+
+    svc.importTax(
+        csv("Printed Apparel,Unisex T-Shirt,S,Ash,USG5000,Denali,4.5,"),
+        "tax.csv",
+        "package",
+        APPLY_FROM,
+        LocalDate.of(2026, 7, 10).atTime(java.time.LocalTime.MAX));
+
+    assertThat(cuaSoCu.getTaxEu()).isEqualByComparingTo("4.5");
+    assertThat(cuaSoCu.getApplyTo()).isEqualTo(LocalDate.of(2026, 7, 10).atTime(java.time.LocalTime.MAX));
+  }
+
+  @Test
+  void ketThucChiChonNgay_daySangCuoiNgayDo() {
+    // Nhập END mà để giờ 00:00 = "hết hiệu lực cuối ngày đó" (chuẩn hoá dùng chung với bảng giá
+    // xưởng qua ImportWindow) — nếu giữ nguyên 00:00 thì đơn trong ngày end sẽ mất thuế.
+    when(variantRepository.findByProductShortcodeIn(any())).thenReturn(List.of(variant("Ash", "S")));
+
+    service()
+        .importTax(
+            csv("Printed Apparel,Unisex T-Shirt,S,Ash,USG5000,Denali,4.5,"),
+            "tax.csv",
+            "package",
+            APPLY_FROM,
+            LocalDate.of(2026, 7, 10).atStartOfDay());
+
+    assertThat(savedByVariantId().get("V-Ash-S").getApplyTo())
+        .isEqualTo(LocalDateTime.of(2026, 7, 10, 23, 59, 59, 999_999_000));
+  }
+
+  @Test
+  void lichSuImport_coTuKhoa_locTheoTenFileDaTrim() {
+    when(jobRepository
+            .findByCreatedAtGreaterThanEqualAndCreatedAtLessThanAndSourceFileContainingIgnoreCase(
+                any(), any(), any(String.class), any()))
+        .thenReturn(new org.springframework.data.domain.PageImpl<>(List.of()));
+
+    service().listJobs(0, 10, null, null, "  Fansipan ");
+
+    ArgumentCaptor<String> captor = ArgumentCaptor.forClass(String.class);
+    verify(jobRepository)
+        .findByCreatedAtGreaterThanEqualAndCreatedAtLessThanAndSourceFileContainingIgnoreCase(
+            any(), any(), captor.capture(), any());
+    assertThat(captor.getValue()).isEqualTo("Fansipan");
+  }
+
+  @Test
+  void lichSuImport_tuKhoaRong_chiLocTheoNgay() {
+    when(jobRepository.findByCreatedAtGreaterThanEqualAndCreatedAtLessThan(any(), any(), any()))
+        .thenReturn(new org.springframework.data.domain.PageImpl<>(List.of()));
+
+    service().listJobs(0, 10, null, null, "   ");
+
+    verify(jobRepository)
+        .findByCreatedAtGreaterThanEqualAndCreatedAtLessThan(any(), any(), any());
+  }
+
+  @Test
+  void thieuNgayBatDau_baoLoiRoRang() {
+    assertThatThrownBy(
+            () ->
+                service()
+                    .importTax(
+                        csv("Printed Apparel,Unisex T-Shirt,S,Ash,USG5000,Denali,4.5,"),
+                        "tax.csv",
+                        "package",
+                        null,
+                        null))
+        .hasMessageContaining("thời điểm bắt đầu áp dụng");
+  }
+
+  @Test
+  void ngayKetThucTruocNgayBatDau_baoLoiRoRang() {
+    assertThatThrownBy(
+            () ->
+                service()
+                    .importTax(
+                        csv("Printed Apparel,Unisex T-Shirt,S,Ash,USG5000,Denali,4.5,"),
+                        "tax.csv",
+                        "package",
+                        LocalDate.of(2026, 7, 11).atStartOfDay(),
+                        LocalDate.of(2026, 7, 1).atStartOfDay()))
+        .hasMessageContaining("Thời điểm kết thúc áp dụng");
   }
 
   /** "All color" vẫn phủ mọi màu như trước (không bị ca rest color làm hồi quy). */
@@ -197,7 +345,11 @@ class ImportTaxServiceImplTest {
         .thenReturn(List.of(variant("Ash", "S"), variant("Black", "S")));
 
     service()
-        .importTax(csv("Accessories,Mug,S,All color,USG5000,Denali,3.5,"), "tax.csv", "package");
+        .importTax(csv("Accessories,Mug,S,All color,USG5000,Denali,3.5,"),
+            "tax.csv",
+            "package",
+            APPLY_FROM,
+            null);
 
     Map<String, VariantImportTax> saved = savedByVariantId();
     assertThat(saved).hasSize(2);

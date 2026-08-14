@@ -1,7 +1,6 @@
 package com.leadsgen.accounting.reconciliation;
 
 import com.leadsgen.accounting.pricing.PriceWindowResolver;
-import com.leadsgen.accounting.pricing.domain.AddonType;
 import com.leadsgen.accounting.pricing.domain.TierCode;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -24,7 +23,7 @@ final class FactoryPriceWindow {
   UUID batchId;
   final Map<TierCode, BigDecimal> tier = new HashMap<>();
   final Map<String, BigDecimal> side = new HashMap<>();
-  final Map<AddonType, BigDecimal[]> addon = new HashMap<>();
+  final Map<String, BigDecimal[]> addon = new HashMap<>();
   final Map<String, BigDecimal[]> ship = new HashMap<>();
 
   FactoryPriceWindow(LocalDateTime applyFrom) {

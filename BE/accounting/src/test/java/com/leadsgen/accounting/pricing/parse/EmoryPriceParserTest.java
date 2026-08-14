@@ -43,7 +43,7 @@ class EmoryPriceParserTest {
     // ProActive (Scan label) bắt được.
     assertThat(
             r.addons().stream()
-                .filter(a -> a.type() == AddonType.PROACTIVE_TRACKING)
+                .filter(a -> AddonType.PROACTIVE_TRACKING.equals(a.type()))
                 .findFirst()
                 .orElseThrow()
                 .firstAmount())

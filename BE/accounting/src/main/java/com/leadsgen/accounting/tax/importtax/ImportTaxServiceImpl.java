@@ -2,6 +2,7 @@ package com.leadsgen.accounting.tax.importtax;
 
 import com.leadsgen.accounting.location.LocationRepository;
 import com.leadsgen.accounting.location.domain.Location;
+import com.leadsgen.accounting.pricing.ImportWindow;
 import com.leadsgen.accounting.product.ProductRepository;
 import com.leadsgen.accounting.product.ProductVariantRepository;
 import com.leadsgen.accounting.product.domain.Product;
@@ -9,6 +10,7 @@ import com.leadsgen.accounting.product.domain.ProductVariant;
 import com.leadsgen.accounting.shared.catalog.ColorSizeRules;
 import com.leadsgen.accounting.shared.error.ErrorCode;
 import com.leadsgen.accounting.shared.exception.BusinessException;
+import com.leadsgen.accounting.tax.importtax.calc.ImportTaxWindowPicker;
 import com.leadsgen.accounting.tax.importtax.domain.ImportTaxJob;
 import com.leadsgen.accounting.tax.importtax.domain.ImportTaxJobDetail;
 import com.leadsgen.accounting.tax.importtax.domain.ImportTaxJobStatus;
@@ -28,6 +30,8 @@ import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -87,7 +91,7 @@ public class ImportTaxServiceImpl implements ImportTaxService {
   @Override
   @Transactional(readOnly = true)
   public ImportTaxCatalogPageResponse list(
-      int page, int size, String q, String tag, String calcType) {
+      int page, int size, String q, String tag, String calcType, LocalDate at) {
     String query = (q == null || q.isBlank()) ? null : q.trim();
     String tagFilter = (tag == null || tag.isBlank()) ? null : tag.trim();
     Pageable pageable = PageRequest.of(page, size);
@@ -118,9 +122,9 @@ public class ImportTaxServiceImpl implements ImportTaxService {
         allVariantIds.isEmpty()
             ? List.of()
             : repository.findByVariantIdInAndCalcTypeAndDeletedFalse(allVariantIds, type);
+    // 1 variant có thể có nhiều cửa sổ thuế → lấy cửa sổ đang áp tại ngày đang xem.
     Map<String, VariantImportTax> taxByVariantId =
-        taxes.stream()
-            .collect(Collectors.toMap(VariantImportTax::getVariantId, Function.identity()));
+        ImportTaxWindowPicker.pickByVariant(taxes, endOfDay(at));
 
     List<ProductVariant> variants =
         allVariants.stream().filter(v -> taxByVariantId.containsKey(v.getId())).toList();
@@ -171,8 +175,11 @@ public class ImportTaxServiceImpl implements ImportTaxService {
           Comparator.comparingInt((ImportTaxProductRowResponse r) -> sizeRank(r.size()))
               .thenComparing(ImportTaxProductRowResponse::locationName));
 
-      items.add(
-          new ImportTaxProductGroupResponse(p.getShortcode(), p.getName(), p.getCategory(), rows));
+      // Ngày đang xem không nằm trong cửa sổ nào của product này → bỏ hẳn nhóm, không hiện dòng rỗng.
+      if (!rows.isEmpty()) {
+        items.add(
+            new ImportTaxProductGroupResponse(p.getShortcode(), p.getName(), p.getCategory(), rows));
+      }
     }
 
     return new ImportTaxCatalogPageResponse(
@@ -182,7 +189,7 @@ public class ImportTaxServiceImpl implements ImportTaxService {
   @Override
   @Transactional(readOnly = true)
   public List<ImportTaxProductRowResponse> listVariants(
-      String shortcode, String size, String locationId, String calcType) {
+      String shortcode, String size, String locationId, String calcType, LocalDate at) {
     String type = (calcType == null) ? "quantity" : calcType.split(",")[0].trim();
     List<ProductVariant> allVariants =
         variantRepository.findByProductShortcodeAndSizeNameAndLocationId(
@@ -193,8 +200,7 @@ public class ImportTaxServiceImpl implements ImportTaxService {
             ? List.of()
             : repository.findByVariantIdInAndCalcTypeAndDeletedFalse(variantIds, type);
     Map<String, VariantImportTax> taxByVariantId =
-        taxes.stream()
-            .collect(Collectors.toMap(VariantImportTax::getVariantId, Function.identity()));
+        ImportTaxWindowPicker.pickByVariant(taxes, endOfDay(at));
 
     List<ProductVariant> variants =
         allVariants.stream().filter(v -> taxByVariantId.containsKey(v.getId())).toList();
@@ -227,7 +233,26 @@ public class ImportTaxServiceImpl implements ImportTaxService {
 
   @Override
   @Transactional
-  public ImportTaxSummaryResponse importTax(byte[] csvBytes, String sourceFile, String calcType) {
+  public ImportTaxSummaryResponse importTax(
+      byte[] csvBytes,
+      String sourceFile,
+      String calcType,
+      LocalDateTime applyFrom,
+      LocalDateTime applyTo) {
+    if (applyFrom == null) {
+      throw new BusinessException(
+          ErrorCode.VALIDATION_ERROR, "Phải chọn thời điểm bắt đầu áp dụng cho bảng thuế nhập khẩu.");
+    }
+    if (applyTo != null && applyTo.isBefore(applyFrom)) {
+      throw new BusinessException(
+          ErrorCode.VALIDATION_ERROR, "Thời điểm kết thúc áp dụng phải sau thời điểm bắt đầu.");
+    }
+    // Cửa sổ chính xác đến GIỜ, chuẩn hoá y như bảng giá xưởng (dùng chung ImportWindow): END chỉ
+    // chọn ngày (giờ 00:00) → đẩy về cuối ngày đó để "trong ngày end" vẫn còn hiệu lực. START giữ
+    // nguyên: chọn ngày mà không đụng giờ = 00:00 ngày đó.
+    ImportWindow window = ImportWindow.of(applyFrom, applyTo);
+    LocalDateTime windowFrom = window.applyFrom();
+    LocalDateTime windowTo = window.applyTo();
     int totalRows = 0;
     int pricedRows = 0;
     int createdRows = 0;
@@ -247,6 +272,8 @@ public class ImportTaxServiceImpl implements ImportTaxService {
                 .sourceFile(sourceFile)
                 .calcType(type)
                 .status(ImportTaxJobStatus.RUNNING)
+                .applyFrom(windowFrom)
+                .applyTo(windowTo)
                 .startedAt(Instant.now())
                 .build());
     UUID batchId = job.getId();
@@ -298,12 +325,16 @@ public class ImportTaxServiceImpl implements ImportTaxService {
           allVariants.stream().collect(Collectors.groupingBy(ProductVariant::getProductShortcode));
 
       List<String> allVariantIds = allVariants.stream().map(ProductVariant::getId).toList();
+      // Chỉ nạp bản ghi CỦA ĐÚNG CỬA SỔ đang import (variant + calc_type + apply_from): re-import
+      // cùng ngày thì ghi đè, còn cửa sổ ngày khác của cùng variant giữ nguyên (giống giá xưởng).
       Map<String, VariantImportTax> taxByVariantIdAndType = new HashMap<>();
       if (!allVariantIds.isEmpty()) {
         List<VariantImportTax> existingTaxes =
             repository.findByVariantIdInAndCalcType(allVariantIds, type);
         for (VariantImportTax t : existingTaxes) {
-          taxByVariantIdAndType.put(t.getVariantId(), t);
+          if (windowFrom.equals(t.getApplyFrom())) {
+            taxByVariantIdAndType.put(t.getVariantId(), t);
+          }
         }
       }
 
@@ -455,7 +486,12 @@ public class ImportTaxServiceImpl implements ImportTaxService {
         for (ProductVariant variant : matched) {
           VariantImportTax tax = taxByVariantIdAndType.get(variant.getId());
           if (tax == null) {
-            tax = VariantImportTax.builder().variantId(variant.getId()).calcType(type).build();
+            tax =
+                VariantImportTax.builder()
+                    .variantId(variant.getId())
+                    .calcType(type)
+                    .applyFrom(windowFrom)
+                    .build();
             createdRows++;
             taxByVariantIdAndType.put(variant.getId(), tax);
           } else {
@@ -464,6 +500,7 @@ public class ImportTaxServiceImpl implements ImportTaxService {
           tax.setTaxUs(taxUs);
           tax.setTaxEu(taxEu);
           tax.setTaxWw(taxWw);
+          tax.setApplyTo(windowTo);
           tax.setDeleted(false);
           tax.setBatchId(batchId);
           taxesToSave.add(tax);
@@ -516,14 +553,20 @@ public class ImportTaxServiceImpl implements ImportTaxService {
 
   @Override
   @Transactional(readOnly = true)
-  public ImportTaxJobPageResponse listJobs(int page, int size, LocalDate from, LocalDate to) {
+  public ImportTaxJobPageResponse listJobs(
+      int page, int size, LocalDate from, LocalDate to, String q) {
     Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"));
     Instant fromInstant = (from == null ? MIN_DATE : from).atStartOfDay(VN_ZONE).toInstant();
     Instant toExclusive =
         (to == null ? MAX_DATE : to).plusDays(1).atStartOfDay(VN_ZONE).toInstant();
+    String fileQuery = (q == null || q.isBlank()) ? null : q.trim();
     Page<ImportTaxJob> result =
-        jobRepository.findByCreatedAtGreaterThanEqualAndCreatedAtLessThan(
-            fromInstant, toExclusive, pageable);
+        fileQuery == null
+            ? jobRepository.findByCreatedAtGreaterThanEqualAndCreatedAtLessThan(
+                fromInstant, toExclusive, pageable)
+            : jobRepository
+                .findByCreatedAtGreaterThanEqualAndCreatedAtLessThanAndSourceFileContainingIgnoreCase(
+                    fromInstant, toExclusive, fileQuery, pageable);
     List<ImportTaxJobResponse> items =
         result.getContent().stream().map(ImportTaxJobResponse::from).toList();
     return new ImportTaxJobPageResponse(
@@ -624,6 +667,15 @@ public class ImportTaxServiceImpl implements ImportTaxService {
     tax.setDeleted(true);
     repository.save(tax);
     log.info("Xoá mềm thuế nhập khẩu id={}", id);
+  }
+
+  /**
+   * Mốc xem bảng thuế: null = HÔM NAY (giờ VN). Lấy CUỐI ngày vì cửa sổ chính xác đến giờ — xem
+   * "ngày X" nghĩa là mức đang áp ở cuối ngày X, nếu lấy 00:00 thì cửa sổ bắt đầu giữa ngày sẽ
+   * không hiện.
+   */
+  private static LocalDateTime endOfDay(LocalDate at) {
+    return (at == null ? LocalDate.now(VN_ZONE) : at).atTime(LocalTime.MAX);
   }
 
   private Map<String, String> loadLocationNames(List<ProductVariant> variants) {

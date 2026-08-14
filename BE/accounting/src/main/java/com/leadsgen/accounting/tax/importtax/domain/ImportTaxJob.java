@@ -72,6 +72,14 @@ public class ImportTaxJob {
   @Column(name = "skipped_reasons", length = 4000)
   private String skippedReasons;
 
+  /** Cua so hieu luc cua lan import nay (hien o lich su): moc bat dau. */
+  @Column(name = "apply_from")
+  private java.time.LocalDateTime applyFrom;
+
+  /** Moc ket thuc; NULL = vo thoi han (hoac job cu chua co khai niem cua so). */
+  @Column(name = "apply_to")
+  private java.time.LocalDateTime applyTo;
+
   /** Moc thu hoi: da soft-delete toan bo thue cua batch nay. NULL = chua thu hoi. */
   @Column(name = "revoked_at")
   private Instant revokedAt;

@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Calendar, History, X } from "lucide-react";
 import { ImportHistoryRow } from "@/components/product/ImportHistoryRow";
 import { Button } from "@/components/ui/Button";
 import { Pagination } from "@/components/ui/Pagination";
+import { SearchBar } from "@/components/ui/SearchBar";
 import { useImportHistory } from "@/features/product/hooks/use-price-import";
 
 const PAGE_SIZE = 10;
@@ -13,11 +14,22 @@ export default function ImportHistoryPage() {
   const [page, setPage] = useState(0);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
+  // Tìm theo tên file đã import; debounce 300ms để không bắn request mỗi lần gõ.
+  const [search, setSearch] = useState("");
+  const [appliedQ, setAppliedQ] = useState("");
 
-  const history = useImportHistory(page, PAGE_SIZE, from, to);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setAppliedQ(search.trim());
+      setPage(0);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  const history = useImportHistory(page, PAGE_SIZE, from, to, appliedQ);
   const data = history.data;
   const totalPages = data?.totalPages ?? 0;
-  const filtering = from !== "" || to !== "";
+  const filtering = from !== "" || to !== "" || appliedQ !== "";
 
   const onFrom = (value: string) => {
     setFrom(value);
@@ -30,6 +42,7 @@ export default function ImportHistoryPage() {
   const clearFilter = () => {
     setFrom("");
     setTo("");
+    setSearch("");
     setPage(0);
   };
 
@@ -51,6 +64,14 @@ export default function ImportHistoryPage() {
       </div>
 
       <div className="flex flex-wrap items-center gap-3 rounded-xl border border-zinc-200/80 bg-white p-3.5 shadow-2xs">
+        <SearchBar
+          value={search}
+          onChange={setSearch}
+          placeholder="Tìm theo tên file đã import..."
+          ariaLabel="Tìm theo tên file đã import"
+          className="w-full sm:w-72"
+        />
+
         <div className="flex items-center gap-2 text-xs font-medium text-zinc-500">
           <Calendar className="h-4 w-4 text-zinc-400 shrink-0" />
           <span>Khoảng thời gian:</span>
@@ -83,7 +104,7 @@ export default function ImportHistoryPage() {
             leftIcon={<X className="h-3.5 w-3.5" />}
             onClick={clearFilter}
           >
-            Xóa lọc ngày
+            Xóa lọc
           </Button>
         ) : null}
       </div>

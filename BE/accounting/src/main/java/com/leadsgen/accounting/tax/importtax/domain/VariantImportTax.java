@@ -9,6 +9,7 @@ import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.UUID;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -55,6 +56,17 @@ public class VariantImportTax {
 
   @Column(name = "tax_ww", precision = 12, scale = 2)
   private BigDecimal taxWw;
+
+  /**
+   * Ngay bat dau hieu luc cua cua so thue (bao gom moc nay). Cung (variant, calc_type) co the co
+   * NHIEU cua so; doi soat chon theo payment_date giong bang gia xuong.
+   */
+  @Column(name = "apply_from", nullable = false)
+  private LocalDateTime applyFrom;
+
+  /** Ngay ket thuc hieu luc (bao gom moc nay). NULL = cua so mo, chua co ngay het. */
+  @Column(name = "apply_to")
+  private LocalDateTime applyTo;
 
   /** Co xoa mem: false = hoat dong, true = da xoa. */
   @Builder.Default

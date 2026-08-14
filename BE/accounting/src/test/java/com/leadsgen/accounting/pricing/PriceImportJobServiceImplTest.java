@@ -54,7 +54,7 @@ class PriceImportJobServiceImplTest {
             any(Instant.class), any(Instant.class), any(Pageable.class)))
         .thenReturn(page);
 
-    PriceImportJobPageResponse res = service.listJobs(0, 10, null, null);
+    PriceImportJobPageResponse res = service.listJobs(0, 10, null, null, null);
 
     assertThat(res.totalElements()).isEqualTo(1);
     assertThat(res.page()).isZero();
@@ -74,12 +74,43 @@ class PriceImportJobServiceImplTest {
   }
 
   @Test
+  void listJobs_coTuKhoa_locTheoTenFile() {
+    // Có từ khoá → phải dùng query lọc theo source_file, và truyền đúng chuỗi ĐÃ TRIM.
+    when(jobRepository
+            .findByCreatedAtGreaterThanEqualAndCreatedAtLessThanAndSourceFileContainingIgnoreCase(
+                any(Instant.class), any(Instant.class), any(String.class), any(Pageable.class)))
+        .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 10), 0));
+
+    service.listJobs(0, 10, null, null, "  MadEngine ");
+
+    ArgumentCaptor<String> captor = ArgumentCaptor.forClass(String.class);
+    verify(jobRepository)
+        .findByCreatedAtGreaterThanEqualAndCreatedAtLessThanAndSourceFileContainingIgnoreCase(
+            any(Instant.class), any(Instant.class), captor.capture(), any(Pageable.class));
+    assertThat(captor.getValue()).isEqualTo("MadEngine");
+  }
+
+  @Test
+  void listJobs_tuKhoaRong_khongLocTheoTenFile() {
+    // Ô tìm kiếm để trống (hoặc toàn khoảng trắng) = giữ nguyên hành vi cũ: chỉ lọc theo ngày.
+    when(jobRepository.findByCreatedAtGreaterThanEqualAndCreatedAtLessThan(
+            any(Instant.class), any(Instant.class), any(Pageable.class)))
+        .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 10), 0));
+
+    service.listJobs(0, 10, null, null, "   ");
+
+    verify(jobRepository)
+        .findByCreatedAtGreaterThanEqualAndCreatedAtLessThan(
+            any(Instant.class), any(Instant.class), any(Pageable.class));
+  }
+
+  @Test
   void listJobs_convertsDateRangeToVnDayBounds() {
     when(jobRepository.findByCreatedAtGreaterThanEqualAndCreatedAtLessThan(
             any(Instant.class), any(Instant.class), any(Pageable.class)))
         .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 10), 0));
 
-    service.listJobs(0, 10, LocalDate.of(2026, 6, 1), LocalDate.of(2026, 6, 6));
+    service.listJobs(0, 10, LocalDate.of(2026, 6, 1), LocalDate.of(2026, 6, 6), null);
 
     ArgumentCaptor<Instant> from = ArgumentCaptor.forClass(Instant.class);
     ArgumentCaptor<Instant> toExclusive = ArgumentCaptor.forClass(Instant.class);

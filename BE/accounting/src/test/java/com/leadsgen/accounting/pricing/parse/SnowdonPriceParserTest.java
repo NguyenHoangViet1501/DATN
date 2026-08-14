@@ -15,8 +15,8 @@ class SnowdonPriceParserTest {
 
   private final SnowdonPriceParser snowdon = new SnowdonPriceParser();
 
-  private static AddonValue addon(ParsedPriceRow r, AddonType type) {
-    return r.addons().stream().filter(a -> a.type() == type).findFirst().orElseThrow();
+  private static AddonValue addon(ParsedPriceRow r, String type) {
+    return r.addons().stream().filter(a -> type.equals(a.type())).findFirst().orElseThrow();
   }
 
   @Test
@@ -65,7 +65,7 @@ class SnowdonPriceParserTest {
             "Cat,Prod,S,All Color,UKG5000,Snowdon,£4.65,£4.15,£2.50,$6.10,$5.60,$2.75");
     ParsedPriceRow s = router.parseSheet(new StringReader(snowdonCsv)).rows().get(0);
     assertThat(s.tierPrices().get(TierCode.STARTER)).isEqualByComparingTo("6.10");
-    assertThat(s.addons().stream().anyMatch(a -> a.type() == AddonType.DESIGN_FEE)).isTrue();
+    assertThat(s.addons().stream().anyMatch(a -> AddonType.DESIGN_FEE.equals(a.type()))).isTrue();
 
     // Location khác (Zion) → parser chuẩn: KHÔNG lọc khối USD, KHÔNG có DESIGN_FEE.
     String stdCsv =
@@ -78,6 +78,6 @@ class SnowdonPriceParserTest {
             "Cat,Prod,S,All color,USX,Zion,5.75");
     ParsedPriceRow z = router.parseSheet(new StringReader(stdCsv)).rows().get(0);
     assertThat(z.tierPrices().get(TierCode.STARTER)).isEqualByComparingTo("5.75");
-    assertThat(z.addons().stream().noneMatch(a -> a.type() == AddonType.DESIGN_FEE)).isTrue();
+    assertThat(z.addons().stream().noneMatch(a -> AddonType.DESIGN_FEE.equals(a.type()))).isTrue();
   }
 }

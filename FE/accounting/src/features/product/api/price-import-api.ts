@@ -56,6 +56,7 @@ export async function fetchImportHistory(
   size: number,
   from: string,
   to: string,
+  q?: string,
 ): Promise<ImportHistoryPage> {
   const params = new URLSearchParams({ page: String(page), size: String(size) });
   if (from) {
@@ -63,6 +64,10 @@ export async function fetchImportHistory(
   }
   if (to) {
     params.set("to", to);
+  }
+  // Tìm theo TÊN FILE đã import (chứa chuỗi, không phân biệt hoa thường).
+  if (q) {
+    params.set("q", q);
   }
   const res = await apiFetch(`/api/v1/price-imports?${params.toString()}`, {
     schema: historyEnvelope,

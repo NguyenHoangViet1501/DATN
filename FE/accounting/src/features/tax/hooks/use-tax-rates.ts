@@ -95,10 +95,11 @@ export function useImportTaxes(
   q?: string,
   tag?: string,
   calcType: string = "quantity",
+  at?: string,
 ) {
   return useQuery({
-    queryKey: [...IMPORT_TAX_KEY, page, size, q, tag, calcType],
-    queryFn: () => fetchImportTaxes(page, size, q, tag, calcType),
+    queryKey: [...IMPORT_TAX_KEY, page, size, q, tag, calcType, at],
+    queryFn: () => fetchImportTaxes(page, size, q, tag, calcType, at),
     staleTime: 30 * 1000,
   });
 }
@@ -108,14 +109,23 @@ export interface ImportTaxVariantRowKey {
   size: string;
   locationId: string;
   calcType: string;
+  /** Mốc xem thuế (yyyy-MM-dd) — thuế có hiệu lực theo ngày nên phải hỏi đúng cửa sổ. */
+  at?: string;
 }
 
 export function useImportTaxVariants(key: ImportTaxVariantRowKey | null) {
   return useQuery({
-    queryKey: ["import-tax-variants", key?.shortcode, key?.size, key?.locationId, key?.calcType],
+    queryKey: [
+      "import-tax-variants",
+      key?.shortcode,
+      key?.size,
+      key?.locationId,
+      key?.calcType,
+      key?.at,
+    ],
     queryFn: () =>
       key
-        ? fetchImportTaxVariants(key.shortcode, key.size, key.locationId, key.calcType)
+        ? fetchImportTaxVariants(key.shortcode, key.size, key.locationId, key.calcType, key.at)
         : Promise.resolve([]),
     enabled: key !== null,
   });
@@ -124,8 +134,17 @@ export function useImportTaxVariants(key: ImportTaxVariantRowKey | null) {
 export function useImportImportTaxCsv() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ file, calcType }: { file: File; calcType: string }) =>
-      importImportTaxCsv(file, calcType),
+    mutationFn: ({
+      file,
+      calcType,
+      applyFrom,
+      applyTo,
+    }: {
+      file: File;
+      calcType: string;
+      applyFrom: string;
+      applyTo?: string;
+    }) => importImportTaxCsv(file, calcType, applyFrom, applyTo),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: IMPORT_TAX_KEY });
       void queryClient.invalidateQueries({ queryKey: IMPORT_TAX_HISTORY_KEY });
@@ -145,10 +164,16 @@ export function useDeleteImportTax() {
 }
 
 /** Lịch sử import thuế phân trang (10/trang) + lọc khoảng ngày. Giữ data cũ khi đổi trang. */
-export function useImportTaxHistory(page: number, size: number, from: string, to: string) {
+export function useImportTaxHistory(
+  page: number,
+  size: number,
+  from: string,
+  to: string,
+  q?: string,
+) {
   return useQuery({
-    queryKey: [...IMPORT_TAX_HISTORY_KEY, page, size, from, to],
-    queryFn: () => fetchImportTaxHistory(page, size, from, to),
+    queryKey: [...IMPORT_TAX_HISTORY_KEY, page, size, from, to, q],
+    queryFn: () => fetchImportTaxHistory(page, size, from, to, q),
     placeholderData: keepPreviousData,
   });
 }

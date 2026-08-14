@@ -1,6 +1,10 @@
 "use client";
 
-import { buildPriceColumns, type PriceColumn } from "@/features/product/lib/columns";
+import {
+  buildPriceColumns,
+  visiblePriceRows,
+  type PriceColumn,
+} from "@/features/product/lib/columns";
 import type {
   CatalogColumns,
   ProductGroup,
@@ -34,7 +38,7 @@ export function ProductCatalogTable({
   variantsLoading,
   showApplyWindow = false,
 }: Props) {
-  const priceCols = buildPriceColumns(columns);
+  const priceCols = buildPriceColumns(columns, visiblePriceRows(groups, variants));
   const spans = groupSpans(priceCols);
   const totalCols = ID_COLS.length + priceCols.length + (showApplyWindow ? 1 : 0);
   const groupStart = priceCols.map((c, i) => i === 0 || priceCols[i - 1]?.group !== c.group);

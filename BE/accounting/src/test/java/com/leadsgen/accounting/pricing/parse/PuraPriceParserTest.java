@@ -16,8 +16,8 @@ class PuraPriceParserTest {
 
   private final PuraPriceParser pura = new PuraPriceParser();
 
-  private static AddonValue addon(ParsedPriceRow r, AddonType type) {
-    return r.addons().stream().filter(a -> a.type() == type).findFirst().orElseThrow();
+  private static AddonValue addon(ParsedPriceRow r, String type) {
+    return r.addons().stream().filter(a -> type.equals(a.type())).findFirst().orElseThrow();
   }
 
   private ShippingValue ship(ParsedPriceRow r, ShippingMethod m, String zone) {
@@ -76,6 +76,6 @@ class PuraPriceParserTest {
             "Cat,Prod,S,All Color,EUX,Pura,$5.85,$6.40,$2.75");
     ParsedPriceRow r = router.parseSheet(new StringReader(csv)).rows().get(0);
     assertThat(r.tierPrices().get(TierCode.STARTER)).isEqualByComparingTo("6.40");
-    assertThat(r.addons().stream().anyMatch(a -> a.type() == AddonType.DESIGN_FEE)).isTrue();
+    assertThat(r.addons().stream().anyMatch(a -> AddonType.DESIGN_FEE.equals(a.type()))).isTrue();
   }
 }

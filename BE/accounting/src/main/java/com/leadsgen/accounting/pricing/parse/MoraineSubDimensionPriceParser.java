@@ -470,7 +470,7 @@ public class MoraineSubDimensionPriceParser {
       Kind kind,
       TierCode tier,
       String sideFeeType,
-      AddonType addon,
+      String addon,
       boolean adding,
       ShippingMethod method,
       String zone) {
@@ -487,7 +487,7 @@ public class MoraineSubDimensionPriceParser {
       return new ColumnDef(i, Kind.SIDE_FEE, null, type, null, false, null, null);
     }
 
-    static ColumnDef addon(int i, AddonType a, boolean adding) {
+    static ColumnDef addon(int i, String a, boolean adding) {
       return new ColumnDef(i, Kind.ADDON, null, null, a, adding, null, null);
     }
 
@@ -509,7 +509,7 @@ public class MoraineSubDimensionPriceParser {
     private String shippingGroup;
     private final Map<TierCode, BigDecimal> tiers = new EnumMap<>(TierCode.class);
     private final Map<String, BigDecimal> sideFees = new LinkedHashMap<>();
-    private final Map<AddonType, BigDecimal[]> addons = new EnumMap<>(AddonType.class);
+    private final Map<String, BigDecimal[]> addons = new LinkedHashMap<>();
     private final Map<String, BigDecimal[]> shipping = new LinkedHashMap<>();
 
     void putShippingGroup(String v) {
@@ -518,7 +518,7 @@ public class MoraineSubDimensionPriceParser {
       }
     }
 
-    void putAddon(AddonType type, boolean adding, BigDecimal value) {
+    void putAddon(String type, boolean adding, BigDecimal value) {
       BigDecimal[] pair = addons.computeIfAbsent(type, k -> new BigDecimal[2]);
       setPair(pair, adding, value);
     }

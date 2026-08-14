@@ -45,10 +45,16 @@ export function useRevokeImportJob() {
 }
 
 /** Lịch sử import phân trang (10/trang) + lọc khoảng ngày. Giữ data cũ khi đổi trang. */
-export function useImportHistory(page: number, size: number, from: string, to: string) {
+export function useImportHistory(
+  page: number,
+  size: number,
+  from: string,
+  to: string,
+  q?: string,
+) {
   return useQuery({
-    queryKey: ["price-import-history", page, size, from, to],
-    queryFn: () => fetchImportHistory(page, size, from, to),
+    queryKey: ["price-import-history", page, size, from, to, q],
+    queryFn: () => fetchImportHistory(page, size, from, to, q),
     placeholderData: keepPreviousData,
   });
 }
