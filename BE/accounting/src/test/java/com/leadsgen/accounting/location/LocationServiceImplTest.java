@@ -38,6 +38,7 @@ class LocationServiceImplTest {
     assertThat(r.tag()).isEqualTo("Matterhorn");
     assertThat(r.eu()).isFalse();
     assertThat(r.us()).isFalse();
+    assertThat(r.uk()).isFalse();
   }
 
   @Test
@@ -54,23 +55,52 @@ class LocationServiceImplTest {
     when(locationRepository.findByTagIn(java.util.Set.of("Matterhorn"))).thenReturn(List.of(a, b));
     when(locationRepository.findByTagIsNotNullOrderByTagAscNameAsc()).thenReturn(List.of(a, b));
 
-    service.updateFlags(new UpdateLocationFlagsRequest(List.of(new TagFlags("Matterhorn", true, false))));
+    service.updateFlags(
+        new UpdateLocationFlagsRequest(List.of(new TagFlags("Matterhorn", true, false, false))));
 
     ArgumentCaptor<List<Location>> captor = ArgumentCaptor.forClass(List.class);
     org.mockito.Mockito.verify(locationRepository).saveAll(captor.capture());
     assertThat(captor.getValue()).allMatch(Location::isEu);
     assertThat(captor.getValue()).allMatch(l -> !l.isUs());
+    assertThat(captor.getValue()).allMatch(l -> !l.isUk());
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void updateFlags_setCoUkTheoTag() {
+    Location a = loc("id1", "TSC", "TSC info", "Matterhorn");
+    when(locationRepository.findByTagIn(java.util.Set.of("Matterhorn"))).thenReturn(List.of(a));
+    when(locationRepository.findByTagIsNotNullOrderByTagAscNameAsc()).thenReturn(List.of(a));
+
+    service.updateFlags(
+        new UpdateLocationFlagsRequest(List.of(new TagFlags("Matterhorn", false, false, true))));
+
+    ArgumentCaptor<List<Location>> captor = ArgumentCaptor.forClass(List.class);
+    org.mockito.Mockito.verify(locationRepository).saveAll(captor.capture());
+    assertThat(captor.getValue()).allMatch(Location::isUk);
+    assertThat(captor.getValue()).allMatch(l -> !l.isEu() && !l.isUs());
   }
 
   @Test
   void updateFlags_cannotBeBothEuAndUs() {
     UpdateLocationFlagsRequest request = new UpdateLocationFlagsRequest(
-        List.of(new TagFlags("Matterhorn", true, true))
+        List.of(new TagFlags("Matterhorn", true, true, false))
     );
 
     assertThatThrownBy(() -> service.updateFlags(request))
         .isInstanceOf(BusinessException.class)
-        .hasMessageContaining("Một xưởng (tag) không thể thuộc cả EU và US");
+        .hasMessageContaining("Một xưởng (tag) chỉ được thuộc một trong EU / US / UK");
+  }
+
+  @Test
+  void updateFlags_cannotBeBothUkAndEu() {
+    UpdateLocationFlagsRequest request = new UpdateLocationFlagsRequest(
+        List.of(new TagFlags("Matterhorn", true, false, true))
+    );
+
+    assertThatThrownBy(() -> service.updateFlags(request))
+        .isInstanceOf(BusinessException.class)
+        .hasMessageContaining("Một xưởng (tag) chỉ được thuộc một trong EU / US / UK");
   }
 
   private static Location loc(String id, String name, String info, String tag) {

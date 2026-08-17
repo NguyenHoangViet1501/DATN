@@ -14,7 +14,8 @@ import java.time.LocalDateTime;
  *   <li>{@code totalSelfWithFee} = tổng paid tự tính đã bao gồm fee (= buyerPaidSelf, 2 cột phí =
  *       0)
  *   <li>{@code buyerPaidCms} = CMS (= seller_paid_system + scan_self, theo định nghĩa CMS của báo
- *       cáo Seller hiện hành)
+ *       cáo Seller hiện hành; đơn mà report đã gộp sẵn ProActive vào SELLER_PAID thì KHÔNG cộng
+ *       scan lần nữa)
  *   <li>{@code diffSelfCms} = tự tính − CMS
  *   <li>{@code sup} = partner đã gom theo tag (TSC+TSC TTS→TSC, tag Grand→MadEngine)
  *   <li>{@code scanlabel} = scan tự tính (ProActive) của order

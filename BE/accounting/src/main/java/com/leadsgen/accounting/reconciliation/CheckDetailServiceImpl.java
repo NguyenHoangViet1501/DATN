@@ -21,11 +21,15 @@ import org.springframework.transaction.annotation.Transactional;
  * Dựng báo cáo "Check detail" từ snapshot đối soát theo order ({@link OrderReconciliationResult}).
  * Cột sup gom theo TAG xưởng (dùng chung {@link FactorySupResolver} với báo cáo nhóm xưởng): TSC +
  * TSC TTS → "TSC", tag Grand → "MadEngine". CMS dùng cùng định nghĩa báo cáo Seller
- * (seller_paid_system + scan_self).
+ * (seller_paid_system + scan_self) — TRỪ đơn mà report đã gộp sẵn ProActive vào SELLER_PAID, xem
+ * {@link #reportSellerPaidIncludesScan}.
  */
 @Service
 @RequiredArgsConstructor
 public class CheckDetailServiceImpl implements CheckDetailService {
+
+  /** Dung sai so tiền (như đối soát) khi nhận diện report đã gộp ProActive chưa. */
+  private static final BigDecimal TOLERANCE = new BigDecimal("0.01");
 
   private final OrderReconciliationResultRepository resultRepository;
   private final FactorySupResolver supResolver;
@@ -328,7 +332,11 @@ public class CheckDetailServiceImpl implements CheckDetailService {
     BigDecimal self = scale2(r.getBuyerPaidSelf());
     BigDecimal actual = r.getBuyerPaidActual() == null ? null : scale2(r.getBuyerPaidActual());
     BigDecimal scan = scale2(r.getScanSelf());
-    BigDecimal cms = scale2(nz(r.getSellerPaidSystem()).add(nz(r.getScanSelf())));
+    // CMS = report SELLER_PAID + ProActive, nhưng CHỈ cộng khi report chưa gộp sẵn khoản này.
+    BigDecimal cms =
+        reportSellerPaidIncludesScan(r)
+            ? scale2(r.getSellerPaidSystem())
+            : scale2(nz(r.getSellerPaidSystem()).add(nz(r.getScanSelf())));
     BigDecimal cl = actual == null ? null : scale2(actual.subtract(self));
     BigDecimal diffSelfCms = scale2(self.subtract(cms));
     // Note đã sửa tay (có trong map, kể cả rỗng) đè; chưa sửa → note đối soát mặc định.
@@ -348,6 +356,29 @@ public class CheckDetailServiceImpl implements CheckDetailService {
         scan,
         scale2(r.getDiscount()),
         scale2(r.getSellerPaidSystem()));
+  }
+
+  /**
+   * Report SELLER_PAID của đơn này đã GỘP SẴN phí ProActive chưa? Cùng một file report có đơn gộp
+   * sẵn, có đơn chưa (vd A23195-CT-5833296 gộp: report 9.50 = base 7.00 + ship 2.00 + scan 0.50), nên
+   * cộng scan vô điều kiện làm cột CMS độn thừa đúng bằng tiền ProActive và sinh chênh lệch ảo ở
+   * "Chênh tự tính − CMS".
+   *
+   * <p>Phân biệt bằng chính số TỰ TÍNH đã khớp report: self = base + ship + tax. Report khớp
+   * {@code self + scan} mà KHÔNG khớp {@code self} → report đã gộp scan → CMS = SELLER_PAID. Mọi
+   * trường hợp còn lại (kể cả đơn lệch, không kết luận được) GIỮ NGUYÊN CMS = SELLER_PAID + scan.
+   *
+   * @return false khi chưa có giá (base null) hoặc đơn không có ProActive (scan = 0 → cộng vô hại)
+   */
+  private static boolean reportSellerPaidIncludesScan(OrderReconciliationResult r) {
+    if (r.getBaseSelf() == null || nz(r.getScanSelf()).signum() == 0) {
+      return false;
+    }
+    BigDecimal report = nz(r.getSellerPaidSystem());
+    BigDecimal selfNoScan = nz(r.getBaseSelf()).add(nz(r.getShipSelf())).add(nz(r.getTaxSelf()));
+    BigDecimal withScan = selfNoScan.add(nz(r.getScanSelf()));
+    return report.subtract(withScan).abs().compareTo(TOLERANCE) <= 0
+        && report.subtract(selfNoScan).abs().compareTo(TOLERANCE) > 0;
   }
 
   private static BigDecimal nz(BigDecimal v) {

@@ -11,7 +11,7 @@ export function useLocations() {
   });
 }
 
-/** Lưu cờ EU/US theo tag → invalidate ["locations"] để bảng tải lại dữ liệu mới. */
+/** Lưu cờ EU/US/UK theo tag → invalidate ["locations"] để bảng tải lại dữ liệu mới. */
 export function useUpdateLocationFlags() {
   const queryClient = useQueryClient();
   return useMutation({

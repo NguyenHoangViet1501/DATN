@@ -136,8 +136,11 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
   private static final String TIER6_CASHBACK_NOTE = "cashback tier 6";
   private static final String REMAKE_NOTE = "remake";
   private static final String TIER_EDIT_NOTE = "sửa tier";
-  /** Chỉ áp giới hạn apply_to của giá KM khi apply_to rơi từ mốc này trở đi (dữ liệu cũ hơn bỏ qua). */
-  private static final LocalDate PROMO_APPLY_TO_FROM = LocalDate.of(2026, 7, 1);
+  /**
+   * Xưởng (tag của location) mà giá KM áp cho MỌI đơn, KHÔNG xét apply_from/apply_to. Xưởng khác vẫn
+   * gate theo cửa sổ đang lưu ở bảng giá KM (xem usePromo).
+   */
+  private static final String PROMO_ALWAYS_WORKSHOP_TAG = "Zion";
   private static final Pattern INT_FIELD = Pattern.compile("\"(front|back|other)\"\\s*:\\s*(\\d+)");
 
   private final SaleReportRecordRepository recordRepository;
@@ -2085,6 +2088,13 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     return location != null && location.isEu();
   }
 
+  /** Xưởng của dòng có ở UK không (theo location_id dòng, fallback location của variant). */
+  private static boolean workshopInUk(
+      SaleReportRecord r, ProductVariant variant, Map<String, Location> locationsMap) {
+    Location location = workshopLocation(r, variant, locationsMap);
+    return location != null && location.isUk();
+  }
+
   private static Location workshopLocation(
       SaleReportRecord r, ProductVariant variant, Map<String, Location> locationsMap) {
     String locationId = r.getLocationId() != null && !r.getLocationId().isBlank()
@@ -2343,8 +2353,11 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
                 }
               }
             } else if (isShipToUk) {
-              // VAT UK Case
-              if (!isSellerVatExempt) {
+              // VAT UK Case: CHỈ tính khi xưởng thuộc UK VÀ đơn ship đến UK. Xưởng ngoài UK ship vào
+              // UK → KHÔNG có VAT UK và KHÔNG có nhánh IOSS (khác EU) → vatLine = 0, dòng chỉ còn
+              // thuế nhập khẩu nếu có. Chỉ áp từ mốc công thức mới (10/7); nhánh 1/7→10/7 giữ nguyên
+              // hành vi cũ (chỉ xét ship đến UK).
+              if (!isSellerVatExempt && workshopInUk(r, variant, locationsMap)) {
                 BigDecimal taxBase = c.baseLine.add(shipLine).subtract(nz(r.getDiscount())).add(taxSurcharge);
                 vatLine = scale2(taxRate.multiply(taxBase));
               }
@@ -2902,7 +2915,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     Map<String, UUID> promotionBatch = new HashMap<>();
     // Giá XƯỞNG theo CỬA SỔ THỜI GIAN: (variantId → apply_from → FactoryWindow). Đối soát chọn theo
     // payment_date. tier6Factory tách riêng: TIER_6 là base seller, KHÔNG theo window. promoWindow:
-    // cửa sổ apply KM (giữ nguyên, đang tắt gate).
+    // cửa sổ apply KM theo variant (xưởng PROMO_ALWAYS_WORKSHOP_TAG không nạp → KM luôn hiệu lực).
     Map<String, Map<LocalDateTime, FactoryPriceWindow>> factoryWin = new HashMap<>();
     Map<String, BigDecimal> tier6Factory = new HashMap<>();
     Map<String, LocalDate[]> promoWindow = new HashMap<>();
@@ -3035,10 +3048,26 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
           .forEach(sp -> putShip(ship, sp));
       // Cửa sổ apply KM theo variant (từ header giá PROMOTION) — gate đối soát theo D_ACCEPTED.
       // (Header lưu LocalDateTime; gate KM cũ so ở mức NGÀY → chuyển về LocalDate.)
+      // NGOẠI LỆ xưởng PROMO_ALWAYS_WORKSHOP_TAG: KHÔNG nạp cửa sổ → không có window → usePromo luôn
+      // trả true (KM áp cho mọi đơn, bất kể apply_from/apply_to trong file CTKM).
+      Set<String> alwaysPromoLocationIds =
+          locationRepository.findAll().stream()
+              .filter(l -> PROMO_ALWAYS_WORKSHOP_TAG.equalsIgnoreCase(l.getTag()))
+              .map(Location::getId)
+              .collect(Collectors.toSet());
+      Map<String, String> locationByVariant =
+          variantBySku.values().stream()
+              .filter(v -> v.getLocationId() != null)
+              .collect(
+                  Collectors.toMap(ProductVariant::getId, ProductVariant::getLocationId, (a, b) -> a));
       priceSheetRepository
           .findByVariantIdInAndPriceSource(variantIds, PriceSource.PROMOTION)
           .forEach(
               s -> {
+                if (alwaysPromoLocationIds.contains(
+                    locationByVariant.getOrDefault(s.getVariantId(), s.getLocationId()))) {
+                  return; // xưởng KM luôn hiệu lực → bỏ qua cửa sổ ngày
+                }
                 if (s.getApplyFrom() != null || s.getApplyTo() != null) {
                   promoWindow.put(
                       s.getVariantId(),
@@ -3316,7 +3345,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     // có KM). tier/side/addon/shipping ở trên là bản "hiệu lực" (KM đè nếu có). factoryWindows:
     // variant_id → danh sách window, resolve theo payment_date (xem resolveFactoryWindow).
     // tier6Factory: TIER_6 (base seller) KHÔNG theo window. promoWindow: cửa sổ KM [apply_from,
-    // apply_to] — gate KM theo payment_date (apply_to chỉ áp khi >= PROMO_APPLY_TO_FROM; xem usePromo).
+    // apply_to] — gate KM theo payment_date, lấy đúng cửa sổ đang lưu ở DB (xem usePromo).
     private final Map<String, List<FactoryPriceWindow>> factoryWindows;
     private final Map<String, BigDecimal> tier6Factory;
     private final Map<String, LocalDate[]> promoWindow;
@@ -3399,11 +3428,9 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       }
       LocalDate[] w = promoWindow.get(variantId);
       LocalDate from = w == null ? null : w[0];
-      // apply_to CHỈ áp khi rơi từ 1/7/2026 trở đi; apply_to tháng 6 đổ về trước là dữ liệu cũ/không
-      // tin được → bỏ qua (chỉ gate theo apply_from). VD apply_to = 9/7 → KM hết sau 9/7 (đơn thanh
-      // toán trong ngày 9/7 vẫn áp, tức < 00h 10/7).
-      LocalDate to =
-          (w == null || w[1] == null || w[1].isBefore(PROMO_APPLY_TO_FROM)) ? null : w[1];
+      // apply_to lấy ĐÚNG giá trị đang lưu ở bảng giá KM, không lọc theo mốc ngày nào. VD apply_to =
+      // 9/7 → KM hết sau 9/7 (đơn thanh toán trong ngày 9/7 vẫn áp, tức < 00h 10/7).
+      LocalDate to = w == null ? null : w[1];
       if (from == null && to == null) {
         return true; // KM không giới hạn ngày (hiệu lực) → luôn áp
       }

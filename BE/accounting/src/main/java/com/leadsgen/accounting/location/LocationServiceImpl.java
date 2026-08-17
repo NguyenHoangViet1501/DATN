@@ -34,10 +34,12 @@ public class LocationServiceImpl implements LocationService {
   @Transactional
   public List<LocationResponse> updateFlags(UpdateLocationFlagsRequest request) {
     for (TagFlags item : request.items()) {
-      if (item.eu() && item.us()) {
+      // 3 khu vuc loai tru nhau: bat nhieu hon 1 co la du lieu sai (tax tinh theo dung 1 vung).
+      int regions = (item.eu() ? 1 : 0) + (item.us() ? 1 : 0) + (item.uk() ? 1 : 0);
+      if (regions > 1) {
         throw new BusinessException(
             ErrorCode.VALIDATION_ERROR,
-            "Một xưởng (tag) không thể thuộc cả EU và US"
+            "Một xưởng (tag) chỉ được thuộc một trong EU / US / UK"
         );
       }
     }
@@ -51,6 +53,7 @@ public class LocationServiceImpl implements LocationService {
       if (flags != null) {
         location.setEu(flags.eu());
         location.setUs(flags.us());
+        location.setUk(flags.uk());
       }
     }
     locationRepository.saveAll(locations);

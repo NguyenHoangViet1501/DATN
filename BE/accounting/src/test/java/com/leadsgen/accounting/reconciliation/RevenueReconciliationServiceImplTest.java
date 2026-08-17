@@ -2073,6 +2073,96 @@ class RevenueReconciliationServiceImplTest {
     return Location.builder().id(id).name("Loc_" + id).eu(eu).build();
   }
 
+  /** Location của xưởng thuộc UK (cờ uk = true, loại trừ eu/us). */
+  private Location ukLocation(String id) {
+    return Location.builder().id(id).name("Loc_" + id).uk(true).build();
+  }
+
+  /** Location của 1 xưởng (tag = tên xưởng trong file CTKM/giá). */
+  private Location workshopLocation(String id, String tag) {
+    return Location.builder().id(id).name("Loc_" + id).tag(tag).build();
+  }
+
+  /** Header giá KM của variant với cửa sổ [applyFrom, applyTo] (mức NGÀY). */
+  private com.leadsgen.accounting.pricing.domain.VariantPriceSheet promoSheet(
+      String variantId, String locationId, LocalDate applyFrom, LocalDate applyTo) {
+    return com.leadsgen.accounting.pricing.domain.VariantPriceSheet.builder()
+        .variantId(variantId)
+        .locationId(locationId)
+        .productShortcode("X")
+        .priceSource(PriceSource.PROMOTION)
+        .applyFrom(applyFrom.atStartOfDay())
+        .applyTo(applyTo.atStartOfDay())
+        .build();
+  }
+
+  /** Stub 1 variant có CẢ giá xưởng 5.00 lẫn KM 7.50, đặt ở location {@code locationId}. */
+  private void stubFactoryAndPromoPrice(String locationId) {
+    ProductVariant v =
+        ProductVariant.builder()
+            .id("v1")
+            .sku("S1")
+            .productShortcode("X")
+            .locationId(locationId)
+            .build();
+    when(variantRepository.findBySkuIn(any())).thenReturn(List.of(v));
+    when(tierRepository.findByVariantIdIn(any()))
+        .thenReturn(
+            List.of(
+                VariantTierPrice.builder()
+                    .variantId("v1")
+                    .tierCode(TierCode.STARTER)
+                    .priceSource(PriceSource.FACTORY)
+                    // applyFrom: giá xưởng chỉ vào window khi có mốc bắt đầu (xem loadPrices)
+                    .applyFrom(LocalDateTime.of(2026, 1, 1, 0, 0))
+                    .price(new BigDecimal("5.00"))
+                    .build(),
+                VariantTierPrice.builder()
+                    .variantId("v1")
+                    .tierCode(TierCode.STARTER)
+                    .priceSource(PriceSource.PROMOTION)
+                    .price(new BigDecimal("7.50"))
+                    .build()));
+    when(shippingRepository.findByVariantIdIn(any())).thenReturn(List.of());
+    when(zoneResolver.resolve(any(), anyString(), any(), any())).thenReturn("US");
+  }
+
+  @Test
+  void promoWindowIgnored_forZionWorkshop_appliesPromoEvenWhenWindowExpired() {
+    // Xưởng Zion: KM áp cho MỌI đơn, KHÔNG xét apply_from/apply_to. Cửa sổ KM đã hết hạn (tháng 4)
+    // so với đơn thanh toán 5/6/2026 → vẫn phải lấy giá KM 7.50, không rơi về giá xưởng 5.00.
+    stubPage(List.of("O1"), List.of(line("O1", "S1", "7.50")));
+    when(locationRepository.findAll()).thenReturn(List.of(workshopLocation("L_ZION", "Zion")));
+    stubFactoryAndPromoPrice("L_ZION");
+    when(priceSheetRepository.findByVariantIdInAndPriceSource(any(), eq(PriceSource.PROMOTION)))
+        .thenReturn(
+            List.of(
+                promoSheet(
+                    "v1", "L_ZION", LocalDate.of(2026, 4, 1), LocalDate.of(2026, 4, 30))));
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.baseSelf()).isEqualByComparingTo("7.50");
+  }
+
+  @Test
+  void promoWindowEnforced_forOtherWorkshop_fallsBackToFactoryWhenWindowExpired() {
+    // Xưởng KHÁC Zion: vẫn gate theo cửa sổ. Cùng cửa sổ hết hạn tháng 4 + đơn 5/6/2026 → KM hết
+    // hiệu lực, base về giá xưởng 5.00.
+    stubPage(List.of("O1"), List.of(line("O1", "S1", "5.00")));
+    when(locationRepository.findAll()).thenReturn(List.of(workshopLocation("L_OTHER", "Nevis")));
+    stubFactoryAndPromoPrice("L_OTHER");
+    when(priceSheetRepository.findByVariantIdInAndPriceSource(any(), eq(PriceSource.PROMOTION)))
+        .thenReturn(
+            List.of(
+                promoSheet(
+                    "v1", "L_OTHER", LocalDate.of(2026, 4, 1), LocalDate.of(2026, 4, 30))));
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.baseSelf()).isEqualByComparingTo("5.00");
+  }
+
   private com.leadsgen.accounting.tax.vat.domain.VatExemptSeller exemptSeller(String id) {
     return com.leadsgen.accounting.tax.vat.domain.VatExemptSeller.builder().id(id).state("approved").build();
   }
@@ -2322,10 +2412,12 @@ class RevenueReconciliationServiceImplTest {
   }
 
   @Test
-  void ukOrder_fromJuly11_sellerNotExempt_vatUkCalculated() {
+  void ukOrder_fromJuly11_workshopInUk_sellerNotExempt_vatUkCalculated() {
+    // Từ 10/7: VAT UK CHỈ tính khi xưởng thuộc UK VÀ ship đến UK.
     LocalDateTime paymentDate = LocalDateTime.of(2026, 7, 12, 0, 0, 0);
-    SaleReportRecord r = customLine("O-GB", "United Kingdom", "A_NOT_EXEMPT", paymentDate, "2.05", "1.00", "L_US", null);
+    SaleReportRecord r = customLine("O-GB", "United Kingdom", "A_NOT_EXEMPT", paymentDate, "2.05", "1.00", "L_UK", null);
     stubPage(List.of("O-GB"), List.of(r));
+    when(locationRepository.findAll()).thenReturn(List.of(ukLocation("L_UK")));
     stubEuVariant("5.75");
     stubImportTax("vEU", "3.00");
     stubEuTax();
@@ -2337,6 +2429,36 @@ class RevenueReconciliationServiceImplTest {
     // 10.25 * 0.20 = 2.05 (totalTax = 2.05)
     assertThat(o.taxSelf()).isEqualByComparingTo("2.05");
     assertThat(o.lines().get(0).taxSurchargeSelf()).isEqualByComparingTo("0.00");
+  }
+
+  @Test
+  void ukOrder_fromJuly11_workshopNotInUk_noVatUkAndNoIoss() {
+    // Ship đến UK nhưng xưởng KHÔNG thuộc UK → KHÔNG có VAT UK và KHÔNG có nhánh IOSS (khác EU).
+    LocalDateTime paymentDate = LocalDateTime.of(2026, 7, 12, 0, 0, 0);
+    SaleReportRecord r = customLine("O-GB", "United Kingdom", "A_NOT_EXEMPT", paymentDate, "2.05", "1.00", "L_US", null);
+    stubPage(List.of("O-GB"), List.of(r));
+    when(locationRepository.findAll()).thenReturn(List.of(location("L_US", false)));
+    stubEuVariant("5.75");
+    stubEuTax();
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.taxSelf()).isEqualByComparingTo("0.00");
+  }
+
+  @Test
+  void ukOrder_inWindow_workshopNotInUk_giuHanhViCu_vanTinhVatUk() {
+    // Nhánh 1/7→10/7 KHÔNG áp rule xưởng UK: chỉ xét ship đến UK như trước.
+    LocalDateTime paymentDate = LocalDateTime.of(2026, 7, 5, 0, 0, 0);
+    SaleReportRecord r = customLine("O-GB", "United Kingdom", "A_NOT_EXEMPT", paymentDate, "2.05", "1.00", "L_US", null);
+    stubPage(List.of("O-GB"), List.of(r));
+    when(locationRepository.findAll()).thenReturn(List.of(location("L_US", false)));
+    stubEuVariant("5.75");
+    stubEuTax();
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.taxSelf()).isEqualByComparingTo("2.05");
   }
 
   @Test

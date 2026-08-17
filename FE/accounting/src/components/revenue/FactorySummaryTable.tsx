@@ -81,6 +81,9 @@ export function getFactoryGroup(partnerName: string | null | undefined): GroupId
     "anprints dtg",
     "kataprint",
     "printway us",
+    // Lassen (OnePrint US / OnePrint US TTS): xưởng US, KHÁC "one print" của tag Pura ở listEU —
+    // so khớp là tên đã bỏ ký tự đặc biệt nên "oneprintus" không đụng "oneprint".
+    "oneprint us",
   ];
 
   if (listAll.some((s) => s.replace(/[^a-z0-9]/g, "") === cleanName)) {

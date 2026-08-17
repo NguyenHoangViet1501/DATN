@@ -1,4 +1,4 @@
-import { Building2, Globe2, MapPin, Tag } from "lucide-react";
+import { Building2, Crown, Globe2, MapPin, Tag } from "lucide-react";
 import type { Location } from "@/features/location/schemas/location-schema";
 
 interface WorkshopStatsProps {
@@ -10,9 +10,10 @@ export function WorkshopStats({ locations, tagCount }: WorkshopStatsProps) {
   const totalCount = locations.length;
   const euCount = locations.filter((l) => l.eu).length;
   const usCount = locations.filter((l) => l.us).length;
+  const ukCount = locations.filter((l) => l.uk).length;
 
   return (
-    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
       <StatCard
         label="Tổng xưởng"
         value={totalCount}
@@ -40,6 +41,13 @@ export function WorkshopStats({ locations, tagCount }: WorkshopStatsProps) {
         icon={<MapPin className="h-5 w-5 text-sky-600" />}
         bgColor="bg-sky-50/60"
         borderColor="border-sky-100"
+      />
+      <StatCard
+        label="Xưởng thuộc UK"
+        value={ukCount}
+        icon={<Crown className="h-5 w-5 text-violet-600" />}
+        bgColor="bg-violet-50/60"
+        borderColor="border-violet-100"
       />
     </div>
   );

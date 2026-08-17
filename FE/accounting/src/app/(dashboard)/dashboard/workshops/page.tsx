@@ -12,7 +12,7 @@ import {
 } from "@/features/location/hooks/use-locations";
 import type { Location } from "@/features/location/schemas/location-schema";
 
-/** Gom location theo tag. Tag thuộc EU/US khi mọi xưởng thuộc EU/US. */
+/** Gom location theo tag. Tag thuộc EU/US/UK khi mọi xưởng trong tag thuộc khu vực đó. */
 function groupByTag(locations: Location[]): TagGroup[] {
   const groups: TagGroup[] = [];
   for (const loc of locations) {
@@ -21,8 +21,9 @@ function groupByTag(locations: Location[]): TagGroup[] {
       last.items.push(loc);
       last.eu = last.eu && loc.eu;
       last.us = last.us && loc.us;
+      last.uk = last.uk && loc.uk;
     } else {
-      groups.push({ tag: loc.tag, items: [loc], eu: loc.eu, us: loc.us });
+      groups.push({ tag: loc.tag, items: [loc], eu: loc.eu, us: loc.us, uk: loc.uk });
     }
   }
   return groups;
@@ -31,15 +32,18 @@ function groupByTag(locations: Location[]): TagGroup[] {
 export default function WorkshopsPage() {
   const { data, isLoading, isError, refetch, isFetching } = useLocations();
   const [query, setQuery] = useState("");
-  const [filterType, setFilterType] = useState<"all" | "eu" | "us" | "other">("all");
+  const [filterType, setFilterType] = useState<"all" | "eu" | "us" | "uk" | "other">("all");
 
-  const [draft, setDraft] = useState<Record<string, { eu: boolean; us: boolean }> | null>(null);
+  const [draft, setDraft] = useState<Record<
+    string,
+    { eu: boolean; us: boolean; uk: boolean }
+  > | null>(null);
   const saveFlags = useUpdateLocationFlags();
 
   const flagsByTag = useMemo(() => {
-    const map: Record<string, { eu: boolean; us: boolean }> = {};
+    const map: Record<string, { eu: boolean; us: boolean; uk: boolean }> = {};
     for (const group of groupByTag(data ?? [])) {
-      map[group.tag] = { eu: group.eu, us: group.us };
+      map[group.tag] = { eu: group.eu, us: group.us, uk: group.uk };
     }
     return map;
   }, [data]);
@@ -52,8 +56,10 @@ export default function WorkshopsPage() {
       filtered = filtered.filter((l) => l.eu);
     } else if (filterType === "us") {
       filtered = filtered.filter((l) => l.us);
+    } else if (filterType === "uk") {
+      filtered = filtered.filter((l) => l.uk);
     } else if (filterType === "other") {
-      filtered = filtered.filter((l) => !l.eu && !l.us);
+      filtered = filtered.filter((l) => !l.eu && !l.us && !l.uk);
     }
 
     if (q) {
@@ -67,26 +73,20 @@ export default function WorkshopsPage() {
 
   const isEditing = draft !== null;
 
-  const handleToggleEu = (tag: string, checked: boolean): void => {
+  /** 3 khu vực loại trừ nhau: bật 1 cờ thì 2 cờ còn lại tự tắt (BE cũng validate lại). */
+  const handleToggleRegion = (
+    tag: string,
+    region: "eu" | "us" | "uk",
+    checked: boolean,
+  ): void => {
     const current = draft ?? flagsByTag;
-    const currentUs = current[tag]?.us ?? false;
+    const flags = current[tag] ?? { eu: false, us: false, uk: false };
     setDraft({
       ...current,
       [tag]: {
-        eu: checked,
-        us: checked ? false : currentUs,
-      },
-    });
-  };
-
-  const handleToggleUs = (tag: string, checked: boolean): void => {
-    const current = draft ?? flagsByTag;
-    const currentEu = current[tag]?.eu ?? false;
-    setDraft({
-      ...current,
-      [tag]: {
-        eu: checked ? false : currentEu,
-        us: checked,
+        eu: region === "eu" ? checked : checked ? false : flags.eu,
+        us: region === "us" ? checked : checked ? false : flags.us,
+        uk: region === "uk" ? checked : checked ? false : flags.uk,
       },
     });
   };
@@ -99,12 +99,13 @@ export default function WorkshopsPage() {
       .filter((tag) => {
         const d = draft[tag];
         const o = flagsByTag[tag];
-        return d?.eu !== o?.eu || d?.us !== o?.us;
+        return d?.eu !== o?.eu || d?.us !== o?.us || d?.uk !== o?.uk;
       })
       .map((tag) => ({
         tag,
         eu: draft[tag]?.eu ?? false,
         us: draft[tag]?.us ?? false,
+        uk: draft[tag]?.uk ?? false,
       }));
 
     if (changed.length === 0) {
@@ -126,7 +127,7 @@ export default function WorkshopsPage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-brand-navy">Danh sách xưởng</h1>
           <p className="mt-1 text-sm text-zinc-500">
-            Quản lý và phân loại khu vực xưởng (EU / US) gom theo nhóm Tag.
+            Quản lý và phân loại khu vực xưởng (EU / US / UK) gom theo nhóm Tag.
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2.5">
@@ -175,7 +176,7 @@ export default function WorkshopsPage() {
 
       {saveFlags.isError ? (
         <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-          Lưu cờ EU/US thất bại. Vui lòng kiểm tra lại kết nối và thử lại.
+          Lưu cờ EU/US/UK thất bại. Vui lòng kiểm tra lại kết nối và thử lại.
         </div>
       ) : null}
 
@@ -192,13 +193,16 @@ export default function WorkshopsPage() {
             <Filter className="h-4 w-4 text-zinc-400 shrink-0" />
             <select
               value={filterType}
-              onChange={(e) => setFilterType(e.target.value as "all" | "eu" | "us" | "other")}
+              onChange={(e) =>
+                setFilterType(e.target.value as "all" | "eu" | "us" | "uk" | "other")
+              }
               aria-label="Lọc theo khu vực"
               className="rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-700 shadow-2xs hover:border-zinc-300 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
             >
               <option value="all">Tất cả khu vực</option>
               <option value="eu">Thuộc EU</option>
               <option value="us">Thuộc US</option>
+              <option value="uk">Thuộc UK</option>
               <option value="other">Khu vực khác</option>
             </select>
           </div>
@@ -226,8 +230,9 @@ export default function WorkshopsPage() {
           isEditing={isEditing}
           isSaving={saveFlags.isPending}
           draft={draft}
-          onToggleEu={handleToggleEu}
-          onToggleUs={handleToggleUs}
+          onToggleEu={(tag, checked) => handleToggleRegion(tag, "eu", checked)}
+          onToggleUs={(tag, checked) => handleToggleRegion(tag, "us", checked)}
+          onToggleUk={(tag, checked) => handleToggleRegion(tag, "uk", checked)}
         />
       )}
     </div>
