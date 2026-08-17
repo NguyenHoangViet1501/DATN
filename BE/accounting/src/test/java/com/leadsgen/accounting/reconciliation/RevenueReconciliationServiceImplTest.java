@@ -967,6 +967,83 @@ class RevenueReconciliationServiceImplTest {
     assertThat(o.buyerPaidSelf()).isEqualByComparingTo("15.50"); // base 15 + ship 0 + scan 0.5
   }
 
+  /** 1 dòng có dịch vụ cộng thêm đọc từ S_ADDITIONAL_SERVICE (addons JSON có key = true). */
+  private SaleReportRecord serviceLine(String seq, String sku, String sellerPaid, String addons) {
+    return SaleReportRecord.builder()
+        .id((long) ("svc" + seq + sku).hashCode())
+        .orderId("O1")
+        .packageId("PK") // cùng package + group → cùng 1 shipment
+        .shippingSeq(seq)
+        .sku(sku)
+        .qty(1)
+        .side("{\"front\":1,\"back\":0,\"other\":0}")
+        .addons(addons)
+        .shippingMethod("standard")
+        .shippingGroup("G-O1")
+        .country("United States")
+        .sellerId("A1")
+        .paymentDate(LocalDateTime.of(2026, 6, 5, 0, 0, 0))
+        .sellerPaid(new BigDecimal(sellerPaid))
+        .build();
+  }
+
+  private static VariantAddonFee packFee(String variantId, String addonType, String amount) {
+    return VariantAddonFee.builder()
+        .variantId(variantId)
+        .addonType(addonType)
+        .priceSource(PriceSource.FACTORY)
+        .firstAmount(new BigDecimal(amount))
+        .build();
+  }
+
+  @Test
+  void giftMessage_congVaoScan_thuMotLanMoiShipment() {
+    // 2 dòng cùng shipment, cột S_ADDITIONAL_SERVICE có "Gift Message" (Surcharge/Pack 0.25) →
+    // thu 1 LẦN cho cả shipment và cộng vào cột scan như ProActive, KHÔNG nhân theo dòng/qty.
+    String addons =
+        "{\"PRIORITY\":false,\"SCAN_LABEL\":false,\"ORDER_WITH_LABEL\":false,"
+            + "\"GIFT_MESSAGE\":true}";
+    stubPage(
+        List.of("O1"),
+        List.of(serviceLine("1", "S1A", "5.00", addons), serviceLine("2", "S1B", "5.00", addons)));
+    when(variantRepository.findBySkuIn(any()))
+        .thenReturn(List.of(labelVariant("vA", "S1A", "PROD1"), labelVariant("vB", "S1B", "PROD1")));
+    when(tierRepository.findByVariantIdIn(any()))
+        .thenReturn(List.of(starter("vA", "5.00"), starter("vB", "5.00")));
+    when(addonRepository.findByVariantIdIn(any()))
+        .thenReturn(
+            List.of(packFee("vA", "GIFT_MESSAGE", "0.25"), packFee("vB", "GIFT_MESSAGE", "0.25")));
+    when(shippingRepository.findByVariantIdIn(any())).thenReturn(List.of());
+    when(zoneResolver.resolve(any(), anyString(), any(), any())).thenReturn("US");
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.scanSelf()).isEqualByComparingTo("0.25");
+    assertThat(o.buyerPaidSelf()).isEqualByComparingTo("10.25"); // base 10 + scan 0.25
+  }
+
+  @Test
+  void dichVuCongThem_congDonVoiProactive_vaBoQuaKeyChuaCoGia() {
+    // 1 dòng vừa ProActive (0.50) vừa Gift Message (0.25) → scan = 0.75. Key STICKER_2X2 chưa import
+    // giá → bỏ qua, không làm hỏng đơn.
+    String addons =
+        "{\"PRIORITY\":false,\"SCAN_LABEL\":true,\"ORDER_WITH_LABEL\":false,"
+            + "\"GIFT_MESSAGE\":true,\"STICKER_2X2\":true}";
+    stubPage(List.of("O1"), List.of(serviceLine("1", "S1A", "5.75", addons)));
+    when(variantRepository.findBySkuIn(any()))
+        .thenReturn(List.of(labelVariant("vA", "S1A", "PROD1")));
+    when(tierRepository.findByVariantIdIn(any())).thenReturn(List.of(starter("vA", "5.00")));
+    when(addonRepository.findByVariantIdIn(any()))
+        .thenReturn(List.of(proactiveFee("vA"), packFee("vA", "GIFT_MESSAGE", "0.25")));
+    when(shippingRepository.findByVariantIdIn(any())).thenReturn(List.of());
+    when(zoneResolver.resolve(any(), anyString(), any(), any())).thenReturn("US");
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.scanSelf()).isEqualByComparingTo("0.75");
+    assertThat(o.baseSelf()).isEqualByComparingTo("5.00");
+  }
+
   @Test
   void orderWithLabel_cungShippingGroup_thuMotLan() {
     // 2 dòng CÙNG shipping group (kể cả product KHÁC nhau) → label thu 1 LẦN (0.5), không 1.0.
@@ -2076,6 +2153,167 @@ class RevenueReconciliationServiceImplTest {
   /** Location của xưởng thuộc UK (cờ uk = true, loại trừ eu/us). */
   private Location ukLocation(String id) {
     return Location.builder().id(id).name("Loc_" + id).uk(true).build();
+  }
+
+  // ----- Fallback NGÀY GIÁ: payment_date lệch → thử lại theo D_ORDER (xét CẢ base và ship) -----
+
+  /** 1 dòng có order_date (D_ORDER) KHÁC payment_date + số base/ship của report để đối chiếu. */
+  private SaleReportRecord windowLine(
+      LocalDateTime orderDate,
+      LocalDateTime paymentDate,
+      String reportBaseUnit,
+      String reportShip,
+      String sellerPaid) {
+    return SaleReportRecord.builder()
+        .orderId("O1")
+        .packageId("P1")
+        .shippingSeq("1")
+        .sku("S1")
+        .qty(1)
+        .side("{\"front\":1,\"back\":0,\"other\":0}")
+        .addons("{\"PRIORITY\":false,\"SCAN_LABEL\":false}")
+        .shippingMethod("standard")
+        .shippingGroup("G1")
+        .country("United States")
+        .sellerId("A1")
+        .orderDate(orderDate)
+        .paymentDate(paymentDate)
+        .systemBaseCost(new BigDecimal(reportBaseUnit))
+        .systemShippingFee(new BigDecimal(reportShip))
+        .sellerPaid(new BigDecimal(sellerPaid))
+        .build();
+  }
+
+  /**
+   * 2 cửa sổ giá xưởng của v1: cửa sổ CŨ (từ 1/6) và cửa sổ MỚI (từ 1/7) — base giống nhau, chỉ khác
+   * giá ship, để tách bạch việc xét ship khỏi việc xét base.
+   */
+  private void stubTwoFactoryWindows(String baseOld, String shipOld, String baseNew, String shipNew) {
+    LocalDateTime fromOld = LocalDateTime.of(2026, 6, 1, 0, 0);
+    LocalDateTime fromNew = LocalDateTime.of(2026, 7, 1, 0, 0);
+    ProductVariant v =
+        ProductVariant.builder().id("v1").sku("S1").productShortcode("X").build();
+    when(variantRepository.findBySkuIn(any())).thenReturn(List.of(v));
+    when(tierRepository.findByVariantIdIn(any()))
+        .thenReturn(
+            List.of(
+                windowTier(baseOld, fromOld),
+                windowTier(baseNew, fromNew)));
+    when(shippingRepository.findByVariantIdIn(any()))
+        .thenReturn(
+            List.of(
+                windowShip(shipOld, fromOld),
+                windowShip(shipNew, fromNew)));
+    when(zoneResolver.resolve(any(), anyString(), any(), any())).thenReturn("US");
+  }
+
+  private static VariantTierPrice windowTier(String price, LocalDateTime applyFrom) {
+    return VariantTierPrice.builder()
+        .variantId("v1")
+        .tierCode(TierCode.STARTER)
+        .priceSource(PriceSource.FACTORY)
+        .applyFrom(applyFrom)
+        .price(new BigDecimal(price))
+        .build();
+  }
+
+  private static VariantShippingPrice windowShip(String first, LocalDateTime applyFrom) {
+    return VariantShippingPrice.builder()
+        .variantId("v1")
+        .method(ShippingMethod.STANDARD)
+        .zone("US")
+        .priceSource(PriceSource.FACTORY)
+        .applyFrom(applyFrom)
+        .firstAmount(new BigDecimal(first))
+        .addingAmount(new BigDecimal("0.00"))
+        .build();
+  }
+
+  @Test
+  void priceDateFallback_baseKhopNhungShipLech_chuyenSangOrderDate() {
+    // Đơn ĐẶT 10/6 (cửa sổ cũ: ship 3.00), THANH TOÁN 10/7 (cửa sổ mới: ship 9.00). Base 2 cửa sổ
+    // GIỐNG nhau nên rule cũ (chỉ xét base) thấy khớp và KHÔNG thử order_date → ship lệch 9.00 vs
+    // 3.00. Rule mới xét cả ship → chuyển sang order_date, ship về 3.00 và đơn khớp.
+    stubPage(
+        List.of("O1"),
+        List.of(
+            windowLine(
+                LocalDateTime.of(2026, 6, 10, 0, 0),
+                LocalDateTime.of(2026, 7, 10, 0, 0),
+                "5.00",
+                "3.00",
+                "8.00")));
+    stubTwoFactoryWindows("5.00", "3.00", "5.00", "9.00");
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.baseSelf()).isEqualByComparingTo("5.00");
+    assertThat(o.shipSelf()).isEqualByComparingTo("3.00");
+    assertThat(o.status()).isEqualTo("MATCHED");
+  }
+
+  @Test
+  void priceDateFallback_orderDateCungLechShip_giuNguyenPaymentDate() {
+    // Cửa sổ cũ cũng KHÔNG khớp ship report (2.00) → không có ngày nào chữa được → GIỮ payment_date,
+    // đơn hiện lệch để kế toán rà, KHÔNG âm thầm đổi ngày giá.
+    stubPage(
+        List.of("O1"),
+        List.of(
+            windowLine(
+                LocalDateTime.of(2026, 6, 10, 0, 0),
+                LocalDateTime.of(2026, 7, 10, 0, 0),
+                "5.00",
+                "2.00",
+                "7.00")));
+    stubTwoFactoryWindows("5.00", "3.00", "5.00", "9.00");
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.shipSelf()).isEqualByComparingTo("9.00");
+    assertThat(o.status()).isEqualTo("MISMATCH");
+  }
+
+  @Test
+  void priceDateFallback_caBaseVaShipLech_orderDateKhopCaHai_thiChuyen() {
+    // Cửa sổ mới lệch cả base (7.00 vs 5.00) lẫn ship (9.00 vs 3.00); order_date khớp CẢ HAI → chuyển.
+    stubPage(
+        List.of("O1"),
+        List.of(
+            windowLine(
+                LocalDateTime.of(2026, 6, 10, 0, 0),
+                LocalDateTime.of(2026, 7, 10, 0, 0),
+                "5.00",
+                "3.00",
+                "8.00")));
+    stubTwoFactoryWindows("5.00", "3.00", "7.00", "9.00");
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.baseSelf()).isEqualByComparingTo("5.00");
+    assertThat(o.shipSelf()).isEqualByComparingTo("3.00");
+    assertThat(o.status()).isEqualTo("MATCHED");
+  }
+
+  @Test
+  void priceDateFallback_orderDateKhopBaseNhungLechShip_traVeHetTheoPaymentDate() {
+    // order_date chữa được base (5.00 khớp) nhưng ship vẫn lệch (4.00 vs report 3.00) → KHÔNG nhận
+    // NỬA VỜI: trả về HẾT theo payment_date (base 7.00 + ship 9.00) để dò nguyên nhân cho dễ.
+    stubPage(
+        List.of("O1"),
+        List.of(
+            windowLine(
+                LocalDateTime.of(2026, 6, 10, 0, 0),
+                LocalDateTime.of(2026, 7, 10, 0, 0),
+                "5.00",
+                "3.00",
+                "8.00")));
+    stubTwoFactoryWindows("5.00", "4.00", "7.00", "9.00");
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.baseSelf()).isEqualByComparingTo("7.00");
+    assertThat(o.shipSelf()).isEqualByComparingTo("9.00");
+    assertThat(o.status()).isEqualTo("MISMATCH");
   }
 
   /** Location của 1 xưởng (tag = tên xưởng trong file CTKM/giá). */

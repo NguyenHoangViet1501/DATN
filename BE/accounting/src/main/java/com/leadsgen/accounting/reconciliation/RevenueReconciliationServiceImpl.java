@@ -22,6 +22,7 @@ import com.leadsgen.accounting.pricing.domain.VariantTierPrice;
 import com.leadsgen.accounting.product.ProductRepository;
 import com.leadsgen.accounting.product.ProductVariantRepository;
 import com.leadsgen.accounting.product.domain.ProductVariant;
+import com.leadsgen.accounting.reconciliation.calc.AdditionalServiceFlags;
 import com.leadsgen.accounting.reconciliation.domain.OrderReconciliationLineResult;
 import com.leadsgen.accounting.reconciliation.domain.OrderReconciliationResult;
 import com.leadsgen.accounting.reconciliation.domain.RefundRecord;
@@ -2215,31 +2216,58 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         paymentAt != null && !paymentAt.isBefore(TAX_WINDOW_START) && paymentAt.isBefore(NEW_TAX_FROM);
     boolean isSellerVatExempt = exemptSellerIds.contains(head.getSellerId());
 
-    // CHỌN NGÀY GIÁ theo TỪNG DÒNG: mặc định payment_date. Nếu base tính (theo payment_date) LỆCH so
-    // report, thử tính lại theo ORDER_DATE (giá xưởng/KM đúng ngày đặt đơn — vd đơn thanh toán trễ đã
-    // quá hạn KM nhưng lúc ĐẶT vẫn còn KM) → base khi đó KHỚP thì DÙNG order_date cho dòng đó (base +
-    // ship + tax đều tính theo order_date). Không khớp thì giữ nguyên kết quả payment_date. Chỉ "chữa"
-    // đơn đang lệch, không đụng đơn đang khớp.
+    // CHỌN NGÀY GIÁ theo TỪNG DÒNG: mặc định payment_date. Nếu base HOẶC ship tính (theo payment_date)
+    // LỆCH so report, thử tính lại theo D_ORDER (giá xưởng/KM đúng ngày ĐẶT đơn — vd đơn thanh toán
+    // trễ đã quá hạn KM nhưng lúc ĐẶT vẫn còn KM).
+    // NHẬN order_date CHỈ KHI base VÀ ship ĐỀU khớp report. Còn lệch 1 trong 2 → TRẢ VỀ HẾT theo
+    // payment_date để dò nguyên nhân cho dễ: KHÔNG để dòng nửa nạc nửa mỡ (ship theo order_date mà
+    // base theo payment_date hoặc ngược lại). Chỉ "chữa" đơn đang lệch, không đụng đơn đang khớp.
+    // Xét CẢ ship (không chỉ base) vì bảng giá ship cũng đổi theo cửa sổ: có đợt chỉ sửa giá ship,
+    // base giữ nguyên → chỉ check base thì thấy khớp và bỏ qua, đơn cứ lệch ở ship. Ship phụ thuộc CẢ
+    // SHIPMENT (dòng "first" + adding) nên phải dựng SẴN 2 kịch bản — mọi dòng theo payment_date và
+    // mọi dòng theo order_date — rồi mới so từng dòng, không tính ship lẻ cho 1 dòng được.
+    // Phí "Order with Label" = phụ phí SHIP theo report (cột shipping), KHÔNG vào base. Thu 1 LẦN cho
+    // mỗi PRODUCT (gom theo product_shortcode + location, bỏ qua size/color): cùng product → first +
+    // adding*(n-1); product KHÁC nhau (dù cùng đơn) → mỗi product 1 phí. Cộng vào ship per-line (nên
+    // phải cộng ở CẢ 2 kịch bản mới so được với cột ship của report).
+    Map<SaleReportRecord, BigDecimal> labelFee = perLineLabel(lines, ctx);
+    Map<SaleReportRecord, BigDecimal> shipByPaymentDate =
+        shipWithLabel(lines, ctx, lineDates(lines, false), labelFee);
+    boolean anyOrderDate =
+        lines.stream()
+            .anyMatch(
+                r ->
+                    r.getOrderDate() != null
+                        && r.getPaymentDate() != null
+                        && !r.getOrderDate().equals(r.getPaymentDate()));
+    Map<SaleReportRecord, BigDecimal> shipByOrderDate =
+        anyOrderDate ? shipWithLabel(lines, ctx, lineDates(lines, true), labelFee) : Map.of();
+
     Map<SaleReportRecord, LocalDateTime> priceDate = new HashMap<>();
     Map<SaleReportRecord, LineCalc> calcByLine = new HashMap<>();
+    boolean anyFallback = false;
     for (SaleReportRecord r : lines) {
       ProductVariant v = ctx.variantOf(r.getSku(), r.getFfSku(), r.getLocationId());
       LocalDateTime payAt = r.getPaymentDate();
       LineCalc chosen = computeLine(r, v, tierCode, ctx, payAt);
       LocalDateTime chosenDate = payAt;
       BigDecimal reportBase = baseReport(r);
-      if (chosen.priced()
-          && payAt != null
-          && reportBase != null
-          && !baseMatches(chosen.baseLine(), reportBase)) {
+      BigDecimal reportShip = r.getSystemShippingFee();
+      boolean payOk =
+          baseMatches(chosen.baseLine(), reportBase)
+              && componentMatched(shipByPaymentDate.get(r), reportShip);
+      if (chosen.priced() && payAt != null && reportBase != null && !payOk) {
         LocalDateTime ordAt = r.getOrderDate();
         if (ordAt != null && !ordAt.equals(payAt)) {
           TierCode ordTier =
               forced != null ? tierCode : tierCodeOf(resolveTier(head.getSellerId(), ordAt, ctx));
           LineCalc cOrd = computeLine(r, v, ordTier, ctx, ordAt);
-          if (cOrd.priced() && baseMatches(cOrd.baseLine(), reportBase)) {
+          if (cOrd.priced()
+              && baseMatches(cOrd.baseLine(), reportBase)
+              && componentMatched(shipByOrderDate.get(r), reportShip)) {
             chosen = cOrd;
             chosenDate = ordAt;
+            anyFallback = true;
           }
         }
       }
@@ -2249,27 +2277,21 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
 
     // Ship tính theo TỪNG DÒNG (mỗi shipping group: 1 dòng "first" = first+adding*(qty-1), còn lại
     // adding*qty) → hiển thị per-line như bảng tính kế toán; tổng = order ship. Ship theo NGÀY GIÁ đã
-    // chọn ở trên (order_date cho dòng fallback).
-    Map<SaleReportRecord, BigDecimal> lineShip = perLineShip(lines, ctx, priceDate);
-
-    // Phí "Order with Label" = phụ phí SHIP theo report (cột shipping), KHÔNG vào base. Thu 1 LẦN
-    // cho
-    // mỗi PRODUCT (gom theo product_shortcode + location, bỏ qua size/color): cùng product → first
-    // +
-    // adding*(n-1); product KHÁC nhau (dù cùng đơn) → mỗi product 1 phí. Cộng vào ship per-line.
-    perLineLabel(lines, ctx)
-        .forEach(
-            (r, label) -> {
-              if (label.signum() != 0) {
-                lineShip.merge(r, label, BigDecimal::add);
-              }
-            });
+    // chọn ở trên (order_date cho dòng fallback). Không dòng nào fallback → dùng lại kịch bản đã tính.
+    Map<SaleReportRecord, BigDecimal> lineShip =
+        anyFallback
+            ? shipWithLabel(lines, ctx, priceDate, labelFee)
+            : new HashMap<>(shipByPaymentDate);
 
     // Scan label (ProActive) thu 1 LẦN cho mỗi PRODUCT (gom product_shortcode + location, bỏ
     // size/color):
     // 2 item cùng product → 1 phí 0.5, không phải mỗi item 0.5; product khác nhau → mỗi product 1
     // phí.
     Map<SaleReportRecord, BigDecimal> lineScan = perLineScan(lines, ctx);
+    // Dịch vụ cộng thêm khác đọc từ cột S_ADDITIONAL_SERVICE (Gift Message, Packing Slip,
+    // Sticker…): cùng cách thu theo PACKAGE như ProActive → cộng thẳng vào cột scan.
+    perLineAdditionalService(lines, ctx)
+        .forEach((r, fee) -> lineScan.merge(r, fee, BigDecimal::add));
 
     // Thuế nhập khẩu theo VÙNG ĐÍCH: đơn ship EU → dùng rate EU; ship US → rate US (WW để sau). Lấy
     // theo variant + calc_type (package/quantity) từ bảng Import Tax; KHÔNG suy theo xưởng.
@@ -2631,6 +2653,41 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
    *
    * <p>Dòng không tra được giá ship → bỏ qua (0).
    */
+  /**
+   * Ngày giá của MỌI dòng theo 1 kịch bản: {@code useOrderDate=false} → payment_date;
+   * {@code true} → order_date (dòng thiếu order_date thì vẫn payment_date). Dùng dựng 2 kịch bản ship
+   * để xét fallback ngày giá (xem reconcileOrder).
+   */
+  private static Map<SaleReportRecord, LocalDateTime> lineDates(
+      List<SaleReportRecord> lines, boolean useOrderDate) {
+    Map<SaleReportRecord, LocalDateTime> out = new HashMap<>();
+    for (SaleReportRecord r : lines) {
+      out.put(
+          r,
+          useOrderDate && r.getOrderDate() != null ? r.getOrderDate() : r.getPaymentDate());
+    }
+    return out;
+  }
+
+  /**
+   * Ship per-line ĐÃ cộng phí "Order with Label" — đúng thành phần mà report ghi ở cột shipping, nên
+   * so được trực tiếp với {@code system_shipping_fee}.
+   */
+  private Map<SaleReportRecord, BigDecimal> shipWithLabel(
+      List<SaleReportRecord> lines,
+      PriceCtx ctx,
+      Map<SaleReportRecord, LocalDateTime> priceDateByLine,
+      Map<SaleReportRecord, BigDecimal> labelFee) {
+    Map<SaleReportRecord, BigDecimal> out = perLineShip(lines, ctx, priceDateByLine);
+    labelFee.forEach(
+        (r, label) -> {
+          if (label.signum() != 0) {
+            out.merge(r, label, BigDecimal::add);
+          }
+        });
+    return out;
+  }
+
   private Map<SaleReportRecord, BigDecimal> perLineShip(
       List<SaleReportRecord> lines,
       PriceCtx ctx,
@@ -2823,6 +2880,83 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     Map<SaleReportRecord, BigDecimal> out = new HashMap<>();
     for (List<SaleReportRecord> group : byShipment.values()) {
       SaleReportRecord firstLine = null;
+      BigDecimal bestDelta = null;
+      for (SaleReportRecord r : group) {
+        BigDecimal[] p = priced.get(r);
+        BigDecimal delta = p[0].subtract(p[1]);
+        if (bestDelta == null || delta.compareTo(bestDelta) > 0) {
+          bestDelta = delta;
+          firstLine = r;
+        }
+      }
+      for (SaleReportRecord r : group) {
+        BigDecimal[] p = priced.get(r);
+        int qty = r.getQty() == null ? 1 : r.getQty();
+        BigDecimal fee =
+            r.equals(firstLine)
+                ? p[0].add(p[1].multiply(BigDecimal.valueOf(Math.max(qty - 1, 0))))
+                : p[1].multiply(BigDecimal.valueOf(qty));
+        out.put(r, fee);
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Phí các dịch vụ cộng thêm khác của xưởng (Packing Slip, Gift Message, Sticker 2x2/3x3/3x4,
+   * On-demand Insert…) đọc từ cột {@code S_ADDITIONAL_SERVICE} của Sale report — bảng giá khai
+   * "Surcharge/Pack" nên thu 1 LẦN cho mỗi shipment, giống ProActive. Tổng được cộng vào cột scan
+   * (xem reconcileOrder).
+   *
+   * <p>Danh sách dịch vụ ĐỘNG theo dữ liệu report + bảng giá; key không có giá ở variant → bỏ qua
+   * (log WARN để biết xưởng bật dịch vụ chưa import giá). ProActive KHÔNG đi qua đây: cờ
+   * SCAN_LABEL giữ nguyên luật cũ.
+   */
+  private Map<SaleReportRecord, BigDecimal> perLineAdditionalService(
+      List<SaleReportRecord> lines, PriceCtx ctx) {
+    Set<String> keys = new LinkedHashSet<>();
+    for (SaleReportRecord r : lines) {
+      keys.addAll(AdditionalServiceFlags.keysOf(r.getAddons()));
+    }
+    Map<SaleReportRecord, BigDecimal> out = new HashMap<>();
+    for (String key : keys) {
+      perShipmentAddon(lines, ctx, key).forEach((r, fee) -> out.merge(r, fee, BigDecimal::add));
+    }
+    return out;
+  }
+
+  /**
+   * Một addon thu theo SHIPMENT: gom dòng có cờ {@code addonType} theo {@link #shipmentKey}, dòng
+   * "first" = {@code first + adding*(qty-1)}, dòng còn lại {@code adding*qty} (dịch vụ chỉ có 1
+   * giá/pack → adding = 0 → dòng còn lại 0).
+   */
+  private Map<SaleReportRecord, BigDecimal> perShipmentAddon(
+      List<SaleReportRecord> lines, PriceCtx ctx, String addonType) {
+    Map<SaleReportRecord, BigDecimal[]> priced = new LinkedHashMap<>();
+    Map<String, List<SaleReportRecord>> byShipment = new LinkedHashMap<>();
+    for (SaleReportRecord r : lines) {
+      if (!hasAddon(r.getAddons(), addonType)) {
+        continue;
+      }
+      ProductVariant v = ctx.variantOf(r.getSku(), r.getFfSku(), r.getLocationId());
+      if (v == null) {
+        continue;
+      }
+      BigDecimal[] pair = ctx.addon(v.getId(), addonType, r.getPaymentDate());
+      if (pair == null) {
+        log.warn(
+            "Dịch vụ '{}' của đơn {} chưa có giá cho variant {} → không tính vào giá kỳ vọng",
+            addonType,
+            r.getOrderId(),
+            v.getId());
+        continue;
+      }
+      priced.put(r, new BigDecimal[] {nz(pair[0]), nz(pair[1])});
+      byShipment.computeIfAbsent(shipmentKey(r), k -> new ArrayList<>()).add(r);
+    }
+    Map<SaleReportRecord, BigDecimal> out = new HashMap<>();
+    for (List<SaleReportRecord> group : byShipment.values()) {
+      SaleReportRecord firstLine = group.get(0);
       BigDecimal bestDelta = null;
       for (SaleReportRecord r : group) {
         BigDecimal[] p = priced.get(r);
