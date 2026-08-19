@@ -2779,6 +2779,100 @@ class RevenueReconciliationServiceImplTest {
     assertThat(summary.ordersAffected()).isEqualTo(1);
   }
 
+  /**
+   * Dựng lại ca thật A60616-CT-5842995: report ghi base 34.10 nhưng buyer chỉ trả 47.31. Kế toán
+   * sửa base xuống 33.85 cho tổng khớp tiền thực thu → phải thành MATCHED. Trước đây
+   * componentsMatched vẫn bắt base_self = base_system nên đơn kẹt vĩnh viễn ở MISMATCH: chưa sửa
+   * thì lệch tổng, sửa xong thì lệch thành phần.
+   */
+  @Test
+  void importLineCorrections_donSuaTay_khopTongThiMatchedDuLechBaseSoVoiReport() {
+    byte[] content = "dummy-content".getBytes();
+    LineCorrection c =
+        new LineCorrection(
+            "O1", "P1", "1", "S1", new BigDecimal("33.85"), null, null, null, null, null);
+    when(correctionParser.parse(content)).thenReturn(List.of(c));
+
+    OrderReconciliationResult order =
+        OrderReconciliationResult.builder()
+            .orderId("O1")
+            .status("MISMATCH")
+            .sellerTier(0)
+            .baseSystem(new BigDecimal("34.10")) // report — CỐ Ý lệch với số sửa tay
+            .shipSystem(new BigDecimal("13.46"))
+            .taxSystem(new BigDecimal("0.00"))
+            .buyerPaidActual(new BigDecimal("47.31"))
+            .build();
+    when(resultRepository.findByJobIdAndOrderIdIn(any(), any())).thenReturn(List.of(order));
+
+    OrderReconciliationLineResult line =
+        OrderReconciliationLineResult.builder()
+            .orderId("O1")
+            .packageId("P1")
+            .shippingSeq("1")
+            .sku("S1")
+            .baseSelf(new BigDecimal("34.10"))
+            .shipSelf(new BigDecimal("13.46"))
+            .taxSelf(new BigDecimal("0.00"))
+            .priced(true)
+            .build();
+    when(lineResultRepository.findByJobIdAndOrderIdInOrderByOrderIdAscPackageIdAscShippingSeqAsc(
+            any(), any()))
+        .thenReturn(List.of(line));
+    when(resultRepository.findByJobId(any())).thenReturn(List.of(order));
+
+    service.importLineCorrections(JOB, content);
+
+    assertThat(line.isManuallyEdited()).isTrue();
+    assertThat(order.getBaseSelf()).isEqualByComparingTo("33.85"); // vẫn lệch report 34.10
+    assertThat(order.getDiff()).isEqualByComparingTo("0.00"); // tổng khớp tiền thực thu
+    assertThat(order.getStatus()).isEqualTo("MATCHED");
+  }
+
+  @Test
+  void importLineCorrections_donSuaTay_vanMismatchKhiTongChuaKhopTienThucThu() {
+    // Miễn componentsMatched KHÔNG có nghĩa là sửa tay thì auto khớp: chốt chặn diff ≤ dung sai
+    // (tổng tự tính vs tiền THỰC THU) vẫn giữ nguyên.
+    byte[] content = "dummy-content".getBytes();
+    LineCorrection c =
+        new LineCorrection(
+            "O1", "P1", "1", "S1", new BigDecimal("33.85"), null, null, null, null, null);
+    when(correctionParser.parse(content)).thenReturn(List.of(c));
+
+    OrderReconciliationResult order =
+        OrderReconciliationResult.builder()
+            .orderId("O1")
+            .status("MISMATCH")
+            .sellerTier(0)
+            .baseSystem(new BigDecimal("34.10"))
+            .shipSystem(new BigDecimal("13.46"))
+            .taxSystem(new BigDecimal("0.00"))
+            .buyerPaidActual(new BigDecimal("50.00")) // thực thu khác hẳn tổng tự tính 47.31
+            .build();
+    when(resultRepository.findByJobIdAndOrderIdIn(any(), any())).thenReturn(List.of(order));
+
+    OrderReconciliationLineResult line =
+        OrderReconciliationLineResult.builder()
+            .orderId("O1")
+            .packageId("P1")
+            .shippingSeq("1")
+            .sku("S1")
+            .baseSelf(new BigDecimal("34.10"))
+            .shipSelf(new BigDecimal("13.46"))
+            .taxSelf(new BigDecimal("0.00"))
+            .priced(true)
+            .build();
+    when(lineResultRepository.findByJobIdAndOrderIdInOrderByOrderIdAscPackageIdAscShippingSeqAsc(
+            any(), any()))
+        .thenReturn(List.of(line));
+    when(resultRepository.findByJobId(any())).thenReturn(List.of(order));
+
+    service.importLineCorrections(JOB, content);
+
+    assertThat(order.getDiff()).isEqualByComparingTo("-2.69");
+    assertThat(order.getStatus()).isEqualTo("MISMATCH");
+  }
+
   @Test
   void importLineCorrections_tier6_matchedWhenGapEqualsCashback() {
     // Bug: bước tính lại sau khi sửa (sửa số/sửa tier/remake) KHÔNG áp rule tier6 → đơn tier 6 có

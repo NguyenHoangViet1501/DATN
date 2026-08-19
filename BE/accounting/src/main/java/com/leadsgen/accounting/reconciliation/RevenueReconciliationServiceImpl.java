@@ -1130,6 +1130,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     if ((o.isSellerPaidOnly() && !refunded) || lines.isEmpty()) {
       return; // đơn not-processed: đối soát theo seller_paid, không suy từ line
     }
+    boolean edited = lines.stream().anyMatch(OrderReconciliationLineResult::isManuallyEdited);
     // Ghi chú cấp order = gom note các dòng đã sửa tay (để cột "Ghi chú" hiện rõ đơn này đã sửa).
     String editNote =
         lines.stream()
@@ -1184,8 +1185,14 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         return;
       }
       // Đơn refund: report ZERO base/ship/tax → chỉ so TỔNG (xem reconcileOrder).
+      // Đơn ĐÃ SỬA TAY cũng chỉ so TỔNG: sửa tay chính là kế toán khẳng định "số report sai, số tôi
+      // sửa mới đúng", nên bắt base/ship/tax phải bằng report nữa thì thành thế kẹt — chưa sửa thì
+      // lệch tổng, sửa cho tổng khớp thì lệch thành phần, đơn không bao giờ về MATCHED được. Cùng lý
+      // do đã miễn cho tier 6 (ở trên) và refund. Chốt chặn thật vẫn giữ nguyên: TỔNG tự tính phải
+      // khớp tiền THỰC THU (diff ≤ TOLERANCE) — sửa tay không "tạo" ra khớp được. Cột lệch từng phần
+      // vẫn hiện để truy vết.
       o.setStatus(
-          (refunded || componentsMatched(o)) && diff.abs().compareTo(TOLERANCE) <= 0
+          (refunded || edited || componentsMatched(o)) && diff.abs().compareTo(TOLERANCE) <= 0
               ? "MATCHED"
               : "MISMATCH");
     } else {
