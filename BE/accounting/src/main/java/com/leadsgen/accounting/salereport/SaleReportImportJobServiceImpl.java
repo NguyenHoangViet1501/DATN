@@ -159,6 +159,14 @@ public class SaleReportImportJobServiceImpl implements SaleReportImportJobServic
 
   @Override
   @Transactional
+  public void rename(UUID id, String name) {
+    SaleReportImportJob job = get(id);
+    job.setSourceFile(name);
+    jobRepository.save(job);
+  }
+
+  @Override
+  @Transactional
   public void softDelete(UUID id) {
     SaleReportImportJob job = get(id);
     if (job.isCompleted()) {

@@ -3,9 +3,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { Package, Plus, Sparkles, Upload } from "lucide-react";
 import { AutoProductUpdateDialog } from "@/components/product/AutoProductUpdateDialog";
+import { AutoTier6UpdateDialog } from "@/components/product/AutoTier6UpdateDialog";
 import { ImportPriceSheetDialog } from "@/components/product/ImportPriceSheetDialog";
 import { ImportProductUpdateDialog } from "@/components/product/ImportProductUpdateDialog";
-import { ImportTier6Dialog } from "@/components/product/ImportTier6Dialog";
 import { ProductCatalogTable } from "@/components/product/ProductCatalogTable";
 import { ProductFilterBar } from "@/components/product/ProductFilterBar";
 import { ProductTabs } from "@/components/product/ProductTabs";
@@ -29,9 +29,9 @@ export default function ProductsPage() {
   const [date, setDate] = useState("");
 
   const [importOpen, setImportOpen] = useState(false);
-  const [tier6Open, setTier6Open] = useState(false);
   const [updateOpen, setUpdateOpen] = useState(false);
   const [autoUpdateOpen, setAutoUpdateOpen] = useState(false);
+  const [autoTier6Open, setAutoTier6Open] = useState(false);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -97,11 +97,11 @@ export default function ProductsPage() {
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <Button
-            variant="outline"
-            leftIcon={<Plus className="h-4 w-4 text-brand" />}
-            onClick={() => setTier6Open(true)}
+            variant="secondary"
+            leftIcon={<Sparkles className="h-4 w-4 text-yellow-400" />}
+            onClick={() => setAutoTier6Open(true)}
           >
-            Import giá Tier 6
+            Cập nhật giá Tier 6
           </Button>
           <Button
             variant="outline"
@@ -130,9 +130,9 @@ export default function ProductsPage() {
       <ProductTabs />
 
       <ImportPriceSheetDialog open={importOpen} onClose={() => setImportOpen(false)} />
-      <ImportTier6Dialog open={tier6Open} onClose={() => setTier6Open(false)} />
       <ImportProductUpdateDialog open={updateOpen} onClose={() => setUpdateOpen(false)} />
       <AutoProductUpdateDialog open={autoUpdateOpen} onClose={() => setAutoUpdateOpen(false)} />
+      <AutoTier6UpdateDialog open={autoTier6Open} onClose={() => setAutoTier6Open(false)} />
 
       <ProductFilterBar
         search={search}
