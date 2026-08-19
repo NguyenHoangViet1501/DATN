@@ -48,7 +48,51 @@ public record LineReconResponse(
     boolean taxEdited,
     boolean scanEdited,
     /** Phụ phí tax cố định (Spire/Helia) trong {@code taxSelf}; VAT tính = taxSelf − phụ phí này. */
-    BigDecimal taxSurchargeSelf) {
+    BigDecimal taxSurchargeSelf,
+    /**
+     * Discount ĐANG ÁP cho dòng: số kế toán đã sửa nếu có, chưa sửa thì số gốc của report. FE hiện
+     * cột Discount theo ô này, KHÔNG đọc thẳng bản ghi report (đọc report thì số vừa sửa không hiện).
+     */
+    BigDecimal discountSelf,
+    /** Ô discount đã sửa tay — để FE hiện icon ✎ như base/ship/tax/scan. */
+    boolean discountEdited) {
+
+  /** Bản sao gắn discount đang áp — tránh nhồi thêm tham số vào {@code LineCalc.toResponse}. */
+  public LineReconResponse withDiscount(BigDecimal discount) {
+    return new LineReconResponse(
+        orderId,
+        packageId,
+        shippingSeq,
+        sku,
+        ffSku,
+        qty,
+        tierPrice,
+        printFee,
+        priorityFee,
+        scanFee,
+        shipSelf,
+        baseLine,
+        printSelf,
+        taxSelf,
+        lineTotal,
+        priced,
+        note,
+        factoryBatchId,
+        promotionBatchId,
+        factoryBatchFile,
+        factoryBatchAt,
+        promotionBatchFile,
+        promotionBatchAt,
+        manuallyEdited,
+        tierDiffT6T0,
+        baseEdited,
+        shipEdited,
+        taxEdited,
+        scanEdited,
+        taxSurchargeSelf,
+        discount,
+        discountEdited);
+  }
 
   /**
    * Bản sao XÓA chênh T6-T0 — dùng khi đơn tier 6 khớp bằng giá tier 0 (không thực dùng tier 6) nên
@@ -85,6 +129,8 @@ public record LineReconResponse(
         shipEdited,
         taxEdited,
         scanEdited,
-        taxSurchargeSelf);
+        taxSurchargeSelf,
+        discountSelf,
+        discountEdited);
   }
 }

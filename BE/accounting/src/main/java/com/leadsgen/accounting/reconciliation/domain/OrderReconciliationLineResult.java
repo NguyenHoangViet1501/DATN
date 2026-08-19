@@ -79,6 +79,14 @@ public class OrderReconciliationLineResult {
   @Column(name = "tax_surcharge_self", precision = 12, scale = 2)
   private BigDecimal taxSurchargeSelf;
 
+  /**
+   * Discount áp cho dòng. NULL = dùng số GỐC của report ({@code sale_report_records.discount});
+   * có giá trị = kế toán đã sửa tay trên file "đơn chưa khớp". Số tuyệt đối (không phải %), trừ vào
+   * buyer paid và vào cơ sở tính thuế {@code rate × (base + ship − discount)}.
+   */
+  @Column(name = "discount_self", precision = 12, scale = 2)
+  private BigDecimal discountSelf;
+
   @Column(name = "line_total", precision = 12, scale = 2)
   private BigDecimal lineTotal;
 
@@ -106,6 +114,10 @@ public class OrderReconciliationLineResult {
   @Builder.Default
   @Column(name = "scan_edited", nullable = false)
   private boolean scanEdited = false;
+
+  @Builder.Default
+  @Column(name = "discount_edited", nullable = false)
+  private boolean discountEdited = false;
 
   /** batch_id giá XƯỞNG (price_import_jobs.id) đã dùng khi tính dòng — truy ngược phiên bản giá. */
   @Column(name = "factory_batch_id")

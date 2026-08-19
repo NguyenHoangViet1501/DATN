@@ -171,7 +171,9 @@ const PAIR_COLUMNS: PairCol[] = [
     key: "discount",
     label: "Discount",
     report: true,
-    get: (l) => fmtNum(l.discount),
+    // Ưu tiên discount đang áp của bản đối soát (đã gồm số kế toán sửa tay); chưa có bản đối soát
+    // thì mới rơi về số gốc của report — đọc thẳng report thì số vừa sửa không bao giờ hiện.
+    get: (l, r) => editedCell(r?.discountSelf ?? l.discount, r?.discountEdited),
   },
   {
     key: "buyer_sf",

@@ -137,6 +137,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
   private static final String TIER6_CASHBACK_NOTE = "cashback tier 6";
   private static final String REMAKE_NOTE = "remake";
   private static final String TIER_EDIT_NOTE = "sửa tier";
+  private static final String DISCOUNT_EDIT_NOTE = "sửa discount";
   /**
    * Xưởng (tag của location) mà giá KM áp cho MỌI đơn, KHÔNG xét apply_from/apply_to. Xưởng khác vẫn
    * gate theo cửa sổ đang lưu ở bảng giá KM (xem usePromo).
@@ -539,6 +540,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
                 l.isShipEdited(), l.getShipSelf(),
                 l.isTaxEdited(), l.getTaxSelf(),
                 l.isScanEdited(), l.getScanSelf(),
+                l.isDiscountEdited(), l.getDiscountSelf(),
                 l.getNote()));
       }
     }
@@ -592,6 +594,155 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
    * GIỮ payment + các ô đã sửa tay. Gom theo (seller, tier) vì {@link #computeOrdersWithTierOverride}
    * ép 1 seller mỗi lần. Đánh dấu Ghi chú "sửa tier".
    */
+  /**
+   * Discount đã sửa tay từ các lần import TRƯỚC (lineKey → số tiền). Phải nạp lại mỗi lần tính lại
+   * đơn, nếu không thuế sẽ quay về tính theo discount gốc của report dù kế toán đã sửa.
+   */
+  private Map<String, BigDecimal> editedDiscountByLine(UUID jobId, Set<String> orderIds) {
+    Map<String, BigDecimal> out = new HashMap<>();
+    for (OrderReconciliationLineResult l :
+        lineResultRepository.findByJobIdAndOrderIdInOrderByOrderIdAscPackageIdAscShippingSeqAsc(
+            jobId, orderIds)) {
+      if (l.isDiscountEdited() && l.getDiscountSelf() != null) {
+        out.put(
+            lineKey(l.getOrderId(), l.getPackageId(), l.getShippingSeq(), l.getSku()),
+            l.getDiscountSelf());
+      }
+    }
+    return out;
+  }
+
+  /** Discount GỐC của report theo lineKey — mốc so sánh để biết ô Discount có thực sự bị sửa. */
+  private Map<String, BigDecimal> reportDiscountByLine(UUID jobId, Set<String> orderIds) {
+    Map<String, BigDecimal> out = new HashMap<>();
+    for (SaleReportRecord r :
+        recordRepository.findByImportJobIdAndOrderIdInOrderByOrderIdAscPackageIdAscShippingSeqAsc(
+            jobId, orderIds)) {
+      out.put(
+          lineKey(r.getOrderId(), r.getPackageId(), r.getShippingSeq(), r.getSku()),
+          nz(r.getDiscount()));
+    }
+    return out;
+  }
+
+  /**
+   * Ô Discount trong file có khác discount ĐANG ÁP của dòng không. Discount đang áp = số đã sửa tay
+   * trước đó, chưa sửa thì là số gốc của report. Ô trống = không sửa.
+   */
+  private static boolean discountDiffers(
+      LineCorrection c,
+      List<OrderReconciliationLineResult> storedLines,
+      BigDecimal reportDiscount) {
+    if (c.discountSelf() == null || storedLines == null || storedLines.isEmpty()) {
+      return false;
+    }
+    BigDecimal edited = storedLines.get(0).getDiscountSelf();
+    BigDecimal current = edited != null ? edited : nz(reportDiscount);
+    return c.discountSelf().compareTo(current) != 0;
+  }
+
+  /** 1 đơn chỉ được nằm trong ĐÚNG MỘT nhóm sửa mỗi lần import (tier / discount / base-ship-tax). */
+  private static void assertSingleEditGroupPerOrder(
+      Set<String> tierOrders, Set<String> discountOrders, Set<String> numericOrders) {
+    for (String orderId : tierOrders) {
+      if (discountOrders.contains(orderId) || numericOrders.contains(orderId)) {
+        throw new ReconciliationException(
+            "Order " + orderId + ": 1 lần chỉ sửa TIER, hoặc Discount, hoặc base/ship/tax"
+                + " — tách thành nhiều lần import.");
+      }
+    }
+    for (String orderId : discountOrders) {
+      if (numericOrders.contains(orderId)) {
+        throw new ReconciliationException(
+            "Order " + orderId + ": 1 lần chỉ sửa Discount hoặc base/ship/tax, không cả hai"
+                + " — tách thành 2 lần import.");
+      }
+    }
+  }
+
+  /**
+   * SỬA DISCOUNT: tính lại đơn ĐÚNG NHƯ lúc import sale report nhưng với discount mới — base/ship
+   * theo bảng giá hiện tại, thuế theo {@code rate × (base + ship − discount mới)}. Ô đã sửa tay
+   * trước đó (kể cả TAX) được {@code recomputeAndPersistOrders} đắp lại nên KHÔNG bị ghi đè.
+   */
+  private void applyDiscountCorrections(
+      UUID jobId, Set<String> orderIds, Map<String, BigDecimal> discountByLineKey) {
+    // Discount sửa lần này ĐÈ lên discount đã sửa các lần trước của cùng đơn (dòng khác giữ nguyên).
+    Map<String, BigDecimal> merged = new HashMap<>(editedDiscountByLine(jobId, orderIds));
+    merged.putAll(discountByLineKey);
+    List<OrderReconciliationResult> orders =
+        resultRepository.findByJobIdAndOrderIdIn(jobId, orderIds);
+
+    // Đơn CHƯA sửa tier: tính lại bình thường, tier suy theo lịch sử seller.
+    List<String> plain =
+        orders.stream()
+            .filter(o -> !o.isTierEdited())
+            .map(OrderReconciliationResult::getOrderId)
+            .toList();
+    if (!plain.isEmpty()) {
+      recomputeAndPersistOrders(
+          jobId,
+          new LinkedHashSet<>(plain),
+          computeOrdersOverriding(jobId, plain, null, null, merged),
+          DISCOUNT_EDIT_NOTE,
+          false);
+    }
+    applyDiscountForTierEdited(
+        jobId, orders.stream().filter(OrderReconciliationResult::isTierEdited).toList(), merged);
+    stampDiscountEdits(jobId, orderIds, discountByLineKey);
+  }
+
+  /**
+   * Đơn ĐÃ SỬA TIER: phải ÉP LẠI đúng tier kế toán đã chọn khi tính lại theo discount, nếu không
+   * base sẽ quay về giá của tier suy theo lịch sử seller (tier cũ) và cờ {@code tierEdited} bị xoá.
+   * Gom theo (seller, tier) vì mỗi lần chỉ ép được 1 tier cho 1 seller — mirror {@code
+   * repriceTierEdited}.
+   */
+  private void applyDiscountForTierEdited(
+      UUID jobId,
+      List<OrderReconciliationResult> tierEdited,
+      Map<String, BigDecimal> discountByLineKey) {
+    Map<String, List<String>> byGroup = new LinkedHashMap<>(); // "sellerId|tier" → orderIds
+    for (OrderReconciliationResult o : tierEdited) {
+      if (o.getSellerId() == null || o.getSellerTier() == null) {
+        continue; // không đủ thông tin ép tier → giữ nguyên, không tính lại (an toàn hơn tính sai)
+      }
+      byGroup
+          .computeIfAbsent(o.getSellerId() + "|" + o.getSellerTier(), k -> new ArrayList<>())
+          .add(o.getOrderId());
+    }
+    for (Map.Entry<String, List<String>> g : byGroup.entrySet()) {
+      int sep = g.getKey().lastIndexOf('|');
+      String sellerId = g.getKey().substring(0, sep);
+      int tier = Integer.parseInt(g.getKey().substring(sep + 1));
+      recomputeAndPersistOrders(
+          jobId,
+          new LinkedHashSet<>(g.getValue()),
+          computeOrdersOverriding(jobId, g.getValue(), sellerId, tier, discountByLineKey),
+          DISCOUNT_EDIT_NOTE,
+          true); // giữ cờ tierEdited
+    }
+  }
+
+  /** Ghi số discount đã sửa vào dòng để lần tính lại sau còn dùng (mirror các ô *_edited khác). */
+  private void stampDiscountEdits(
+      UUID jobId, Set<String> orderIds, Map<String, BigDecimal> discountByLineKey) {
+    List<OrderReconciliationLineResult> lines =
+        lineResultRepository.findByJobIdAndOrderIdInOrderByOrderIdAscPackageIdAscShippingSeqAsc(
+            jobId, orderIds);
+    for (OrderReconciliationLineResult l : lines) {
+      BigDecimal edited =
+          discountByLineKey.get(
+              lineKey(l.getOrderId(), l.getPackageId(), l.getShippingSeq(), l.getSku()));
+      if (edited != null) {
+        l.setDiscountSelf(scale2(edited));
+        l.setDiscountEdited(true);
+        l.setManuallyEdited(true);
+      }
+    }
+    lineResultRepository.saveAll(lines);
+  }
+
   private void applyTierCorrections(UUID jobId, Map<String, Integer> tierByOrder) {
     if (tierByOrder.isEmpty()) {
       return;
@@ -789,6 +940,8 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       BigDecimal taxSelf,
       boolean scanEdited,
       BigDecimal scanSelf,
+      boolean discountEdited,
+      BigDecimal discountSelf,
       String note) {}
 
   /** Đắp lại các ô đã sửa tay từ snapshot cũ vào dòng vừa tính lại (giữ "sửa đối soát"). */
@@ -811,6 +964,10 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     if (edit.scanEdited()) {
       fresh.setScanSelf(edit.scanSelf());
       fresh.setScanEdited(true);
+    }
+    if (edit.discountEdited()) {
+      fresh.setDiscountSelf(edit.discountSelf());
+      fresh.setDiscountEdited(true);
     }
     fresh.setLineTotal(
         scale2(nz(fresh.getBaseSelf()).add(nz(fresh.getShipSelf())).add(nz(fresh.getTaxSelf()))));
@@ -928,9 +1085,15 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
           .add(l);
     }
 
-    // Phân loại từng dòng: đổi TIER (khác tier snapshot) và/hoặc đổi SỐ (base/ship/tax/scan khác dòng
-    // snapshot). 1 dòng KHÔNG được đổi cả hai; 1 order KHÔNG vừa đổi tier vừa đổi số trong cùng file.
+    // Discount GỐC của report theo dòng: file xuất ra đã điền sẵn số này, nhập lại y nguyên thì
+    // KHÔNG tính là sửa (tránh tính lại cả đơn chỉ vì kế toán không đụng tới ô đó).
+    Map<String, BigDecimal> reportDiscountByKey = reportDiscountByLine(jobId, fileOrderIds);
+
+    // Phân loại từng dòng: đổi TIER (khác tier snapshot), đổi DISCOUNT, hoặc đổi SỐ
+    // (base/ship/tax/scan khác dòng snapshot). 3 nhóm LOẠI TRỪ nhau trong cùng 1 đơn.
     Map<String, Integer> tierByOrder = new LinkedHashMap<>();
+    Map<String, BigDecimal> discountByLineKey = new LinkedHashMap<>();
+    Set<String> discountOrders = new LinkedHashSet<>();
     Set<String> numericOrders = new HashSet<>();
     for (LineCorrection c : activeCorrections) {
       Integer storedTier = storedTierByOrder.get(c.orderId());
@@ -943,13 +1106,16 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
           break;
         }
       }
-      if (tierChanged && numChanged) {
+      boolean discountChanged =
+          discountDiffers(c, storedByKey.get(key), reportDiscountByKey.get(key));
+      int groups = (tierChanged ? 1 : 0) + (numChanged ? 1 : 0) + (discountChanged ? 1 : 0);
+      if (groups > 1) {
         throw new ReconciliationException(
             "Order "
                 + c.orderId()
                 + " (SKU "
                 + c.sku()
-                + "): 1 dòng chỉ đổi Seller tier HOẶC base/ship/tax, không cả hai.");
+                + "): 1 dòng chỉ đổi MỘT trong Seller tier / Discount / base-ship-tax.");
       }
       if (tierChanged) {
         Integer prev = tierByOrder.putIfAbsent(c.orderId(), c.tier());
@@ -958,22 +1124,24 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
               "Order " + c.orderId() + " có nhiều Seller tier khác nhau trong file.");
         }
       }
+      if (discountChanged) {
+        discountByLineKey.put(key, c.discountSelf());
+        discountOrders.add(c.orderId());
+      }
       if (numChanged) {
         numericOrders.add(c.orderId());
       }
     }
-    for (String orderId : tierByOrder.keySet()) {
-      if (numericOrders.contains(orderId)) {
-        throw new ReconciliationException(
-            "Order "
-                + orderId
-                + ": 1 lần chỉ sửa TIER hoặc base/ship/tax, không cả hai — tách thành 2 lần import.");
-      }
-    }
+    assertSingleEditGroupPerOrder(tierByOrder.keySet(), discountOrders, numericOrders);
 
     // 1) SỬA TIER: tính lại đơn theo tier mới (giữ payment + ô đã sửa tay).
     if (!tierByOrder.isEmpty()) {
       applyTierCorrections(jobId, tierByOrder);
+    }
+
+    // 1b) SỬA DISCOUNT: tính lại đơn với discount mới (như lúc import sale report có discount đó).
+    if (!discountOrders.isEmpty()) {
+      applyDiscountCorrections(jobId, discountOrders, discountByLineKey);
     }
 
     // 2) SỬA SỐ (chỉ order KHÔNG đổi tier; dùng lại dòng snapshot đã load — dòng order tier đã bị
@@ -981,8 +1149,8 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     int editedLines = 0;
     Set<String> touchedOrders = new HashSet<>();
     for (LineCorrection c : activeCorrections) {
-      if (tierByOrder.containsKey(c.orderId())) {
-        continue;
+      if (tierByOrder.containsKey(c.orderId()) || discountOrders.contains(c.orderId())) {
+        continue; // đơn đã được TÍNH LẠI ở bước 1/1b → không ghi đè bản vừa tính
       }
       String key = lineKey(c.orderId(), c.packageId(), c.shippingSeq(), c.sku());
       for (OrderReconciliationLineResult l : storedByKey.getOrDefault(key, List.of())) {
@@ -998,12 +1166,13 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       recomputeTouchedOrders(jobId, touchedOrders);
     }
 
-    if (editedLines == 0 && tierByOrder.isEmpty()) {
+    if (editedLines == 0 && tierByOrder.isEmpty() && discountOrders.isEmpty()) {
       return new LineCorrectionSummary(corrections.size(), 0, 0, 0);
     }
-    // Order bị ảnh hưởng = order sửa số + order sửa tier; đếm lại số order đã KHỚP.
+    // Order bị ảnh hưởng = order sửa số + sửa tier + sửa discount; đếm lại số order đã KHỚP.
     Set<String> affected = new HashSet<>(touchedOrders);
     affected.addAll(tierByOrder.keySet());
+    affected.addAll(discountOrders);
     int matched =
         (int)
             resultRepository.findByJobIdAndOrderIdIn(jobId, affected).stream()
@@ -1156,7 +1325,9 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     BigDecimal tax = sumLines(lines, OrderReconciliationLineResult::getTaxSelf);
     BigDecimal scan = sumLines(lines, OrderReconciliationLineResult::getScanSelf);
     BigDecimal selfTotal = scale2(base.add(ship).add(tax));
-    BigDecimal buyerPaidSelf = scale2(selfTotal.add(scan));
+    // Trừ discount cấp order (đã lưu sẵn từ lần tính đầy đủ gần nhất) — trước đây nhánh này BỎ QUÊN
+    // discount nên đơn có discount mà bị sửa tay là buyer paid vọt lên đúng bằng số discount.
+    BigDecimal buyerPaidSelf = scale2(selfTotal.add(scan).subtract(nz(o.getDiscount())));
     o.setBaseSelf(scale2(base));
     o.setShipSelf(scale2(ship));
     o.setScanSelf(scale2(scan));
@@ -1409,7 +1580,9 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         e.isShipEdited(),
         e.isTaxEdited(),
         e.isScanEdited(),
-        e.getTaxSurchargeSelf());
+        e.getTaxSurchargeSelf(),
+        e.getDiscountSelf(),
+        e.isDiscountEdited());
   }
 
   @Override
@@ -1669,7 +1842,10 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
             r.getSystemTax(),
             compDiff(lr == null ? null : lr.getTaxSelf(), r.getSystemTax()),
             lr == null ? null : lr.getLineTotal(),
-            r.getDiscount(),
+            // Discount ĐANG ÁP: số kế toán đã sửa nếu có, chưa sửa thì số gốc của report. Phải xuất
+            // số đã sửa, nếu không thì mở file ra không thấy thay đổi mình vừa nhập, và import lại
+            // chính file đó sẽ bị hiểu là quay discount về giá trị gốc.
+            lr != null && lr.getDiscountSelf() != null ? lr.getDiscountSelf() : r.getDiscount(),
             // Buyer paid (tính) PER-LINE = tổng dòng + ProActive (giống cột buyer_sf trên FE).
             lr == null ? null : nz(lr.getLineTotal()).add(nz(lr.getScanSelf())),
             r.getSellerPaid(),
@@ -1946,13 +2122,38 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
    */
   private List<OrderReconResponse> computeOrdersWithTierOverride(
       UUID jobId, List<String> orderIds, String sellerId, int targetTier) {
+    // Giữ discount kế toán đã sửa: đổi tier KHÔNG được làm thuế quay về discount gốc của report.
+    return computeOrdersOverriding(
+        jobId,
+        orderIds,
+        sellerId,
+        targetTier,
+        editedDiscountByLine(jobId, new LinkedHashSet<>(orderIds)));
+  }
+
+  /**
+   * Lõi tính lại đơn theo bảng giá HIỆN TẠI, có thể ép tier và/hoặc ép discount theo dòng.
+   *
+   * @param sellerId ép tier cho seller này; null = không ép, tier suy theo lịch sử như thường.
+   * @param targetTier tier bị ép; null = không ép.
+   * @param discountByLineKey discount ép theo dòng; rỗng = dùng discount gốc của report.
+   */
+  private List<OrderReconResponse> computeOrdersOverriding(
+      UUID jobId,
+      List<String> orderIds,
+      String sellerId,
+      Integer targetTier,
+      Map<String, BigDecimal> discountByLineKey) {
     List<SaleReportRecord> records =
         excludeRemade(
             jobId,
             recordRepository.findByImportJobIdAndOrderIdInOrderByOrderIdAscPackageIdAscShippingSeqAsc(
                 jobId, orderIds));
     PriceCtx ctx = loadPrices(records);
-    ctx.forceTier(sellerId, targetTier);
+    if (sellerId != null && targetTier != null) {
+      ctx.forceTier(sellerId, targetTier);
+    }
+    ctx.forceDiscount(discountByLineKey);
     Map<String, BigDecimal> euTaxRates = loadEuTaxRates();
     ImportTaxCtx importTaxCtx = loadImportTaxCtx();
     Set<String> exemptSellerIds = vatExemptSellerRepository.findByState("approved").stream()
@@ -2308,7 +2509,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
 
     for (SaleReportRecord r : lines) {
       sellerPaid = sellerPaid.add(nz(r.getSellerPaid()));
-      discount = discount.add(nz(r.getDiscount()));
+      discount = discount.add(ctx.discountOf(r));
       ProductVariant variant = ctx.variantOf(r.getSku(), r.getFfSku(), r.getLocationId());
       // Đã tính sẵn ở pre-pass (theo ngày giá đã chọn: payment_date hoặc order_date khi fallback).
       LineCalc c = calcByLine.get(r);
@@ -2346,21 +2547,21 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
               if (isWorkshopInEu) {
                 // VAT EU Case
                 if (!isSellerVatExempt) {
-                  BigDecimal taxBase = c.baseLine.add(shipLine).subtract(nz(r.getDiscount()));
+                  BigDecimal taxBase = c.baseLine.add(shipLine).subtract(ctx.discountOf(r));
                   vatLine = scale2(taxRate.multiply(taxBase));
                 }
               } else {
                 // IOSS Case
                 boolean isIossExempt = r.getIoss() != null && !r.getIoss().isBlank();
                 if (!isIossExempt) {
-                  BigDecimal taxBase = c.baseLine.add(shipLine).subtract(nz(r.getDiscount()));
+                  BigDecimal taxBase = c.baseLine.add(shipLine).subtract(ctx.discountOf(r));
                   vatLine = scale2(taxRate.multiply(taxBase));
                 }
               }
             } else if (isShipToUk) {
               // VAT UK Case
               if (!isSellerVatExempt) {
-                BigDecimal taxBase = c.baseLine.add(shipLine).subtract(nz(r.getDiscount()));
+                BigDecimal taxBase = c.baseLine.add(shipLine).subtract(ctx.discountOf(r));
                 vatLine = scale2(taxRate.multiply(taxBase));
               }
             }
@@ -2371,14 +2572,14 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
               if (isWorkshopInEu) {
                 // VAT EU Case
                 if (!isSellerVatExempt) {
-                  BigDecimal taxBase = c.baseLine.add(shipLine).subtract(nz(r.getDiscount())).add(taxSurcharge);
+                  BigDecimal taxBase = c.baseLine.add(shipLine).subtract(ctx.discountOf(r)).add(taxSurcharge);
                   vatLine = scale2(taxRate.multiply(taxBase));
                 }
               } else {
                 // IOSS Case
                 boolean isIossExempt = r.getIoss() != null && !r.getIoss().isBlank();
                 if (!isIossExempt) {
-                  BigDecimal taxBase = c.baseLine.add(shipLine).subtract(nz(r.getDiscount())).add(taxSurcharge);
+                  BigDecimal taxBase = c.baseLine.add(shipLine).subtract(ctx.discountOf(r)).add(taxSurcharge);
                   vatLine = scale2(taxRate.multiply(taxBase));
                 }
               }
@@ -2388,14 +2589,14 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
               // thuế nhập khẩu nếu có. Chỉ áp từ mốc công thức mới (10/7); nhánh 1/7→10/7 giữ nguyên
               // hành vi cũ (chỉ xét ship đến UK).
               if (!isSellerVatExempt && workshopInUk(r, variant, locationsMap)) {
-                BigDecimal taxBase = c.baseLine.add(shipLine).subtract(nz(r.getDiscount())).add(taxSurcharge);
+                BigDecimal taxBase = c.baseLine.add(shipLine).subtract(ctx.discountOf(r)).add(taxSurcharge);
                 vatLine = scale2(taxRate.multiply(taxBase));
               }
             }
           } else {
             // Legacy: đơn TRƯỚC 1/7/2026 (hoặc thiếu payment_date) — công thức cũ, không gate
             // EU/IOSS/UK, không cộng thuế nhập khẩu.
-            BigDecimal taxBase = c.baseLine.add(shipLine).subtract(nz(r.getDiscount()));
+            BigDecimal taxBase = c.baseLine.add(shipLine).subtract(ctx.discountOf(r));
             vatLine = scale2(taxRate.multiply(taxBase));
           }
         }
@@ -2409,13 +2610,14 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       String vid = variant == null ? null : variant.getId();
       lineResults.add(
           c.toResponse(
-              r,
-              shipLine,
-              scanFee,
-              taxLine,
-              taxSurcharge,
-              ctx.factoryBatchOf(vid, priceDate.getOrDefault(r, r.getPaymentDate())),
-              ctx.promotionBatchOf(vid)));
+                  r,
+                  shipLine,
+                  scanFee,
+                  taxLine,
+                  taxSurcharge,
+                  ctx.factoryBatchOf(vid, priceDate.getOrDefault(r, r.getPaymentDate())),
+                  ctx.promotionBatchOf(vid))
+              .withDiscount(ctx.discountOf(r)));
     }
 
     BigDecimal ship =
@@ -3507,6 +3709,8 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     // giữ nguyên).
     private String overrideSellerId;
     private Integer overrideTier;
+    /** Discount ép theo dòng (lineKey → số tiền). Rỗng = dùng discount gốc của report. */
+    private Map<String, BigDecimal> discountOverride = Map.of();
 
     PriceCtx(
         Map<String, ProductVariant> variantBySku,
@@ -3541,6 +3745,23 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     void forceTier(String sellerId, int tier) {
       this.overrideSellerId = sellerId;
       this.overrideTier = tier;
+    }
+
+    /**
+     * Ép discount theo DÒNG (kế toán sửa tay trên file đơn chưa khớp). Key = {@code lineKey}. Đi qua
+     * ctx thay vì sửa {@link SaleReportRecord} vì record là entity đang managed — set thẳng lên nó sẽ
+     * bị dirty-check ghi đè discount GỐC của report xuống DB.
+     */
+    void forceDiscount(Map<String, BigDecimal> byLineKey) {
+      this.discountOverride = byLineKey;
+    }
+
+    /** Discount áp cho 1 dòng: ưu tiên số kế toán đã sửa, không có thì lấy số gốc của report. */
+    BigDecimal discountOf(SaleReportRecord r) {
+      BigDecimal forced =
+          discountOverride.get(
+              lineKey(r.getOrderId(), r.getPackageId(), r.getShippingSeq(), r.getSku()));
+      return forced != null ? forced : nz(r.getDiscount());
     }
 
     /**
@@ -3809,7 +4030,9 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
           false,
           false,
           false,
-          priced ? scale2(taxSurchargeSelf) : null);
+          priced ? scale2(taxSurchargeSelf) : null,
+          null,
+          false); // discount gắn sau bằng withDiscount (tránh vượt ngưỡng tham số §1.9)
     }
   }
 

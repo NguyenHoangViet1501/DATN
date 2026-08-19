@@ -47,6 +47,10 @@ public class ReconciliationCorrectionParser {
   private static final List<String> COL_BASE = List.of("Tổng base tính", "Base (tính)");
   // Scan đổi nhãn "Scan (tính)" → "ProActive (tính)"; nhận cả 2 để tương thích file cũ.
   private static final List<String> COL_SCAN = List.of("ProActive (tính)", "Scan (tính)");
+  // Discount SỬA: số TUYỆT ĐỐI (5 = 5 đô), KHÔNG phải phần trăm — đúng ngữ nghĩa cột DISCOUNT của
+  // sale report. Điền ô này = yêu cầu tính lại đơn với discount mới (như lúc import), không phải ghi
+  // đè một ô số.
+  private static final String COL_DISCOUNT = "Discount";
 
   public List<LineCorrection> parse(byte[] content) {
     String text = new String(content, StandardCharsets.UTF_8).replace("﻿", "");
@@ -79,6 +83,7 @@ public class ReconciliationCorrectionParser {
                 parseAmount(g(rec, COL_SHIP)),
                 parseAmount(gByHeader(rec, COL_TAX)),
                 parseAmount(gByHeader(rec, COL_SCAN)),
+                parseDiscount(g(rec, COL_DISCOUNT)),
                 parseTier(g(rec, COL_TIER)),
                 emptyToNull(g(rec, COL_NOTE))));
       }
@@ -145,6 +150,23 @@ public class ReconciliationCorrectionParser {
       throw new ReconciliationException("Seller tier phải trong 0..6: '" + raw + "'.");
     }
     return tier;
+  }
+
+  /**
+   * Discount sửa tay: SỐ TIỀN tuyệt đối, cùng ngữ nghĩa cột DISCOUNT của sale report (ô ghi 5 =
+   * giảm 5 đô, KHÔNG phải 5%). Ô có dấu {@code %} bị CHẶN kèm thông báo rõ thay vì lặng lẽ bỏ qua —
+   * người nhập đang hiểu sai đơn vị thì phải biết ngay, chứ không thì đơn được tính lại với discount
+   * 0 mà tưởng đã giảm 5%.
+   */
+  private static BigDecimal parseDiscount(String raw) {
+    String t = raw == null ? "" : raw.trim();
+    if (t.contains("%")) {
+      throw new ReconciliationException(
+          "Discount phải là SỐ TIỀN, không phải phần trăm: '"
+              + raw
+              + "'. Ví dụ giảm 5 đô thì ghi 5 (đúng như cột Discount của sale report).");
+    }
+    return parseAmount(t);
   }
 
   private static BigDecimal parseAmount(String raw) {

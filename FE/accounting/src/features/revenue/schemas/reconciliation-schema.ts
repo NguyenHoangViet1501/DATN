@@ -34,6 +34,9 @@ export const lineReconSchema = z
     ship_edited: z.boolean().default(false),
     tax_edited: z.boolean().default(false),
     scan_edited: z.boolean().default(false),
+    /** Discount đang áp cho dòng: số đã sửa tay nếu có, chưa sửa thì số gốc của report. */
+    discount_self: z.number().nullish(),
+    discount_edited: z.boolean().default(false),
   })
   .transform((l) => ({
     orderId: l.order_id ?? null,
@@ -51,6 +54,7 @@ export const lineReconSchema = z
     printSelf: l.print_self ?? null,
     taxSelf: l.tax_self ?? null,
     taxSurcharge: l.tax_surcharge_self ?? null,
+    discountSelf: l.discount_self ?? null,
     lineTotal: l.line_total ?? null,
     priced: l.priced,
     note: l.note ?? null,
@@ -66,6 +70,7 @@ export const lineReconSchema = z
     shipEdited: l.ship_edited,
     taxEdited: l.tax_edited,
     scanEdited: l.scan_edited,
+    discountEdited: l.discount_edited,
   }));
 export type LineRecon = z.infer<typeof lineReconSchema>;
 

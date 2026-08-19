@@ -1,6 +1,7 @@
 package com.leadsgen.accounting.reconciliation;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -35,6 +36,7 @@ import com.leadsgen.accounting.reconciliation.dto.ReconciliationResponse;
 import com.leadsgen.accounting.reconciliation.dto.LineCorrection;
 import com.leadsgen.accounting.reconciliation.dto.LineCorrectionSummary;
 import com.leadsgen.accounting.salereport.SaleReportRecordRepository;
+import com.leadsgen.accounting.reconciliation.exception.ReconciliationException;
 import com.leadsgen.accounting.salereport.domain.SaleReportRecord;
 import com.leadsgen.accounting.salereport.parse.PaymentHistoryParser;
 import com.leadsgen.accounting.seller.SellerTierHistoryRepository;
@@ -2742,8 +2744,8 @@ class RevenueReconciliationServiceImplTest {
   @Test
   void importLineCorrections_skipsMatchedOrders() {
     byte[] content = "dummy-content".getBytes();
-    LineCorrection c1 = new LineCorrection("O1", "P1", "1", "S1", new BigDecimal("10.00"), null, null, null, null, null);
-    LineCorrection c2 = new LineCorrection("O2", "P1", "1", "S1", new BigDecimal("20.00"), null, null, null, null, null);
+    LineCorrection c1 = new LineCorrection("O1", "P1", "1", "S1", new BigDecimal("10.00"), null, null, null, null, null, null);
+    LineCorrection c2 = new LineCorrection("O2", "P1", "1", "S1", new BigDecimal("20.00"), null, null, null, null, null, null);
     when(correctionParser.parse(content)).thenReturn(List.of(c1, c2));
 
     OrderReconciliationResult res1 = OrderReconciliationResult.builder()
@@ -2790,7 +2792,7 @@ class RevenueReconciliationServiceImplTest {
     byte[] content = "dummy-content".getBytes();
     LineCorrection c =
         new LineCorrection(
-            "O1", "P1", "1", "S1", new BigDecimal("33.85"), null, null, null, null, null);
+            "O1", "P1", "1", "S1", new BigDecimal("33.85"), null, null, null, null, null, null);
     when(correctionParser.parse(content)).thenReturn(List.of(c));
 
     OrderReconciliationResult order =
@@ -2836,7 +2838,7 @@ class RevenueReconciliationServiceImplTest {
     byte[] content = "dummy-content".getBytes();
     LineCorrection c =
         new LineCorrection(
-            "O1", "P1", "1", "S1", new BigDecimal("33.85"), null, null, null, null, null);
+            "O1", "P1", "1", "S1", new BigDecimal("33.85"), null, null, null, null, null, null);
     when(correctionParser.parse(content)).thenReturn(List.of(c));
 
     OrderReconciliationResult order =
@@ -2874,12 +2876,103 @@ class RevenueReconciliationServiceImplTest {
   }
 
   @Test
+  void importLineCorrections_suaDiscountTrenDonDaSuaTier_giuNguyenTierDaChon() {
+    // Đơn đã sửa tier về 6. Sửa discount = TÍNH LẠI cả đơn; nếu không ép lại tier thì base quay về
+    // giá của tier suy theo lịch sử seller (tier cũ) và cờ tierEdited bị xoá.
+    byte[] content = "dummy-content".getBytes();
+    LineCorrection c =
+        new LineCorrection(
+            "O1", "P1", "1", "S1", null, null, null, null, new BigDecimal("5.00"), null, null);
+    when(correctionParser.parse(content)).thenReturn(List.of(c));
+
+    OrderReconciliationResult order =
+        OrderReconciliationResult.builder()
+            .orderId("O1")
+            .sellerId("A1")
+            .status("MISMATCH")
+            .sellerTier(6)
+            .tierEdited(true)
+            .build();
+    when(resultRepository.findByJobIdAndOrderIdIn(any(), any())).thenReturn(List.of(order));
+
+    OrderReconciliationLineResult line =
+        OrderReconciliationLineResult.builder()
+            .orderId("O1")
+            .packageId("P1")
+            .shippingSeq("1")
+            .sku("S1")
+            .baseSelf(new BigDecimal("10.00"))
+            .priced(true)
+            .build();
+    when(lineResultRepository.findByJobIdAndOrderIdInOrderByOrderIdAscPackageIdAscShippingSeqAsc(
+            any(), any()))
+        .thenReturn(List.of(line));
+    when(recordRepository.findByImportJobIdAndOrderIdInOrderByOrderIdAscPackageIdAscShippingSeqAsc(
+            any(), any()))
+        .thenReturn(List.of(line("O1", "S1", "12.00")));
+    when(variantRepository.findBySkuIn(any())).thenReturn(List.of());
+    when(tierRepository.findByVariantIdIn(any())).thenReturn(List.of());
+    when(shippingRepository.findByVariantIdIn(any())).thenReturn(List.of());
+
+    service.importLineCorrections(JOB, content);
+
+    assertThat(order.getSellerTier()).isEqualTo(6); // KHÔNG rớt về tier theo lịch sử
+    assertThat(order.isTierEdited()).isTrue(); // cờ sửa tier vẫn còn
+    assertThat(line.getDiscountSelf()).isEqualByComparingTo("5.00");
+    assertThat(line.isDiscountEdited()).isTrue();
+  }
+
+  @Test
+  void importLineCorrections_suaDiscountChungVoiBaseTrenCungDonThiBiChan() {
+    // Sửa discount = TÍNH LẠI cả đơn; sửa base = GHI ĐÈ số. Trộn chung thì số vừa tính lại bị số
+    // sửa tay đắp lên, kết quả không đoán được → chặn ngay, bắt tách 2 lần import.
+    byte[] content = "dummy-content".getBytes();
+    LineCorrection c =
+        new LineCorrection(
+            "O1", "P1", "1", "S1", new BigDecimal("33.85"), null, null, null,
+            new BigDecimal("5.00"), null, null);
+    when(correctionParser.parse(content)).thenReturn(List.of(c));
+
+    OrderReconciliationResult order =
+        OrderReconciliationResult.builder().orderId("O1").status("MISMATCH").sellerTier(0).build();
+    when(resultRepository.findByJobIdAndOrderIdIn(any(), any())).thenReturn(List.of(order));
+
+    OrderReconciliationLineResult line =
+        OrderReconciliationLineResult.builder()
+            .orderId("O1")
+            .packageId("P1")
+            .shippingSeq("1")
+            .sku("S1")
+            .baseSelf(new BigDecimal("34.10")) // khác 33.85 → base bị coi là ĐỔI
+            .priced(true)
+            .build();
+    when(lineResultRepository.findByJobIdAndOrderIdInOrderByOrderIdAscPackageIdAscShippingSeqAsc(
+            any(), any()))
+        .thenReturn(List.of(line));
+    // Report chưa có discount → ô ghi 5.00 là ĐỔI discount.
+    when(recordRepository.findByImportJobIdAndOrderIdInOrderByOrderIdAscPackageIdAscShippingSeqAsc(
+            any(), any()))
+        .thenReturn(
+            List.of(
+                SaleReportRecord.builder()
+                    .orderId("O1")
+                    .packageId("P1")
+                    .shippingSeq("1")
+                    .sku("S1")
+                    .build()));
+
+    assertThatThrownBy(() -> service.importLineCorrections(JOB, content))
+        .isInstanceOf(ReconciliationException.class)
+        .hasMessageContaining("Discount");
+  }
+
+  @Test
   void importLineCorrections_tier6_matchedWhenGapEqualsCashback() {
     // Bug: bước tính lại sau khi sửa (sửa số/sửa tier/remake) KHÔNG áp rule tier6 → đơn tier 6 có
     // lệch đúng bằng Lệch T6−T0 bị đánh MISMATCH thay vì KHỚP như đơn tier 6 tính tự động.
     byte[] content = "dummy-content".getBytes();
     LineCorrection c =
-        new LineCorrection("O1", "P1", "1", "S1", new BigDecimal("10.00"), null, null, null, null, null);
+        new LineCorrection("O1", "P1", "1", "S1", new BigDecimal("10.00"), null, null, null, null, null, null);
     when(correctionParser.parse(content)).thenReturn(List.of(c));
 
     // buyer_paid_self (theo giá tier0) = 10.00; thực trả 8.00 (giá tier6) → diff = 2.00 = cashback.
@@ -2919,7 +3012,7 @@ class RevenueReconciliationServiceImplTest {
     // Lệch còn dư sau khi bù cashback → vẫn MISMATCH (không nới lỏng rule cho đơn tier 6).
     byte[] content = "dummy-content".getBytes();
     LineCorrection c =
-        new LineCorrection("O1", "P1", "1", "S1", new BigDecimal("11.00"), null, null, null, null, null);
+        new LineCorrection("O1", "P1", "1", "S1", new BigDecimal("11.00"), null, null, null, null, null, null);
     when(correctionParser.parse(content)).thenReturn(List.of(c));
 
     OrderReconciliationResult order =
