@@ -271,9 +271,10 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
 
           // seller_paid (report) đã net discount → KHÔNG trừ discount lần nữa (tránh trừ 2 lần).
           // Report value = seller_paid + scan — lấy ĐÚNG số report (cột "Tổng Buyer Paid (report)"),
-          // KHÔNG lấy self_total. Đơn not-processed thì self_total được gán = seller_paid nên không
-          // đổi gì; đơn REFUND thì self_total là số TỰ TÍNH → trước đây chân "report" bị thay bằng
-          // chính số tự tính, phép so 3 cột co lại còn 2 cột (tính vs thực tế).
+          // KHÔNG lấy self_total (self_total là số TỰ TÍNH; lấy nó thì chân "report" bị thay bằng
+          // chính số tự tính và phép so 3 cột co lại còn 2 chân).
+          // Nay buyer_paid_self của đơn not-processed cũng là số tự tính (xem reconcileOrder) nên cả
+          // 3 chân dưới đây thực sự độc lập.
           BigDecimal reportCompareValue = nz(result.getSellerPaidSystem()).add(nz(scan));
 
           // Đơn tier6 CÓ BẢNG GIÁ: buyer_paid tự tính đã theo giá tier0 (tính như đơn tier6 thường)
@@ -2458,20 +2459,29 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     // CHỈ đơn not-processed mới ăn lối tắt "self = seller_paid". Đơn REFUND đi nhánh thường để HIỆN
     // CHÊNH LỆCH khi import — có lệch thì kế toán mới sửa được tier (import file sửa đối soát bỏ qua
     // đơn đã MATCHED). Refund vẫn giữ cờ sellerPaidOnly (để so tổng, không so thành phần).
-    if (notProcessed && !tier6WithPrice) {
-      status = "MATCHED";
-      selfTotal = scale2(sellerPaid);
-      // seller_paid (report) đã net discount → buyer paid tính = seller_paid + scan (KHÔNG trừ
-      // discount lần nữa; đơn refund/not-processed).
-      buyerPaidSelf = scale2(selfTotal.add(scale2(scan)));
-      diff = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
-      taxSelf = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
-    } else if (missing) {
+    if (missing) {
+      // Thiếu giá thì KHÔNG tự tính được — kể cả đơn not-processed. Trước đây nhánh not-processed
+      // đứng trước nên đơn không có giá vẫn báo MATCHED với self = seller_paid (số của report), che
+      // mất việc mình chưa hề định giá được đơn đó.
       status = "MISSING_PRICE";
       selfTotal = null;
       diff = null;
       buyerPaidSelf = null;
       taxSelf = null;
+    } else if (notProcessed && !tier6WithPrice) {
+      // VẪN không đối soát từng phần base/ship/tax với report (giữ nguyên quy tắc seller-paid-only:
+      // chỉ so tổng với payment ở applyPaymentHistory), NHƯNG các cột tiền phải là SỐ TỰ TÍNH thật.
+      // Trước đây gán self_total = seller_paid và ép tax_self = 0 → "Tổng Buyer Paid (tính)" chính
+      // là số report, nên phép so 3 cột (tính / report / thực tế) co lại còn 2 chân và đơn nào cũng
+      // khớp — kể cả đơn thiếu hẳn ship hoặc thuế. Thuế VẪN được tính đúng ở cấp dòng, chỉ bị vứt đi
+      // lúc gộp lên cấp order.
+      status = "MATCHED";
+      taxSelf = scale2(tax);
+      selfTotal = scale2(base.add(ship).add(tax));
+      buyerPaidSelf = scale2(selfTotal.add(scale2(scan)).subtract(scale2(discount)));
+      // diff/status ở đây chỉ là giá trị tạm: applyPaymentHistory luôn tính lại cho đơn
+      // seller-paid-only (NO_PAYMENT khi chưa có payment, còn lại so 3 cột).
+      diff = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
     } else {
       // Tổng đối soát doanh thu = base + ship + tax — KHÔNG gồm scan label: thực tế seller KHÔNG bị
       // thu phí scan (đối chiếu chỉ so với seller_paid = buyer_cost + ship + tax). scan vẫn được

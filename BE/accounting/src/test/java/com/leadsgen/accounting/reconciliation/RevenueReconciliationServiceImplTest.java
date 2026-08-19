@@ -605,10 +605,11 @@ class RevenueReconciliationServiceImplTest {
 
     assertThat(o.sellerPaidOnly()).isTrue();
     assertThat(o.note()).isEqualTo("state: not processed");
-    assertThat(o.buyerPaidSelf()).isEqualByComparingTo("10.00");
-    assertThat(o.selfTotal()).isEqualByComparingTo("10.00");
-    assertThat(o.diff()).isEqualByComparingTo("0.00");
-    assertThat(o.status()).isEqualTo("MATCHED");
+    // SKU "UNKNOWN" không có variant → KHÔNG định giá được. Trước đây đơn not-processed vẫn báo
+    // MATCHED với self = seller_paid (số của REPORT) — che mất việc mình chưa hề tính được đồng nào.
+    assertThat(o.status()).isEqualTo("MISSING_PRICE");
+    assertThat(o.selfTotal()).isNull();
+    assertThat(o.buyerPaidSelf()).isNull();
   }
 
   @Test
@@ -623,10 +624,49 @@ class RevenueReconciliationServiceImplTest {
 
     assertThat(o.sellerPaidOnly()).isTrue();
     assertThat(o.note()).isEqualTo("state: not processed");
-    assertThat(o.buyerPaidSelf()).isEqualByComparingTo("10.00");
-    assertThat(o.selfTotal()).isEqualByComparingTo("10.00");
-    assertThat(o.diff()).isEqualByComparingTo("0.00");
-    assertThat(o.status()).isEqualTo("MATCHED");
+    assertThat(o.status()).isEqualTo("MISSING_PRICE");
+    assertThat(o.selfTotal()).isNull();
+    assertThat(o.buyerPaidSelf()).isNull();
+  }
+
+  @Test
+  void sellerPaidOnly_moneyColumnsAreSelfComputed_notCopiedFromSellerPaid() {
+    // Đơn not-processed CÓ giá: base 5.50 + ship 5.75 + tax EU 2.14 = 13.39. seller_paid của report
+    // cố ý để 20.00 (khác hẳn) → chứng minh cột tiền là SỐ TỰ TÍNH, không phải bê từ seller_paid.
+    // Trước đây nhánh not-processed gán self_total = seller_paid (20.00) và ép tax_self = 0.00, làm
+    // "Tổng Buyer Paid (tính)" luôn trùng cột report → phép so 3 cột mất 1 chân.
+    SaleReportRecord line =
+        SaleReportRecord.builder()
+            .orderId("O-NP")
+            .packageId("P1")
+            .shippingSeq("1")
+            .sku("EUG64000-Black-XL")
+            .qty(1)
+            .side("{\"front\":1,\"back\":0,\"other\":0}")
+            .addons("{\"PRIORITY\":false,\"SCAN_LABEL\":false}")
+            .shippingMethod("standard")
+            .shippingGroup("G-O-NP")
+            .country("Germany")
+            .sellerId("A20905")
+            .paymentDate(LocalDateTime.of(2026, 6, 5, 0, 0, 0))
+            .sellerPaid(new BigDecimal("20.00"))
+            .systemTax(new BigDecimal("2.14"))
+            .status("not proccesed")
+            .buyerPaid(BigDecimal.ZERO)
+            .build();
+    stubPage(List.of("O-NP"), List.of(line));
+    stubEuVariant("5.75");
+    stubEuTax();
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.sellerPaidOnly()).isTrue();
+    assertThat(o.note()).isEqualTo("state: not processed");
+    assertThat(o.baseSelf()).isEqualByComparingTo("5.50");
+    assertThat(o.shipSelf()).isEqualByComparingTo("5.75");
+    assertThat(o.taxSelf()).isEqualByComparingTo("2.14"); // KHÔNG còn bị ép về 0
+    assertThat(o.selfTotal()).isEqualByComparingTo("13.39"); // KHÔNG còn = seller_paid 20.00
+    assertThat(o.buyerPaidSelf()).isEqualByComparingTo("13.39");
   }
 
   @Test
