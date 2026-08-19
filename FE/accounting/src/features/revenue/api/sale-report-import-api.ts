@@ -100,6 +100,15 @@ export async function reopenSaleReportImport(jobId: string): Promise<void> {
   });
 }
 
+/** PUT /api/v1/sale-report-imports/{jobId}/name — đổi tên hiển thị của job. */
+export async function renameSaleReportImport(jobId: string, name: string): Promise<void> {
+  await apiFetch(`/api/v1/sale-report-imports/${encodeURIComponent(jobId)}/name`, {
+    method: "PUT",
+    body: { name },
+    schema: apiEnvelope(z.unknown()),
+  });
+}
+
 /**
  * DELETE /api/v1/sale-report-imports/{jobId} — xoá MỀM 1 lần đối soát (ẩn khỏi danh sách, dữ liệu
  * import vẫn giữ ở BE). BE trả 422 nếu đối soát đã hoàn thành.

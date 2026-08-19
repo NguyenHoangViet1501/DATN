@@ -20,6 +20,7 @@ import com.leadsgen.accounting.reconciliation.dto.SellerSummaryResponse;
 import com.leadsgen.accounting.salereport.domain.SaleReportImportJob;
 import com.leadsgen.accounting.salereport.dto.SaleReportImportJobPageResponse;
 import com.leadsgen.accounting.salereport.dto.SaleReportImportJobResponse;
+import com.leadsgen.accounting.salereport.dto.SaleReportJobRenameRequest;
 import com.leadsgen.accounting.salereport.dto.SaleReportOrderPageResponse;
 import com.leadsgen.accounting.shared.web.ApiResponse;
 import jakarta.validation.Valid;
@@ -81,6 +82,14 @@ public class SaleReportImportController {
   @PutMapping("/{jobId}/complete")
   public ApiResponse<Void> completeReconciliation(@PathVariable UUID jobId) {
     jobService.setCompleted(jobId, true);
+    return ApiResponse.ok(null);
+  }
+
+  /** PUT /{jobId}/name — đổi tên hiển thị của job (mặc định lấy theo tên file import). */
+  @PutMapping("/{jobId}/name")
+  public ApiResponse<Void> rename(
+      @PathVariable UUID jobId, @Valid @RequestBody SaleReportJobRenameRequest request) {
+    jobService.rename(jobId, request.name().trim());
     return ApiResponse.ok(null);
   }
 

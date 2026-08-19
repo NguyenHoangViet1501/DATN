@@ -167,16 +167,32 @@ public class SaleReportParser {
 
   /**
    * {@code {"PRIORITY":bool,"SCAN_LABEL":bool}}. PRIORITY khi S_PRODUCTION_METHOD='priority';
-   * SCAN_LABEL khi SCANLABEL='ProActive Tracking' hoặc S_ADDITIONAL_SERVICE chứa "scan_label".
+   * SCAN_LABEL khi SCANLABEL='ProActive Tracking' hoặc S_ADDITIONAL_SERVICE chứa "scan_label" /
+   * "proactive" — 2 cột cùng ghi thì vẫn là MỘT cờ, phí ProActive chỉ tính 1 lần.
+   *
+   * <p>Kèm theo các dịch vụ cộng thêm khác đọc từ S_ADDITIONAL_SERVICE (Gift Message, Packing
+   * Slip, Sticker…) — mỗi dịch vụ 1 key {@code true}, tên key khớp bảng giá (xem {@link
+   * AdditionalServiceParser}). ProActive KHÔNG sinh key riêng ở đó: cờ SCAN_LABEL đã gánh, tách ra
+   * sẽ thu 2 lần.
    */
   private static String buildAddonsJson(CSVRecord rec) {
     boolean priority = "priority".equalsIgnoreCase(g(rec, "S_PRODUCTION_METHOD"));
     String scan = g(rec, "SCANLABEL").toLowerCase(Locale.ROOT);
-    String additional = g(rec, "S_ADDITIONAL_SERVICE").toLowerCase(Locale.ROOT);
-    boolean scanLabel = scan.contains("proactive") || additional.contains("scan_label");
+    String rawAdditional = g(rec, "S_ADDITIONAL_SERVICE");
+    String additional = rawAdditional.toLowerCase(Locale.ROOT);
+    boolean scanLabel =
+        scan.contains("proactive")
+            || additional.contains("scan_label")
+            || additional.contains("proactive");
     boolean orderWithLabel = additional.contains("order_with_label");
-    return "{\"PRIORITY\":%b,\"SCAN_LABEL\":%b,\"ORDER_WITH_LABEL\":%b}"
-        .formatted(priority, scanLabel, orderWithLabel);
+    StringBuilder json =
+        new StringBuilder(
+            "{\"PRIORITY\":%b,\"SCAN_LABEL\":%b,\"ORDER_WITH_LABEL\":%b"
+                .formatted(priority, scanLabel, orderWithLabel));
+    for (String key : AdditionalServiceParser.parseKeys(rawAdditional)) {
+      json.append(",\"").append(key).append("\":true");
+    }
+    return json.append('}').toString();
   }
 
   // ----- helpers -----

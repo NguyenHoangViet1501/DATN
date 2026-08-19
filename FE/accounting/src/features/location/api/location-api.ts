@@ -10,7 +10,7 @@ export async function fetchLocations(): Promise<Location[]> {
   return res.data ?? [];
 }
 
-/** PATCH /api/v1/locations/flags — đặt cờ EU/US theo tag, trả danh sách đã cập nhật. */
+/** PATCH /api/v1/locations/flags — đặt cờ EU/US/UK theo tag, trả danh sách đã cập nhật. */
 export async function updateLocationFlags(items: TagFlags[]): Promise<Location[]> {
   const res = await apiFetch("/api/v1/locations/flags", {
     method: "PATCH",

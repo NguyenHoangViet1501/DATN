@@ -116,9 +116,10 @@ public class SaleReportImportServiceImpl implements SaleReportImportService {
     // (BGP-SG-<số>-<partner>),
     // normalize rồi khớp tên Location (viết liền). Khớp → tên location; không khớp → đuôi thô;
     // không
-    // có đuôi BGP-SG → null. location_id vẫn resolve từ PARTNER_NAME gốc (cho pricing, không đổi).
-    record.setPartnerName(partnerFromShippingGroup(row.shippingGroup(), partnerNameIndex));
-    record.setLocationId(resolveLocation(row.partnerName(), locationIndex));
+    // có đuôi BGP-SG → null.
+    String partnerName = partnerFromShippingGroup(row.shippingGroup(), partnerNameIndex);
+    record.setPartnerName(partnerName);
+    record.setLocationId(resolveLocation(row.partnerName(), partnerName, locationIndex));
     record.setShippingMethod(row.shippingMethod());
     record.setShippingGroup(row.shippingGroup());
     record.setCountry(row.country());
@@ -150,8 +151,20 @@ public class SaleReportImportServiceImpl implements SaleReportImportService {
     recordRepository.save(record);
   }
 
-  /** Resolve loose: chuẩn hoá partner_name → khớp name rồi tag của locations. Không khớp → null. */
-  private String resolveLocation(String partnerName, Map<String, String> index) {
+  /**
+   * Resolve loose: chuẩn hoá partner → khớp name rồi tag của locations. Ưu tiên cột PARTNER_NAME
+   * gốc của file; file KHÔNG điền cột đó (hoặc điền tên lạ) thì dùng partner SUY TỪ shipping_group.
+   *
+   * <p>Trước đây chỉ tra theo cột gốc: đơn thiếu cột đó → location_id null → lúc đối soát phải đoán
+   * variant theo SKU trần, SKU nào tồn tại ở nhiều xưởng là bốc nhầm variant và MẤT GIÁ SHIP.
+   */
+  static String resolveLocation(
+      String rawPartnerName, String partnerFromGroup, Map<String, String> index) {
+    String id = lookupLocation(rawPartnerName, index);
+    return id != null ? id : lookupLocation(partnerFromGroup, index);
+  }
+
+  private static String lookupLocation(String partnerName, Map<String, String> index) {
     String key = normalize(partnerName);
     return key.isEmpty() ? null : index.get(key);
   }

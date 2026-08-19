@@ -38,6 +38,9 @@ public interface SaleReportImportJobService {
   /** Đánh dấu job đã/chưa hoàn thành đối soát (chuyển tab). */
   void setCompleted(UUID id, boolean completed);
 
+  /** Đổi TÊN hiển thị của lần đối soát (mặc định lấy theo tên file import). */
+  void rename(UUID id, String name);
+
   /**
    * Xoá MỀM 1 lần đối soát → ẩn khỏi danh sách, dữ liệu đã import vẫn giữ. Idempotent (xoá lại không
    * lỗi).

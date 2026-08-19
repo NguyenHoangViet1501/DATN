@@ -14,6 +14,7 @@ import {
 import { ActionMenu, type ActionMenuItem } from "@/components/ui/ActionMenu";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { ReconCountChips, type ReconCountMeta } from "@/components/ui/ReconCountChips";
+import { SaleReportJobNameCell } from "@/components/revenue/SaleReportJobNameCell";
 import { useToastStore } from "@/stores/toast-store";
 
 const DATE_FMT = new Intl.DateTimeFormat("vi-VN", {
@@ -146,19 +147,12 @@ export function SaleReportImportRow({ job }: { job: SaleReportImportJob }) {
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <FileSpreadsheet className="h-4 w-4 shrink-0 text-slate-500" />
-            {/* Nút thật (không chỉ onClick trên thẻ div) để bàn phím + screen reader mở được chi tiết. */}
-            <button
-              type="button"
-              disabled={!canView}
-              onClick={(e) => {
-                e.stopPropagation();
-                openDetail();
-              }}
-              title={canView ? "Xem chi tiết đối soát" : "Chỉ xem được job import thành công"}
-              className="min-w-0 truncate text-left font-semibold text-slate-900 text-sm hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:cursor-default disabled:no-underline"
-            >
-              {job.sourceFile ?? "(không tên)"}
-            </button>
+            <SaleReportJobNameCell
+              jobId={job.jobId}
+              sourceFile={job.sourceFile}
+              canView={canView}
+              onOpenDetail={openDetail}
+            />
             <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold ${badge.cls}`}>
               {badge.label}
             </span>

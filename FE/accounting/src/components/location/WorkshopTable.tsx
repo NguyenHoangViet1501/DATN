@@ -1,4 +1,4 @@
-import { Globe2, MapPin } from "lucide-react";
+import { Crown, Globe2, MapPin } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import type { Location } from "@/features/location/schemas/location-schema";
 
@@ -7,15 +7,17 @@ export interface TagGroup {
   items: Location[];
   eu: boolean;
   us: boolean;
+  uk: boolean;
 }
 
 interface WorkshopTableProps {
   groups: TagGroup[];
   isEditing: boolean;
   isSaving: boolean;
-  draft: Record<string, { eu: boolean; us: boolean }> | null;
+  draft: Record<string, { eu: boolean; us: boolean; uk: boolean }> | null;
   onToggleEu: (tag: string, checked: boolean) => void;
   onToggleUs: (tag: string, checked: boolean) => void;
+  onToggleUk: (tag: string, checked: boolean) => void;
 }
 
 export function WorkshopTable({
@@ -25,6 +27,7 @@ export function WorkshopTable({
   draft,
   onToggleEu,
   onToggleUs,
+  onToggleUk,
 }: WorkshopTableProps) {
   return (
     <div className="overflow-hidden rounded-xl border border-zinc-200/80 bg-white shadow-xs">
@@ -35,6 +38,7 @@ export function WorkshopTable({
               <th className="px-4 py-3">Tag</th>
               <th className="px-4 py-3 text-center">Thuộc EU</th>
               <th className="px-4 py-3 text-center">Thuộc US</th>
+              <th className="px-4 py-3 text-center">Thuộc UK</th>
               <th className="px-4 py-3">Tên xưởng</th>
               <th className="px-4 py-3">Thông tin</th>
             </tr>
@@ -43,6 +47,7 @@ export function WorkshopTable({
             {groups.map((group) => {
               const isEuChecked = isEditing ? (draft?.[group.tag]?.eu ?? false) : group.eu;
               const isUsChecked = isEditing ? (draft?.[group.tag]?.us ?? false) : group.us;
+              const isUkChecked = isEditing ? (draft?.[group.tag]?.uk ?? false) : group.uk;
 
               return group.items.map((loc, idx) => (
                 <tr
@@ -104,6 +109,28 @@ export function WorkshopTable({
                           {isUsChecked ? (
                             <Badge variant="info" icon={<MapPin className="h-3 w-3" />}>
                               US
+                            </Badge>
+                          ) : null}
+                        </div>
+                      </td>
+                      <td
+                        rowSpan={group.items.length}
+                        className="border-r border-zinc-200/80 px-4 py-3 text-center align-middle"
+                      >
+                        <div className="flex items-center justify-center gap-2">
+                          <input
+                            type="checkbox"
+                            checked={isUkChecked}
+                            disabled={!isEditing || isSaving}
+                            onChange={(e) => onToggleUk(group.tag, e.target.checked)}
+                            aria-label={`Xưởng tag ${group.tag} thuộc UK`}
+                            className={`h-4 w-4 rounded-sm border-zinc-300 text-violet-600 focus:ring-violet-500 ${
+                              isEditing ? "cursor-pointer" : "opacity-50 cursor-not-allowed"
+                            }`}
+                          />
+                          {isUkChecked ? (
+                            <Badge variant="diamond" icon={<Crown className="h-3 w-3" />}>
+                              UK
                             </Badge>
                           ) : null}
                         </div>

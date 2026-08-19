@@ -96,6 +96,38 @@ class SaleReportParserTest {
   }
 
   @Test
+  void parsesAdditionalServices_asAddonKeys_vaProactiveChiMotCo() {
+    // Đơn thật: SCANLABEL TRỐNG nhưng S_ADDITIONAL_SERVICE có "Gift Message,ProActive Tracking" →
+    // SCAN_LABEL vẫn true (thu 0.5 như thường) + key GIFT_MESSAGE (0.25) → đơn đủ 0.75.
+    String row =
+        "A44536-CT-5840982,VID2760230,1,USTCC1717UL-Black-L,,Tee,2,1,0,,standard,,"
+            + "\"Gift Message,ProActive Tracking\","
+            + "A44536,TSC TTS,14-08-2026 00:24:55,13-08-2026 23:15:23,19.25,9,0.50,0.00";
+
+    ParsedSaleRow r = parse(row).rows().get(0);
+
+    assertThat(r.addons())
+        .isEqualTo(
+            "{\"PRIORITY\":false,\"SCAN_LABEL\":true,\"ORDER_WITH_LABEL\":false,"
+                + "\"GIFT_MESSAGE\":true}");
+  }
+
+  @Test
+  void proactiveOCaHaiCot_vanChiMotCo_khongThuHaiLan() {
+    // SCANLABEL và S_ADDITIONAL_SERVICE cùng ghi ProActive → 1 cờ SCAN_LABEL, KHÔNG sinh thêm key
+    // PROACTIVE_TRACKING (nếu có sẽ bị tính phí 2 lần).
+    String row =
+        "A1-CT-1,P1,1,SKU-A,SKU-A,Tee,1,1,0,0,standard,\"ProActive Tracking\","
+            + "\"ProActive Tracking\","
+            + "A1,TSC TTS,05-06-2026 00:00:15,04-JUN-26,6.85,6.35,0.50,0.00";
+
+    ParsedSaleRow r = parse(row).rows().get(0);
+
+    assertThat(r.addons())
+        .isEqualTo("{\"PRIORITY\":false,\"SCAN_LABEL\":true,\"ORDER_WITH_LABEL\":false}");
+  }
+
+  @Test
   void rejectsWrongFormatFile_withFriendlyMessage() {
     // File sai (vd file thao tác tay): có header nhưng KHÔNG có cột khóa S_ORDER_ID/BURGER_SKU →
     // báo "sai định dạng" thay vì lộ raw exception của Commons CSV ra FE.

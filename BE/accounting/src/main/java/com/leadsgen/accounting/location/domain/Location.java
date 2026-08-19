@@ -52,6 +52,14 @@ public class Location {
   @Column(nullable = false)
   private boolean us = false;
 
+  /**
+   * Xưởng thuộc khu vực UK (dùng cho rule VAT UK: xưởng UK + ship đến UK). Loại trừ với eu/us — đặt
+   * theo tag ở màn Quản lý xưởng.
+   */
+  @Builder.Default
+  @Column(nullable = false)
+  private boolean uk = false;
+
   @Version private Long version;
 
   @CreationTimestamp

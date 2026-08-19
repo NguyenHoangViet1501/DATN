@@ -50,7 +50,12 @@ public class Tier6ImportServiceImpl implements Tier6ImportService {
     for (Tier6Row row : parsed.rows()) {
       priceBySku.put(row.sku(), row.price());
     }
+    return applyPrices(priceBySku, rowsTotal, parsed.skipped());
+  }
 
+  @Override
+  public Tier6ImportResultResponse applyPrices(
+      Map<String, BigDecimal> priceBySku, int rowsTotal, int rowsSkipped) {
     List<String> skus = new ArrayList<>(priceBySku.keySet());
     TransactionTemplate tx = new TransactionTemplate(transactionManager);
     int priced = 0;
@@ -64,12 +69,12 @@ public class Tier6ImportServiceImpl implements Tier6ImportService {
 
     int skuNotFound = skus.size() - matchedSkus;
     log.info(
-        "Import tier 6: rows={} skipped={} priced={} skuNotFound={}",
+        "Nạp giá tier 6: rows={} skipped={} priced={} skuNotFound={}",
         rowsTotal,
-        parsed.skipped(),
+        rowsSkipped,
         priced,
         skuNotFound);
-    return new Tier6ImportResultResponse(rowsTotal, parsed.skipped(), priced, skuNotFound);
+    return new Tier6ImportResultResponse(rowsTotal, rowsSkipped, priced, skuNotFound);
   }
 
   /** Upsert 1 lô. Trả [số variant gán giá, số SKU khớp variant]. */

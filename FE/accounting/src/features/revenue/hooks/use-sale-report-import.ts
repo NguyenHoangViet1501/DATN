@@ -6,6 +6,7 @@ import {
   fetchSaleReportOrders,
   fetchSaleReportPartners,
   getSaleReportImportJob,
+  renameSaleReportImport,
   reopenSaleReportImport,
   submitSaleReportImport,
 } from "../api/sale-report-import-api";
@@ -56,6 +57,19 @@ export function useSetImportCompleted() {
   return useMutation({
     mutationFn: ({ jobId, completed }: { jobId: string; completed: boolean }) =>
       completed ? completeSaleReportImport(jobId) : reopenSaleReportImport(jobId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["sale-report-import-history"] });
+      void queryClient.invalidateQueries({ queryKey: ["sale-report-import-job"] });
+    },
+  });
+}
+
+/** Đổi tên hiển thị của lần đối soát doanh thu → refresh lịch sử + trạng thái job. */
+export function useRenameSaleReportImport() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ jobId, name }: { jobId: string; name: string }) =>
+      renameSaleReportImport(jobId, name),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["sale-report-import-history"] });
       void queryClient.invalidateQueries({ queryKey: ["sale-report-import-job"] });
