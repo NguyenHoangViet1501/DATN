@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Flame, Package } from "lucide-react";
+import { Factory, Flame, Package } from "lucide-react";
 
 const TABS = [
   { href: "/dashboard/products", label: "Danh sách sản phẩm", icon: Package },
   { href: "/dashboard/products/promotion", label: "Sản phẩm khuyến mãi", icon: Flame },
+  { href: "/dashboard/products/supplier-price", label: "Bảng giá trả sup", icon: Factory },
 ];
 
 /** Tab con trang quản lý sản phẩm dạng Pill Segmented Control với icons. */

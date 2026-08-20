@@ -7,5 +7,13 @@ package com.leadsgen.accounting.pricing.domain;
 public enum PriceSource {
   FACTORY,
   PROMOTION,
-  MERGED
+  MERGED,
+
+  /**
+   * Giá TRẢ SUP (giá vốn xưởng). CHỈ dùng để phân vùng {@code shipping_zone_members} của bảng giá
+   * trả sup — giá nằm ở bộ bảng {@code supplier_*} riêng, KHÔNG bao giờ được ghi vào các bảng
+   * {@code variant_*}: đối soát doanh thu nạp giá theo variant rồi coi mọi nguồn khác PROMOTION là
+   * FACTORY, nên một dòng variant_* mang nguồn này sẽ lọt vào tiền bán.
+   */
+  SUPPLIER
 }
