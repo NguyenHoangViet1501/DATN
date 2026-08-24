@@ -1,0 +1,224 @@
+import { z } from "zod";
+import { ApiError, apiDownload, apiFetch, type DownloadResult } from "@/lib/api/client";
+import { apiEnvelope } from "@/lib/api/envelope";
+import {
+  supplierCostJobPageSchema,
+  supplierCostJobSchema,
+  supplierCostRecordPageSchema,
+  workshopApplyResultSchema,
+  type SupplierCostJob,
+  type SupplierCostJobPage,
+  type SupplierCostRecordPage,
+  type SupplierReconStatus,
+  type WorkshopApplyResult,
+} from "../schemas/supplier-cost-schema";
+
+const jobEnvelope = apiEnvelope(supplierCostJobSchema);
+const jobPageEnvelope = apiEnvelope(supplierCostJobPageSchema);
+const recordPageEnvelope = apiEnvelope(supplierCostRecordPageSchema);
+const workshopEnvelope = apiEnvelope(workshopApplyResultSchema);
+const invoiceListEnvelope = apiEnvelope(z.array(z.string()));
+const appendEnvelope = apiEnvelope(z.number());
+const voidEnvelope = apiEnvelope(z.unknown().nullish());
+
+const BASE = "/api/v1/supplier-cost-recons";
+
+/** Xuất CSV lấy HẾT dòng khớp bộ lọc nên chậm hơn 1 trang bảng — nới timeout so với mặc định. */
+const EXPORT_TIMEOUT_MS = 60_000;
+
+/**
+ * POST — nạp Sale report cho 1 lần đối soát giá vốn TỰ TÍNH (async → trả job PENDING). Kèm được
+ * luôn file invoice xưởng để ra chênh lệch ngay. Giá của mỗi đơn do BE tra theo payment_date của
+ * chính đơn đó (như đối soát doanh thu) — không chọn ngày.
+ */
+export async function submitSupplierCostRecon(
+  file: File,
+  workshopFile?: File,
+): Promise<SupplierCostJob> {
+  const formData = new FormData();
+  formData.append("file", file);
+  if (workshopFile) {
+    formData.append("workshopFile", workshopFile);
+  }
+  const res = await apiFetch(BASE, { method: "POST", body: formData, schema: jobEnvelope });
+  if (!res.data) {
+    throw new ApiError(500, "Phản hồi đối soát không có dữ liệu job");
+  }
+  return res.data;
+}
+
+/**
+ * GET — lịch sử các lần đối soát giá vốn tự tính.
+ *
+ * @param completed true = tab đã hoàn thành · false = chưa hoàn thành · undefined = cả hai
+ */
+export async function fetchSupplierCostJobs(
+  page: number,
+  size: number,
+  from: string,
+  to: string,
+  q?: string,
+  completed?: boolean,
+): Promise<SupplierCostJobPage> {
+  const params = new URLSearchParams({ page: String(page), size: String(size) });
+  if (completed !== undefined) {
+    params.set("completed", String(completed));
+  }
+  if (from) {
+    params.set("from", from);
+  }
+  if (to) {
+    params.set("to", to);
+  }
+  if (q) {
+    params.set("q", q);
+  }
+  const res = await apiFetch(`${BASE}?${params.toString()}`, { schema: jobPageEnvelope });
+  if (!res.data) {
+    throw new ApiError(500, "Không lấy được lịch sử đối soát giá vốn");
+  }
+  return res.data;
+}
+
+/** GET — trạng thái 1 lần đối soát (poll khi đang chạy). */
+export async function getSupplierCostJob(jobId: string): Promise<SupplierCostJob> {
+  const res = await apiFetch(`${BASE}/${encodeURIComponent(jobId)}`, { schema: jobEnvelope });
+  if (!res.data) {
+    throw new ApiError(500, "Không lấy được trạng thái đối soát");
+  }
+  return res.data;
+}
+
+/** Bộ lọc bảng chi tiết — giống bộ lọc của trang đối soát giá vốn cũ. */
+export interface SupplierCostRecordFilters {
+  status?: SupplierReconStatus | undefined;
+  orderId?: string | undefined;
+  packageId?: string | undefined;
+  invoiceNo?: string | undefined;
+  from?: string | undefined;
+  to?: string | undefined;
+}
+
+/** GET — dòng đối soát của 1 lần chạy + hàng tổng, theo bộ lọc. */
+export async function fetchSupplierCostRecords(
+  jobId: string,
+  page: number,
+  size: number,
+  filters: SupplierCostRecordFilters = {},
+): Promise<SupplierCostRecordPage> {
+  const params = new URLSearchParams({ page: String(page), size: String(size) });
+  for (const [key, value] of Object.entries(filters)) {
+    if (value) {
+      params.set(key, value);
+    }
+  }
+  const res = await apiFetch(`${BASE}/${encodeURIComponent(jobId)}/records?${params.toString()}`, {
+    schema: recordPageEnvelope,
+  });
+  if (!res.data) {
+    throw new ApiError(500, "Không lấy được dòng đối soát");
+  }
+  return res.data;
+}
+
+/** PUT — đánh dấu lần đối soát ĐÃ HOÀN THÀNH / đưa lại CHƯA HOÀN THÀNH. */
+export async function setSupplierCostCompleted(jobId: string, completed: boolean): Promise<void> {
+  const path = completed ? "complete" : "reopen";
+  await apiFetch(`${BASE}/${encodeURIComponent(jobId)}/${path}`, {
+    method: "PUT",
+    schema: voidEnvelope,
+  });
+}
+
+/**
+ * DELETE — xoá MỀM 1 lần đối soát (ẩn khỏi danh sách, giữ dữ liệu đã tính). BE trả 422 nếu lần đối
+ * soát đã hoàn thành.
+ */
+export async function deleteSupplierCostRecon(jobId: string): Promise<void> {
+  await apiFetch(`${BASE}/${encodeURIComponent(jobId)}`, { method: "DELETE" });
+}
+
+/**
+ * GET — tải CSV các dòng đối soát theo CÙNG bộ lọc của bảng (BE xuất hết dòng, không phân trang).
+ * Tên file do BE đặt kèm tên lần đối soát (đọc từ Content-Disposition).
+ */
+export async function exportSupplierCostRecordsCsv(
+  jobId: string,
+  filters: SupplierCostRecordFilters = {},
+): Promise<DownloadResult> {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(filters)) {
+    if (value) {
+      params.set(key, value);
+    }
+  }
+  const qs = params.toString();
+  return apiDownload(
+    `${BASE}/${encodeURIComponent(jobId)}/records/export${qs ? `?${qs}` : ""}`,
+    EXPORT_TIMEOUT_MS,
+  );
+}
+
+/** PUT — đổi tên hiển thị của lần đối soát (mặc định là tên file Sale report đã nạp). */
+export async function renameSupplierCostRecon(jobId: string, name: string): Promise<void> {
+  await apiFetch(`${BASE}/${encodeURIComponent(jobId)}/name`, {
+    method: "PUT",
+    body: { name },
+    schema: voidEnvelope,
+  });
+}
+
+/** GET — danh sách invoice no. của lần đối soát (nguồn cho dropdown lọc). */
+export async function fetchSupplierCostInvoiceNos(jobId: string): Promise<string[]> {
+  const res = await apiFetch(`${BASE}/${encodeURIComponent(jobId)}/invoices`, {
+    schema: invoiceListEnvelope,
+  });
+  return res.data ?? [];
+}
+
+/**
+ * POST — BỔ SUNG Sale report vào lần đối soát: chỉ thêm order/SKU chưa có (tiền vẫn tự tính).
+ * Trả số dòng đã thêm.
+ */
+export async function appendSupplierCostReport(jobId: string, file: File): Promise<number> {
+  const formData = new FormData();
+  formData.append("file", file);
+  const res = await apiFetch(`${BASE}/${encodeURIComponent(jobId)}/report`, {
+    method: "POST",
+    body: formData,
+    schema: appendEnvelope,
+  });
+  return res.data ?? 0;
+}
+
+/** PUT — ghi chú kế toán cho 1 package (rỗng = xoá). */
+export async function saveSupplierCostNote(
+  jobId: string,
+  orderId: string,
+  packageId: string,
+  note: string,
+): Promise<void> {
+  await apiFetch(`${BASE}/${encodeURIComponent(jobId)}/note`, {
+    method: "PUT",
+    body: { order_id: orderId, package_id: packageId, note },
+    schema: voidEnvelope,
+  });
+}
+
+/** POST — áp / bổ sung file invoice xưởng vào lần đối soát đã nạp xong. */
+export async function applySupplierCostWorkshopFile(
+  jobId: string,
+  file: File,
+): Promise<WorkshopApplyResult> {
+  const formData = new FormData();
+  formData.append("file", file);
+  const res = await apiFetch(`${BASE}/${encodeURIComponent(jobId)}/workshop`, {
+    method: "POST",
+    body: formData,
+    schema: workshopEnvelope,
+  });
+  if (!res.data) {
+    throw new ApiError(500, "Áp file xưởng không có dữ liệu trả về");
+  }
+  return res.data;
+}

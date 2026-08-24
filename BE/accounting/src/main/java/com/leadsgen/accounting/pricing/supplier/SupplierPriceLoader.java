@@ -28,6 +28,30 @@ public class SupplierPriceLoader {
   private final SupplierAddonFeeRepository addonRepository;
   private final SupplierShippingPriceRepository shippingRepository;
 
+  /**
+   * Giá của variant theo TỪNG ĐỢT (mọi đợt đang active) — dùng khi mỗi dòng cần một mốc ngày khác
+   * nhau (đối soát giá vốn tra theo payment_date của từng đơn, như bên doanh thu).
+   */
+  public record SupplierPriceWindows(
+      Map<String, Map<LocalDateTime, SupplierPriceCells>> byVariant,
+      Map<String, Map<LocalDateTime, LocalDateTime>> windows) {
+
+    public static SupplierPriceWindows empty() {
+      return new SupplierPriceWindows(Map.of(), Map.of());
+    }
+
+    /** Giá hiệu lực của variant tại mốc {@code at} (đợt thắng theo {@link PriceWindowResolver}). */
+    public SupplierPriceCells cellsAt(String variantId, LocalDateTime at) {
+      Map<LocalDateTime, SupplierPriceCells> byWindow = byVariant.get(variantId);
+      if (byWindow == null || byWindow.isEmpty()) {
+        return EMPTY_CELLS;
+      }
+      LocalDateTime start = PriceWindowResolver.resolveStart(windows.get(variantId), at);
+      SupplierPriceCells cells = start == null ? null : byWindow.get(start);
+      return cells == null ? EMPTY_CELLS : cells;
+    }
+  }
+
   /** Giá theo variant + đợt giá đã chọn. Rỗng = variant chưa có giá trả sup ở mốc xem. */
   public record SupplierPriceMaps(
       Map<String, SupplierPriceCells> cells, Map<String, LocalDate[]> window) {
@@ -43,6 +67,88 @@ public class SupplierPriceLoader {
 
   private static final SupplierPriceCells EMPTY_CELLS =
       new SupplierPriceCells(null, null, null, null, Map.of(), Map.of(), Map.of());
+
+  /**
+   * Nạp giá của MỌI đợt cho tập variant — caller tự chọn đợt theo ngày của từng dòng. Dùng cho đối
+   * soát giá vốn: mỗi đơn tra giá theo payment_date của chính nó.
+   */
+  public SupplierPriceWindows loadAllWindows(List<String> variantIds) {
+    if (variantIds.isEmpty()) {
+      return SupplierPriceWindows.empty();
+    }
+    List<SupplierPriceSheet> sheets = sheetRepository.findByVariantIdIn(variantIds);
+    if (sheets.isEmpty()) {
+      return SupplierPriceWindows.empty();
+    }
+    Map<String, Map<String, BigDecimal>> printFees = printFeesByVariantWindow(variantIds);
+    Map<String, Map<String, AmountPair>> addons = addonsByVariantWindow(variantIds);
+    Map<String, Map<String, AmountPair>> shipping = shippingByVariantWindow(variantIds);
+
+    Map<String, Map<LocalDateTime, SupplierPriceCells>> byVariant = new HashMap<>();
+    Map<String, Map<LocalDateTime, LocalDateTime>> windows = new HashMap<>();
+    for (SupplierPriceSheet sheet : sheets) {
+      LocalDateTime start = sheet.getApplyFrom();
+      if (start == null) {
+        continue;
+      }
+      String variantId = sheet.getVariantId();
+      String key = variantId + "|" + start;
+      byVariant
+          .computeIfAbsent(variantId, k -> new HashMap<>())
+          .put(
+              start,
+              new SupplierPriceCells(
+                  sheet.getSupBaseCode(),
+                  sheet.getWeightOz(),
+                  sheet.getWeightGram(),
+                  sheet.getBlankPrice(),
+                  printFees.getOrDefault(key, Map.of()),
+                  addons.getOrDefault(key, Map.of()),
+                  shipping.getOrDefault(key, Map.of())));
+      windows.computeIfAbsent(variantId, k -> new HashMap<>()).put(start, sheet.getApplyTo());
+    }
+    return new SupplierPriceWindows(byVariant, windows);
+  }
+
+  /** Phí mặt in gom theo khoá {@code variantId|apply_from}. */
+  private Map<String, Map<String, BigDecimal>> printFeesByVariantWindow(List<String> variantIds) {
+    Map<String, Map<String, BigDecimal>> out = new HashMap<>();
+    printFeeRepository
+        .findByVariantIdIn(variantIds)
+        .forEach(
+            f ->
+                out.computeIfAbsent(
+                        f.getVariantId() + "|" + f.getApplyFrom(), k -> new LinkedHashMap<>())
+                    .put(f.getFeeType(), f.getAmount()));
+    return out;
+  }
+
+  private Map<String, Map<String, AmountPair>> addonsByVariantWindow(List<String> variantIds) {
+    Map<String, Map<String, AmountPair>> out = new HashMap<>();
+    addonRepository
+        .findByVariantIdIn(variantIds)
+        .forEach(
+            a ->
+                out.computeIfAbsent(
+                        a.getVariantId() + "|" + a.getApplyFrom(), k -> new LinkedHashMap<>())
+                    .put(
+                        a.getAddonType(), new AmountPair(a.getFirstAmount(), a.getAddingAmount())));
+    return out;
+  }
+
+  private Map<String, Map<String, AmountPair>> shippingByVariantWindow(List<String> variantIds) {
+    Map<String, Map<String, AmountPair>> out = new HashMap<>();
+    shippingRepository
+        .findByVariantIdIn(variantIds)
+        .forEach(
+            s ->
+                out.computeIfAbsent(
+                        s.getVariantId() + "|" + s.getApplyFrom(), k -> new LinkedHashMap<>())
+                    .put(
+                        s.getMethod().name() + "_" + s.getZone(),
+                        new AmountPair(s.getFirstAmount(), s.getAddingAmount())));
+    return out;
+  }
 
   /**
    * @param at mốc xem (đầu ngày được chọn); null = dùng đợt giá nền (apply_from nhỏ nhất).

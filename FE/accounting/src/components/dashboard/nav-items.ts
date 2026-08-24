@@ -75,7 +75,10 @@ export const NAV_ITEMS: readonly NavItem[] = [
   {
     label: "Đối soát giá vốn",
     icon: Calculator,
-    children: [{ label: "Import report", href: "/dashboard/cost/import-report" }],
+    children: [
+      { label: "Import report", href: "/dashboard/cost/import-report" },
+      { label: "Tự tính theo bảng giá", href: "/dashboard/cost/self-recon" },
+    ],
   },
   {
     label: "Đối soát giá ship (Gori)",

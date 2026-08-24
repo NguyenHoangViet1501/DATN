@@ -1,0 +1,150 @@
+package com.leadsgen.accounting.costreport.suppliercost;
+
+import com.leadsgen.accounting.costreport.suppliercost.domain.SupplierCostRecord;
+import com.leadsgen.accounting.costreport.suppliercost.domain.SupplierReconStatus;
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
+
+/** Dòng đối soát giá vốn tự tính của 1 job. */
+public interface SupplierCostRecordRepository extends JpaRepository<SupplierCostRecord, Long> {
+
+  /** Bộ lọc bảng chi tiết: order / package / trạng thái / invoice / khoảng payment_date. */
+  @Query(
+      "select r from SupplierCostRecord r where r.importJobId = :jobId"
+          + " and (:orderId is null or lower(r.orderId) like lower(concat('%', :orderId, '%')))"
+          + " and (:packageId is null or lower(r.packageId) like lower(concat('%', :packageId, '%')))"
+          + " and (:status is null or r.reconStatus = :status)"
+          + " and (:invoiceNo is null or r.invoiceNo = :invoiceNo)"
+          + " and (:from is null or r.paymentDate >= :from)"
+          + " and (:to is null or r.paymentDate < :to)")
+  Page<SupplierCostRecord> search(
+      @Param("jobId") UUID jobId,
+      @Param("orderId") String orderId,
+      @Param("packageId") String packageId,
+      @Param("status") SupplierReconStatus status,
+      @Param("invoiceNo") String invoiceNo,
+      @Param("from") LocalDateTime from,
+      @Param("to") LocalDateTime to,
+      Pageable pageable);
+
+  /**
+   * Số liệu đã gom THEO PACKAGE cho hàng TỔNG (service cộng các package lại). Cột {@code self*}
+   * cộng theo DÒNG; cột package lặp trên mọi dòng nên lấy {@code max} là đủ.
+   */
+  @Query(
+      "select r.packageId as packageId,"
+          + " sum(r.selfBase) as selfBase, sum(r.selfShip) as selfShip,"
+          + " sum(r.selfLabel) as selfLabel, sum(r.selfTax) as selfTax,"
+          + " max(r.pkgSelfBase) as pkgSelfBase, max(r.pkgSelfShip) as pkgSelfShip,"
+          + " max(r.pkgSelfLabel) as pkgSelfLabel, max(r.pkgSelfTax) as pkgSelfTax,"
+          + " max(r.pkgSelfTotal) as pkgSelfTotal,"
+          + " max(r.baseCost) as baseCost, max(r.shippingFee) as shippingFee,"
+          + " max(r.labelFee) as labelFee, max(r.taxCost) as taxCost,"
+          + " max(r.totalAmount) as totalAmount,"
+          + " max(r.baseDiff) as baseDiff, max(r.shipDiff) as shipDiff,"
+          + " max(r.labelDiff) as labelDiff, max(r.taxDiff) as taxDiff,"
+          + " max(r.totalDiff) as totalDiff"
+          + " from SupplierCostRecord r where r.importJobId = :jobId"
+          + " and (:orderId is null or lower(r.orderId) like lower(concat('%', :orderId, '%')))"
+          + " and (:packageId is null or lower(r.packageId) like lower(concat('%', :packageId, '%')))"
+          + " and (:status is null or r.reconStatus = :status)"
+          + " and (:invoiceNo is null or r.invoiceNo = :invoiceNo)"
+          + " and (:from is null or r.paymentDate >= :from)"
+          + " and (:to is null or r.paymentDate < :to)"
+          + " group by r.packageId")
+  List<PackageTotals> findPackageTotals(
+      @Param("jobId") UUID jobId,
+      @Param("orderId") String orderId,
+      @Param("packageId") String packageId,
+      @Param("status") SupplierReconStatus status,
+      @Param("invoiceNo") String invoiceNo,
+      @Param("from") LocalDateTime from,
+      @Param("to") LocalDateTime to);
+
+  /** Số liệu 1 package (đã gom) — service cộng dồn thành hàng TỔNG. */
+  interface PackageTotals {
+    BigDecimal getSelfBase();
+
+    BigDecimal getSelfShip();
+
+    BigDecimal getSelfLabel();
+
+    BigDecimal getSelfTax();
+
+    BigDecimal getPkgSelfBase();
+
+    BigDecimal getPkgSelfShip();
+
+    BigDecimal getPkgSelfLabel();
+
+    BigDecimal getPkgSelfTax();
+
+    BigDecimal getPkgSelfTotal();
+
+    BigDecimal getBaseCost();
+
+    BigDecimal getShippingFee();
+
+    BigDecimal getLabelFee();
+
+    BigDecimal getTaxCost();
+
+    BigDecimal getTotalAmount();
+
+    BigDecimal getBaseDiff();
+
+    BigDecimal getShipDiff();
+
+    BigDecimal getLabelDiff();
+
+    BigDecimal getTaxDiff();
+
+    BigDecimal getTotalDiff();
+  }
+
+  /** Invoice no. có trong job — nguồn cho dropdown lọc hoá đơn. */
+  @Query(
+      "select distinct r.invoiceNo from SupplierCostRecord r"
+          + " where r.importJobId = :jobId and r.invoiceNo is not null and r.invoiceNo <> ''"
+          + " order by r.invoiceNo")
+  List<String> findInvoiceNos(@Param("jobId") UUID jobId);
+
+  /** Toàn bộ dòng của job — dùng khi áp file xưởng rồi tính lại tổng theo package. */
+  List<SupplierCostRecord> findByImportJobIdOrderByPackageIdAscIdAsc(UUID importJobId);
+
+  /** Số package (khác nhau) của job theo trạng thái đối soát — cho thống kê ở job. */
+  @Query(
+      "select r.reconStatus, count(distinct r.packageId) from SupplierCostRecord r"
+          + " where r.importJobId = :jobId group by r.reconStatus")
+  List<Object[]> countPackagesByStatus(UUID jobId);
+
+  /**
+   * Ghi chú lưu theo PACKAGE nên cập nhật cho MỌI dòng của package cùng lúc (giá trị lặp như các
+   * cột package khác).
+   */
+  @Modifying
+  @Transactional
+  @Query(
+      "update SupplierCostRecord r set r.note = :note"
+          + " where r.importJobId = :jobId and r.orderId = :orderId and r.packageId = :packageId")
+  int updateNote(
+      @Param("jobId") UUID jobId,
+      @Param("orderId") String orderId,
+      @Param("packageId") String packageId,
+      @Param("note") String note);
+
+  /** Xoá dữ liệu của 1 job (chạy lại từ đầu) — job là đơn vị chạy, không cần giữ dòng cũ. */
+  @Modifying
+  @Transactional
+  @Query("delete from SupplierCostRecord r where r.importJobId = :jobId")
+  int deleteByImportJobId(UUID jobId);
+}

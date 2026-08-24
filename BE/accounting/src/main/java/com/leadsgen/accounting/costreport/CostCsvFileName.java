@@ -3,7 +3,6 @@ package com.leadsgen.accounting.costreport;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.text.Normalizer;
-import java.util.Locale;
 
 /**
  * Tên file CSV xuất ra của đối soát giá vốn: {@code doi-soat-gia-von-<lọc>-<tên kỳ>.csv}. Kèm tên
@@ -12,7 +11,7 @@ import java.util.Locale;
  * <p>Trả nguyên tên kỳ (kể cả tiếng Việt) qua {@code filename*=UTF-8''} theo RFC 5987, kèm bản
  * ASCII bỏ dấu ở {@code filename="..."} cho trình duyệt cũ — FE đã ưu tiên đọc {@code filename*}.
  */
-final class CostCsvFileName {
+public final class CostCsvFileName {
 
   private static final String PREFIX = "doi-soat-gia-von";
 
@@ -23,7 +22,15 @@ final class CostCsvFileName {
 
   /** Giá trị header {@code Content-Disposition} hoàn chỉnh. */
   static String contentDisposition(String status, String periodName) {
-    String name = of(status, periodName);
+    return contentDispositionOf(PREFIX, statusSuffix(status), periodName);
+  }
+
+  /**
+   * Bản dùng chung cho báo cáo CSV khác: caller tự quyết {@code prefix} và hậu tố lọc (vd {@code
+   * "-lech"}, chuỗi rỗng = không lọc) vì mỗi loại đối soát có bộ trạng thái riêng.
+   */
+  public static String contentDispositionOf(String prefix, String statusSuffix, String periodName) {
+    String name = nameOf(prefix, statusSuffix, periodName);
     return "attachment; filename=\""
         + ascii(name)
         + "\"; filename*=UTF-8''"
@@ -32,8 +39,13 @@ final class CostCsvFileName {
 
   /** vd status = MISMATCH, kỳ "OP T6.csv" → {@code doi-soat-gia-von-lech-OP T6.csv}. */
   static String of(String status, String periodName) {
+    return nameOf(PREFIX, statusSuffix(status), periodName);
+  }
+
+  /** Ghép {@code <prefix><hậu tố lọc>-<tên kỳ>.csv}; tên kỳ rỗng thì bỏ luôn phần đó. */
+  public static String nameOf(String prefix, String statusSuffix, String periodName) {
     String period = periodLabel(periodName);
-    return PREFIX + statusSuffix(status) + (period.isEmpty() ? "" : "-" + period) + ".csv";
+    return prefix + statusSuffix + (period.isEmpty() ? "" : "-" + period) + ".csv";
   }
 
   private static String statusSuffix(String status) {
@@ -58,8 +70,7 @@ final class CostCsvFileName {
   }
 
   /**
-   * Bản ASCII (bỏ dấu tiếng Việt) cho {@code filename="..."} — header HTTP không mang
-   * non-ASCII.
+   * Bản ASCII (bỏ dấu tiếng Việt) cho {@code filename="..."} — header HTTP không mang non-ASCII.
    */
   private static String ascii(String name) {
     String noMarks =
