@@ -30,13 +30,18 @@ public class SupplierCostReconWorker {
     try {
       ImportResult result =
           reconService.importSaleReport(event.content(), event.sourceFile(), event.jobId());
-      jobService.markSucceeded(
-          event.jobId(), result.summary(), result.rowsTotal(), result.rowsSkipped());
       // File invoice xưởng nạp KÈM lúc import → áp luôn để có chênh lệch ngay, khỏi phải thao tác
       // 2 bước. Nạp sau ở trang kết quả vẫn dùng đúng hàm này.
+      //
+      // Áp file xưởng TRƯỚC khi báo SUCCEEDED: FE poll trạng thái job và dừng ngay khi thấy
+      // SUCCEEDED để hiện popup kết quả. Báo xong trước rồi mới áp file thì popup chộp đúng lúc
+      // chưa dòng nào có số xưởng — hiện 0 package khớp / 0 lệch và nhãn "chưa nạp file xưởng",
+      // phải F5 mới thấy số thật.
       if (event.workshopContent() != null && event.workshopContent().length > 0) {
         jobService.applyWorkshopFile(event.jobId(), event.workshopContent(), event.workshopFile());
       }
+      jobService.markSucceeded(
+          event.jobId(), result.summary(), result.rowsTotal(), result.rowsSkipped());
     } catch (BusinessException e) {
       log.warn("Đối soát giá vốn lỗi nghiệp vụ (job {}): {}", event.jobId(), e.getMessage());
       jobService.markFailed(event.jobId(), e.getMessage());

@@ -320,12 +320,12 @@ public class SupplierCostJobServiceImpl implements SupplierCostJobService {
     job.setRowsImported(rowsTotal - rowsSkipped);
     job.setRowsSkipped(rowsSkipped);
     if (summary != null) {
-      job.setPackagesTotal(summary.packagesTotal());
-      job.setPackagesMatched(summary.packagesMatched());
-      job.setPackagesMismatch(summary.packagesMismatch());
-      job.setPackagesMissingPrice(summary.packagesMissingPrice());
       job.setLinesMissingPrice(summary.linesMissingPrice());
     }
+    // Đếm package theo trạng thái từ DB thay vì lấy summary của lúc import: worker áp file xưởng
+    // TRƯỚC khi gọi hàm này, nên summary (chụp lúc chưa có số xưởng) sẽ báo 0 khớp / 0 lệch. Đọc
+    // lại từ record là đúng trong cả 2 ca — có hay không có file xưởng nạp kèm.
+    refreshStats(job);
     job.setFinishedAt(Instant.now());
     jobRepository.save(job);
   }
