@@ -5,6 +5,8 @@ import com.leadsgen.accounting.costreport.dto.WorkshopApplyResult;
 import com.leadsgen.accounting.costreport.exception.CostImportJobNotFoundException;
 import com.leadsgen.accounting.costreport.suppliercost.SupplierCostPackageRecalculator.Summary;
 import com.leadsgen.accounting.costreport.suppliercost.SupplierCostRecordRepository.PackageTotals;
+import com.leadsgen.accounting.costreport.suppliercost.SupplierCostRecordRepository.RefundFlags;
+import com.leadsgen.accounting.costreport.suppliercost.domain.SupplierCostAutoNote;
 import com.leadsgen.accounting.costreport.suppliercost.domain.SupplierCostImportJob;
 import com.leadsgen.accounting.costreport.suppliercost.domain.SupplierCostRecord;
 import com.leadsgen.accounting.costreport.suppliercost.domain.SupplierReconStatus;
@@ -19,6 +21,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 import java.util.function.Function;
 import lombok.RequiredArgsConstructor;
@@ -244,8 +247,36 @@ public class SupplierCostJobServiceImpl implements SupplierCostJobService {
   @Override
   @Transactional
   public void saveNote(UUID jobId, String orderId, String packageId, String note) {
-    String value = note == null || note.isBlank() ? null : note.trim();
-    recordRepository.updateNote(jobId, orderId, packageId, value);
+    String typed = note == null ? "" : note.replaceAll("\\s+", " ").trim();
+    recordRepository.updateNote(
+        jobId, orderId, packageId, withAutoLabel(jobId, orderId, packageId, typed));
+  }
+
+  /**
+   * Ghép nhãn hệ thống ("refund" / "đã trả và refund") vào TRƯỚC ghi chú kế toán vừa nhập — giống
+   * đối soát giá vốn cũ ({@code CostRecordServiceImpl#withAutoLabel}), nên kế toán KHÔNG xoá được
+   * nhãn: gõ thêm thì nhãn đứng trước, xoá trắng thì nhãn quay lại.
+   *
+   * <p>Nhãn suy từ DỮ LIỆU ({@code refund_total_amount} + {@code paid_and_refunded}) chứ không từ
+   * chữ trong ghi chú cũ. Nhờ vậy đơn file xưởng đã định nghĩa là refund thì xoá trắng vẫn về đúng
+   * nhãn, còn đơn phải trả bình thường bị gõ nhầm chữ "refund" thì xoá là sạch.
+   */
+  private String withAutoLabel(UUID jobId, String orderId, String packageId, String note) {
+    RefundFlags flags = recordRepository.findRefundFlags(jobId, orderId, packageId);
+    boolean paidAndRefunded =
+        flags != null && flags.getPaidAndRefunded() != null && flags.getPaidAndRefunded() != 0;
+    boolean hasRefundAmount = flags != null && flags.getRefundTotalAmount() != null;
+    String label = SupplierCostAutoNote.labelFor(paidAndRefunded, hasRefundAmount);
+    if (label == null) {
+      return note.isEmpty() ? null : note;
+    }
+    if (note.isEmpty()) {
+      return label;
+    }
+    // Kế toán tự gõ lại nhãn thì không nhân đôi.
+    return note.toLowerCase(Locale.ROOT).contains(label.toLowerCase(Locale.ROOT))
+        ? note
+        : label + " " + note;
   }
 
   @Override

@@ -775,27 +775,8 @@ function NoteCell({ jobId, record }: { jobId: string; record: SupplierCostRecord
     }
   }, [editing, draft]);
 
-  const refundBadge =
-    record.paidAndRefunded || record.refundTotalAmount != null ? (
-      <span
-        className="shrink-0 rounded bg-violet-50 px-1.5 py-0.5 text-2xs font-semibold text-violet-700"
-        title={
-          record.paidAndRefunded
-            ? "Package có ở cả sheet invoice và sheet refund — không đối soát"
-            : "Package có ở sheet refund của file xưởng"
-        }
-      >
-        {record.paidAndRefunded ? "P&R" : "RF"}
-      </span>
-    ) : null;
-
   if (record.orderId === "") {
-    return (
-      <div className="flex w-full items-start gap-1">
-        {refundBadge}
-        <span className="text-zinc-400">—</span>
-      </div>
-    );
+    return <span className="text-zinc-400">—</span>;
   }
 
   const startEdit = () => {
@@ -819,7 +800,6 @@ function NoteCell({ jobId, record }: { jobId: string; record: SupplierCostRecord
   if (editing) {
     return (
       <div className="flex w-full items-start gap-1">
-        {refundBadge}
         <textarea
           ref={textareaRef}
           value={draft}
@@ -861,7 +841,6 @@ function NoteCell({ jobId, record }: { jobId: string; record: SupplierCostRecord
 
   return (
     <div className="group flex w-full items-start gap-1">
-      {refundBadge}
       <span className="min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere] leading-snug">
         {record.note ? record.note : <span className="text-zinc-400">Thêm ghi chú…</span>}
       </span>

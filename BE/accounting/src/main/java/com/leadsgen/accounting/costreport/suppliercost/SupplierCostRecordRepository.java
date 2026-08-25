@@ -111,6 +111,32 @@ public interface SupplierCostRecordRepository extends JpaRepository<SupplierCost
     BigDecimal getTotalDiff();
   }
 
+  /**
+   * Dấu hiệu tiền hoàn của 1 package — nguồn để suy lại nhãn "refund" / "đã trả và refund" mỗi lần
+   * kế toán lưu ghi chú.
+   *
+   * <p>Query gộp nên KHÔNG bao giờ rỗng: package không tồn tại thì trả 1 dòng toàn null → nơi gọi
+   * hiểu là "không có tiền hoàn". Giá trị lặp trên mọi dòng của package nên {@code max} là giá trị
+   * đó.
+   */
+  @Query(
+      "select max(r.refundTotalAmount) as refundTotalAmount,"
+          + " max(case when r.paidAndRefunded = true then 1 else 0 end) as paidAndRefunded"
+          + " from SupplierCostRecord r"
+          + " where r.importJobId = :jobId and r.orderId = :orderId"
+          + "   and r.packageId = :packageId")
+  RefundFlags findRefundFlags(
+      @Param("jobId") UUID jobId,
+      @Param("orderId") String orderId,
+      @Param("packageId") String packageId);
+
+  /** Cả hai trường null/0 = package phải trả bình thường (không có nhãn hệ thống). */
+  interface RefundFlags {
+    BigDecimal getRefundTotalAmount();
+
+    Integer getPaidAndRefunded();
+  }
+
   /** Invoice no. có trong job — nguồn cho dropdown lọc hoá đơn. */
   @Query(
       "select distinct r.invoiceNo from SupplierCostRecord r"

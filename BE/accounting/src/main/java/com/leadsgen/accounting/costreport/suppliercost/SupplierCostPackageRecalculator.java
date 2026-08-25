@@ -22,8 +22,12 @@ import java.util.stream.Collectors;
  *   <li>Đã có số xưởng → chênh lệch = tổng tự tính − số xưởng, trạng thái suy từ 5 chênh lệch.
  *   <li>File xưởng CHỈ ghi Total amount (không tách base/ship/label/tax) → chỉ đối soát cột TỔNG, 4
  *       chênh lệch cột để trống (số tự tính từng cột vẫn hiển thị).
+ *   <li>File xưởng có tách cột nhưng bỏ TRỐNG một cột (vd không khai tax) → cột đó hiểu là xưởng
+ *       không tính phí, tức 0, nên vẫn ra chênh lệch. Xem {@link #columnDiff}.
  *   <li>Package có ở CẢ sheet invoice VÀ sheet refund → đã trả rồi được hoàn: 5 chênh lệch = 0 và
  *       trạng thái MATCHED (không phải null — null nghĩa là "chưa có thông tin").
+ *   <li>Dòng thêm sau khi đã áp file xưởng (import bổ sung report) được chép số xưởng — kể cả
+ *       Invoice no. — từ dòng cũ của cùng package. Xem {@link #carryWorkshopValues}.
  * </ul>
  */
 public final class SupplierCostPackageRecalculator {
@@ -66,6 +70,7 @@ public final class SupplierCostPackageRecalculator {
 
   private static SupplierReconStatus recomputeGroup(
       List<SupplierCostRecord> group, boolean hasMissingPrice) {
+    carryWorkshopValues(group);
     BigDecimal pkgBase = sum(group, SupplierCostRecord::getSelfBase);
     BigDecimal pkgShip = sum(group, SupplierCostRecord::getSelfShip);
     BigDecimal pkgLabel = sum(group, SupplierCostRecord::getSelfLabel);
@@ -83,10 +88,10 @@ public final class SupplierCostPackageRecalculator {
     // File xưởng chỉ ghi TỔNG → không có gì để so từng cột, chỉ đối soát ở cột tổng.
     boolean columnRecon = recon && !workshopTotalOnly(head);
 
-    BigDecimal baseDiff = columnRecon ? diff(pkgBase, head.getBaseCost()) : null;
-    BigDecimal shipDiff = columnRecon ? diff(pkgShip, head.getShippingFee()) : null;
-    BigDecimal labelDiff = columnRecon ? diff(pkgLabel, head.getLabelFee()) : null;
-    BigDecimal taxDiff = columnRecon ? diff(pkgTax, head.getTaxCost()) : null;
+    BigDecimal baseDiff = columnRecon ? columnDiff(pkgBase, head.getBaseCost()) : null;
+    BigDecimal shipDiff = columnRecon ? columnDiff(pkgShip, head.getShippingFee()) : null;
+    BigDecimal labelDiff = columnRecon ? columnDiff(pkgLabel, head.getLabelFee()) : null;
+    BigDecimal taxDiff = columnRecon ? columnDiff(pkgTax, head.getTaxCost()) : null;
     BigDecimal totalDiff = recon ? diff(pkgTotal, head.getTotalAmount()) : null;
     SupplierReconStatus status =
         hasMissingPrice
@@ -119,6 +124,73 @@ public final class SupplierCostPackageRecalculator {
     return status;
   }
 
+  /**
+   * Số xưởng LẶP trên mọi dòng của package (xem javadoc {@link SupplierCostRecord}). Dòng thêm SAU
+   * khi đã áp file xưởng — import bổ sung Sale report — chưa có các cột này, nên phải chép từ dòng
+   * đã có trong cùng package.
+   *
+   * <p>Không chép thì: cột Invoice no. / Partner / tiền xưởng của dòng mới trống, và nếu dòng mới
+   * lọt lên đầu nhóm thì {@code hasWorkshop} bên dưới đọc trúng dòng rỗng → cả package tụt về
+   * {@link SupplierReconStatus#NO_INFO} dù file xưởng đã áp. Đối soát giá vốn cũ xử lý ca này bằng
+   * {@code CostReportImportServiceImpl#carryWorkshopValues}; đây là bản cho luồng tự tính.
+   *
+   * <p>Chép theo TỪNG TRƯỜNG (chỉ khi đích đang null) nên gọi lại nhiều lần không đổi kết quả, và
+   * cột xưởng không khai (vd shipping fee) vẫn giữ null đúng như file.
+   */
+  private static void carryWorkshopValues(List<SupplierCostRecord> group) {
+    SupplierCostRecord source =
+        group.stream()
+            .filter(SupplierCostPackageRecalculator::hasWorkshopValue)
+            .findFirst()
+            .orElse(null);
+    if (source == null) {
+      return; // Package chưa có số xưởng → không có gì để chép.
+    }
+    for (SupplierCostRecord record : group) {
+      if (record == source) {
+        continue;
+      }
+      if (record.getPartner() == null) {
+        record.setPartner(source.getPartner());
+      }
+      if (record.getBaseCost() == null) {
+        record.setBaseCost(source.getBaseCost());
+      }
+      if (record.getShippingFee() == null) {
+        record.setShippingFee(source.getShippingFee());
+      }
+      if (record.getLabelFee() == null) {
+        record.setLabelFee(source.getLabelFee());
+      }
+      if (record.getTaxCost() == null) {
+        record.setTaxCost(source.getTaxCost());
+      }
+      if (record.getTotalAmount() == null) {
+        record.setTotalAmount(source.getTotalAmount());
+      }
+      if (record.getInvoiceNo() == null) {
+        record.setInvoiceNo(source.getInvoiceNo());
+      }
+      if (record.getRefundTotalAmount() == null) {
+        record.setRefundTotalAmount(source.getRefundTotalAmount());
+      }
+      if (!record.isPaidAndRefunded()) {
+        record.setPaidAndRefunded(source.isPaidAndRefunded());
+      }
+    }
+  }
+
+  /** Dòng đã mang số của file xưởng (bất kỳ cột nào xưởng ghi ra)? */
+  private static boolean hasWorkshopValue(SupplierCostRecord r) {
+    return r.getBaseCost() != null
+        || r.getShippingFee() != null
+        || r.getLabelFee() != null
+        || r.getTaxCost() != null
+        || r.getTotalAmount() != null
+        || r.getInvoiceNo() != null
+        || r.getRefundTotalAmount() != null;
+  }
+
   /** File xưởng chỉ ghi Total amount cho package này (4 cột chi tiết đều trống)? */
   private static boolean workshopTotalOnly(SupplierCostRecord head) {
     return head.getTotalAmount() != null
@@ -139,6 +211,19 @@ public final class SupplierCostPackageRecalculator {
       }
     }
     return total;
+  }
+
+  /**
+   * Chênh lệch của 1 CỘT CHI TIẾT (base/ship/label/tax) — chỉ gọi khi file xưởng đã khai ít nhất một
+   * cột chi tiết cho package này.
+   *
+   * <p>Ô TRỐNG ở đây nghĩa là xưởng KHÔNG tính phí đó, tức bằng 0 — không phải "chưa có thông tin".
+   * Trả null như trước thì phần lệch biến mất khỏi cột (và khỏi hàng TỔNG, vì hàm cộng bỏ qua null):
+   * job có tax tự tính 53.57 mà xưởng bỏ trống cột tax thì cột "Chênh lệch tax" hiện "—" và tổng ra
+   * 0.00, chỉ còn soi gián tiếp được ở cột "Chênh lệch tổng".
+   */
+  private static BigDecimal columnDiff(BigDecimal self, BigDecimal workshop) {
+    return self.subtract(workshop == null ? BigDecimal.ZERO : workshop);
   }
 
   /** Chênh lệch = tự tính − xưởng; xưởng chưa báo cột đó → null (FE hiện "—"). */

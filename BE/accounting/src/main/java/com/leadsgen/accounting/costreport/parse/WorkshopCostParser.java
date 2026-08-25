@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVParser;
 import org.apache.commons.csv.CSVRecord;
@@ -20,8 +21,9 @@ import org.springframework.stereotype.Component;
 /**
  * Parse file XƯỞNG trả về (template) cho đối soát giá vốn — đọc theo TÊN cột (không phụ thuộc thứ
  * tự). Cột bắt buộc: PackageID. Lấy thêm: Base cost, Shipping fee, Label fee, Tax, Total amount,
- * Invoice no., Partner. Trả map theo {@code PackageID} (khớp report). Dòng TRÙNG PackageID → CỘNG
- * TỔNG base/ship/label/tax/total (1 package nhiều item), Partner/Invoice giữ giá trị đầu; để so
+ * Invoice no. (sheet Refund đặt tên {@code "Invoice refund no."} — xem {@link #INVOICE_COLUMNS}),
+ * Partner. Trả map theo {@code PackageID} (khớp report). Dòng TRÙNG PackageID → CỘNG TỔNG
+ * base/ship/label/tax/total (1 package nhiều item), Partner/Invoice giữ giá trị đầu; để so
  * tổng-xưởng-package với tổng-CMS-package.
  *
  * <p>Ô ghi trong ngoặc ({@code "($0.50)"}) được xác định dấu bằng cách đối chiếu {@code Total
@@ -34,6 +36,20 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class WorkshopCostParser {
+
+  /**
+   * Tên cột hoá đơn — mỗi sheet của template đặt một kiểu: sheet Invoice ghi {@code "Invoice no."},
+   * sheet Refund ghi {@code "Invoice refund no."}. So khớp sau khi CHUẨN HOÁ (hạ chữ thường, bỏ ký
+   * tự không phải chữ/số) nên chịu được cả {@code "Invoice No"}, {@code "invoice_no"}.
+   *
+   * <p>Trước đây chỉ tra đúng chuỗi {@code "Invoice no."} → mọi package chỉ có ở sheet Refund đều
+   * mất số hoá đơn mà không báo lỗi gì.
+   */
+  private static final List<String> INVOICE_COLUMNS = List.of("Invoice no.", "Invoice refund no.");
+
+  /** {@link #INVOICE_COLUMNS} đã chuẩn hoá — dựng 1 lần, tra bằng {@code contains}. */
+  private static final Set<String> INVOICE_KEYS =
+      INVOICE_COLUMNS.stream().map(WorkshopCostParser::normalizeHeader).collect(Collectors.toSet());
 
   /**
    * Parse file xưởng → {@link ParsedWorkshopSheet}: map PackageID → dòng (giữ dòng đầu khi trùng) +
@@ -74,7 +90,7 @@ public class WorkshopCostParser {
           if (packageId.isEmpty()) {
             continue; // không có khóa → bỏ qua
           }
-          String invoiceNo = nullIfEmpty(g(rec, "Invoice no."));
+          String invoiceNo = nullIfEmpty(invoiceOf(rec));
           WorkshopRowAmounts amounts =
               WorkshopRowAmounts.resolve(
                   packageId,
@@ -143,6 +159,30 @@ public class WorkshopCostParser {
     }
     String v = rec.get(name);
     return v == null ? "" : v.trim();
+  }
+
+  /**
+   * Số hoá đơn của 1 dòng: thử lần lượt các tên ở {@link #INVOICE_COLUMNS}, so khớp theo tên cột đã
+   * chuẩn hoá. Không sheet nào khai cột hoá đơn → chuỗi rỗng (package để trống như trước).
+   */
+  private static String invoiceOf(CSVRecord rec) {
+    for (Map.Entry<String, Integer> header : rec.getParser().getHeaderMap().entrySet()) {
+      if (!INVOICE_KEYS.contains(normalizeHeader(header.getKey()))) {
+        continue;
+      }
+      String v = g(rec, header.getKey());
+      if (!v.isEmpty()) {
+        return v;
+      }
+    }
+    return "";
+  }
+
+  /**
+   * Bỏ mọi ký tự không phải chữ/số rồi hạ chữ thường: {@code "Invoice no."} → {@code "invoiceno"}.
+   */
+  private static String normalizeHeader(String header) {
+    return header == null ? "" : header.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
   }
 
   private static String nullIfEmpty(String s) {
