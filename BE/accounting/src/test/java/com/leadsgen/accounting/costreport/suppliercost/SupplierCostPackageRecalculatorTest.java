@@ -23,9 +23,32 @@ class SupplierCostPackageRecalculatorTest {
     SupplierCostPackageRecalculator.recompute(List.of(existing, appended));
 
     assertThat(appended.getInvoiceNo()).isEqualTo("TSC w32-26");
-    assertThat(appended.getPartner()).isEqualTo("Swift POD");
     assertThat(appended.getTotalAmount()).isEqualByComparingTo("5.00");
     assertThat(appended.getBaseCost()).isEqualByComparingTo("5.00");
+  }
+
+  @Test
+  void partnerLấpTừDòngKhácCùngPackage_khiDòngKhôngResolveĐượcSku() {
+    // Partner suy từ SKU (variant → location → gom nhóm) nên dòng không tra được variant sẽ trống;
+    // cùng package = cùng xưởng giao nên lấp từ dòng đã có để cột Partner không rỗng.
+    SupplierCostRecord unresolved = reportOnly("PKG1", "3.00"); // dòng đầu nhóm, chưa có partner
+    SupplierCostRecord resolved = reportOnly("PKG1", "2.00");
+    resolved.setPartner("Swift POD");
+
+    SupplierCostPackageRecalculator.recompute(List.of(unresolved, resolved));
+
+    assertThat(unresolved.getPartner()).isEqualTo("Swift POD");
+  }
+
+  @Test
+  void packageKhôngDòngNàoCóPartner_giữTrốngChứKhôngBịa() {
+    SupplierCostRecord a = reportOnly("PKG1", "3.00");
+    SupplierCostRecord b = reportOnly("PKG1", "2.00");
+
+    SupplierCostPackageRecalculator.recompute(List.of(a, b));
+
+    assertThat(a.getPartner()).isNull();
+    assertThat(b.getPartner()).isNull();
   }
 
   @Test
@@ -123,7 +146,7 @@ class SupplierCostPackageRecalculatorTest {
     assertThat(r.getReconStatus()).isEqualTo(SupplierReconStatus.MATCHED);
   }
 
-  /** Dòng đã áp file xưởng: có invoice + partner + 5 cột tiền. */
+  /** Dòng đã áp file xưởng: có invoice + 5 cột tiền (partner KHÔNG đến từ file xưởng). */
   private static SupplierCostRecord withWorkshop(String packageId, String selfBase) {
     SupplierCostRecord r = reportOnly(packageId, selfBase);
     r.setPartner("Swift POD");

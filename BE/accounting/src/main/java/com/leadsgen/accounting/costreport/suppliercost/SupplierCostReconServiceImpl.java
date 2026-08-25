@@ -119,7 +119,7 @@ public class SupplierCostReconServiceImpl implements SupplierCostReconService {
    * tiền hoàn, và ghi nhãn refund vào ghi chú (chỉ đè nhãn hệ thống, không đụng ghi chú kế toán).
    */
   private static void applyWorkshopRow(SupplierCostRecord record, ParsedWorkshopRow row) {
-    record.setPartner(row.partner());
+    // Partner KHÔNG lấy từ file xưởng nữa — suy từ SKU lúc dựng dòng (SupplierCostRecordFactory).
     record.setBaseCost(row.baseCost());
     record.setShippingFee(row.shippingFee());
     record.setLabelFee(row.labelFee());

@@ -71,6 +71,7 @@ public final class SupplierCostPackageRecalculator {
   private static SupplierReconStatus recomputeGroup(
       List<SupplierCostRecord> group, boolean hasMissingPrice) {
     carryWorkshopValues(group);
+    fillPartner(group);
     BigDecimal pkgBase = sum(group, SupplierCostRecord::getSelfBase);
     BigDecimal pkgShip = sum(group, SupplierCostRecord::getSelfShip);
     BigDecimal pkgLabel = sum(group, SupplierCostRecord::getSelfLabel);
@@ -129,7 +130,7 @@ public final class SupplierCostPackageRecalculator {
    * khi đã áp file xưởng — import bổ sung Sale report — chưa có các cột này, nên phải chép từ dòng
    * đã có trong cùng package.
    *
-   * <p>Không chép thì: cột Invoice no. / Partner / tiền xưởng của dòng mới trống, và nếu dòng mới
+   * <p>Không chép thì: cột Invoice no. / tiền xưởng của dòng mới trống, và nếu dòng mới
    * lọt lên đầu nhóm thì {@code hasWorkshop} bên dưới đọc trúng dòng rỗng → cả package tụt về
    * {@link SupplierReconStatus#NO_INFO} dù file xưởng đã áp. Đối soát giá vốn cũ xử lý ca này bằng
    * {@code CostReportImportServiceImpl#carryWorkshopValues}; đây là bản cho luồng tự tính.
@@ -149,9 +150,6 @@ public final class SupplierCostPackageRecalculator {
     for (SupplierCostRecord record : group) {
       if (record == source) {
         continue;
-      }
-      if (record.getPartner() == null) {
-        record.setPartner(source.getPartner());
       }
       if (record.getBaseCost() == null) {
         record.setBaseCost(source.getBaseCost());
@@ -176,6 +174,28 @@ public final class SupplierCostPackageRecalculator {
       }
       if (!record.isPaidAndRefunded()) {
         record.setPaidAndRefunded(source.isPaidAndRefunded());
+      }
+    }
+  }
+
+  /**
+   * Partner của dòng suy từ SKU nên dòng KHÔNG resolve được variant sẽ trống. Lấp bằng partner của
+   * dòng khác trong CÙNG package (cùng package = cùng xưởng giao) để cột Partner không rỗng chỉ vì
+   * dòng đầu nhóm là dòng thiếu giá. Chỉ ghi vào ô đang null nên gọi lại nhiều lần không đổi kết quả.
+   */
+  private static void fillPartner(List<SupplierCostRecord> group) {
+    String partner =
+        group.stream()
+            .map(SupplierCostRecord::getPartner)
+            .filter(p -> p != null && !p.isBlank())
+            .findFirst()
+            .orElse(null);
+    if (partner == null) {
+      return;
+    }
+    for (SupplierCostRecord record : group) {
+      if (record.getPartner() == null || record.getPartner().isBlank()) {
+        record.setPartner(partner);
       }
     }
   }

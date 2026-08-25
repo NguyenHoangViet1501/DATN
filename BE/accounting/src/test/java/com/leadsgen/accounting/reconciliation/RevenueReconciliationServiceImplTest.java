@@ -2544,6 +2544,72 @@ class RevenueReconciliationServiceImplTest {
     assertThat(o.taxSelf()).isEqualByComparingTo("1.95");
   }
 
+  @Test
+  void donRefundBiReportXoaTrang_congCaThueNhapKhauChuKhongChiVat() {
+    // Ca thật: đơn not-processed ship EU, xưởng ngoài EU (Denali), report XOÁ TRẮNG base/ship/tax
+    // và chỉ còn refund_amount. Trước đây VAT có ngoại lệ cho ca này nhưng thuế nhập khẩu thì
+    // không → đơn thiếu đúng phần thuế nhập khẩu.
+    SaleReportRecord line =
+        SaleReportRecord.builder()
+            .orderId("O-NP-REF")
+            .packageId("P1")
+            .shippingSeq("1")
+            .sku("EUG64000-Black-XL")
+            .qty(1)
+            .side("{\"front\":1,\"back\":0,\"other\":0}")
+            .addons("{\"PRIORITY\":false,\"SCAN_LABEL\":false}")
+            .shippingMethod("standard")
+            .shippingGroup("G-O-NP-REF")
+            .country("Germany")
+            .sellerId("A26758")
+            .locationId("L_US")
+            .paymentDate(LocalDateTime.of(2026, 8, 18, 5, 36, 0))
+            .sellerPaid(new BigDecimal("26.92"))
+            .systemBaseCost(BigDecimal.ZERO)
+            .systemShippingFee(BigDecimal.ZERO)
+            .systemTax(BigDecimal.ZERO)
+            .refundAmount(new BigDecimal("26.92"))
+            .status("not proccesed")
+            .buyerPaid(BigDecimal.ZERO)
+            .build();
+    stubPage(List.of("O-NP-REF"), List.of(line));
+    stubEuVariant("5.75");
+    stubImportTax("vEU", "3.50");
+    stubEuTax();
+    when(locationRepository.findAll()).thenReturn(List.of(location("L_US", false)));
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    // base 5.50 + ship 5.75 + thuế nhập khẩu 3.50 = 14.75 → IOSS 19% = 2.8025 → 2.80.
+    assertThat(o.lines().get(0).taxSurchargeSelf()).isEqualByComparingTo("3.50");
+    assertThat(o.taxSelf()).isEqualByComparingTo("6.30"); // 2.80 VAT + 3.50 thuế nhập khẩu
+  }
+
+  @Test
+  void donKhongRefundMaReportKhongCoTax_vanKhongCongThueNhapKhau() {
+    // Cờ dùng chung không được nới rộng sang dòng report bình thường mà cột TAX bằng 0.
+    SaleReportRecord line =
+        customLine(
+            "O-NOTAX",
+            "Germany",
+            "A_NOT_EXEMPT",
+            LocalDateTime.of(2026, 8, 18, 0, 0, 0),
+            "0",
+            null,
+            "L_US",
+            null);
+    stubPage(List.of("O-NOTAX"), List.of(line));
+    stubEuVariant("5.75");
+    stubImportTax("vEU", "3.50");
+    stubEuTax();
+    when(locationRepository.findAll()).thenReturn(List.of(location("L_US", false)));
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.lines().get(0).taxSurchargeSelf()).isEqualByComparingTo("0.00");
+    assertThat(o.taxSelf()).isEqualByComparingTo("0.00");
+  }
+
   private void stubImportTax(String variantId, String amount) {
     // loadImportTaxCtx() nạp qua findByDeletedFalse() (KHÔNG lọc calc_type). Stub sai method thì mock
     // trả rỗng và thuế nhập khẩu bị bỏ qua âm thầm — test vẫn xanh dù không tính gì.

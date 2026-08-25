@@ -35,6 +35,8 @@ final class SupplierCostRecordFactory {
             .state(row.status())
             .locationId(locationId)
             .workshopTag(ctx.workshopTagOf(locationId))
+            // Partner suy từ SKU (variant → location → gom nhóm), KHÔNG lấy cột Partner file xưởng.
+            .partner(ctx.partnerOf(locationId))
             .qty(line == null ? (row.qty() == null ? 1 : row.qty()) : line.qty())
             .variantId(line == null ? null : line.variantId())
             .sideFront(line == null ? 0 : line.sides().front())

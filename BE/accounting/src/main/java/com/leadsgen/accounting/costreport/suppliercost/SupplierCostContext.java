@@ -20,6 +20,8 @@ import java.util.Set;
  * @param euTaxRates ISO-2 → thuế suất (EU và UK)
  * @param exemptSellerIds seller được duyệt miễn VAT
  * @param locations locationId → location (để biết xưởng thuộc EU/UK)
+ * @param partnerByLocation locationId → tên xưởng ĐÃ GOM nhóm (TSC TTS → TSC, mọi MadEngine →
+ *     MadEngine); nạp sẵn từ {@code FactorySupResolver} để tầng này không phải hỏi lại DB
  */
 public record SupplierCostContext(
     Map<String, ProductVariant> variantBySku,
@@ -27,7 +29,8 @@ public record SupplierCostContext(
     SupplierImportTaxLookup importTax,
     Map<String, BigDecimal> euTaxRates,
     Set<String> exemptSellerIds,
-    Map<String, Location> locations) {
+    Map<String, Location> locations,
+    Map<String, String> partnerByLocation) {
 
   /** Variant theo SKU: ưu tiên đúng xưởng của dòng, không có thì lấy variant cùng SKU bất kỳ. */
   public ProductVariant variantOf(String sku, String ffSku, String locationId) {
@@ -69,5 +72,17 @@ public record SupplierCostContext(
   public String workshopTagOf(String locationId) {
     Location location = locationId == null ? null : locations.get(locationId);
     return location == null ? null : location.getTag();
+  }
+
+  /**
+   * Tên xưởng (Partner) ĐÃ GOM nhóm của location — suy từ SKU của dòng, KHÔNG đọc cột Partner của
+   * file xưởng. Gom theo đúng quy tắc dùng chung với Check detail / báo cáo nhóm xưởng: biến thể
+   * "… TTS" gộp về tên gốc (TSC TTS → TSC), tag Grand gom mọi MadEngine con.
+   *
+   * <p>Dòng chưa resolve được variant → null (FE hiện "—"); {@code
+   * SupplierCostPackageRecalculator} sẽ lấp bằng partner của dòng khác trong cùng package.
+   */
+  public String partnerOf(String locationId) {
+    return locationId == null ? null : partnerByLocation.get(locationId);
   }
 }

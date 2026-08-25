@@ -8,6 +8,7 @@ import com.leadsgen.accounting.pricing.ShippingZoneResolver;
 import com.leadsgen.accounting.pricing.supplier.SupplierPriceLoader;
 import com.leadsgen.accounting.product.ProductVariantRepository;
 import com.leadsgen.accounting.product.domain.ProductVariant;
+import com.leadsgen.accounting.reconciliation.FactorySupResolver;
 import com.leadsgen.accounting.tax.eu.EuTaxRateRepository;
 import com.leadsgen.accounting.tax.eu.domain.EuTaxRate;
 import com.leadsgen.accounting.tax.importtax.VariantImportTaxRepository;
@@ -47,6 +48,7 @@ public class SupplierCostContextLoader {
   private final VatExemptSellerRepository vatExemptSellerRepository;
   private final LocationRepository locationRepository;
   private final VariantImportTaxRepository importTaxRepository;
+  private final FactorySupResolver factorySupResolver;
 
   /**
    * @param skus mọi SKU + FF-SKU xuất hiện trong file Sale report
@@ -58,13 +60,34 @@ public class SupplierCostContextLoader {
         variantBySku.values().stream().map(ProductVariant::getId).distinct().toList();
     SupplierCostPriceLookup prices =
         new SupplierCostPriceLookup(priceLoader.loadAllWindows(variantIds), zoneResolver);
+    Map<String, Location> locations = loadLocations();
     return new SupplierCostContext(
         variantBySku,
         prices,
         loadImportTax(),
         loadEuTaxRates(),
         loadExemptSellers(),
-        loadLocations());
+        locations,
+        loadPartnerNames(locations));
+  }
+
+  /**
+   * locationId → tên xưởng ĐÃ GOM nhóm, dùng chung {@link FactorySupResolver} với Check detail và
+   * báo cáo nhóm xưởng (TSC + TSC TTS → TSC; tag Grand → MadEngine). Nhờ vậy cột Partner của
+   * giá vốn tự tính suy từ SKU của đơn chứ không phụ thuộc cột Partner của file xưởng, và gom cùng
+   * một kiểu với các báo cáo khác.
+   */
+  private Map<String, String> loadPartnerNames(Map<String, Location> locations) {
+    FactorySupResolver.Resolver resolver = factorySupResolver.snapshot();
+    Map<String, String> out = new HashMap<>();
+    locations.forEach(
+        (id, loc) -> {
+          String grouped = resolver.resolve(loc.getName());
+          if (grouped != null && !grouped.isBlank()) {
+            out.put(id, grouped);
+          }
+        });
+    return out;
   }
 
   /** Khoá {@code sku|locationId} (ưu tiên) + {@code sku} — đúng luật resolve của doanh thu. */

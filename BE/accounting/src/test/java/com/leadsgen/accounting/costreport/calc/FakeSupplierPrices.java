@@ -36,17 +36,29 @@ class FakeSupplierPrices implements SupplierPriceLookup {
     return at == null ? base : base;
   }
 
+  /**
+   * Soi gương {@link com.leadsgen.accounting.pricing.PriceWindowResolver}: đợt THẮNG là mốc lớn nhất
+   * còn {@code <= at}; dòng có ngày TRƯỚC mọi đợt thì lùi về đợt SỚM NHẤT (nền) để không mất giá.
+   * Không mô phỏng nhánh nền thì test tưởng là "thiếu giá" trong khi thật ra vẫn tra ra tiền.
+   */
   private String lookupKey(String base, LocalDateTime at) {
     LocalDateTime best = null;
+    LocalDateTime earliest = null;
     for (String k : allKeys()) {
       int idx = k.indexOf('@');
       if (idx < 0 || !k.substring(0, idx).equals(base)) {
         continue;
       }
       LocalDateTime start = LocalDateTime.parse(k.substring(idx + 1));
+      if (earliest == null || start.isBefore(earliest)) {
+        earliest = start;
+      }
       if (at != null && !start.isAfter(at) && (best == null || start.isAfter(best))) {
         best = start;
       }
+    }
+    if (best == null) {
+      best = earliest;
     }
     return best == null ? base : base + "@" + best;
   }

@@ -63,9 +63,15 @@ public final class SupplierCostLineMapper {
             partnerFromShippingGroup(row.shippingGroup(), partnerNameIndex),
             locationIndex);
     ProductVariant variant = ctx.variantOf(row.sku(), row.ffSku(), locationId);
-    // Đơn thiếu/không khớp partner → lấy xưởng của chính variant (là xưởng đã định giá cho SKU đó).
+    // XƯỞNG CỦA DÒNG = xưởng của CHÍNH variant đã dùng để tra giá, không phải xưởng suy từ
+    // PARTNER_NAME/shipping_group của report. Hai cái này lệch nhau khi report ghi partner một đằng
+    // mà SKU chỉ có variant ở xưởng khác: variantOf lúc đó lùi về tra theo SKU trần và trả variant
+    // của xưởng KHÁC — giữ locationId cũ thì dòng ăn giá xưởng A nhưng bị gắn tag/partner xưởng B,
+    // và tệ hơn là chạy công thức của xưởng B. Variant khớp đúng (sku|locationId) thì 2 giá trị
+    // bằng nhau nên nhánh này không đổi gì. Không tra được variant → giữ locationId để dòng thiếu
+    // giá vẫn biết thuộc xưởng nào.
     String effectiveLocation =
-        locationId != null ? locationId : (variant == null ? null : variant.getLocationId());
+        variant != null && variant.getLocationId() != null ? variant.getLocationId() : locationId;
     return new SupplierCostLine(
         lineKey(row),
         row.orderId(),

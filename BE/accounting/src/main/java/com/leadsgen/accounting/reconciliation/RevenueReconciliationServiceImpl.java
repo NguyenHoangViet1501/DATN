@@ -2327,9 +2327,10 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
 
   /**
    * Thuế nhập khẩu theo VÙNG ĐÍCH (EU/US) cho đơn — KHÔNG suy theo xưởng nữa: chỉ cần variant CÓ cấu
-   * hình thuế cho vùng đơn ship đến ({@code ratesByVariant} = map của vùng đó) VÀ report dòng CÓ tax
-   * (systemTax != 0) VÀ payment_date từ {@link #IMPORT_TAX_FROM} (1/7) trở đi. {@code applies} =
-   * đơn có ship đến vùng tương ứng.
+   * hình thuế cho vùng đơn ship đến ({@code ratesByVariant} = map của vùng đó) VÀ dòng CÓ thuế theo
+   * report ({@link #hasReportTax} — gồm cả dòng refund/not-processed bị report xoá trắng số) VÀ
+   * payment_date từ {@link #IMPORT_TAX_FROM} (1/7) trở đi. {@code applies} = đơn có ship đến vùng
+   * tương ứng.
    *
    * <p>Cách tính lấy theo {@code calc_type} của chính bản ghi variant:
    *
@@ -2358,8 +2359,10 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       if (pd == null || pd.toLocalDate().isBefore(IMPORT_TAX_FROM)) {
         continue;
       }
-      // Report dòng không có tax → không cộng (chỉ dòng/package report có tax mới bị tính).
-      if (r.getSystemTax() == null || r.getSystemTax().signum() == 0) {
+      // Chỉ dòng/package report CÓ thuế mới bị tính — dùng CHUNG cờ với VAT/IOSS (xem
+      // hasReportTax), nên dòng refund/not-processed bị report xoá trắng số vẫn được cộng thuế
+      // nhập khẩu thay vì chỉ có mỗi VAT.
+      if (!hasReportTax(r)) {
         continue;
       }
       ProductVariant variant = ctx.variantOf(r.getSku(), r.getFfSku(), r.getLocationId());
@@ -2535,9 +2538,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         // cả base/ship/tax — không thể dùng systemTax làm cờ vì report xoá hết số, trong khi mình VẪN
         // tự tính base/ship cho dòng đó → thiếu mỗi VAT/IOSS làm đơn lệch đúng bằng tiền thuế. Dòng
         // refund mà report còn số thì giữ nguyên cờ cũ.
-        boolean hasReportTax =
-            (hasRefund(r) && reportZeroed(r))
-                || (r.getSystemTax() != null && r.getSystemTax().signum() != 0);
+        boolean hasReportTax = hasReportTax(r);
         BigDecimal vatLine = BigDecimal.ZERO;
         if (hasReportTax && taxRate != null) {
           if (inWindow) {
@@ -3635,6 +3636,22 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
   /** Dòng có refund (report điền cột refund_amount khác 0) → đối soát như seller-paid-only. */
   private static boolean hasRefund(SaleReportRecord r) {
     return r.getRefundAmount() != null && r.getRefundAmount().signum() != 0;
+  }
+
+  /**
+   * Dòng CÓ thuế theo report — cờ bật/tắt DÙNG CHUNG cho VAT/IOSS và THUẾ NHẬP KHẨU.
+   *
+   * <p>Bình thường suy từ cột TAX của report. NGOẠI LỆ: dòng REFUND / not-processed mà report xoá
+   * trắng cả base/ship/tax — không thể dùng systemTax làm cờ vì report không còn số nào, trong khi
+   * mình VẪN tự tính base/ship cho dòng đó.
+   *
+   * <p>Trước đây chỉ VAT có ngoại lệ này còn {@link #perLineImportTax} thì không, nên đơn refund bị
+   * report zero có VAT mà THIẾU thuế nhập khẩu (vd 2 đơn not-processed ship EU của xưởng Denali:
+   * thiếu đúng 3.50/package). Để chung một hàm để hai khoản không lệch nhau lần nữa.
+   */
+  private static boolean hasReportTax(SaleReportRecord r) {
+    return (hasRefund(r) && reportZeroed(r))
+        || (r.getSystemTax() != null && r.getSystemTax().signum() != 0);
   }
 
   /** Report xoá trắng cả 3 cột tiền (base/ship/tax = 0 hoặc null) — đặc trưng của dòng refund. */
