@@ -258,3 +258,101 @@ export const workshopApplyResultSchema = z
     conflicts: r.conflicts,
   }));
 export type WorkshopApplyResult = z.infer<typeof workshopApplyResultSchema>;
+
+/** Loại file được import bổ sung vào 1 lần đối soát (khớp CostSupplementKind ở BE). */
+export const SUPPLIER_SUPPLEMENT_KINDS = ["REPORT", "WORKSHOP"] as const;
+export type SupplierSupplementKind = (typeof SUPPLIER_SUPPLEMENT_KINDS)[number];
+
+/** Kiểu thay đổi của 1 dòng trong lần bổ sung. */
+export const SUPPLIER_SUPPLEMENT_CHANGE_TYPES = ["ADDED", "UPDATED"] as const;
+export type SupplierSupplementChangeType = (typeof SUPPLIER_SUPPLEMENT_CHANGE_TYPES)[number];
+
+const SUPPLIER_RECON_STATUSES = ["MATCHED", "MISMATCH", "NO_INFO", "MISSING_PRICE"] as const;
+
+/**
+ * 1 lần import bổ sung trong tab "Lịch sử bổ sung". `canRevoke` chỉ đúng với lần MỚI NHẤT chưa thu
+ * hồi — thu hồi lần cũ hơn sẽ ghi đè mất số của lần mới.
+ */
+export const supplierSupplementBatchSchema = z
+  .object({
+    batch_id: z.string(),
+    kind: z.enum(SUPPLIER_SUPPLEMENT_KINDS),
+    source_file: z.string().nullish(),
+    rows_added: z.number(),
+    rows_updated: z.number(),
+    revoked_at: z.string().nullish(),
+    can_revoke: z.boolean().default(false),
+    created_at: z.string().nullish(),
+  })
+  .transform((b) => ({
+    batchId: b.batch_id,
+    kind: b.kind,
+    sourceFile: b.source_file ?? null,
+    rowsAdded: b.rows_added,
+    rowsUpdated: b.rows_updated,
+    revokedAt: b.revoked_at ?? null,
+    canRevoke: b.can_revoke,
+    createdAt: b.created_at ?? null,
+  }));
+export type SupplierSupplementBatch = z.infer<typeof supplierSupplementBatchSchema>;
+
+/**
+ * 1 dòng của lần bổ sung. WORKSHOP có đủ 5 cặp số cũ/mới (số xưởng); REPORT là dòng MỚI thêm nên 5
+ * cặp đều null — tiền do hệ thống tự tính, không có "số cũ" để so.
+ */
+export const supplierSupplementDetailSchema = z
+  .object({
+    order_id: z.string().nullish(),
+    package_id: z.string().nullish(),
+    burger_sku: z.string().nullish(),
+    sup_sku: z.string().nullish(),
+    change_type: z.enum(SUPPLIER_SUPPLEMENT_CHANGE_TYPES),
+    old_base: z.number().nullish(),
+    new_base: z.number().nullish(),
+    old_ship: z.number().nullish(),
+    new_ship: z.number().nullish(),
+    old_label: z.number().nullish(),
+    new_label: z.number().nullish(),
+    old_tax: z.number().nullish(),
+    new_tax: z.number().nullish(),
+    old_total: z.number().nullish(),
+    new_total: z.number().nullish(),
+    recon_status_after: z.enum(SUPPLIER_RECON_STATUSES).nullish(),
+  })
+  .transform((d) => ({
+    orderId: d.order_id ?? null,
+    packageId: d.package_id ?? null,
+    burgerSku: d.burger_sku ?? null,
+    supSku: d.sup_sku ?? null,
+    changeType: d.change_type,
+    oldBase: d.old_base ?? null,
+    newBase: d.new_base ?? null,
+    oldShip: d.old_ship ?? null,
+    newShip: d.new_ship ?? null,
+    oldLabel: d.old_label ?? null,
+    newLabel: d.new_label ?? null,
+    oldTax: d.old_tax ?? null,
+    newTax: d.new_tax ?? null,
+    oldTotal: d.old_total ?? null,
+    newTotal: d.new_total ?? null,
+    reconStatusAfter: d.recon_status_after ?? null,
+  }));
+export type SupplierSupplementDetail = z.infer<typeof supplierSupplementDetailSchema>;
+
+/** Trang chi tiết của 1 lần bổ sung. */
+export const supplierSupplementDetailPageSchema = z
+  .object({
+    items: z.array(supplierSupplementDetailSchema),
+    page: z.number(),
+    size: z.number(),
+    total_elements: z.number(),
+    total_pages: z.number(),
+  })
+  .transform((p) => ({
+    items: p.items,
+    page: p.page,
+    size: p.size,
+    totalElements: p.total_elements,
+    totalPages: p.total_pages,
+  }));
+export type SupplierSupplementDetailPage = z.infer<typeof supplierSupplementDetailPageSchema>;

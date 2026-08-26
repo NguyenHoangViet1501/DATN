@@ -51,8 +51,19 @@ public interface SupplierCostJobService {
    */
   byte[] exportCsv(SupplierCostRecordQuery query);
 
-  /** Áp / bổ sung file invoice xưởng vào lần đối soát đã nạp xong. */
-  WorkshopApplyResult applyWorkshopFile(UUID jobId, byte[] content, String sourceFile);
+  /**
+   * Tính lại phần theo package của CẢ job + cập nhật thống kê — dùng sau khi THU HỒI một lần bổ
+   * sung (số trong record đã bị sửa thẳng nên trạng thái/chênh lệch phải dựng lại).
+   */
+  void recomputeJob(UUID jobId);
+
+  /**
+   * Áp / bổ sung file invoice xưởng vào lần đối soát đã nạp xong.
+   *
+   * @param recordHistory {@code false} cho file nạp KÈM lúc import lần đầu (không phải "bổ sung")
+   */
+  WorkshopApplyResult applyWorkshopFile(
+      UUID jobId, byte[] content, String sourceFile, boolean recordHistory);
 
   /** Bổ sung Sale report: chỉ thêm line-item mới, tự tính tiền rồi tính lại theo package. */
   int appendSaleReport(UUID jobId, byte[] content, String sourceFile);

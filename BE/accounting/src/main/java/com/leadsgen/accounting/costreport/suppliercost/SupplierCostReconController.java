@@ -1,5 +1,6 @@
 package com.leadsgen.accounting.costreport.suppliercost;
 
+import com.leadsgen.accounting.costreport.dto.CostInvoiceSummaryResponse;
 import com.leadsgen.accounting.costreport.dto.WorkshopApplyResult;
 import com.leadsgen.accounting.costreport.suppliercost.domain.SupplierCostImportJob;
 import com.leadsgen.accounting.costreport.suppliercost.domain.SupplierReconStatus;
@@ -8,6 +9,8 @@ import com.leadsgen.accounting.costreport.suppliercost.dto.SupplierCostJobRespon
 import com.leadsgen.accounting.costreport.suppliercost.dto.SupplierCostNoteRequest;
 import com.leadsgen.accounting.costreport.suppliercost.dto.SupplierCostRecordPageResponse;
 import com.leadsgen.accounting.costreport.suppliercost.dto.SupplierCostRenameRequest;
+import com.leadsgen.accounting.costreport.suppliercost.dto.SupplierCostSupplementBatchResponse;
+import com.leadsgen.accounting.costreport.suppliercost.dto.SupplierCostSupplementDetailPageResponse;
 import com.leadsgen.accounting.costreport.suppliercost.export.SupplierCostCsvWriter;
 import com.leadsgen.accounting.shared.web.ApiResponse;
 import jakarta.validation.Valid;
@@ -50,6 +53,8 @@ public class SupplierCostReconController {
   private static final int MAX_SIZE = 100;
 
   private final SupplierCostJobService jobService;
+  private final SupplierCostInvoiceSummaryService invoiceSummaryService;
+  private final SupplierCostSupplementHistoryService supplementHistoryService;
 
   /**
    * POST — nạp Sale report (bắt buộc) + file invoice xưởng (tuỳ chọn, áp luôn sau khi tính). Giá
@@ -181,6 +186,41 @@ public class SupplierCostReconController {
     return ApiResponse.ok(null);
   }
 
+  /**
+   * GET — thẻ "Tổng hợp invoice": mỗi số hoá đơn 1 thẻ tổng tiền THEO XƯỞNG của lần đối soát. Cùng
+   * shape với tab cùng tên của Import report nên FE dùng lại được schema.
+   */
+  @GetMapping("/{jobId}/invoice-summaries")
+  public ApiResponse<List<CostInvoiceSummaryResponse>> invoiceSummaries(@PathVariable UUID jobId) {
+    return ApiResponse.ok(invoiceSummaryService.invoiceSummaries(jobId));
+  }
+
+  /** GET — lịch sử các lần bổ sung (report / file xưởng) của lần đối soát, mới nhất trước. */
+  @GetMapping("/{jobId}/supplements")
+  public ApiResponse<List<SupplierCostSupplementBatchResponse>> supplements(
+      @PathVariable UUID jobId) {
+    return ApiResponse.ok(supplementHistoryService.listBatches(jobId));
+  }
+
+  /** GET — chi tiết các dòng của 1 lần bổ sung (phân trang). */
+  @GetMapping("/{jobId}/supplements/{batchId}")
+  public ApiResponse<SupplierCostSupplementDetailPageResponse> supplementDetails(
+      @PathVariable UUID jobId,
+      @PathVariable UUID batchId,
+      @RequestParam(defaultValue = "0") int page,
+      @RequestParam(defaultValue = "20") int size) {
+    int safeSize = Math.min(Math.max(size, 1), MAX_SIZE);
+    return ApiResponse.ok(
+        supplementHistoryService.details(jobId, batchId, Math.max(page, 0), safeSize));
+  }
+
+  /** POST — thu hồi 1 lần bổ sung (chỉ lần mới nhất chưa thu hồi). */
+  @PostMapping("/{jobId}/supplements/{batchId}/revoke")
+  public ApiResponse<SupplierCostSupplementBatchResponse> revokeSupplement(
+      @PathVariable UUID jobId, @PathVariable UUID batchId) {
+    return ApiResponse.ok(supplementHistoryService.revoke(jobId, batchId));
+  }
+
   /** GET — danh sách invoice no. của lần đối soát (dropdown lọc). */
   @GetMapping("/{jobId}/invoices")
   public ApiResponse<List<String>> invoices(@PathVariable UUID jobId) {
@@ -219,7 +259,7 @@ public class SupplierCostReconController {
   public ApiResponse<WorkshopApplyResult> applyWorkshop(
       @PathVariable UUID jobId, @RequestParam("file") MultipartFile file) throws IOException {
     return ApiResponse.ok(
-        jobService.applyWorkshopFile(jobId, file.getBytes(), file.getOriginalFilename()));
+        jobService.applyWorkshopFile(jobId, file.getBytes(), file.getOriginalFilename(), true));
   }
 
   private static int safeSize(int size) {

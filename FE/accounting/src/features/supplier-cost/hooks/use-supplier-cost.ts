@@ -5,10 +5,14 @@ import {
   deleteSupplierCostRecon,
   exportSupplierCostRecordsCsv,
   fetchSupplierCostInvoiceNos,
+  fetchSupplierCostInvoiceSummaries,
+  fetchSupplierCostSupplementDetails,
+  fetchSupplierCostSupplements,
   fetchSupplierCostJobs,
   fetchSupplierCostRecords,
   getSupplierCostJob,
   renameSupplierCostRecon,
+  revokeSupplierCostSupplement,
   saveSupplierCostNote,
   setSupplierCostCompleted,
   submitSupplierCostRecon,
@@ -17,6 +21,7 @@ import {
 
 const JOBS_KEY = "supplier-cost-jobs";
 const RECORDS_KEY = "supplier-cost-records";
+const SUPPLEMENT_KEY = "supplier-cost-supplements";
 
 /** Kích hoạt tải file Blob trên trình duyệt (tạo object URL tạm rồi click thẻ a ẩn). */
 function triggerBlobDownload(blob: Blob, filename: string): void {
@@ -179,6 +184,54 @@ export function useApplySupplierCostWorkshopFile(jobId: string | null) {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: [JOBS_KEY] });
       void queryClient.invalidateQueries({ queryKey: [RECORDS_KEY] });
+    },
+  });
+}
+
+/** Thẻ "Tổng hợp invoice" của 1 lần đối soát (số theo xưởng, gom theo invoice no.). */
+export function useSupplierCostInvoiceSummaries(jobId: string | null) {
+  return useQuery({
+    queryKey: ["supplier-cost-invoice-summary", jobId],
+    queryFn: () => fetchSupplierCostInvoiceSummaries(jobId ?? ""),
+    enabled: jobId !== null,
+  });
+}
+
+/** Lịch sử các lần bổ sung của 1 lần đối soát (mới nhất trước). */
+export function useSupplierCostSupplements(jobId: string | null) {
+  return useQuery({
+    queryKey: [SUPPLEMENT_KEY, jobId],
+    queryFn: () => fetchSupplierCostSupplements(jobId ?? ""),
+    enabled: jobId !== null,
+  });
+}
+
+/** Chi tiết 1 lần bổ sung — chỉ chạy khi người dùng mở dropdown của batch đó. */
+export function useSupplierCostSupplementDetails(
+  jobId: string,
+  batchId: string | null,
+  page: number,
+  size: number,
+) {
+  return useQuery({
+    queryKey: [SUPPLEMENT_KEY, jobId, "detail", batchId, page, size],
+    queryFn: () => fetchSupplierCostSupplementDetails(jobId, batchId ?? "", page, size),
+    enabled: batchId !== null,
+    placeholderData: keepPreviousData,
+  });
+}
+
+/**
+ * Thu hồi 1 lần bổ sung → làm mới lịch sử, bảng dòng đối soát và thông tin job (số đã đổi hết).
+ */
+export function useRevokeSupplierCostSupplement(jobId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (batchId: string) => revokeSupplierCostSupplement(jobId, batchId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: [SUPPLEMENT_KEY, jobId] });
+      void queryClient.invalidateQueries({ queryKey: [RECORDS_KEY, jobId] });
+      void queryClient.invalidateQueries({ queryKey: [JOBS_KEY] });
     },
   });
 }

@@ -11,6 +11,8 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.jpa.repository.QueryHints;
+import jakarta.persistence.QueryHint;
 import org.springframework.data.repository.query.Param;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -134,6 +136,56 @@ public interface SupplierCostRecordRepository extends JpaRepository<SupplierCost
   interface RefundFlags {
     BigDecimal getRefundTotalAmount();
 
+    Integer getPaidAndRefunded();
+  }
+
+  /**
+   * Số XƯỞNG của từng package kèm hoá đơn + dấu hiệu tiền hoàn — nguồn cho tab "Tổng hợp invoice".
+   * Gom theo (order, package) NGAY Ở DB: số xưởng lặp trên mọi dòng của package nên phải {@code
+   * max} trước, không thì package nhiều line-item bị cộng trùng bấy nhiêu lần.
+   *
+   * <p>Loại đơn (phải trả / hoàn / đã trả và hoàn) suy từ {@code refundTotalAmount} +
+   * {@code paidAndRefunded}, KHÔNG đọc ghi chú — ghi chú là ô kế toán sửa được. Cùng quy ước với
+   * {@code CostRecordRepository#findInvoicePackages} của luồng Import report.
+   *
+   * <p>{@code paidAndRefunded} phải bọc {@code case when} vì HQL không cho {@code max()} trên kiểu
+   * boolean; giá trị lặp trên mọi dòng của package nên {@code max} chính là cờ đó.
+   */
+  @QueryHints(@QueryHint(name = "jakarta.persistence.query.timeout", value = "8000"))
+  @Query(
+      "select min(r.invoiceNo) as invoiceNo,"
+          + " sum(r.qty) as quantity, max(r.baseCost) as baseCost,"
+          + " max(r.shippingFee) as shippingFee, max(r.labelFee) as labelFee,"
+          + " max(r.taxCost) as taxCost, max(r.totalAmount) as totalAmount,"
+          + " max(r.refundTotalAmount) as refundTotalAmount,"
+          + " max(case when r.paidAndRefunded = true then 1 else 0 end) as paidAndRefunded"
+          + " from SupplierCostRecord r"
+          + " where r.importJobId = :jobId"
+          + " group by r.orderId, r.packageId")
+  List<InvoicePackageProjection> findInvoicePackages(@Param("jobId") UUID jobId);
+
+  /** Số xưởng của 1 package kèm hoá đơn + dấu hiệu tiền hoàn — service gom theo hoá đơn. */
+  interface InvoicePackageProjection {
+    /** null/rỗng = package chưa có số hoá đơn. */
+    String getInvoiceNo();
+
+    /** Tổng số lượng của các line-item trong package. */
+    Long getQuantity();
+
+    BigDecimal getBaseCost();
+
+    BigDecimal getShippingFee();
+
+    BigDecimal getLabelFee();
+
+    BigDecimal getTaxCost();
+
+    BigDecimal getTotalAmount();
+
+    /** Tiền HOÀN của package; {@code null} = package không có dòng ở sheet refund. */
+    BigDecimal getRefundTotalAmount();
+
+    /** 1 = package có ở CẢ sheet invoice và sheet refund ("đã trả và refund"); 0 = không. */
     Integer getPaidAndRefunded();
   }
 

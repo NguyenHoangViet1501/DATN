@@ -2,14 +2,22 @@ import { z } from "zod";
 import { ApiError, apiDownload, apiFetch, type DownloadResult } from "@/lib/api/client";
 import { apiEnvelope } from "@/lib/api/envelope";
 import {
+  costInvoiceSummarySchema,
+  type CostInvoiceSummary,
+} from "@/features/cost/schemas/cost-import-schema";
+import {
   supplierCostJobPageSchema,
   supplierCostJobSchema,
   supplierCostRecordPageSchema,
+  supplierSupplementBatchSchema,
+  supplierSupplementDetailPageSchema,
   workshopApplyResultSchema,
   type SupplierCostJob,
   type SupplierCostJobPage,
   type SupplierCostRecordPage,
   type SupplierReconStatus,
+  type SupplierSupplementBatch,
+  type SupplierSupplementDetailPage,
   type WorkshopApplyResult,
 } from "../schemas/supplier-cost-schema";
 
@@ -18,6 +26,11 @@ const jobPageEnvelope = apiEnvelope(supplierCostJobPageSchema);
 const recordPageEnvelope = apiEnvelope(supplierCostRecordPageSchema);
 const workshopEnvelope = apiEnvelope(workshopApplyResultSchema);
 const invoiceListEnvelope = apiEnvelope(z.array(z.string()));
+// Cùng shape với tab tổng hợp của Import report (BE trả cùng DTO) → dùng lại đúng schema đó.
+const invoiceSummaryEnvelope = apiEnvelope(z.array(costInvoiceSummarySchema));
+const supplementListEnvelope = apiEnvelope(z.array(supplierSupplementBatchSchema));
+const supplementDetailEnvelope = apiEnvelope(supplierSupplementDetailPageSchema);
+const supplementBatchEnvelope = apiEnvelope(supplierSupplementBatchSchema);
 const appendEnvelope = apiEnvelope(z.number());
 const voidEnvelope = apiEnvelope(z.unknown().nullish());
 
@@ -219,6 +232,59 @@ export async function applySupplierCostWorkshopFile(
   });
   if (!res.data) {
     throw new ApiError(500, "Áp file xưởng không có dữ liệu trả về");
+  }
+  return res.data;
+}
+
+/** GET — thẻ "Tổng hợp invoice" của lần đối soát: mỗi số hoá đơn 1 thẻ tổng tiền THEO XƯỞNG. */
+export async function fetchSupplierCostInvoiceSummaries(
+  jobId: string,
+): Promise<CostInvoiceSummary[]> {
+  const res = await apiFetch(`${BASE}/${encodeURIComponent(jobId)}/invoice-summaries`, {
+    schema: invoiceSummaryEnvelope,
+  });
+  return res.data ?? [];
+}
+
+/** GET — lịch sử các lần bổ sung của lần đối soát (mới nhất trước). */
+export async function fetchSupplierCostSupplements(
+  jobId: string,
+): Promise<SupplierSupplementBatch[]> {
+  const res = await apiFetch(`${BASE}/${encodeURIComponent(jobId)}/supplements`, {
+    schema: supplementListEnvelope,
+  });
+  return res.data ?? [];
+}
+
+/** GET — chi tiết các dòng của 1 lần bổ sung (phân trang). */
+export async function fetchSupplierCostSupplementDetails(
+  jobId: string,
+  batchId: string,
+  page: number,
+  size: number,
+): Promise<SupplierSupplementDetailPage> {
+  const params = new URLSearchParams({ page: String(page), size: String(size) });
+  const res = await apiFetch(
+    `${BASE}/${encodeURIComponent(jobId)}/supplements/${encodeURIComponent(batchId)}?${params}`,
+    { schema: supplementDetailEnvelope },
+  );
+  if (!res.data) {
+    throw new ApiError(500, "Chi tiết lần bổ sung không có dữ liệu trả về");
+  }
+  return res.data;
+}
+
+/** POST — thu hồi 1 lần bổ sung (chỉ lần mới nhất chưa thu hồi). */
+export async function revokeSupplierCostSupplement(
+  jobId: string,
+  batchId: string,
+): Promise<SupplierSupplementBatch> {
+  const res = await apiFetch(
+    `${BASE}/${encodeURIComponent(jobId)}/supplements/${encodeURIComponent(batchId)}/revoke`,
+    { method: "POST", schema: supplementBatchEnvelope },
+  );
+  if (!res.data) {
+    throw new ApiError(500, "Thu hồi không có dữ liệu trả về");
   }
   return res.data;
 }

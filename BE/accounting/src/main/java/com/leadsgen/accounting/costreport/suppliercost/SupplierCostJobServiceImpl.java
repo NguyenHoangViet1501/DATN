@@ -197,9 +197,25 @@ public class SupplierCostJobServiceImpl implements SupplierCostJobService {
 
   @Override
   @Transactional
-  public WorkshopApplyResult applyWorkshopFile(UUID jobId, byte[] content, String sourceFile) {
+  public void recomputeJob(UUID jobId) {
     SupplierCostImportJob job = get(jobId);
-    WorkshopApplyResult result = reconService.applyWorkshopFile(jobId, content, sourceFile);
+    List<SupplierCostRecord> records =
+        recordRepository.findByImportJobIdOrderByPackageIdAscIdAsc(jobId);
+    SupplierCostPackageRecalculator.recompute(records);
+    recordRepository.saveAll(records);
+    job.setRowsTotal(records.size());
+    job.setRowsImported(records.size());
+    refreshStats(job);
+    jobRepository.save(job);
+  }
+
+  @Override
+  @Transactional
+  public WorkshopApplyResult applyWorkshopFile(
+      UUID jobId, byte[] content, String sourceFile, boolean recordHistory) {
+    SupplierCostImportJob job = get(jobId);
+    WorkshopApplyResult result =
+        reconService.applyWorkshopFile(jobId, content, sourceFile, recordHistory);
     job.setWorkshopFile(sourceFile);
     job.setWorkshopAppliedAt(Instant.now());
     job.setWorkshopMatched(result.matched());

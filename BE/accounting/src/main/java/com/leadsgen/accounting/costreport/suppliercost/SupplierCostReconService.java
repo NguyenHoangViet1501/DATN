@@ -23,8 +23,13 @@ public interface SupplierCostReconService {
    * Áp / BỔ SUNG file invoice xưởng vào lần đối soát đã nạp: gán số xưởng theo PackageID (đọc cả 2
    * sheet invoice + refund), ghi nhãn refund, rồi tính lại tổng theo package + chênh lệch + trạng
    * thái. Package không có trong file thì giữ nguyên số cũ → nạp file thứ 2 là BỔ SUNG, không xoá.
+   *
+   * @param recordHistory ghi vào lịch sử bổ sung hay không. File nạp KÈM lúc import lần đầu truyền
+   *     {@code false} — nó là một phần của lần chạy đầu, không phải "bổ sung"; áp từ trang kết quả
+   *     truyền {@code true} để còn xem lại và thu hồi được.
    */
-  WorkshopApplyResult applyWorkshopFile(UUID jobId, byte[] content, String sourceFile);
+  WorkshopApplyResult applyWorkshopFile(
+      UUID jobId, byte[] content, String sourceFile, boolean recordHistory);
 
   /**
    * BỔ SUNG Sale report vào lần đối soát đã có: chỉ thêm line-item MỚI (khoá order|package|seq|sku

@@ -2,6 +2,8 @@ package com.leadsgen.accounting.costreport.suppliercost;
 
 import com.leadsgen.accounting.costreport.calc.SupplierCostLine;
 import com.leadsgen.accounting.costreport.calc.SupplierCostLineResult;
+import com.leadsgen.accounting.costreport.domain.CostSupplementChangeType;
+import com.leadsgen.accounting.costreport.domain.CostSupplementKind;
 import com.leadsgen.accounting.costreport.dto.WorkshopApplyResult;
 import com.leadsgen.accounting.costreport.exception.CostReportImportException;
 import com.leadsgen.accounting.costreport.parse.ParsedWorkshopRow;
@@ -10,9 +12,12 @@ import com.leadsgen.accounting.costreport.parse.WorkshopCostParser;
 import com.leadsgen.accounting.costreport.suppliercost.SupplierCostPackageRecalculator.Summary;
 import com.leadsgen.accounting.costreport.suppliercost.domain.SupplierCostAutoNote;
 import com.leadsgen.accounting.costreport.suppliercost.domain.SupplierCostRecord;
+import com.leadsgen.accounting.costreport.suppliercost.domain.SupplierCostSupplementDetail;
 import com.leadsgen.accounting.salereport.parse.ParsedSaleRow;
 import com.leadsgen.accounting.salereport.parse.ParsedSaleSheet;
 import com.leadsgen.accounting.salereport.parse.SaleReportParser;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -47,6 +52,7 @@ public class SupplierCostReconServiceImpl implements SupplierCostReconService {
   private final SupplierCostCalculationService calculationService;
   private final SupplierCostRecordRepository recordRepository;
   private final PlatformTransactionManager transactionManager;
+  private final SupplierCostSupplementRecorder supplementRecorder;
 
   @Override
   public ImportResult importSaleReport(byte[] content, String sourceFile, UUID jobId) {
@@ -82,13 +88,18 @@ public class SupplierCostReconServiceImpl implements SupplierCostReconService {
 
   @Override
   @Transactional
-  public WorkshopApplyResult applyWorkshopFile(UUID jobId, byte[] content, String sourceFile) {
+  public WorkshopApplyResult applyWorkshopFile(
+      UUID jobId, byte[] content, String sourceFile, boolean recordHistory) {
     ParsedWorkshopSheet sheet = workshopParser.parse(content);
     List<SupplierCostRecord> records =
         recordRepository.findByImportJobIdOrderByPackageIdAscIdAsc(jobId);
     if (records.isEmpty()) {
       throw new CostReportImportException("Lần đối soát này chưa có dữ liệu Sale report.");
     }
+    // Chụp số xưởng TRƯỚC khi áp, mỗi package 1 bản (số lặp trên mọi dòng của package) — nguồn để
+    // ghi cặp cũ/mới vào lịch sử và để thu hồi trả về đúng như trước.
+    Map<String, WorkshopSnapshot> before =
+        recordHistory ? snapshotWorkshop(records) : Map.of();
     int matched = 0;
     for (SupplierCostRecord record : records) {
       ParsedWorkshopRow row = sheet.byPackage().get(record.getPackageId());
@@ -100,6 +111,10 @@ public class SupplierCostReconServiceImpl implements SupplierCostReconService {
     }
     SupplierCostPackageRecalculator.recompute(records);
     recordRepository.saveAll(records);
+    if (recordHistory) {
+      supplementRecorder.record(
+          jobId, CostSupplementKind.WORKSHOP, sourceFile, workshopChanges(before, records));
+    }
     List<String> conflicts =
         sheet.conflictInvoices().entrySet().stream()
             .map(e -> e.getKey() + ": " + String.join(", ", e.getValue()))
@@ -169,6 +184,11 @@ public class SupplierCostReconServiceImpl implements SupplierCostReconService {
     }
     // Dòng mới có thể thuộc package đã có số xưởng → phải tính lại tổng + chênh lệch cả job.
     tx.executeWithoutResult(status -> recomputePackages(jobId));
+    // Bổ sung report chỉ THÊM line-item, không bao giờ sửa số của dòng cũ (tiền luôn tự tính từ
+    // bảng giá) → mọi dòng lịch sử đều là ADDED, không có cặp số cũ/mới. Thu hồi = xoá đúng những
+    // dòng này.
+    supplementRecorder.record(
+        jobId, CostSupplementKind.REPORT, sourceFile, addedReportDetails(fresh));
     log.info("Bổ sung report {} vào job {}: thêm {} dòng mới.", sourceFile, jobId, fresh.size());
     return fresh.size();
   }
@@ -247,5 +267,138 @@ public class SupplierCostReconServiceImpl implements SupplierCostReconService {
         .filter(s -> s != null && !s.isBlank())
         .distinct()
         .toList();
+  }
+
+  /** Số xưởng của 1 package TRƯỚC khi áp file mới — nguồn cho cặp cũ/mới của lịch sử. */
+  private record WorkshopSnapshot(
+      BigDecimal base,
+      BigDecimal ship,
+      BigDecimal label,
+      BigDecimal tax,
+      BigDecimal total,
+      String invoiceNo,
+      boolean hasWorkshop) {}
+
+  /** Chụp số xưởng hiện tại, mỗi package 1 bản (số lặp trên mọi dòng nên lấy dòng đầu là đủ). */
+  private static Map<String, WorkshopSnapshot> snapshotWorkshop(List<SupplierCostRecord> records) {
+    Map<String, WorkshopSnapshot> out = new LinkedHashMap<>();
+    for (SupplierCostRecord r : records) {
+      out.computeIfAbsent(
+          r.getPackageId(),
+          key ->
+              new WorkshopSnapshot(
+                  r.getBaseCost(),
+                  r.getShippingFee(),
+                  r.getLabelFee(),
+                  r.getTaxCost(),
+                  r.getTotalAmount(),
+                  r.getInvoiceNo(),
+                  hasWorkshopValue(r)));
+    }
+    return out;
+  }
+
+  /**
+   * Các package THỰC SỰ đổi số xưởng sau khi áp file — chỉ những package này mới vào lịch sử. Áp
+   * lại đúng file cũ thì danh sách rỗng và recorder không ghi batch nào.
+   *
+   * <p>{@code ADDED} = package trước đó CHƯA có số xưởng nào (thu hồi sẽ gỡ sạch), {@code UPDATED} =
+   * đã có và bị đè số khác.
+   */
+  private static List<SupplierCostSupplementDetail> workshopChanges(
+      Map<String, WorkshopSnapshot> before, List<SupplierCostRecord> records) {
+    Map<String, SupplierCostRecord> headByPackage = new LinkedHashMap<>();
+    for (SupplierCostRecord r : records) {
+      headByPackage.putIfAbsent(r.getPackageId(), r);
+    }
+    List<SupplierCostSupplementDetail> out = new ArrayList<>();
+    for (Map.Entry<String, SupplierCostRecord> entry : headByPackage.entrySet()) {
+      WorkshopSnapshot old = before.get(entry.getKey());
+      SupplierCostRecord now = entry.getValue();
+      if (old == null || !workshopChanged(old, now)) {
+        continue;
+      }
+      out.add(
+          SupplierCostSupplementDetail.builder()
+              .orderId(now.getOrderId())
+              .packageId(now.getPackageId())
+              .changeType(
+                  old.hasWorkshop()
+                      ? CostSupplementChangeType.UPDATED
+                      : CostSupplementChangeType.ADDED)
+              .oldBase(old.base())
+              .newBase(now.getBaseCost())
+              .oldShip(old.ship())
+              .newShip(now.getShippingFee())
+              .oldLabel(old.label())
+              .newLabel(now.getLabelFee())
+              .oldTax(old.tax())
+              .newTax(now.getTaxCost())
+              .oldTotal(old.total())
+              .newTotal(now.getTotalAmount())
+              .oldInvoiceNo(old.invoiceNo())
+              .newInvoiceNo(now.getInvoiceNo())
+              .reconStatusAfter(now.getReconStatus())
+              .build());
+    }
+    return out;
+  }
+
+  private static boolean workshopChanged(WorkshopSnapshot old, SupplierCostRecord now) {
+    return moneyChanged(old.base(), now.getBaseCost())
+        || moneyChanged(old.ship(), now.getShippingFee())
+        || moneyChanged(old.label(), now.getLabelFee())
+        || moneyChanged(old.tax(), now.getTaxCost())
+        || moneyChanged(old.total(), now.getTotalAmount())
+        || textChanged(old.invoiceNo(), now.getInvoiceNo());
+  }
+
+  /** Dòng đã mang số của file xưởng (bất kỳ cột nào xưởng ghi ra)? */
+  private static boolean hasWorkshopValue(SupplierCostRecord r) {
+    return r.getBaseCost() != null
+        || r.getShippingFee() != null
+        || r.getLabelFee() != null
+        || r.getTaxCost() != null
+        || r.getTotalAmount() != null
+        || r.getInvoiceNo() != null;
+  }
+
+  /**
+   * Hai số tiền có KHÁC nhau không — null-safe, so ở ĐÚNG độ chính xác DB lưu được
+   * ({@code DECIMAL(18,4)}). So ở độ chính xác nguyên bản thì áp LẠI ĐÚNG FILE CŨ vẫn ra "đổi số"
+   * (DB đã làm tròn khi ghi), mà lịch sử lại hiện số cũ = số mới — người xem không hiểu gì.
+   */
+  private static boolean moneyChanged(BigDecimal a, BigDecimal b) {
+    if (a == null || b == null) {
+      return a != b;
+    }
+    return a.setScale(4, RoundingMode.HALF_UP).compareTo(b.setScale(4, RoundingMode.HALF_UP)) != 0;
+  }
+
+  /** null → chuỗi rỗng (cột khoá của lịch sử là NOT NULL DEFAULT ''). */
+  private static String nz(String s) {
+    return s == null ? "" : s;
+  }
+
+  /** null và rỗng coi như một (file để trống ↔ không có cột). */
+  private static boolean textChanged(String a, String b) {
+    return !(a == null ? "" : a).equals(b == null ? "" : b);
+  }
+
+  /** Dòng lịch sử cho các line-item vừa được bổ sung — khoá đủ để thu hồi tìm lại và xoá. */
+  private static List<SupplierCostSupplementDetail> addedReportDetails(List<ParsedSaleRow> fresh) {
+    List<SupplierCostSupplementDetail> out = new ArrayList<>(fresh.size());
+    for (ParsedSaleRow row : fresh) {
+      out.add(
+          SupplierCostSupplementDetail.builder()
+              .orderId(nz(row.orderId()))
+              .packageId(nz(row.packageId()))
+              .burgerSku(nz(row.sku()))
+              .supSku(nz(row.ffSku()))
+              .shippingSeq(nz(row.shippingSeq()))
+              .changeType(CostSupplementChangeType.ADDED)
+              .build());
+    }
+    return out;
   }
 }

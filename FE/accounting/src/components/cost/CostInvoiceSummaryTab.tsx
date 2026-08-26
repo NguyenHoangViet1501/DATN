@@ -45,8 +45,11 @@ function SummaryRow({
   );
 }
 
-/** Một thẻ "Invoice summary" của 1 số hoá đơn. */
-function InvoiceCard({ summary }: { summary: CostInvoiceSummary }) {
+/**
+ * Một thẻ "Invoice summary" của 1 số hoá đơn. Export để tab tổng hợp của luồng giá vốn TỰ
+ * TÍNH dùng lại y hệt cách trình bày — hai tab phải nhìn giống nhau vì cùng là số xưởng.
+ */
+export function InvoiceCard({ summary }: { summary: CostInvoiceSummary }) {
   const noInvoice = summary.invoiceNo === "";
   return (
     <section className="flex flex-col rounded-xl border border-zinc-200/80 bg-white p-5 shadow-2xs">

@@ -1,6 +1,7 @@
 package com.leadsgen.accounting.costreport.suppliercost;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
@@ -44,7 +45,7 @@ class SupplierCostReconWorkerTest {
 
     InOrder order = inOrder(jobService);
     order.verify(jobService).markRunning(JOB);
-    order.verify(jobService).applyWorkshopFile(eq(JOB), any(), eq("ws.xlsx"));
+    order.verify(jobService).applyWorkshopFile(eq(JOB), any(), eq("ws.xlsx"), eq(false));
     order.verify(jobService).markSucceeded(eq(JOB), any(), anyInt(), anyInt());
   }
 
@@ -56,7 +57,7 @@ class SupplierCostReconWorkerTest {
     worker().onSubmitted(event(null));
 
     verify(jobService).markSucceeded(eq(JOB), any(), anyInt(), anyInt());
-    verify(jobService, never()).applyWorkshopFile(any(), any(), any());
+    verify(jobService, never()).applyWorkshopFile(any(), any(), any(), anyBoolean());
   }
 
   @Test
@@ -65,7 +66,7 @@ class SupplierCostReconWorkerTest {
         .thenReturn(new ImportResult(new Summary(2, 0, 0, 0, 0), 5, 0));
     org.mockito.Mockito.doThrow(new CostReportImportException("File xưởng sai định dạng."))
         .when(jobService)
-        .applyWorkshopFile(eq(JOB), any(), any());
+        .applyWorkshopFile(eq(JOB), any(), any(), anyBoolean());
 
     worker().onSubmitted(event(new byte[] {1, 2}));
 

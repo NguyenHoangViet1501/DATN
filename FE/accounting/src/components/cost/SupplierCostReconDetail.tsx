@@ -2,7 +2,19 @@
 
 import Link from "next/link";
 import { useRef, useState } from "react";
-import { ArrowLeft, CheckCircle2, Download, RotateCcw, Upload, X } from "lucide-react";
+import {
+  ArrowLeft,
+  CheckCircle2,
+  Download,
+  History,
+  Receipt,
+  RotateCcw,
+  TableProperties,
+  Upload,
+  X,
+} from "lucide-react";
+import { SupplierCostInvoiceSummaryTab } from "@/components/cost/SupplierCostInvoiceSummaryTab";
+import { SupplierCostSupplementHistoryTab } from "@/components/cost/SupplierCostSupplementHistoryTab";
 import { SupplierCostRecordsTable } from "@/components/cost/SupplierCostRecordsTable";
 import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -55,6 +67,7 @@ const STATUS_OPTIONS: ReadonlyArray<{ value: SupplierReconStatus; label: string 
  */
 export function SupplierCostReconDetail({ jobId }: { jobId: string }) {
   const topRef = useRef<HTMLDivElement>(null);
+  const [tab, setTab] = useState<"records" | "invoices" | "history">("records");
   const [page, setPage] = useState(0);
   const [status, setStatus] = useState<SupplierReconStatus | "">("");
   const [orderId, setOrderId] = useState("");
@@ -396,6 +409,61 @@ export function SupplierCostReconDetail({ jobId }: { jobId: string }) {
         </p>
       ) : null}
 
+      {/* Tabs: Chi tiết đối soát | Tổng hợp invoice — cùng bố cục với trang Import report. */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-zinc-200 pb-3">
+        <button
+          type="button"
+          onClick={() => setTab("records")}
+          className={
+            "flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-all " +
+            (tab === "records"
+              ? "bg-sky-50 text-sky-900 border border-sky-200 shadow-2xs"
+              : "text-zinc-600 hover:bg-zinc-100")
+          }
+        >
+          <TableProperties
+            className={"h-3.5 w-3.5 " + (tab === "records" ? "text-sky-600" : "text-zinc-400")}
+          />
+          <span>Chi tiết đối soát</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab("invoices")}
+          className={
+            "flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-all " +
+            (tab === "invoices"
+              ? "bg-emerald-50 text-emerald-900 border border-emerald-200 shadow-2xs"
+              : "text-zinc-600 hover:bg-zinc-100")
+          }
+        >
+          <Receipt
+            className={"h-3.5 w-3.5 " + (tab === "invoices" ? "text-emerald-600" : "text-zinc-400")}
+          />
+          <span>Tổng hợp invoice</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab("history")}
+          className={
+            "flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-all " +
+            (tab === "history"
+              ? "bg-violet-50 text-violet-900 border border-violet-200 shadow-2xs"
+              : "text-zinc-600 hover:bg-zinc-100")
+          }
+        >
+          <History
+            className={"h-3.5 w-3.5 " + (tab === "history" ? "text-violet-600" : "text-zinc-400")}
+          />
+          <span>Lịch sử bổ sung</span>
+        </button>
+      </div>
+
+      {tab === "invoices" ? <SupplierCostInvoiceSummaryTab jobId={jobId} /> : null}
+
+      {tab === "history" ? <SupplierCostSupplementHistoryTab jobId={jobId} /> : null}
+
+      {tab === "records" ? (
+        <>
       {/* Filter Card */}
       <div className="flex flex-col gap-3 rounded-xl border border-zinc-200/80 bg-white p-4 shadow-2xs">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -578,6 +646,8 @@ export function SupplierCostReconDetail({ jobId }: { jobId: string }) {
           />
         </div>
       )}
+        </>
+      ) : null}
     </div>
   );
 }

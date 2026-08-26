@@ -38,7 +38,9 @@ public class SupplierCostReconWorker {
       // chưa dòng nào có số xưởng — hiện 0 package khớp / 0 lệch và nhãn "chưa nạp file xưởng",
       // phải F5 mới thấy số thật.
       if (event.workshopContent() != null && event.workshopContent().length > 0) {
-        jobService.applyWorkshopFile(event.jobId(), event.workshopContent(), event.workshopFile());
+        // recordHistory = false: file nạp kèm là một phần của lần chạy đầu, không phải bổ sung.
+        jobService.applyWorkshopFile(
+            event.jobId(), event.workshopContent(), event.workshopFile(), false);
       }
       jobService.markSucceeded(
           event.jobId(), result.summary(), result.rowsTotal(), result.rowsSkipped());
