@@ -1,6 +1,7 @@
 "use client";
 
 import { Check, Pencil, X } from "lucide-react";
+import { ClFilterDropdown } from "@/components/revenue/CheckDetailTable";
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 import { useSaveSupplierCostNote } from "@/features/supplier-cost/hooks/use-supplier-cost";
 import type {
@@ -182,12 +183,26 @@ export function SupplierCostRecordsTable({
   jobId,
   rows,
   totals,
+  totalDiffOptions,
+  selectedTotalDiffs,
+  onTotalDiffFilterChange,
 }: {
   jobId: string;
   rows: SupplierCostRecord[];
   /** Hàng TỔNG do BE tính trên TOÀN BỘ dòng khớp bộ lọc (không cộng từ trang đang xem). */
   totals: SupplierCostTotals | null;
+  /** Các giá trị "Chênh lệch tổng" của TOÀN BỘ lần đối soát (BE trả) — nguồn cho dropdown lọc. */
+  totalDiffOptions: number[];
+  /** Giá trị đang tick; null = không lọc (hiện tất cả, kể cả dòng chưa có chênh lệch). */
+  selectedTotalDiffs: Set<string> | null;
+  onTotalDiffFilterChange: (values: Set<string> | null) => void;
 }) {
+  // Dropdown lọc nhận chuỗi: đưa số về đúng 2 chữ số như ô trên bảng để tick khớp giá trị đang thấy.
+  const diffFilterValues = useMemo(
+    () => totalDiffOptions.map((v) => v.toFixed(2)),
+    [totalDiffOptions],
+  );
+
   const keyW = useMemo(
     () => ({
       orderId: fitWidth("S_ORDER_ID", rows, (r) => r.orderId),
@@ -409,7 +424,15 @@ export function SupplierCostRecordsTable({
               Tổng theo xưởng
             </th>
             <th style={stickyHeadStyle} className={TH_DIFF + " text-right"}>
-              Chênh lệch tổng
+              <span className="inline-flex items-center gap-1">
+                Chênh lệch tổng
+                <ClFilterDropdown
+                  allValues={diffFilterValues}
+                  selectedValues={selectedTotalDiffs}
+                  onApplyFilter={onTotalDiffFilterChange}
+                  isMoney
+                />
+              </span>
             </th>
             <th style={stickyHeadStyle} className={TH}>
               Invoice no.

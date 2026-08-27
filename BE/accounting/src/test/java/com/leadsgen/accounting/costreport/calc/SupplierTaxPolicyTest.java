@@ -87,13 +87,9 @@ class SupplierTaxPolicyTest {
   }
 
   @Test
-  void reportDòngKhôngCóThuế_hoặcNướcKhôngCóRate_thìVatBằngKhông() {
+  void nướcKhôngCóRate_thìVatBằngKhông() {
     LocalDateTime at = LocalDateTime.of(2026, 8, 1, 0, 0);
-    SupplierTaxOrderInfo withRate = new SupplierTaxOrderInfo(RATE, true, false, false);
-    SupplierTaxLineInfo noReportTax =
-        new SupplierTaxLineInfo(at, true, false, false, false, new BigDecimal("1.00"));
 
-    SupplierTaxAmount noTaxFlag = SupplierTaxPolicy.taxOf(withRate, noReportTax, BASE, SHIP);
     SupplierTaxAmount noRate =
         SupplierTaxPolicy.taxOf(
             new SupplierTaxOrderInfo(null, false, false, false),
@@ -101,8 +97,38 @@ class SupplierTaxPolicyTest {
             BASE,
             SHIP);
 
-    assertThat(noTaxFlag.vat()).isEqualByComparingTo("0");
-    assertThat(noTaxFlag.total()).isEqualByComparingTo("1.00"); // vẫn còn thuế nhập khẩu
     assertThat(noRate.total()).isEqualByComparingTo("0");
+  }
+
+  /**
+   * Giá vốn KHÔNG bám cờ thuế của report: report để cột tax bằng 0 thì vẫn tính thuế theo quy tắc.
+   * Đây là điểm cố ý khác đối soát doanh thu — xem javadoc {@link SupplierTaxPolicy}.
+   */
+  @Test
+  void reportDòngKhôngCóThuế_vẫnTínhVatTheoQuyTắc() {
+    LocalDateTime at = LocalDateTime.of(2026, 8, 1, 0, 0);
+    SupplierTaxOrderInfo ukOrder = new SupplierTaxOrderInfo(RATE, false, true, false);
+    // reportHasTax = false, xưởng ở UK, đơn ship UK.
+    SupplierTaxLineInfo noReportTax =
+        new SupplierTaxLineInfo(at, false, true, false, false, BigDecimal.ZERO);
+
+    SupplierTaxAmount tax = SupplierTaxPolicy.taxOf(ukOrder, noReportTax, BASE, SHIP);
+
+    assertThat(tax.vat()).isEqualByComparingTo("3.00"); // 20% × (10 + 5)
+    assertThat(tax.total()).isEqualByComparingTo("3.00");
+  }
+
+  @Test
+  void reportKhôngCóThuế_đơnEu_vẫnThuVatKhiKhôngCóSốIoss() {
+    LocalDateTime at = LocalDateTime.of(2026, 8, 1, 0, 0);
+    SupplierTaxOrderInfo euOrder = new SupplierTaxOrderInfo(RATE, true, false, false);
+    SupplierTaxLineInfo noReportTax =
+        new SupplierTaxLineInfo(at, true, false, false, false, new BigDecimal("1.00"));
+
+    SupplierTaxAmount tax = SupplierTaxPolicy.taxOf(euOrder, noReportTax, BASE, SHIP);
+
+    // Base thuế từ 10/7 gồm cả thuế nhập khẩu: 20% × (10 + 5 + 1) = 3.20, cộng 1.00 nhập khẩu.
+    assertThat(tax.vat()).isEqualByComparingTo("3.20");
+    assertThat(tax.total()).isEqualByComparingTo("4.20");
   }
 }

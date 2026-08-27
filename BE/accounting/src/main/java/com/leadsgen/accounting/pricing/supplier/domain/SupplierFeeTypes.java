@@ -17,6 +17,15 @@ public final class SupplierFeeTypes {
   public static final String SLEEVE_PRINT = "SLEEVE_PRINT";
   public static final String INSIDE_NECK_LABEL = "INSIDE_NECK_LABEL";
 
+  /**
+   * Xưởng khai phí in theo THỨ TỰ mặt ("1st Print Price" / "2nd Print Price") thay vì theo vị trí
+   * mặt (front/back/sleeve) — vd Breva. Key do parser tự suy từ nhãn cột, khai hằng ở đây vì công
+   * thức giá vốn của xưởng đó tham chiếu trực tiếp.
+   */
+  public static final String FIRST_PRINT = "1ST_PRINT";
+
+  public static final String SECOND_PRINT = "2ND_PRINT";
+
   /** Dịch vụ thêm ({@link SupplierAddonFee#getAddonType()}). */
   public static final String PRIORITY = "PRIORITY";
 

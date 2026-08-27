@@ -232,6 +232,8 @@ export const supplierCostRecordPageSchema = z
     size: z.number(),
     total_elements: z.number(),
     total_pages: z.number(),
+    /** Giá trị "Chênh lệch tổng" để dựng dropdown lọc — tính trên toàn bộ dòng khớp bộ lọc khác. */
+    all_total_diffs: z.array(z.number()).nullish(),
   })
   .transform((p) => ({
     items: p.items,
@@ -240,6 +242,7 @@ export const supplierCostRecordPageSchema = z
     size: p.size,
     totalElements: p.total_elements,
     totalPages: p.total_pages,
+    allTotalDiffs: p.all_total_diffs ?? [],
   }));
 export type SupplierCostRecordPage = z.infer<typeof supplierCostRecordPageSchema>;
 

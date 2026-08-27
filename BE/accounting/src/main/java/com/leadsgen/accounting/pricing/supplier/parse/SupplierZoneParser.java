@@ -7,6 +7,7 @@ import com.leadsgen.accounting.pricing.parse.ZoneDef;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.regex.Pattern;
 
 /**
@@ -17,6 +18,12 @@ import java.util.regex.Pattern;
 final class SupplierZoneParser {
 
   private static final Pattern COUNTRY_CODE = Pattern.compile("[A-Za-z]{2}");
+
+  /**
+   * Mã nước xưởng hay ghi ở header NHƯNG không phải ISO-2 → mã ISO-2 thật. Bảng giá Snowdon ghi cột
+   * ship là "UK", trong khi ISO-2 của Vương quốc Anh là "GB" — xem {@link #toIso2}.
+   */
+  private static final Map<String, String> CODE_ALIASES = Map.of("UK", "GB");
 
   private SupplierZoneParser() {}
 
@@ -38,33 +45,77 @@ final class SupplierZoneParser {
     return null;
   }
 
-  /** Tên cột zone → key + membership (null với US/WW vì resolver đã fallback sẵn). */
-  static ZoneParse parseZone(String colName) {
+  /**
+   * Tên cột zone → các zone mà cột đó áp giá (rỗng = không phải cột zone). Thường 1 zone; nhãn trộn
+   * các zone CỐ ĐỊNH ("US,WW") ra NHIỀU zone vì xưởng dùng một giá cho cả hai.
+   *
+   * <p>{@code def} null với US/WW vì resolver đã fallback sẵn, không cần lưu membership.
+   */
+  static List<ZoneParse> parseZones(String colName) {
     String base = SupplierLabels.stripVersion(colName);
     if (base.isEmpty()) {
-      return null;
+      return List.of();
     }
     String low = base.toLowerCase(Locale.ROOT);
     if (low.startsWith("us state")) {
-      return usState(extractParenCodes(base));
+      return List.of(usState(extractParenCodes(base)));
     }
     if (low.startsWith("ww")) {
-      return new ZoneParse(ShippingZones.WW, null);
+      return List.of(new ZoneParse(ShippingZones.WW, null));
     }
-    List<String> tokens = splitCsv(base);
-    if (tokens.size() == 1 && tokens.get(0).equalsIgnoreCase(ShippingZones.US)) {
-      return new ZoneParse(ShippingZones.US, null);
+    List<ZoneParse> byTokens = parseTokens(splitCsv(base));
+    if (!byTokens.isEmpty()) {
+      return byTokens;
     }
-    if (!tokens.isEmpty()
-        && tokens.stream().allMatch(t -> t.toLowerCase(Locale.ROOT).startsWith("us-"))) {
-      return usState(tokens.stream().map(t -> t.substring(3).toUpperCase(Locale.ROOT)).toList());
+    // Nhãn có chú thích trong ngoặc (vd "PL (Kế toán 13.4.26)", "GB (kế toán)") → thử lại phần
+    // TRƯỚC ngoặc. Đặt ở cuối để không đụng "US State (AA, US-AK)" — nhánh trên cần chính ngoặc đó
+    // để lấy danh sách bang.
+    int paren = base.indexOf('(');
+    return paren > 0 ? parseZones(base.substring(0, paren)) : List.of();
+  }
+
+  /** Nhãn đã tách token theo dấu phẩy → zone; rỗng = không nhận ra kiểu nào. */
+  private static List<ZoneParse> parseTokens(List<String> tokens) {
+    if (tokens.isEmpty()) {
+      return List.of();
     }
-    if (!tokens.isEmpty() && tokens.stream().allMatch(t -> COUNTRY_CODE.matcher(t).matches())) {
-      List<String> members = tokens.stream().map(t -> t.toUpperCase(Locale.ROOT)).sorted().toList();
+    // "US", "WW", "US,WW" — zone cố định, một giá dùng cho mọi zone khai trong cột.
+    if (tokens.stream().allMatch(SupplierZoneParser::isFixedZone)) {
+      return tokens.stream()
+          .map(t -> t.toUpperCase(Locale.ROOT))
+          .distinct()
+          .map(z -> new ZoneParse(z, null))
+          .toList();
+    }
+    if (tokens.stream().allMatch(t -> t.toLowerCase(Locale.ROOT).startsWith("us-"))) {
+      return List.of(
+          usState(tokens.stream().map(t -> t.substring(3).toUpperCase(Locale.ROOT)).toList()));
+    }
+    if (tokens.stream().allMatch(t -> COUNTRY_CODE.matcher(t).matches())) {
+      List<String> members = tokens.stream().map(SupplierZoneParser::toIso2).sorted().toList();
       String key = "C_" + String.join("_", members);
-      return new ZoneParse(key, new ZoneDef(key, ZoneKind.COUNTRY, members));
+      return List.of(new ZoneParse(key, new ZoneDef(key, ZoneKind.COUNTRY, members)));
     }
-    return null;
+    return List.of();
+  }
+
+  /**
+   * Mã nước ở header về ĐÚNG ISO-2. Cột COUNTRY của Sale report được chuẩn hoá qua {@code
+   * country_aliases} nên luôn ra ISO-2 ("United Kingdom" → {@code GB}); header bảng giá thì xưởng
+   * ghi tay nên có mã không theo ISO-2. Không quy đổi thì zone lưu lệch mã và đơn của nước đó tra
+   * không ra giá ship (ra 0).
+   *
+   * <p>Xưởng ghi mã lạ khác thì thêm vào map này — cố ý KHÔNG tra {@code country_aliases} vì tầng
+   * parse không đụng DB (§1.5.1) và bảng alias map TÊN nước, không map mã sang mã.
+   */
+  private static String toIso2(String token) {
+    String code = token.toUpperCase(Locale.ROOT);
+    return CODE_ALIASES.getOrDefault(code, code);
+  }
+
+  private static boolean isFixedZone(String token) {
+    String t = token.toUpperCase(Locale.ROOT);
+    return ShippingZones.US.equals(t) || ShippingZones.WW.equals(t);
   }
 
   private static ZoneParse usState(List<String> members) {

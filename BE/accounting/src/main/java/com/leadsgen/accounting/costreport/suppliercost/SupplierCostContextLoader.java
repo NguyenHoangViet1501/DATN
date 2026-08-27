@@ -73,9 +73,9 @@ public class SupplierCostContextLoader {
 
   /**
    * locationId → tên xưởng ĐÃ GOM nhóm, dùng chung {@link FactorySupResolver} với Check detail và
-   * báo cáo nhóm xưởng (TSC + TSC TTS → TSC; tag Grand → MadEngine). Nhờ vậy cột Partner của
-   * giá vốn tự tính suy từ SKU của đơn chứ không phụ thuộc cột Partner của file xưởng, và gom cùng
-   * một kiểu với các báo cáo khác.
+   * báo cáo nhóm xưởng (TSC + TSC TTS → TSC; tag Grand → MadEngine). Nhờ vậy cột Partner của giá
+   * vốn tự tính suy từ SKU của đơn chứ không phụ thuộc cột Partner của file xưởng, và gom cùng một
+   * kiểu với các báo cáo khác.
    */
   private Map<String, String> loadPartnerNames(Map<String, Location> locations) {
     FactorySupResolver.Resolver resolver = factorySupResolver.snapshot();
@@ -110,9 +110,17 @@ public class SupplierCostContextLoader {
         .collect(Collectors.toMap(EuTaxRate::getCode, EuTaxRate::getRate));
   }
 
+  /**
+   * Seller được duyệt miễn VAT — lấy {@code user_id} (mã seller, vd "A26261") vì tập này đem so với
+   * cột SELLER_ID của Sale report.
+   *
+   * <p>KHÔNG dùng {@code getId()}: đó là {@code s_id} — id nội bộ của hệ thống nguồn (vd
+   * "Ue8tuBK2f2ls7Wb4"), không bao giờ khớp mã seller nên miễn VAT sẽ không có tác dụng.
+   */
   private Set<String> loadExemptSellers() {
     return vatExemptSellerRepository.findByState("approved").stream()
-        .map(VatExemptSeller::getId)
+        .map(VatExemptSeller::getUserId)
+        .filter(id -> id != null && !id.isBlank())
         .collect(Collectors.toSet());
   }
 

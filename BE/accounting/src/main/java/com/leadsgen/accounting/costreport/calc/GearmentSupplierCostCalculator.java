@@ -1,6 +1,5 @@
 package com.leadsgen.accounting.costreport.calc;
 
-import com.leadsgen.accounting.pricing.supplier.domain.SupplierFeeTypes;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
@@ -17,16 +16,16 @@ import org.springframework.stereotype.Component;
  *
  * <ul>
  *   <li><b>Có giá ship</b> theo method × zone (ECONOMY / STANDARD / EXPRESS), nên nhánh ship của
- *       công thức chuẩn cho ra số thật thay vì 0. Zone suy từ địa chỉ đơn: đơn US khớp bang trong bộ
- *       US_STATE của tag Vini → US_STATE, còn lại → US; đơn ngoài US → WW.
+ *       công thức chuẩn cho ra số thật thay vì 0. Zone suy từ địa chỉ đơn: đơn US khớp bang trong
+ *       bộ US_STATE của tag Vini → US_STATE, còn lại → US; đơn ngoài US → WW.
  *   <li><b>KHÔNG có thuế</b>: xưởng không thu thuế nên cột tax của giá vốn tự tính luôn 0 — xem
  *       {@link #taxOf}.
  *   <li><b>Label</b>: SKU order-with-label thu ĐÚNG giá bảng giá, {@code 0.50 / package}, KHÔNG có
  *       phụ phí mỗi item như Swift POD. Trigger khác công thức chuẩn — xem {@link #labelByLine}.
  *   <li><b>Priority</b>: bảng giá để trống cột này (toàn "Na") nên khoản đó luôn 0. Cột chứa khoản
  *       này khai theo Swift POD — xem {@link #priorityInLabel}.
- *   <li><b>ProActive Tracking</b>: bảng giá ghi chữ "Scanlabel.me" ở cột giá thay vì số tiền → parse
- *       ra null, khoản đó luôn 0 (dùng mặc định của công thức chuẩn, không override).
+ *   <li><b>ProActive Tracking</b>: bảng giá ghi chữ "Scanlabel.me" ở cột giá thay vì số tiền →
+ *       parse ra null, khoản đó luôn 0 (dùng mặc định của công thức chuẩn, không override).
  * </ul>
  *
  * <p><b>Zone WW chỉ có giá STANDARD — đây là ĐÚNG, không phải thiếu dữ liệu.</b> Đơn ship ngoài US
@@ -58,9 +57,9 @@ public class GearmentSupplierCostCalculator extends StandardSupplierCostCalculat
   }
 
   /**
-   * Gearment KHÔNG thu thuế → cột tax của giá vốn tự tính luôn 0, bỏ toàn bộ luật thuế của công thức
-   * chuẩn: cả VAT/IOSS ({@link SupplierTaxPolicy}) lẫn thuế nhập khẩu mà tầng điều phối đã tính sẵn
-   * và gắn vào {@code line.tax().surcharge()}.
+   * Gearment KHÔNG thu thuế → cột tax của giá vốn tự tính luôn 0, bỏ toàn bộ luật thuế của công
+   * thức chuẩn: cả VAT/IOSS ({@link SupplierTaxPolicy}) lẫn thuế nhập khẩu mà tầng điều phối đã
+   * tính sẵn và gắn vào {@code line.tax().surcharge()}.
    *
    * <p>Không chặn ở tầng điều phối vì khoản thuế nhập khẩu tính cho CẢ ĐƠN, mà một đơn có thể có
    * dòng ở xưởng khác — chặn ở đây thì chỉ dòng của Gearment bị bỏ thuế, dòng xưởng khác vẫn đúng.
@@ -72,13 +71,13 @@ public class GearmentSupplierCostCalculator extends StandardSupplierCostCalculat
   }
 
   /**
-   * Cột label của Gearment = <b>ĐÚNG giá label của SKU, thu 1 lần / PACKAGE</b> (bảng giá khai first
-   * 0.50 / adding 0.00 → mỗi package 0.50).
+   * Cột label của Gearment = <b>ĐÚNG giá label của SKU, thu 1 lần / PACKAGE</b> (bảng giá khai
+   * first 0.50 / adding 0.00 → mỗi package 0.50).
    *
    * <p>Nhận biết SKU order-with-label bằng việc bảng giá khai {@code ORDER_WITH_LABEL} cho variant
    * đó (1310 variant ở location "Gearment TTS" + 10 ở "Gearment") — KHÔNG dùng cờ addon của report,
-   * vì report của xưởng này không bật cờ đó nên dựa vào cờ thì cột label luôn bằng 0 trong khi xưởng
-   * có tính tiền.
+   * vì report của xưởng này không bật cờ đó nên dựa vào cờ thì cột label luôn bằng 0 trong khi
+   * xưởng có tính tiền.
    *
    * <p><b>KHÔNG có phụ phí mỗi item.</b> Swift POD thu thêm {@code 0.25 × quantity} cho sản phẩm
    * order-with-label, Gearment thì KHÔNG — nghiệp vụ chốt vậy. Đây chính là lý do 2 xưởng phải là 2
@@ -92,9 +91,7 @@ public class GearmentSupplierCostCalculator extends StandardSupplierCostCalculat
   @Override
   protected Map<String, BigDecimal> labelByLine(
       List<SupplierCostLine> lines, SupplierPriceLookup prices) {
-    Map<String, BigDecimal[]> pairs =
-        addonPairs(lines, prices, SupplierFeeTypes.ORDER_WITH_LABEL, line -> true);
     // Giá label khai adding = 0.00 → phân bổ theo package cho ra đúng "0.50 một lần / package".
-    return SupplierCostFormulas.allocatePerPackage(lines, pairs);
+    return labelPriceByPackage(lines, prices);
   }
 }

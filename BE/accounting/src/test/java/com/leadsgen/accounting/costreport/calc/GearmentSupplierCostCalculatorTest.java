@@ -13,9 +13,9 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
 /**
- * Giá vốn Gearment (tag {@code Vini}). Luật trùng khuôn Swift POD nhưng là NHÁNH RIÊNG — test này cố
- * ý không dùng chung với {@code SwiftPodSupplierCostCalculatorTest} để đổi luật xưởng này không làm
- * xanh/đỏ nhầm xưởng kia.
+ * Giá vốn Gearment (tag {@code Vini}). Luật trùng khuôn Swift POD nhưng là NHÁNH RIÊNG — test này
+ * cố ý không dùng chung với {@code SwiftPodSupplierCostCalculatorTest} để đổi luật xưởng này không
+ * làm xanh/đỏ nhầm xưởng kia.
  */
 class GearmentSupplierCostCalculatorTest {
 

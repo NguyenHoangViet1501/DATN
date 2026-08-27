@@ -1,6 +1,5 @@
 package com.leadsgen.accounting.costreport.calc;
 
-import com.leadsgen.accounting.pricing.supplier.domain.SupplierFeeTypes;
 import java.math.BigDecimal;
 import java.util.HashMap;
 import java.util.List;
@@ -17,8 +16,8 @@ import org.springframework.stereotype.Component;
  *   <li><b>Có giá ship</b> theo method × zone (STANDARD / EXPRESS / PRIORITY_EXPRESS), nên nhánh
  *       ship của công thức chuẩn cho ra số thật thay vì 0. Zone suy từ địa chỉ đơn: đơn US khớp
  *       bang trong bộ US_STATE của tag Denali → US_STATE, còn lại → US; đơn ngoài US → WW.
- *   <li><b>KHÔNG có thuế</b>: xưởng này không thu thuế nên cột tax của giá vốn tự tính luôn bằng 0 —
- *       xem {@link #taxOf}.
+ *   <li><b>KHÔNG có thuế</b>: xưởng này không thu thuế nên cột tax của giá vốn tự tính luôn bằng 0
+ *       — xem {@link #taxOf}.
  *   <li><b>Priority</b>: bảng giá khai 0.25/0.25 cho cả 2 location, và khoản này xưởng xếp vào cột
  *       LABEL chứ không cộng vào base — xem {@link #priorityInLabel}.
  *   <li><b>Label</b>: SKU order-with-label thu {@code 0.50 / package + 0.25 / item}. Trigger và
@@ -61,8 +60,8 @@ public class SwiftPodSupplierCostCalculator extends StandardSupplierCostCalculat
 
   /**
    * Swift POD KHÔNG thu thuế → cột tax của giá vốn tự tính luôn 0, bỏ toàn bộ luật thuế của công
-   * thức chuẩn: cả VAT/IOSS ({@link SupplierTaxPolicy}) lẫn thuế nhập khẩu mà tầng điều phối đã tính
-   * sẵn và gắn vào {@code line.tax().surcharge()}.
+   * thức chuẩn: cả VAT/IOSS ({@link SupplierTaxPolicy}) lẫn thuế nhập khẩu mà tầng điều phối đã
+   * tính sẵn và gắn vào {@code line.tax().surcharge()}.
    *
    * <p>Không chặn ở tầng điều phối vì khoản thuế nhập khẩu tính cho CẢ ĐƠN, mà một đơn có thể có
    * dòng ở xưởng khác — chặn ở đây thì chỉ dòng của Swift POD bị bỏ thuế, dòng xưởng khác vẫn đúng.
@@ -92,11 +91,9 @@ public class SwiftPodSupplierCostCalculator extends StandardSupplierCostCalculat
   @Override
   protected Map<String, BigDecimal> labelByLine(
       List<SupplierCostLine> lines, SupplierPriceLookup prices) {
-    Map<String, BigDecimal[]> pairs =
-        addonPairs(lines, prices, SupplierFeeTypes.ORDER_WITH_LABEL, line -> true);
+    Map<String, BigDecimal[]> pairs = labelPairs(lines, prices);
     // Giá label khai adding = 0.00 → phân bổ theo package cho ra đúng "0.50 một lần / package".
-    Map<String, BigDecimal> out =
-        new HashMap<>(SupplierCostFormulas.allocatePerPackage(lines, pairs));
+    Map<String, BigDecimal> out = new HashMap<>(labelPriceByPackage(lines, prices));
     for (SupplierCostLine line : lines) {
       if (pairs.containsKey(line.lineKey())) {
         out.merge(

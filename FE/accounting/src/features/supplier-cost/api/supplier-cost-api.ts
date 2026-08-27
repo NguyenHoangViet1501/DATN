@@ -110,6 +110,27 @@ export interface SupplierCostRecordFilters {
   invoiceNo?: string | undefined;
   from?: string | undefined;
   to?: string | undefined;
+  /**
+   * Các giá trị "Chênh lệch tổng" được tick ở dropdown lọc của cột; rỗng/undefined = không lọc.
+   * BE lọc theo giá trị đã làm tròn 2 chữ số nên gửi đúng số đang hiện trên bảng.
+   */
+  totalDiffs?: number[] | undefined;
+}
+
+/**
+ * Đổ bộ lọc vào query string. Giá trị mảng gửi thành NHIỀU tham số cùng tên (BE nhận {@code
+ * List<BigDecimal>}); giá trị rỗng/mảng rỗng bỏ qua để URL không có tham số vô nghĩa.
+ */
+function appendFilters(params: URLSearchParams, filters: SupplierCostRecordFilters): void {
+  for (const [key, value] of Object.entries(filters)) {
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        params.append(key, String(item));
+      }
+    } else if (value) {
+      params.set(key, value);
+    }
+  }
 }
 
 /** GET — dòng đối soát của 1 lần chạy + hàng tổng, theo bộ lọc. */
@@ -120,11 +141,7 @@ export async function fetchSupplierCostRecords(
   filters: SupplierCostRecordFilters = {},
 ): Promise<SupplierCostRecordPage> {
   const params = new URLSearchParams({ page: String(page), size: String(size) });
-  for (const [key, value] of Object.entries(filters)) {
-    if (value) {
-      params.set(key, value);
-    }
-  }
+  appendFilters(params, filters);
   const res = await apiFetch(`${BASE}/${encodeURIComponent(jobId)}/records?${params.toString()}`, {
     schema: recordPageEnvelope,
   });
@@ -160,11 +177,7 @@ export async function exportSupplierCostRecordsCsv(
   filters: SupplierCostRecordFilters = {},
 ): Promise<DownloadResult> {
   const params = new URLSearchParams();
-  for (const [key, value] of Object.entries(filters)) {
-    if (value) {
-      params.set(key, value);
-    }
-  }
+  appendFilters(params, filters);
   const qs = params.toString();
   return apiDownload(
     `${BASE}/${encodeURIComponent(jobId)}/records/export${qs ? `?${qs}` : ""}`,

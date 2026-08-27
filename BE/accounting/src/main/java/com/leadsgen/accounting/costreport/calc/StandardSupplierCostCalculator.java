@@ -20,8 +20,8 @@ import java.util.Map;
  *   <li><b>Priority</b> thu theo PACKAGE: mỗi package 1 lần phí "first", item sau trong cùng
  *       package ăn "adding" (package 3 quantity → {@code 0.5 + 0.25 + 0.25}). KHÁC đối soát doanh
  *       thu — bên đó Priority tính per-item nên mỗi DÒNG đều ăn "first"; xưởng thu theo kiện giao
- *       nên giá vốn dùng luật package. Xưởng xếp khoản này sang
- *       cột label thì override {@link #priorityInLabel}.
+ *       nên giá vốn dùng luật package. Xưởng xếp khoản này sang cột label thì override {@link
+ *       #priorityInLabel}.
  *   <li><b>Ship</b> = giá [first, adding] theo method × zone, thu 1 lần / shipment. Xưởng KHÔNG
  *       khai giá ship (vd Matterhorn) → tra không ra, mọi dòng thành 0 — không cần nhánh riêng.
  *   <li><b>Label</b> = phí "Label" (ORDER_WITH_LABEL) thu 1 lần / shipment, CỘNG ProActive nếu
@@ -78,7 +78,7 @@ public abstract class StandardSupplierCostCalculator implements SupplierCostCalc
       return SupplierCostLineResult.missing(line.lineKey(), "chưa có giá trả sup cho variant");
     }
     int qty = line.safeQty();
-    BigDecimal printFee = SupplierCostFormulas.printFee(line, prices);
+    BigDecimal printFee = printFeeOf(line, prices);
     // Priority thu theo PACKAGE (không theo dòng): phí "first" 1 lần/package, item sau ăn "adding".
     BigDecimal priority = alloc.priority().getOrDefault(line.lineKey(), BigDecimal.ZERO);
     // Cột chứa khoản priority do xưởng quyết (xem priorityInLabel) — dù nằm ở cột nào thì tổng
@@ -116,8 +116,19 @@ public abstract class StandardSupplierCostCalculator implements SupplierCostCalc
   }
 
   /**
-   * Phí Priority nằm ở cột LABEL thay vì cột BASE? Mặc định {@code false} — priority là một phần của
-   * base như công thức {@code (blank + print) × qty + priority}.
+   * Phí in của MỘT sản phẩm (chưa nhân qty). Mặc định: mỗi mặt in nhân đúng loại phí theo VỊ TRÍ
+   * mặt — front/back/sleeve ({@link SupplierCostFormulas#printFee}).
+   *
+   * <p>Xưởng khai giá theo THỨ TỰ mặt ("1st Print Price" / "2nd Print Price") chứ không theo vị trí
+   * thì override — xem {@link BrevaSupplierCostCalculator}.
+   */
+  protected BigDecimal printFeeOf(SupplierCostLine line, SupplierPriceLookup prices) {
+    return SupplierCostFormulas.printFee(line, prices);
+  }
+
+  /**
+   * Phí Priority nằm ở cột LABEL thay vì cột BASE? Mặc định {@code false} — priority là một phần
+   * của base như công thức {@code (blank + print) × qty + priority}.
    *
    * <p>Xưởng nào hoá đơn xếp priority sang cột label thì override trả {@code true} — xem {@link
    * SwiftPodSupplierCostCalculator}. Đổi cột KHÔNG đổi tổng của dòng; cột breakdown {@code
@@ -129,8 +140,8 @@ public abstract class StandardSupplierCostCalculator implements SupplierCostCalc
 
   /**
    * Thuế của 1 dòng. Mặc định: ĐÚNG luật của đối soát doanh thu, chỉ thay base/ship bằng số của giá
-   * vốn ({@link SupplierTaxPolicy}). Thuế nhập khẩu đã được gắn vào {@code line.tax().surcharge()} ở
-   * tầng điều phối nên chỉ cần đọc ra.
+   * vốn ({@link SupplierTaxPolicy}). Thuế nhập khẩu đã được gắn vào {@code line.tax().surcharge()}
+   * ở tầng điều phối nên chỉ cần đọc ra.
    *
    * <p>Xưởng KHÔNG chịu thuế thì override trả {@link SupplierTaxAmount#zero()} — xem {@link
    * SwiftPodSupplierCostCalculator}.
@@ -191,6 +202,29 @@ public abstract class StandardSupplierCostCalculator implements SupplierCostCalc
       }
     }
     return out;
+  }
+
+  /**
+   * Các dòng mà BẢNG GIÁ khai giá label ({@code ORDER_WITH_LABEL}) cho variant → [first, adding].
+   * Đây là cách nhận biết SKU order-with-label của hầu hết xưởng, KHÔNG dùng cờ addon của report:
+   * report của các xưởng có nhóm SKU này không bật cờ đó nên dựa vào cờ thì khoản label luôn 0
+   * trong khi xưởng có tính tiền.
+   */
+  protected static Map<String, BigDecimal[]> labelPairs(
+      List<SupplierCostLine> lines, SupplierPriceLookup prices) {
+    return addonPairs(lines, prices, SupplierFeeTypes.ORDER_WITH_LABEL, line -> true);
+  }
+
+  /**
+   * Giá label của SKU order-with-label, phân bổ 1 lần / PACKAGE (bảng giá khai adding = 0 nên mỗi
+   * package đúng một lần phí "first").
+   *
+   * <p>Khoản này rơi vào CỘT nào là việc của subclass: cột label (Swift POD, Gearment, Helia,
+   * Breva, Snowdon), cột base (Bryce) hay cột ship (Blanca).
+   */
+  protected static Map<String, BigDecimal> labelPriceByPackage(
+      List<SupplierCostLine> lines, SupplierPriceLookup prices) {
+    return SupplierCostFormulas.allocatePerPackage(lines, labelPairs(lines, prices));
   }
 
   protected static Map<String, BigDecimal[]> addonPairs(

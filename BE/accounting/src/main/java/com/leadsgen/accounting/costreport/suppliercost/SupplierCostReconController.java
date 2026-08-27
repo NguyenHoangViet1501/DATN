@@ -15,6 +15,7 @@ import com.leadsgen.accounting.costreport.suppliercost.export.SupplierCostCsvWri
 import com.leadsgen.accounting.shared.web.ApiResponse;
 import jakarta.validation.Valid;
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
@@ -121,7 +122,8 @@ public class SupplierCostReconController {
       @RequestParam(required = false) String packageId,
       @RequestParam(required = false) String invoiceNo,
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
-      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+      @RequestParam(required = false) List<BigDecimal> totalDiffs) {
     SupplierCostRecordQuery query =
         new SupplierCostRecordQuery(
             jobId,
@@ -132,7 +134,8 @@ public class SupplierCostReconController {
             status,
             invoiceNo,
             from,
-            to);
+            to,
+            totalDiffs);
     return ApiResponse.ok(jobService.records(query));
   }
 
@@ -148,10 +151,11 @@ public class SupplierCostReconController {
       @RequestParam(required = false) String packageId,
       @RequestParam(required = false) String invoiceNo,
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
-      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+      @RequestParam(required = false) List<BigDecimal> totalDiffs) {
     SupplierCostRecordQuery query =
         new SupplierCostRecordQuery(
-            jobId, 0, MAX_SIZE, orderId, packageId, status, invoiceNo, from, to);
+            jobId, 0, MAX_SIZE, orderId, packageId, status, invoiceNo, from, to, totalDiffs);
     byte[] csv = jobService.exportCsv(query);
     String reconName = jobService.get(jobId).getSourceFile();
     return ResponseEntity.ok()

@@ -75,6 +75,8 @@ export function SupplierCostReconDetail({ jobId }: { jobId: string }) {
   const [invoiceNo, setInvoiceNo] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
+  /** Giá trị "Chênh lệch tổng" đang tick ở dropdown lọc của cột; null = không lọc. */
+  const [totalDiffs, setTotalDiffs] = useState<Set<string> | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const reportInput = useRef<HTMLInputElement>(null);
   const [completeConfirmOpen, setCompleteConfirmOpen] = useState(false);
@@ -82,6 +84,8 @@ export function SupplierCostReconDetail({ jobId }: { jobId: string }) {
   const showToast = useToastStore((s) => s.show);
   const jobQuery = useSupplierCostJob(jobId);
   const invoicesQuery = useSupplierCostInvoiceNos(jobId);
+  // Dropdown lọc trả chuỗi 2 chữ số; BE nhận số nên đổi lại trước khi gửi.
+  const totalDiffFilter = totalDiffs ? Array.from(totalDiffs).map(Number) : undefined;
   const recordsQuery = useSupplierCostRecords(jobId, page, PAGE_SIZE, {
     ...(status === "" ? {} : { status }),
     ...(orderId ? { orderId } : {}),
@@ -89,6 +93,7 @@ export function SupplierCostReconDetail({ jobId }: { jobId: string }) {
     ...(invoiceNo ? { invoiceNo } : {}),
     ...(from ? { from } : {}),
     ...(to ? { to } : {}),
+    ...(totalDiffFilter ? { totalDiffs: totalDiffFilter } : {}),
   });
   const applyWorkshop = useApplySupplierCostWorkshopFile(jobId);
   const appendReport = useAppendSupplierCostReport(jobId);
@@ -107,6 +112,7 @@ export function SupplierCostReconDetail({ jobId }: { jobId: string }) {
         ...(invoiceNo ? { invoiceNo } : {}),
         ...(from ? { from } : {}),
         ...(to ? { to } : {}),
+        ...(totalDiffFilter ? { totalDiffs: totalDiffFilter } : {}),
       },
       {
         onSuccess: (r) => {
@@ -636,7 +642,17 @@ export function SupplierCostReconDetail({ jobId }: { jobId: string }) {
         </div>
       ) : (
         <div className="flex flex-col gap-3">
-          <SupplierCostRecordsTable jobId={jobId} rows={records.items} totals={records.totals} />
+          <SupplierCostRecordsTable
+            jobId={jobId}
+            rows={records.items}
+            totals={records.totals}
+            totalDiffOptions={records.allTotalDiffs}
+            selectedTotalDiffs={totalDiffs}
+            onTotalDiffFilterChange={(values) => {
+              setTotalDiffs(values);
+              setPage(0);
+            }}
+          />
           <Pagination
             page={page}
             totalPages={records.totalPages}

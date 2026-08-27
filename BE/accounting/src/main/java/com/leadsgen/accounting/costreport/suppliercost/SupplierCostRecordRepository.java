@@ -2,6 +2,7 @@ package com.leadsgen.accounting.costreport.suppliercost;
 
 import com.leadsgen.accounting.costreport.suppliercost.domain.SupplierCostRecord;
 import com.leadsgen.accounting.costreport.suppliercost.domain.SupplierReconStatus;
+import jakarta.persistence.QueryHint;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -12,7 +13,6 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.jpa.repository.QueryHints;
-import jakarta.persistence.QueryHint;
 import org.springframework.data.repository.query.Param;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,7 +27,8 @@ public interface SupplierCostRecordRepository extends JpaRepository<SupplierCost
           + " and (:status is null or r.reconStatus = :status)"
           + " and (:invoiceNo is null or r.invoiceNo = :invoiceNo)"
           + " and (:from is null or r.paymentDate >= :from)"
-          + " and (:to is null or r.paymentDate < :to)")
+          + " and (:to is null or r.paymentDate < :to)"
+          + " and (:diffOff = true or round(r.totalDiff, 2) in :totalDiffs)")
   Page<SupplierCostRecord> search(
       @Param("jobId") UUID jobId,
       @Param("orderId") String orderId,
@@ -36,6 +37,8 @@ public interface SupplierCostRecordRepository extends JpaRepository<SupplierCost
       @Param("invoiceNo") String invoiceNo,
       @Param("from") LocalDateTime from,
       @Param("to") LocalDateTime to,
+      @Param("diffOff") boolean diffOff,
+      @Param("totalDiffs") List<BigDecimal> totalDiffs,
       Pageable pageable);
 
   /**
@@ -62,8 +65,38 @@ public interface SupplierCostRecordRepository extends JpaRepository<SupplierCost
           + " and (:invoiceNo is null or r.invoiceNo = :invoiceNo)"
           + " and (:from is null or r.paymentDate >= :from)"
           + " and (:to is null or r.paymentDate < :to)"
+          + " and (:diffOff = true or round(r.totalDiff, 2) in :totalDiffs)"
           + " group by r.packageId")
   List<PackageTotals> findPackageTotals(
+      @Param("jobId") UUID jobId,
+      @Param("orderId") String orderId,
+      @Param("packageId") String packageId,
+      @Param("status") SupplierReconStatus status,
+      @Param("invoiceNo") String invoiceNo,
+      @Param("from") LocalDateTime from,
+      @Param("to") LocalDateTime to,
+      @Param("diffOff") boolean diffOff,
+      @Param("totalDiffs") List<BigDecimal> totalDiffs);
+
+  /**
+   * Các giá trị "Chênh lệch tổng" có trong lần đối soát (đã làm tròn 2 chữ số như bảng hiển thị) để
+   * dựng dropdown lọc của cột. Áp ĐÚNG các bộ lọc khác nhưng KHÔNG áp chính bộ lọc chênh lệch —
+   * người dùng vẫn thấy đủ lựa chọn để bỏ tick/chọn lại (lọc chéo kiểu Excel).
+   *
+   * <p>Dòng chưa có thông tin xưởng ({@code total_diff} null) KHÔNG có trong danh sách: đã chọn giá
+   * trị cụ thể thì dòng không có giá trị nào không khớp.
+   */
+  @Query(
+      "select distinct round(r.totalDiff, 2) from SupplierCostRecord r"
+          + " where r.importJobId = :jobId and r.totalDiff is not null"
+          + " and (:orderId is null or lower(r.orderId) like lower(concat('%', :orderId, '%')))"
+          + " and (:packageId is null or lower(r.packageId) like lower(concat('%', :packageId, '%')))"
+          + " and (:status is null or r.reconStatus = :status)"
+          + " and (:invoiceNo is null or r.invoiceNo = :invoiceNo)"
+          + " and (:from is null or r.paymentDate >= :from)"
+          + " and (:to is null or r.paymentDate < :to)"
+          + " order by round(r.totalDiff, 2)")
+  List<BigDecimal> findDistinctTotalDiffs(
       @Param("jobId") UUID jobId,
       @Param("orderId") String orderId,
       @Param("packageId") String packageId,
@@ -144,9 +177,9 @@ public interface SupplierCostRecordRepository extends JpaRepository<SupplierCost
    * Gom theo (order, package) NGAY Ở DB: số xưởng lặp trên mọi dòng của package nên phải {@code
    * max} trước, không thì package nhiều line-item bị cộng trùng bấy nhiêu lần.
    *
-   * <p>Loại đơn (phải trả / hoàn / đã trả và hoàn) suy từ {@code refundTotalAmount} +
-   * {@code paidAndRefunded}, KHÔNG đọc ghi chú — ghi chú là ô kế toán sửa được. Cùng quy ước với
-   * {@code CostRecordRepository#findInvoicePackages} của luồng Import report.
+   * <p>Loại đơn (phải trả / hoàn / đã trả và hoàn) suy từ {@code refundTotalAmount} + {@code
+   * paidAndRefunded}, KHÔNG đọc ghi chú — ghi chú là ô kế toán sửa được. Cùng quy ước với {@code
+   * CostRecordRepository#findInvoicePackages} của luồng Import report.
    *
    * <p>{@code paidAndRefunded} phải bọc {@code case when} vì HQL không cho {@code max()} trên kiểu
    * boolean; giá trị lặp trên mọi dòng của package nên {@code max} chính là cờ đó.

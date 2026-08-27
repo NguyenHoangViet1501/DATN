@@ -7,6 +7,7 @@ import com.leadsgen.accounting.pricing.supplier.domain.SupplierFeeTypes;
 import com.leadsgen.accounting.pricing.supplier.parse.SupplierColumnDef.Kind;
 import java.io.IOException;
 import java.io.Reader;
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -94,8 +95,8 @@ public class SupplierPriceSheetParser {
     if (meta != null) {
       return meta;
     }
-    if (isShipping(g, s)) {
-      return classifyShipping(i, s, cFill, s2, zoneDefs);
+    if (isShipping(g, s) || looksLikeShipping(s, cFill, s2)) {
+      return classifyShipping(i, s, c, cFill, s2, zoneDefs);
     }
     // Dịch vụ thêm dùng TÊN CỘT ĐÃ FORWARD-FILL: file để trống tên cột ở các dịch vụ cuối bảng
     // (Sticker 3x3/3x4, On-demand Insert) và chỉ ghi nhãn ở tầng 2 → không fill sẽ mất giá.
@@ -149,18 +150,55 @@ public class SupplierPriceSheetParser {
         || SupplierLabels.lower(s).contains("shipping");
   }
 
+  /**
+   * Nhận diện cột ship khi header TẦNG 1 không dùng được: file Rocky ghi ô đó bằng đuôi công thức
+   * Excel (",15,0)") nên không có chữ "shipping" ở đâu cả.
+   *
+   * <p>Điều kiện chặt để không bắt lầm cột khác: tầng 2 phải là TÊN METHOD (Economy / Standard /
+   * Express / Priority Express), tầng 3 phải parse ra ZONE, và tầng 4 phải có ghi gì. Tầng 4 rỗng
+   * loại được đúng các cột Note nằm sau khối ship — chúng bị forward-fill tên zone của cột cuối nên
+   * chỉ 2 điều kiện đầu là chưa đủ.
+   */
+  private static boolean looksLikeShipping(String s, String cFill, String s2) {
+    return SupplierZoneParser.methodOf(s) != null
+        && !SupplierLabels.clean(s2).isEmpty()
+        && !SupplierZoneParser.parseZones(cFill).isEmpty();
+  }
+
   private SupplierColumnDef classifyShipping(
-      int i, String s, String cFill, String s2, Map<String, ZoneDef> zoneDefs) {
+      int i, String s, String c, String cFill, String s2, Map<String, ZoneDef> zoneDefs) {
     ShippingMethod method = SupplierZoneParser.methodOf(s);
-    SupplierZoneParser.ZoneParse zone = SupplierZoneParser.parseZone(cFill);
-    if (method == null || zone == null) {
+    List<SupplierZoneParser.ZoneParse> zones = SupplierZoneParser.parseZones(cFill);
+    if (method == null || zones.isEmpty()) {
       return SupplierColumnDef.of(i, Kind.IGNORE);
     }
-    if (zone.def() != null && !zone.def().members().isEmpty()) {
-      zoneDefs.put(zone.zoneKey(), zone.def()); // khối bên phải (mới hơn) đè membership cũ
+    for (SupplierZoneParser.ZoneParse zone : zones) {
+      if (zone.def() != null && !zone.def().members().isEmpty()) {
+        zoneDefs.put(zone.zoneKey(), zone.def()); // khối bên phải (mới hơn) đè membership cũ
+      }
     }
-    boolean adding = "adding".equalsIgnoreCase(SupplierLabels.clean(s2));
-    return SupplierColumnDef.shipping(i, method, zone.zoneKey(), adding);
+    List<String> zoneKeys =
+        zones.stream().map(SupplierZoneParser.ZoneParse::zoneKey).distinct().toList();
+    return SupplierColumnDef.shipping(i, method, zoneKeys, isAddingColumn(c, s2));
+  }
+
+  /**
+   * Cột này là phần "Adding" của cặp giá? Ưu tiên nhãn tầng 4 ("1st" / "Adding").
+   *
+   * <p>File ghi thứ khác ở tầng 4 thì suy theo tầng 3: cột "1st" mang TÊN zone, cột "Adding" để
+   * TRỐNG (chỉ có sau khi forward-fill) → tầng 3 rỗng = Adding. Cần cho file Rocky: tầng 4 của cặp
+   * giá ghi MÃ NƯỚC ở cả hai cột ("PL","PL"), dựa vào tầng 4 thì cả hai thành "1st" và cột Adding
+   * ghi đè mất giá first.
+   */
+  private static boolean isAddingColumn(String rawColName, String s2) {
+    String tier4 = SupplierLabels.clean(s2);
+    if (tier4.equalsIgnoreCase("adding")) {
+      return true;
+    }
+    if (tier4.equalsIgnoreCase("1st")) {
+      return false;
+    }
+    return SupplierLabels.clean(rawColName).isEmpty();
   }
 
   /**
@@ -191,7 +229,9 @@ public class SupplierPriceSheetParser {
     if (cl.startsWith("blank price")) {
       return SupplierColumnDef.of(i, Kind.BLANK_PRICE);
     }
-    if (cl.contains("inside neck label")) {
+    // Nhãn cổ: TSC ghi "Inside Neck Label/Item", Breva chỉ ghi "Neck Label" → nhận cả hai về CÙNG
+    // một key để dữ liệu của mọi xưởng nằm chung một chỗ.
+    if (cl.contains("neck label")) {
       return SupplierColumnDef.printFee(i, SupplierFeeTypes.INSIDE_NECK_LABEL);
     }
     if (cl.contains("print price")) {
@@ -231,11 +271,21 @@ public class SupplierPriceSheetParser {
       case BLANK_PRICE -> acc.putBlankPrice(SupplierLabels.parseDecimal(raw));
       case PRINT_FEE -> acc.putPrintFee(def.feeKey(), SupplierLabels.parseDecimal(raw));
       case ADDON -> acc.putAddon(def.feeKey(), def.adding(), SupplierLabels.parseDecimal(raw));
-      case SHIPPING ->
-          acc.putShipping(def.method(), def.zone(), def.adding(), SupplierLabels.parseDecimal(raw));
+      case SHIPPING -> putShipping(def, raw, acc);
       case IGNORE -> {
         /* bỏ qua */
       }
+    }
+  }
+
+  /** Giá của 1 cột ship áp cho MỌI zone cột đó khai (nhãn "US,WW" → ghi cho cả US và WW). */
+  private static void putShipping(SupplierColumnDef def, String raw, SupplierRowAccumulator acc) {
+    BigDecimal value = SupplierLabels.parseDecimal(raw);
+    if (value == null) {
+      return;
+    }
+    for (String zone : def.zones()) {
+      acc.putShipping(def.method(), zone, def.adding(), value);
     }
   }
 

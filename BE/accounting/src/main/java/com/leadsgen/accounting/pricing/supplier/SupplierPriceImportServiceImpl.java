@@ -198,21 +198,29 @@ public class SupplierPriceImportServiceImpl implements SupplierPriceImportServic
   /**
    * Ghi đè membership zone của file theo TAG với nguồn {@link PriceSource#SUPPLIER} — không đụng
    * zone của giá bán (FACTORY/PROMOTION). Xoá sạch rồi insert lại để re-import idempotent.
+   *
+   * <p>Một mã CHỈ được thuộc 1 zone (unique {@code tag, member_code, price_source}) nhưng file có
+   * thể khai nó ở nhiều cột — vd Rocky có cả cột nhóm "GB,FR,DE" (bản cũ) lẫn cột riêng "GB", "FR",
+   * "DE" (bản mới hơn bên phải). Chốt theo cột PHẢI NHẤT, đúng quy ước "khối bên phải là bản mới"
+   * của file; zone cũ mất thành viên nên không còn được resolve tới — đúng ý nghĩa "đã bị thay".
+   * Không lọc thì insert trùng khoá → cả lần import lỗi.
    */
   private void persistZoneMembers(String tag, List<ZoneDef> zones) {
     zoneMemberRepository.deleteByTagAndPriceSource(tag, PriceSource.SUPPLIER);
+    Map<String, ZoneDef> ownerByCode = new LinkedHashMap<>();
     for (ZoneDef zone : zones) {
-      for (String code : zone.members()) {
-        zoneMemberRepository.save(
-            ShippingZoneMember.builder()
-                .tag(tag)
-                .memberCode(code)
-                .zoneKey(zone.zoneKey())
-                .kind(zone.kind())
-                .priceSource(PriceSource.SUPPLIER)
-                .build());
-      }
+      zone.members().forEach(code -> ownerByCode.put(code, zone));
     }
+    ownerByCode.forEach(
+        (code, zone) ->
+            zoneMemberRepository.save(
+                ShippingZoneMember.builder()
+                    .tag(tag)
+                    .memberCode(code)
+                    .zoneKey(zone.zoneKey())
+                    .kind(zone.kind())
+                    .priceSource(PriceSource.SUPPLIER)
+                    .build()));
   }
 
   /**

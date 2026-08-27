@@ -1,8 +1,10 @@
 package com.leadsgen.accounting.costreport.suppliercost;
 
 import com.leadsgen.accounting.costreport.suppliercost.domain.SupplierReconStatus;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -11,6 +13,8 @@ import java.util.UUID;
  *
  * @param from lọc theo payment_date từ ngày (bao gồm)
  * @param to lọc theo payment_date đến ngày (bao gồm cả ngày đó — quy về &lt; ngày kế)
+ * @param totalDiffs các giá trị "Chênh lệch tổng" ĐƯỢC CHỌN ở dropdown lọc của cột (đã làm tròn 2
+ *     chữ số như bảng hiển thị); null/rỗng = không lọc cột này
  */
 public record SupplierCostRecordQuery(
     UUID jobId,
@@ -21,7 +25,24 @@ public record SupplierCostRecordQuery(
     SupplierReconStatus status,
     String invoiceNo,
     LocalDate from,
-    LocalDate to) {
+    LocalDate to,
+    List<BigDecimal> totalDiffs) {
+
+  /** Giá trị dùng làm chỗ giữ chỗ cho danh sách IN khi KHÔNG lọc (query bỏ qua nhờ cờ off). */
+  private static final List<BigDecimal> NO_DIFF = List.of(BigDecimal.ZERO);
+
+  /** Không lọc theo cột "Chênh lệch tổng" → query dùng cờ này để bỏ qua mệnh đề IN. */
+  public boolean totalDiffFilterOff() {
+    return totalDiffs == null || totalDiffs.isEmpty();
+  }
+
+  /**
+   * Danh sách cho mệnh đề {@code in} — khi không lọc thì trả list 1 phần tử giữ chỗ, vì {@code in
+   * ()} rỗng không phải SQL hợp lệ.
+   */
+  public List<BigDecimal> totalDiffsForIn() {
+    return totalDiffFilterOff() ? NO_DIFF : totalDiffs;
+  }
 
   public String orderIdOrNull() {
     return blankToNull(orderId);

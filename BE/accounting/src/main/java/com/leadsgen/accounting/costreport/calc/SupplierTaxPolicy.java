@@ -20,9 +20,17 @@ import java.time.LocalDateTime;
  *       UK.
  * </ul>
  *
- * <p>Khác doanh thu ở 2 điểm, đều do bản chất giá vốn: (1) KHÔNG trừ discount — discount là khoản
- * giảm cho người mua, không liên quan tiền trả xưởng; (2) VAT chỉ tính khi report ghi dòng có thuế
- * ({@code reportHasTax}) — giữ nguyên cờ của doanh thu để hai bên bật/tắt thuế cùng lúc.
+ * <p>Khác doanh thu ở 2 điểm, đều do bản chất giá vốn:
+ *
+ * <ol>
+ *   <li><b>KHÔNG trừ discount</b> — discount là khoản giảm cho người mua, không liên quan tiền trả
+ *       xưởng.
+ *   <li><b>KHÔNG phụ thuộc cờ thuế của report</b> ({@code reportHasTax}): giá vốn là tiền phải trả
+ *       xưởng nên thuế cứ theo ĐÚNG QUY TẮC (vùng đích + mốc ngày + miễn VAT) mà tính, report ghi
+ *       cột tax bằng 0 cũng vẫn tính. Trước đây bám theo cờ này nên đơn UK mà report để tax 0 thì
+ *       giá vốn ra thuế 0 — sai bản chất. Doanh thu VẪN dùng cờ đó (đối chiếu với số report), nên
+ *       hai bên có thể lệch ở đúng các dòng report bỏ trống thuế.
+ * </ol>
  *
  * <p>Tổng thuế dòng = VAT/IOSS + thuế nhập khẩu (từ 10/7 khoản nhập khẩu vừa nằm trong base VAT vừa
  * cộng thêm — đúng như doanh thu đang chạy).
@@ -50,7 +58,7 @@ public final class SupplierTaxPolicy {
       BigDecimal base,
       BigDecimal ship,
       BigDecimal surcharge) {
-    if (order.rate() == null || !line.reportHasTax()) {
+    if (order.rate() == null) {
       return BigDecimal.ZERO;
     }
     LocalDateTime paymentAt = line.paymentDate();
