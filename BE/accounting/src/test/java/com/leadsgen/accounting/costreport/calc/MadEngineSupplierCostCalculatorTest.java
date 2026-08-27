@@ -128,7 +128,7 @@ class MadEngineSupplierCostCalculatorTest {
   }
 
   @Test
-  void thuếTínhTrênBase_khôngCóShipĐểCộngVàoCănThuế() {
+  void đơnEu_khôngThuVatIoss_vìXưởngỞUsKhôngThuHộ() {
     // Đơn EU, xưởng ngoài EU → nhánh IOSS, không có số IOSS nên vẫn thu VAT trên base (ship = 0).
     FakeSupplierPrices prices = new FakeSupplierPrices().blank("v1", "10.00");
     SupplierCostLine deLine =
@@ -153,8 +153,8 @@ class MadEngineSupplierCostCalculatorTest {
     SupplierCostLineResult r = calc.calculate(List.of(deLine), prices, taxInfo).get(0);
 
     assertThat(r.shippingFee()).isEqualByComparingTo("0.00");
-    assertThat(r.taxCost()).isEqualByComparingTo("1.90"); // 19% × 10.00
-    assertThat(r.total()).isEqualByComparingTo("11.90");
+    assertThat(r.taxCost()).isEqualByComparingTo("0.00");
+    assertThat(r.total()).isEqualByComparingTo("10.00");
   }
 
   @Test

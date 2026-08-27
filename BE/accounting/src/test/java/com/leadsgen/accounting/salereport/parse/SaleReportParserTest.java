@@ -181,7 +181,9 @@ class SaleReportParserTest {
     String row2 = "A2-CT-2,P2,1,SKU-A,,2.50";
     String row3 = "A3-CT-3,P3,1,SKU-A,,";
 
-    ParsedSaleSheet sheet = parser.parse((header + "\n" + row1 + "\n" + row2 + "\n" + row3).getBytes(StandardCharsets.UTF_8));
+    ParsedSaleSheet sheet =
+        parser.parse(
+            (header + "\n" + row1 + "\n" + row2 + "\n" + row3).getBytes(StandardCharsets.UTF_8));
     assertThat(sheet.rows()).hasSize(3);
 
     assertThat(sheet.rows().get(0).discount()).isEqualByComparingTo("1.50");

@@ -77,6 +77,8 @@ export function SupplierCostReconDetail({ jobId }: { jobId: string }) {
   const [to, setTo] = useState("");
   /** Giá trị "Chênh lệch tổng" đang tick ở dropdown lọc của cột; null = không lọc. */
   const [totalDiffs, setTotalDiffs] = useState<Set<string> | null>(null);
+  /** Giá trị "Ghi chú" đang tick; null = không lọc. Chuỗi rỗng = dòng chưa có ghi chú. */
+  const [notes, setNotes] = useState<Set<string> | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const reportInput = useRef<HTMLInputElement>(null);
   const [completeConfirmOpen, setCompleteConfirmOpen] = useState(false);
@@ -86,6 +88,7 @@ export function SupplierCostReconDetail({ jobId }: { jobId: string }) {
   const invoicesQuery = useSupplierCostInvoiceNos(jobId);
   // Dropdown lọc trả chuỗi 2 chữ số; BE nhận số nên đổi lại trước khi gửi.
   const totalDiffFilter = totalDiffs ? Array.from(totalDiffs).map(Number) : undefined;
+  const noteFilter = notes ? Array.from(notes) : undefined;
   const recordsQuery = useSupplierCostRecords(jobId, page, PAGE_SIZE, {
     ...(status === "" ? {} : { status }),
     ...(orderId ? { orderId } : {}),
@@ -94,6 +97,7 @@ export function SupplierCostReconDetail({ jobId }: { jobId: string }) {
     ...(from ? { from } : {}),
     ...(to ? { to } : {}),
     ...(totalDiffFilter ? { totalDiffs: totalDiffFilter } : {}),
+    ...(noteFilter ? { notes: noteFilter } : {}),
   });
   const applyWorkshop = useApplySupplierCostWorkshopFile(jobId);
   const appendReport = useAppendSupplierCostReport(jobId);
@@ -113,6 +117,7 @@ export function SupplierCostReconDetail({ jobId }: { jobId: string }) {
         ...(from ? { from } : {}),
         ...(to ? { to } : {}),
         ...(totalDiffFilter ? { totalDiffs: totalDiffFilter } : {}),
+        ...(noteFilter ? { notes: noteFilter } : {}),
       },
       {
         onSuccess: (r) => {
@@ -650,6 +655,12 @@ export function SupplierCostReconDetail({ jobId }: { jobId: string }) {
             selectedTotalDiffs={totalDiffs}
             onTotalDiffFilterChange={(values) => {
               setTotalDiffs(values);
+              setPage(0);
+            }}
+            noteOptions={records.allNotes}
+            selectedNotes={notes}
+            onNoteFilterChange={(values) => {
+              setNotes(values);
               setPage(0);
             }}
           />

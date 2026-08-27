@@ -11,4 +11,14 @@ public record SupplierTaxAmount(BigDecimal vat, BigDecimal surcharge, BigDecimal
   public static SupplierTaxAmount zero() {
     return new SupplierTaxAmount(BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
   }
+
+  /**
+   * CHỈ thuế nhập khẩu, KHÔNG VAT/IOSS — dùng cho xưởng không thu VAT hộ: VAT/IOSS là khoản thu của
+   * người mua rồi nộp cho cơ quan thuế thay SELLER, không phải tiền trả xưởng; còn thuế nhập khẩu
+   * là chi phí thật của lô hàng nên vẫn phải trả.
+   */
+  public static SupplierTaxAmount surchargeOnly(BigDecimal surcharge) {
+    BigDecimal amount = surcharge == null ? BigDecimal.ZERO : surcharge;
+    return new SupplierTaxAmount(BigDecimal.ZERO, amount, amount);
+  }
 }

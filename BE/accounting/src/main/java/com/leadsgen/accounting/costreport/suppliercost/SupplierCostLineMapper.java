@@ -151,7 +151,10 @@ public final class SupplierCostLineMapper {
     return new SupplierCostServices(priority, label, proactive);
   }
 
-  /** Thuế nhập khẩu để trống ở đây — tính theo ĐƠN ở bước sau rồi gắn lại vào dòng. */
+  /**
+   * Thuế nhập khẩu để trống ở đây — tính theo ĐƠN ở bước sau rồi gắn lại vào dòng. Sale tax thì đọc
+   * ngay từ cột {@code S_PARTNER_TAX_SNAPSHOT} của chính dòng đó.
+   */
   private static SupplierTaxLineInfo taxInfoOf(
       ParsedSaleRow row, SupplierCostContext ctx, String locationId) {
     boolean reportHasTax = row.systemTax() != null && row.systemTax().signum() != 0;
@@ -162,7 +165,8 @@ public final class SupplierCostLineMapper {
         ctx.workshopInUk(locationId),
         iossExempt,
         reportHasTax,
-        BigDecimal.ZERO);
+        BigDecimal.ZERO,
+        PartnerSaleTaxSnapshot.rateOf(row.partnerTaxSnapshot()));
   }
 
   private static ShippingMethod methodOf(String raw) {

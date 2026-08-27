@@ -115,6 +115,8 @@ public class SupplierCostJobServiceImpl implements SupplierCostJobService {
                 query.toExclusive(),
                 query.totalDiffFilterOff(),
                 query.totalDiffsForIn(),
+                query.noteFilterOff(),
+                query.notesForIn(),
                 pageable)
             .map(SupplierCostRecordResponse::from);
     return new SupplierCostRecordPageResponse(
@@ -125,6 +127,14 @@ public class SupplierCostJobServiceImpl implements SupplierCostJobService {
         result.getTotalElements(),
         result.getTotalPages(),
         recordRepository.findDistinctTotalDiffs(
+            query.jobId(),
+            query.orderIdOrNull(),
+            query.packageIdOrNull(),
+            query.status(),
+            query.invoiceNoOrNull(),
+            query.fromAt(),
+            query.toExclusive()),
+        recordRepository.findDistinctNotes(
             query.jobId(),
             query.orderIdOrNull(),
             query.packageIdOrNull(),
@@ -157,6 +167,8 @@ public class SupplierCostJobServiceImpl implements SupplierCostJobService {
                 query.toExclusive(),
                 query.totalDiffFilterOff(),
                 query.totalDiffsForIn(),
+                query.noteFilterOff(),
+                query.notesForIn(),
                 pageable)
             .getContent();
     return SupplierCostCsvWriter.write(records);
@@ -174,7 +186,9 @@ public class SupplierCostJobServiceImpl implements SupplierCostJobService {
             query.fromAt(),
             query.toExclusive(),
             query.totalDiffFilterOff(),
-            query.totalDiffsForIn());
+            query.totalDiffsForIn(),
+            query.noteFilterOff(),
+            query.notesForIn());
     return new SupplierCostTotals(
         sum(packages, PackageTotals::getSelfBase),
         sum(packages, PackageTotals::getSelfShip),

@@ -148,7 +148,25 @@ public abstract class StandardSupplierCostCalculator implements SupplierCostCalc
    */
   protected SupplierTaxAmount taxOf(
       SupplierTaxOrderInfo taxInfo, SupplierCostLine line, BigDecimal base, BigDecimal ship) {
-    return SupplierTaxPolicy.taxOf(taxInfo, line.tax(), base, ship);
+    return vatCollectedByWorkshop()
+        ? SupplierTaxPolicy.taxOf(taxInfo, line.tax(), base, ship)
+        : SupplierTaxAmount.surchargeOnly(line.tax().surcharge());
+  }
+
+  /**
+   * Xưởng có thu VAT/IOSS hộ không? Mặc định {@code true} — dùng nguyên luật của đối soát doanh
+   * thu.
+   *
+   * <p>Trả {@code false} cho xưởng chỉ phải trả THUẾ NHẬP KHẨU: VAT/IOSS là khoản thu của người mua
+   * rồi nộp cho cơ quan thuế thay SELLER, không phải tiền trả xưởng — xưởng ở US ship vào EU thì
+   * khoản đó là IOSS của seller. Xem {@link MatterhornSupplierCostCalculator}, {@link
+   * MadEngineSupplierCostCalculator}, {@link GearLaunchSupplierCostCalculator}.
+   *
+   * <p>Xưởng KHÔNG chịu khoản thuế nào (kể cả nhập khẩu) thì override thẳng {@link #taxOf} trả
+   * {@link SupplierTaxAmount#zero()} — xem {@link SwiftPodSupplierCostCalculator}.
+   */
+  protected boolean vatCollectedByWorkshop() {
+    return true;
   }
 
   /** [first, adding] giá ship của các dòng tra được giá; dòng khác không có mặt → phí 0. */

@@ -53,4 +53,7 @@ public record ParsedSaleRow(
     String paymentMethod,
     String transactionId,
     String trackingCode,
-    String ioss) {}
+    String ioss,
+    // Chuỗi JSON THÔ của cột S_PARTNER_TAX_SNAPSHOT — thuế mà partner chốt cho đơn (vd sale tax US
+    // theo bang). Giữ nguyên chuỗi ở tầng parse; tầng tính giá vốn tự đọc ra thứ nó cần.
+    String partnerTaxSnapshot) {}

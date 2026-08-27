@@ -65,6 +65,7 @@ public record SupplierCostLine(
             t.workshopInUk(),
             t.iossExempt(),
             t.reportHasTax(),
-            surcharge));
+            surcharge,
+            t.saleTaxRate()));
   }
 }

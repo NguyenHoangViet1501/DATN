@@ -246,8 +246,9 @@ class MatterhornSupplierCostCalculatorTest {
   }
 
   @Test
-  void taxTínhTrênBaseCộngShipCủaGiáVốn() {
-    // Đơn EU, xưởng ngoài EU (Matterhorn/US) → nhánh IOSS, không có số IOSS nên vẫn thu VAT.
+  void đơnEu_khôngThuVatIoss_vìXưởngỞUsKhôngThuHộ() {
+    // Đơn EU, xưởng ngoài EU (Matterhorn/US) → công thức chuẩn sẽ vào nhánh IOSS và thu VAT; xưởng
+    // này thì KHÔNG (IOSS thu hộ seller, không phải tiền trả xưởng).
     FakeSupplierPrices prices =
         new FakeSupplierPrices()
             .zone("C_DE")
@@ -276,8 +277,45 @@ class MatterhornSupplierCostCalculatorTest {
 
     assertThat(r.baseCost()).isEqualByComparingTo("10.00");
     assertThat(r.shippingFee()).isEqualByComparingTo("5.00");
-    assertThat(r.taxCost()).isEqualByComparingTo("2.85"); // 19% × 15.00
-    assertThat(r.total()).isEqualByComparingTo("17.85");
+    assertThat(r.taxCost()).isEqualByComparingTo("0.00");
+    assertThat(r.total()).isEqualByComparingTo("15.00");
+  }
+
+  /**
+   * Thuế NHẬP KHẨU vẫn thu (chi phí thật của lô hàng), chỉ VAT/IOSS là bỏ. Khoản này tầng điều phối
+   * chốt sẵn theo payment_date rồi gắn vào dòng.
+   */
+  @Test
+  void thuếNhậpKhẩuVẫnThu_dùBỏVatIoss() {
+    FakeSupplierPrices prices = new FakeSupplierPrices().blank("v1", "10.00");
+    SupplierCostLine withSurcharge =
+        new SupplierCostLine(
+            "l1",
+            "OD1",
+            "PK1",
+            "G|SG1",
+            "v1",
+            "loc",
+            1,
+            SupplierCostSides.NONE,
+            SupplierCostServices.NONE,
+            "DE",
+            null,
+            ShippingMethod.STANDARD,
+            new SupplierTaxLineInfo(
+                LocalDateTime.of(2026, 8, 1, 0, 0),
+                false,
+                false,
+                false,
+                true,
+                new BigDecimal("3.50")));
+    SupplierTaxOrderInfo taxInfo =
+        new SupplierTaxOrderInfo(new BigDecimal("0.19"), true, false, false);
+
+    SupplierCostLineResult r = calc.calculate(List.of(withSurcharge), prices, taxInfo).get(0);
+
+    assertThat(r.taxCost()).isEqualByComparingTo("3.50"); // chỉ thuế nhập khẩu, không VAT
+    assertThat(r.total()).isEqualByComparingTo("13.50");
   }
 
   @Test

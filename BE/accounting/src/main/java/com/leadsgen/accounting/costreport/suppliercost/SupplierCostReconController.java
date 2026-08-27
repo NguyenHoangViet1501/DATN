@@ -123,7 +123,8 @@ public class SupplierCostReconController {
       @RequestParam(required = false) String invoiceNo,
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
-      @RequestParam(required = false) List<BigDecimal> totalDiffs) {
+      @RequestParam(required = false) List<BigDecimal> totalDiffs,
+      @RequestParam(required = false) List<String> notes) {
     SupplierCostRecordQuery query =
         new SupplierCostRecordQuery(
             jobId,
@@ -135,7 +136,8 @@ public class SupplierCostReconController {
             invoiceNo,
             from,
             to,
-            totalDiffs);
+            totalDiffs,
+            notes);
     return ApiResponse.ok(jobService.records(query));
   }
 
@@ -152,10 +154,11 @@ public class SupplierCostReconController {
       @RequestParam(required = false) String invoiceNo,
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
-      @RequestParam(required = false) List<BigDecimal> totalDiffs) {
+      @RequestParam(required = false) List<BigDecimal> totalDiffs,
+      @RequestParam(required = false) List<String> notes) {
     SupplierCostRecordQuery query =
         new SupplierCostRecordQuery(
-            jobId, 0, MAX_SIZE, orderId, packageId, status, invoiceNo, from, to, totalDiffs);
+            jobId, 0, MAX_SIZE, orderId, packageId, status, invoiceNo, from, to, totalDiffs, notes);
     byte[] csv = jobService.exportCsv(query);
     String reconName = jobService.get(jobId).getSourceFile();
     return ResponseEntity.ok()

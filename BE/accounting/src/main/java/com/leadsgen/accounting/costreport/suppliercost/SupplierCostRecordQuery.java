@@ -15,6 +15,8 @@ import java.util.UUID;
  * @param to lọc theo payment_date đến ngày (bao gồm cả ngày đó — quy về &lt; ngày kế)
  * @param totalDiffs các giá trị "Chênh lệch tổng" ĐƯỢC CHỌN ở dropdown lọc của cột (đã làm tròn 2
  *     chữ số như bảng hiển thị); null/rỗng = không lọc cột này
+ * @param notes các giá trị "Ghi chú" ĐƯỢC CHỌN ở dropdown lọc của cột; chuỗi rỗng = dòng chưa có
+ *     ghi chú. null/rỗng = không lọc cột này
  */
 public record SupplierCostRecordQuery(
     UUID jobId,
@@ -26,10 +28,13 @@ public record SupplierCostRecordQuery(
     String invoiceNo,
     LocalDate from,
     LocalDate to,
-    List<BigDecimal> totalDiffs) {
+    List<BigDecimal> totalDiffs,
+    List<String> notes) {
 
   /** Giá trị dùng làm chỗ giữ chỗ cho danh sách IN khi KHÔNG lọc (query bỏ qua nhờ cờ off). */
   private static final List<BigDecimal> NO_DIFF = List.of(BigDecimal.ZERO);
+
+  private static final List<String> NO_NOTE = List.of("");
 
   /** Không lọc theo cột "Chênh lệch tổng" → query dùng cờ này để bỏ qua mệnh đề IN. */
   public boolean totalDiffFilterOff() {
@@ -42,6 +47,16 @@ public record SupplierCostRecordQuery(
    */
   public List<BigDecimal> totalDiffsForIn() {
     return totalDiffFilterOff() ? NO_DIFF : totalDiffs;
+  }
+
+  /** Không lọc theo cột "Ghi chú" → query dùng cờ này để bỏ qua mệnh đề IN. */
+  public boolean noteFilterOff() {
+    return notes == null || notes.isEmpty();
+  }
+
+  /** Danh sách cho mệnh đề {@code in} — không lọc thì trả list 1 phần tử giữ chỗ. */
+  public List<String> notesForIn() {
+    return noteFilterOff() ? NO_NOTE : notes;
   }
 
   public String orderIdOrNull() {

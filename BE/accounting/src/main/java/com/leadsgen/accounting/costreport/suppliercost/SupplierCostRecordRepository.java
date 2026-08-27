@@ -28,7 +28,8 @@ public interface SupplierCostRecordRepository extends JpaRepository<SupplierCost
           + " and (:invoiceNo is null or r.invoiceNo = :invoiceNo)"
           + " and (:from is null or r.paymentDate >= :from)"
           + " and (:to is null or r.paymentDate < :to)"
-          + " and (:diffOff = true or round(r.totalDiff, 2) in :totalDiffs)")
+          + " and (:diffOff = true or round(r.totalDiff, 2) in :totalDiffs)"
+          + " and (:noteOff = true or coalesce(r.note, '') in :notes)")
   Page<SupplierCostRecord> search(
       @Param("jobId") UUID jobId,
       @Param("orderId") String orderId,
@@ -39,6 +40,8 @@ public interface SupplierCostRecordRepository extends JpaRepository<SupplierCost
       @Param("to") LocalDateTime to,
       @Param("diffOff") boolean diffOff,
       @Param("totalDiffs") List<BigDecimal> totalDiffs,
+      @Param("noteOff") boolean noteOff,
+      @Param("notes") List<String> notes,
       Pageable pageable);
 
   /**
@@ -66,6 +69,7 @@ public interface SupplierCostRecordRepository extends JpaRepository<SupplierCost
           + " and (:from is null or r.paymentDate >= :from)"
           + " and (:to is null or r.paymentDate < :to)"
           + " and (:diffOff = true or round(r.totalDiff, 2) in :totalDiffs)"
+          + " and (:noteOff = true or coalesce(r.note, '') in :notes)"
           + " group by r.packageId")
   List<PackageTotals> findPackageTotals(
       @Param("jobId") UUID jobId,
@@ -76,7 +80,9 @@ public interface SupplierCostRecordRepository extends JpaRepository<SupplierCost
       @Param("from") LocalDateTime from,
       @Param("to") LocalDateTime to,
       @Param("diffOff") boolean diffOff,
-      @Param("totalDiffs") List<BigDecimal> totalDiffs);
+      @Param("totalDiffs") List<BigDecimal> totalDiffs,
+      @Param("noteOff") boolean noteOff,
+      @Param("notes") List<String> notes);
 
   /**
    * Các giá trị "Chênh lệch tổng" có trong lần đối soát (đã làm tròn 2 chữ số như bảng hiển thị) để
@@ -97,6 +103,32 @@ public interface SupplierCostRecordRepository extends JpaRepository<SupplierCost
           + " and (:to is null or r.paymentDate < :to)"
           + " order by round(r.totalDiff, 2)")
   List<BigDecimal> findDistinctTotalDiffs(
+      @Param("jobId") UUID jobId,
+      @Param("orderId") String orderId,
+      @Param("packageId") String packageId,
+      @Param("status") SupplierReconStatus status,
+      @Param("invoiceNo") String invoiceNo,
+      @Param("from") LocalDateTime from,
+      @Param("to") LocalDateTime to);
+
+  /**
+   * Các giá trị "Ghi chú" có trong lần đối soát để dựng dropdown lọc của cột. Dòng chưa có ghi chú
+   * trả về CHUỖI RỖNG (dropdown hiện "(Rỗng)") để vẫn lọc riêng được nhóm đó.
+   *
+   * <p>Áp ĐÚNG các bộ lọc khác nhưng KHÔNG áp chính bộ lọc ghi chú — người dùng vẫn thấy đủ lựa
+   * chọn để bỏ tick/chọn lại (lọc chéo kiểu Excel).
+   */
+  @Query(
+      "select distinct coalesce(r.note, '') from SupplierCostRecord r"
+          + " where r.importJobId = :jobId"
+          + " and (:orderId is null or lower(r.orderId) like lower(concat('%', :orderId, '%')))"
+          + " and (:packageId is null or lower(r.packageId) like lower(concat('%', :packageId, '%')))"
+          + " and (:status is null or r.reconStatus = :status)"
+          + " and (:invoiceNo is null or r.invoiceNo = :invoiceNo)"
+          + " and (:from is null or r.paymentDate >= :from)"
+          + " and (:to is null or r.paymentDate < :to)"
+          + " order by coalesce(r.note, '')")
+  List<String> findDistinctNotes(
       @Param("jobId") UUID jobId,
       @Param("orderId") String orderId,
       @Param("packageId") String packageId,

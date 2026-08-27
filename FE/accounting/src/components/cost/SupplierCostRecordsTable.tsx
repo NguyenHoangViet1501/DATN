@@ -141,7 +141,8 @@ const W_FIXED = {
   taxDiff: 130,
   pkgSelfTotal: 150,
   totalAmount: 150,
-  totalDiff: 140,
+  // Rộng hơn các cột chênh lệch khác vì header còn chứa nút lọc.
+  totalDiff: 172,
   invoiceNo: 150,
   status: 160,
   note: 260,
@@ -186,6 +187,9 @@ export function SupplierCostRecordsTable({
   totalDiffOptions,
   selectedTotalDiffs,
   onTotalDiffFilterChange,
+  noteOptions,
+  selectedNotes,
+  onNoteFilterChange,
 }: {
   jobId: string;
   rows: SupplierCostRecord[];
@@ -196,6 +200,10 @@ export function SupplierCostRecordsTable({
   /** Giá trị đang tick; null = không lọc (hiện tất cả, kể cả dòng chưa có chênh lệch). */
   selectedTotalDiffs: Set<string> | null;
   onTotalDiffFilterChange: (values: Set<string> | null) => void;
+  /** Các giá trị "Ghi chú" của TOÀN BỘ lần đối soát (BE trả); chuỗi rỗng = chưa có ghi chú. */
+  noteOptions: string[];
+  selectedNotes: Set<string> | null;
+  onNoteFilterChange: (values: Set<string> | null) => void;
 }) {
   // Dropdown lọc nhận chuỗi: đưa số về đúng 2 chữ số như ô trên bảng để tick khớp giá trị đang thấy.
   const diffFilterValues = useMemo(
@@ -423,7 +431,12 @@ export function SupplierCostRecordsTable({
             <th style={stickyHeadStyle} className={TH_WS + " text-right"}>
               Tổng theo xưởng
             </th>
-            <th style={stickyHeadStyle} className={TH_DIFF + " text-right"}>
+            {/* textOverflow clip: class dùng chung có text-ellipsis, thêm nút lọc vào là tràn
+                và hiện dấu "…" ngay sau cái phễu. */}
+            <th
+              style={{ ...stickyHeadStyle, textOverflow: "clip" }}
+              className={TH_DIFF + " text-right"}
+            >
               <span className="inline-flex items-center gap-1">
                 Chênh lệch tổng
                 <ClFilterDropdown
@@ -441,7 +454,14 @@ export function SupplierCostRecordsTable({
               Trạng thái
             </th>
             <th style={stickyHeadStyle} className={TH}>
-              Ghi chú
+              <span className="inline-flex items-center gap-1">
+                Ghi chú
+                <ClFilterDropdown
+                  allValues={noteOptions}
+                  selectedValues={selectedNotes}
+                  onApplyFilter={onNoteFilterChange}
+                />
+              </span>
             </th>
           </tr>
 

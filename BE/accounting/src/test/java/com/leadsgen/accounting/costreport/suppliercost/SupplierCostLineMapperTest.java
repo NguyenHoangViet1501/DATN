@@ -95,15 +95,13 @@ class SupplierCostLineMapperTest {
       bySku.putIfAbsent(v.getSku(), v);
     }
     Map<String, Location> locations =
-        Map.of(TSC, location(TSC, "TSC", "Matterhorn"), GEARMENT, location(GEARMENT, "Gearment", "Vini"));
+        Map.of(
+            TSC,
+            location(TSC, "TSC", "Matterhorn"),
+            GEARMENT,
+            location(GEARMENT, "Gearment", "Vini"));
     return new SupplierCostContext(
-        bySku,
-        null,
-        null,
-        Map.of(),
-        Set.of(),
-        locations,
-        Map.of(TSC, "TSC", GEARMENT, "Gearment"));
+        bySku, null, null, Map.of(), Set.of(), locations, Map.of(TSC, "TSC", GEARMENT, "Gearment"));
   }
 
   private static Location location(String id, String name, String tag) {
@@ -135,6 +133,7 @@ class SupplierCostLineMapperTest {
         "CA",
         null,
         1,
+        null,
         null,
         null,
         null,

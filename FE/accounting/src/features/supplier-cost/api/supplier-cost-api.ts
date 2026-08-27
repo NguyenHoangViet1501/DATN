@@ -115,6 +115,8 @@ export interface SupplierCostRecordFilters {
    * BE lọc theo giá trị đã làm tròn 2 chữ số nên gửi đúng số đang hiện trên bảng.
    */
   totalDiffs?: number[] | undefined;
+  /** Các giá trị "Ghi chú" được tick; chuỗi rỗng = dòng chưa có ghi chú. */
+  notes?: string[] | undefined;
 }
 
 /**
