@@ -34,7 +34,8 @@ class SupplierCostInvoiceSummaryServiceImplTest {
 
   @Test
   void mỗiHoáĐơnMộtThẻ_cộngDồnPackageCủaHoáĐơnĐó() {
-    stub(charge("INV-1", 2L, "10.00", "5.00", "1.00", "0.50"),
+    stub(
+        charge("INV-1", 2L, "10.00", "5.00", "1.00", "0.50"),
         charge("INV-1", 3L, "20.00", "6.00", "0.00", "1.50"),
         charge("INV-2", 1L, "7.00", "2.00", "0.00", "0.00"));
 
@@ -55,8 +56,7 @@ class SupplierCostInvoiceSummaryServiceImplTest {
 
   @Test
   void packageChỉCóỞSheetRefund_khôngTínhPhíChỉTrừTiềnHoàn() {
-    stub(charge("INV-1", 1L, "10.00", "5.00", "0.00", "0.00"),
-        refundOnly("INV-1", "3.00"));
+    stub(charge("INV-1", 1L, "10.00", "5.00", "0.00", "0.00"), refundOnly("INV-1", "3.00"));
 
     CostInvoiceSummaryResponse inv = service().invoiceSummaries(JOB_ID).get(0);
 
@@ -93,13 +93,15 @@ class SupplierCostInvoiceSummaryServiceImplTest {
 
   @Test
   void nhómChưaCóSốHoáĐơnXếpCuối_khôngLàmThấtThoátTiền() {
-    stub(charge(null, 1L, "9.00", "0.00", "0.00", "0.00"),
+    stub(
+        charge(null, 1L, "9.00", "0.00", "0.00", "0.00"),
         charge("INV-2", 1L, "1.00", "0.00", "0.00", "0.00"),
         charge("INV-1", 1L, "2.00", "0.00", "0.00", "0.00"));
 
     List<CostInvoiceSummaryResponse> out = service().invoiceSummaries(JOB_ID);
 
-    assertThat(out).extracting(CostInvoiceSummaryResponse::invoiceNo)
+    assertThat(out)
+        .extracting(CostInvoiceSummaryResponse::invoiceNo)
         .containsExactly("INV-1", "INV-2", "");
     assertThat(out.get(2).itemCharges()).isEqualByComparingTo("9.00");
   }
@@ -125,6 +127,46 @@ class SupplierCostInvoiceSummaryServiceImplTest {
   // ----- Helpers -----
 
   /** Dựng XONG projection rồi mới stub repository — stub lồng nhau làm Mockito báo lỗi. */
+  /**
+   * File invoice của xưởng CHỈ có cột Total amount (Snapfox, Champy…): 4 cột chi tiết trống nên 4
+   * dòng phí của thẻ ra 0, nhưng Order charges / Total amount phải là số xưởng THẬT — bỏ qua thì cả
+   * thẻ hoá đơn hiện 0 đô trong khi xưởng đang đòi tiền.
+   */
+  @Test
+  void invoiceChỉGhiTổng_vẫnVàoOrderChargesChứKhôngRaKhông() {
+    stub(totalOnly("INV-1", 2L, "56.45"), totalOnly("INV-1", 1L, "12.00"));
+
+    CostInvoiceSummaryResponse inv1 = service().invoiceSummaries(JOB_ID).get(0);
+
+    assertThat(inv1.packageCount()).isEqualTo(2);
+    assertThat(inv1.itemCount()).isEqualTo(3L);
+    // Không nhồi vào "Item charges": mình không biết khoản đó là phí gì.
+    assertThat(inv1.itemCharges()).isEqualByComparingTo("0.00");
+    assertThat(inv1.shippingFee()).isEqualByComparingTo("0.00");
+    assertThat(inv1.orderCharges()).isEqualByComparingTo("68.45");
+    assertThat(inv1.amountDue()).isEqualByComparingTo("68.45");
+  }
+
+  /** Xưởng tách cột thì KHÔNG cộng thêm total (tránh tính hai lần). */
+  @Test
+  void xưởngTáchCột_khôngCộngThêmTotalAmount() {
+    InvoicePackageProjection split = charge("INV-1", 1L, "10.00", "5.00", "1.00", "0.50");
+    when(split.getTotalAmount()).thenReturn(new BigDecimal("16.50"));
+    stub(split);
+
+    CostInvoiceSummaryResponse inv1 = service().invoiceSummaries(JOB_ID).get(0);
+
+    assertThat(inv1.orderCharges()).isEqualByComparingTo("16.50");
+    assertThat(inv1.amountDue()).isEqualByComparingTo("16.50");
+  }
+
+  /** Package chỉ có ở file xưởng: 4 cột trống, chỉ có Total amount. */
+  private static InvoicePackageProjection totalOnly(String invoiceNo, Long qty, String total) {
+    InvoicePackageProjection p = pkg(invoiceNo, qty, null, null, null, null, null, 0);
+    when(p.getTotalAmount()).thenReturn(new BigDecimal(total));
+    return p;
+  }
+
   private void stub(InvoicePackageProjection... packages) {
     when(recordRepository.findInvoicePackages(JOB_ID)).thenReturn(List.of(packages));
   }

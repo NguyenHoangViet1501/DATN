@@ -32,6 +32,7 @@ public class SupplierPriceSheetParser {
 
   private static final int HEADER_ROWS = 4;
   private static final String ADDITIONAL_SERVICE = "additional service";
+  private static final String PRODUCTION_SERVICE = "production service";
 
   /** Đọc toàn bộ dòng giá + định nghĩa zone. Không đóng reader (caller mở/đóng). */
   public ParsedSupplierSheet parseSheet(Reader reader) {
@@ -103,7 +104,7 @@ public class SupplierPriceSheetParser {
     if (isAddon(g, cFill)) {
       return classifyAddon(i, s, cFill);
     }
-    return classifyProduction(i, c);
+    return classifyProduction(i, c, g);
   }
 
   /**
@@ -141,8 +142,24 @@ public class SupplierPriceSheetParser {
    */
   private static boolean isAddon(String g, String c) {
     String cl = SupplierLabels.lower(c);
-    return cl.startsWith("surcharge")
+    return isGenericSurcharge(cl)
         || (!cl.isEmpty() && SupplierLabels.lower(g).startsWith(ADDITIONAL_SERVICE));
+  }
+
+  /**
+   * Tên cột "Surcharge …" dạng CHUNG: tên dịch vụ thật nằm ở tầng 2 ("Surcharge 1st Item" dưới
+   * "Priority"/"Label", "Surcharge/Pack" dưới "Packing Slip"…).
+   *
+   * <p>Ngược lại, cột "Surcharge" có tên RIÊNG (Snapfox: "Surcharge Front Oversize"/"Surcharge Back
+   * Oversize") là phụ phí của một VÙNG IN, không phải dịch vụ thêm theo đơn/package: để nó rơi
+   * xuống nhánh Production để lưu vào phí mặt in theo đúng tên cột. Nếu vào nhánh addon thì key suy
+   * từ tầng 2 ("Standard") nên cả 2 cột đè nhau thành một dịch vụ tên "STANDARD".
+   */
+  private static boolean isGenericSurcharge(String cl) {
+    if (!cl.startsWith("surcharge")) {
+      return false;
+    }
+    return cl.equals("surcharge") || cl.startsWith("surcharge/") || cl.contains("item");
   }
 
   private static boolean isShipping(String g, String s) {
@@ -223,8 +240,20 @@ public class SupplierPriceSheetParser {
         : SupplierColumnDef.addon(i, key, adding);
   }
 
-  /** Khối Production service: Blank Price + các cột mặt in. */
-  private SupplierColumnDef classifyProduction(int i, String c) {
+  /**
+   * Khối Production service: Blank Price + các cột mặt in.
+   *
+   * <p>Nhận cột mặt in theo 2 vòng. Vòng 1 là các nhãn ĐÃ BIẾT (Front/Back/Sleeve Print Price, Neck
+   * Label) — giữ nguyên key cũ để dữ liệu đã import không lệch. Vòng 2 là <b>mọi cột còn lại trong
+   * khối Production</b>: coi là một VÙNG IN nữa, key suy từ nhãn (vd "Pouch Pocket" → {@code
+   * POUCH_POCKET}). Nhờ vậy xưởng khai thêm vùng in là lưu được ngay, không phải sửa code + deploy
+   * — giống cách bảng giá BÁN xử lý dịch vụ thêm ({@code AddonType} long-format).
+   *
+   * <p>Chỉ mở rộng TRONG khối Production: cột Note / cột bảng phụ dán bên phải file vẫn bị bỏ như
+   * trước. Cột "Surcharge …" tên chung ("1st Item", "/Pack") cũng không vào đây — nhánh addon đã
+   * bắt trước đó; chỉ loại có tên riêng (phụ phí vùng in) mới rơi xuống vòng 2.
+   */
+  private SupplierColumnDef classifyProduction(int i, String c, String g) {
     String cl = SupplierLabels.lower(c);
     if (cl.startsWith("blank price")) {
       return SupplierColumnDef.of(i, Kind.BLANK_PRICE);
@@ -240,6 +269,13 @@ public class SupplierPriceSheetParser {
       return key.isEmpty()
           ? SupplierColumnDef.of(i, Kind.IGNORE)
           : SupplierColumnDef.printFee(i, key);
+    }
+    // Vùng in xưởng tự khai thêm (Hood, Yoke, Pouch Pocket, Left hem/Right hem…).
+    if (SupplierLabels.lower(g).startsWith(PRODUCTION_SERVICE)) {
+      String key = SupplierLabels.toKey(c);
+      if (!key.isEmpty()) {
+        return SupplierColumnDef.printFee(i, key);
+      }
     }
     return SupplierColumnDef.of(i, Kind.IGNORE);
   }

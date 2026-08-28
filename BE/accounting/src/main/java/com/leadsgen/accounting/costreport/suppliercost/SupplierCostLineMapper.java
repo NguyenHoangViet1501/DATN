@@ -85,7 +85,8 @@ public final class SupplierCostLineMapper {
         row.country(),
         row.addState(),
         methodOf(row.shippingMethod()),
-        taxInfoOf(row, ctx, effectiveLocation));
+        taxInfoOf(row, ctx, effectiveLocation),
+        variant == null ? null : variant.getProductShortcode());
   }
 
   /** Khoá dòng: trùng khoá nghiệp vụ của Sale report (order|package|seq|sku). */

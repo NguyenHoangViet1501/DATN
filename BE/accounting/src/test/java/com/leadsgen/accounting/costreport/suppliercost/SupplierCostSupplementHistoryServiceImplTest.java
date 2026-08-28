@@ -60,7 +60,8 @@ class SupplierCostSupplementHistoryServiceImplTest {
 
     List<SupplierCostSupplementBatchResponse> out = service.listBatches(JOB);
 
-    assertThat(out).extracting(SupplierCostSupplementBatchResponse::canRevoke)
+    assertThat(out)
+        .extracting(SupplierCostSupplementBatchResponse::canRevoke)
         .containsExactly(true, false);
   }
 
@@ -81,8 +82,7 @@ class SupplierCostSupplementHistoryServiceImplTest {
 
   @Test
   void thuHồiLạiLầnĐãThuHồi_khôngLàmGìThêm() {
-    SupplierCostSupplementBatch revoked =
-        batch(BATCH, CostSupplementKind.WORKSHOP, Instant.now());
+    SupplierCostSupplementBatch revoked = batch(BATCH, CostSupplementKind.WORKSHOP, Instant.now());
     when(batchRepository.findById(BATCH)).thenReturn(Optional.of(revoked));
 
     service.revoke(JOB, BATCH);
@@ -143,8 +143,32 @@ class SupplierCostSupplementHistoryServiceImplTest {
     assertThat(r.getRefundTotalAmount()).isNull();
   }
 
+  /**
+   * Package chỉ có ở file xưởng → dòng GIỮ CHỖ do chính file đó sinh ra, thu hồi phải XOÁ hẳn. Gỡ
+   * số thôi thì còn lại một dòng rỗng (order id / SKU trống, mọi cột tiền null) trơ trên bảng.
+   */
   @Test
-  void thuHồiWorkshop_khôngXoáDòngNào_vìFileXưởngKhôngTạoRaDòng() {
+  void thuHồiWorkshop_xoáDòngGiữChỗCủaPackageChỉCóỞFileXưởng() {
+    stubNewest(CostSupplementKind.WORKSHOP);
+    when(detailRepository.findByBatchIdOrderById(BATCH))
+        .thenReturn(List.of(workshopDetail(CostSupplementChangeType.ADDED)));
+    SupplierCostRecord placeholder = record("PK1");
+    placeholder.setOrderId("");
+    placeholder.setSku("");
+    placeholder.setTotalAmount(new BigDecimal("12.00"));
+    when(recordRepository.findByImportJobIdOrderByPackageIdAscIdAsc(JOB))
+        .thenReturn(List.of(placeholder));
+
+    service.revoke(JOB, BATCH);
+
+    @SuppressWarnings("unchecked")
+    ArgumentCaptor<List<SupplierCostRecord>> captor = ArgumentCaptor.forClass(List.class);
+    verify(recordRepository).deleteAll(captor.capture());
+    assertThat(captor.getValue()).containsExactly(placeholder);
+  }
+
+  @Test
+  void thuHồiWorkshop_khôngXoáDòngĐếnTừSaleReport() {
     stubNewest(CostSupplementKind.WORKSHOP);
     when(detailRepository.findByBatchIdOrderById(BATCH))
         .thenReturn(List.of(workshopDetail(CostSupplementChangeType.ADDED)));

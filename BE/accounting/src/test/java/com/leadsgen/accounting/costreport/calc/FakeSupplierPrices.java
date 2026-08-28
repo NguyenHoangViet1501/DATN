@@ -14,6 +14,7 @@ import java.util.Map;
 class FakeSupplierPrices implements SupplierPriceLookup {
 
   private final Map<String, BigDecimal> blank = new HashMap<>();
+  private final Map<String, BigDecimal> weights = new HashMap<>();
   private final Map<String, BigDecimal> print = new HashMap<>();
   private final Map<String, BigDecimal[]> addons = new HashMap<>();
   private final Map<String, BigDecimal[]> shipping = new HashMap<>();
@@ -37,9 +38,9 @@ class FakeSupplierPrices implements SupplierPriceLookup {
   }
 
   /**
-   * Soi gương {@link com.leadsgen.accounting.pricing.PriceWindowResolver}: đợt THẮNG là mốc lớn nhất
-   * còn {@code <= at}; dòng có ngày TRƯỚC mọi đợt thì lùi về đợt SỚM NHẤT (nền) để không mất giá.
-   * Không mô phỏng nhánh nền thì test tưởng là "thiếu giá" trong khi thật ra vẫn tra ra tiền.
+   * Soi gương {@link com.leadsgen.accounting.pricing.PriceWindowResolver}: đợt THẮNG là mốc lớn
+   * nhất còn {@code <= at}; dòng có ngày TRƯỚC mọi đợt thì lùi về đợt SỚM NHẤT (nền) để không mất
+   * giá. Không mô phỏng nhánh nền thì test tưởng là "thiếu giá" trong khi thật ra vẫn tra ra tiền.
    */
   private String lookupKey(String base, LocalDateTime at) {
     LocalDateTime best = null;
@@ -88,12 +89,19 @@ class FakeSupplierPrices implements SupplierPriceLookup {
     return this;
   }
 
+  /**
+   * {@code adding = null} = cột "adding" của bảng giá để TRỐNG (vd Nevis) — không phải 0 do khai.
+   */
   FakeSupplierPrices ship(
       String variantId, ShippingMethod method, String zoneKey, String first, String adding) {
     shipping.put(
         key(variantId + "|" + method + "|" + zoneKey, null),
-        new BigDecimal[] {new BigDecimal(first), new BigDecimal(adding)});
+        new BigDecimal[] {amount(first), amount(adding)});
     return this;
+  }
+
+  private static BigDecimal amount(String value) {
+    return value == null ? null : new BigDecimal(value);
   }
 
   FakeSupplierPrices zone(String value) {
@@ -122,8 +130,19 @@ class FakeSupplierPrices implements SupplierPriceLookup {
     return shipping.get(lookupKey(variantId + "|" + method + "|" + zoneKey, at));
   }
 
+  /** Cân nặng khai theo variant (gram) — chỉ xưởng tính ship theo cân mới cần. */
+  FakeSupplierPrices weight(String variantId, String gram) {
+    weights.put(variantId, new BigDecimal(gram));
+    return this;
+  }
+
   @Override
-  public String zone(String locationId, String country, String addState) {
+  public BigDecimal weightGram(String variantId, LocalDateTime at) {
+    return weights.get(variantId);
+  }
+
+  @Override
+  public String zone(String variantId, String locationId, String country, String addState) {
     return zone;
   }
 }

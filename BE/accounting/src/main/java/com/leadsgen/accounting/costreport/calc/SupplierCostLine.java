@@ -14,6 +14,8 @@ import com.leadsgen.accounting.pricing.domain.ShippingMethod;
  * @param shipmentKey khoá gom ship/label: shipping_group nếu có, không thì package/order — cùng
  *     khoá = 1 lần thu phí "first"
  * @param variantId variant đã resolve theo SKU; {@code null} = không tra được giá cho dòng này
+ * @param productShortcode shortcode sản phẩm của variant — chỉ xưởng có luật riêng theo shortcode
+ *     mới cần (xem {@code XufaSupplierCostCalculator}); {@code null} khi chưa resolve được variant
  */
 public record SupplierCostLine(
     String lineKey,
@@ -28,7 +30,40 @@ public record SupplierCostLine(
     String country,
     String addState,
     ShippingMethod shippingMethod,
-    SupplierTaxLineInfo tax) {
+    SupplierTaxLineInfo tax,
+    String productShortcode) {
+
+  /** Dòng của xưởng KHÔNG có luật riêng theo shortcode — khỏi phải truyền null ở mọi chỗ gọi. */
+  public SupplierCostLine(
+      String lineKey,
+      String orderId,
+      String packageId,
+      String shipmentKey,
+      String variantId,
+      String locationId,
+      int qty,
+      SupplierCostSides sides,
+      SupplierCostServices services,
+      String country,
+      String addState,
+      ShippingMethod shippingMethod,
+      SupplierTaxLineInfo tax) {
+    this(
+        lineKey,
+        orderId,
+        packageId,
+        shipmentKey,
+        variantId,
+        locationId,
+        qty,
+        sides,
+        services,
+        country,
+        addState,
+        shippingMethod,
+        tax,
+        null);
+  }
 
   /**
    * NGÀY GIÁ của dòng = payment_date của đơn (như đối soát doanh thu) → chọn đúng đợt giá trả sup.
@@ -66,6 +101,7 @@ public record SupplierCostLine(
             t.iossExempt(),
             t.reportHasTax(),
             surcharge,
-            t.saleTaxRate()));
+            t.saleTaxRate()),
+        productShortcode);
   }
 }

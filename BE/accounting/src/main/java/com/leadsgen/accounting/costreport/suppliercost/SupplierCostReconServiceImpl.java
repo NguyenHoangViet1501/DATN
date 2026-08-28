@@ -92,14 +92,13 @@ public class SupplierCostReconServiceImpl implements SupplierCostReconService {
       UUID jobId, byte[] content, String sourceFile, boolean recordHistory) {
     ParsedWorkshopSheet sheet = workshopParser.parse(content);
     List<SupplierCostRecord> records =
-        recordRepository.findByImportJobIdOrderByPackageIdAscIdAsc(jobId);
+        new ArrayList<>(recordRepository.findByImportJobIdOrderByPackageIdAscIdAsc(jobId));
     if (records.isEmpty()) {
       throw new CostReportImportException("Lần đối soát này chưa có dữ liệu Sale report.");
     }
     // Chụp số xưởng TRƯỚC khi áp, mỗi package 1 bản (số lặp trên mọi dòng của package) — nguồn để
     // ghi cặp cũ/mới vào lịch sử và để thu hồi trả về đúng như trước.
-    Map<String, WorkshopSnapshot> before =
-        recordHistory ? snapshotWorkshop(records) : Map.of();
+    Map<String, WorkshopSnapshot> before = recordHistory ? snapshotWorkshop(records) : Map.of();
     int matched = 0;
     for (SupplierCostRecord record : records) {
       ParsedWorkshopRow row = sheet.byPackage().get(record.getPackageId());
@@ -109,6 +108,12 @@ public class SupplierCostReconServiceImpl implements SupplierCostReconService {
       applyWorkshopRow(record, row);
       matched++;
     }
+    // Package CHỈ có ở file xưởng (report không có đơn này) → tạo dòng giữ chỗ để kế toán THẤY số
+    // xưởng, thay vì im lặng bỏ qua. Tab Tổng hợp invoice cộng theo package của bảng này nên bỏ qua
+    // là hoá đơn bị thiếu tiền.
+    List<SupplierCostRecord> workshopOnly = workshopOnlyRecords(jobId, sheet, records);
+    records.addAll(workshopOnly);
+    matched += workshopOnly.size();
     SupplierCostPackageRecalculator.recompute(records);
     recordRepository.saveAll(records);
     if (recordHistory) {
@@ -120,12 +125,47 @@ public class SupplierCostReconServiceImpl implements SupplierCostReconService {
             .map(e -> e.getKey() + ": " + String.join(", ", e.getValue()))
             .toList();
     log.info(
-        "Áp file xưởng {} vào job {}: {}/{} dòng khớp package.",
+        "Áp file xưởng {} vào job {}: {}/{} dòng khớp package ({} package chỉ có ở file xưởng).",
         sourceFile,
         jobId,
         matched,
-        records.size());
+        records.size(),
+        workshopOnly.size());
     return new WorkshopApplyResult(records.size(), matched, records.size() - matched, conflicts);
+  }
+
+  /**
+   * Dòng GIỮ CHỖ cho package chỉ có ở file xưởng: mỗi package 1 dòng, phần report để trống (order
+   * id / SKU rỗng — đó chính là dấu hiệu nhận biết ở {@code
+   * SupplierCostPackageRecalculator#isReportLine}), phần số xưởng lấy nguyên từ file.
+   *
+   * <p>{@code qty = 0} vì không biết package đó có mấy sản phẩm; để mặc định 1 thì tab Tổng hợp
+   * invoice cộng số lượng ra sai. {@code priced = false} không làm package thành "thiếu giá":
+   * recalculator loại nhóm này ra trước khi đếm.
+   */
+  private static List<SupplierCostRecord> workshopOnlyRecords(
+      UUID jobId, ParsedWorkshopSheet sheet, List<SupplierCostRecord> existing) {
+    Set<String> known =
+        existing.stream().map(SupplierCostRecord::getPackageId).collect(Collectors.toSet());
+    List<SupplierCostRecord> out = new ArrayList<>();
+    sheet
+        .byPackage()
+        .forEach(
+            (packageId, row) -> {
+              if (known.contains(packageId)) {
+                return;
+              }
+              SupplierCostRecord record = new SupplierCostRecord();
+              record.setImportJobId(jobId);
+              record.setOrderId("");
+              record.setPackageId(packageId);
+              record.setShippingSeq("");
+              record.setSku("");
+              record.setQty(0);
+              applyWorkshopRow(record, row);
+              out.add(record);
+            });
+    return out;
   }
 
   /**
@@ -255,9 +295,16 @@ public class SupplierCostReconServiceImpl implements SupplierCostReconService {
   /** Đọc lại toàn bộ dòng của job rồi tính phần theo package (cần đủ dòng của từng package). */
   private Summary recomputePackages(UUID jobId) {
     List<SupplierCostRecord> records =
-        recordRepository.findByImportJobIdOrderByPackageIdAscIdAsc(jobId);
+        new ArrayList<>(recordRepository.findByImportJobIdOrderByPackageIdAscIdAsc(jobId));
+    // Report bổ sung có thể mang về đúng package trước đó chỉ có ở file xưởng → gỡ dòng giữ chỗ
+    // (số xưởng đã được chuyển sang dòng report) để bảng không hiện package hai lần.
+    List<SupplierCostRecord> obsolete = SupplierCostPackageRecalculator.pruneWorkshopOnly(records);
     Summary summary = SupplierCostPackageRecalculator.recompute(records);
     recordRepository.saveAll(records);
+    if (!obsolete.isEmpty()) {
+      recordRepository.deleteAll(obsolete);
+      log.info("Gỡ {} dòng giữ chỗ của file xưởng vì report đã có package đó.", obsolete.size());
+    }
     return summary;
   }
 
@@ -277,7 +324,13 @@ public class SupplierCostReconServiceImpl implements SupplierCostReconService {
       BigDecimal tax,
       BigDecimal total,
       String invoiceNo,
-      boolean hasWorkshop) {}
+      boolean hasWorkshop) {
+
+    /** Package chưa từng tồn tại trong lần đối soát này → mọi cột trống. */
+    static WorkshopSnapshot empty() {
+      return new WorkshopSnapshot(null, null, null, null, null, null, false);
+    }
+  }
 
   /** Chụp số xưởng hiện tại, mỗi package 1 bản (số lặp trên mọi dòng nên lấy dòng đầu là đủ). */
   private static Map<String, WorkshopSnapshot> snapshotWorkshop(List<SupplierCostRecord> records) {
@@ -302,8 +355,8 @@ public class SupplierCostReconServiceImpl implements SupplierCostReconService {
    * Các package THỰC SỰ đổi số xưởng sau khi áp file — chỉ những package này mới vào lịch sử. Áp
    * lại đúng file cũ thì danh sách rỗng và recorder không ghi batch nào.
    *
-   * <p>{@code ADDED} = package trước đó CHƯA có số xưởng nào (thu hồi sẽ gỡ sạch), {@code UPDATED} =
-   * đã có và bị đè số khác.
+   * <p>{@code ADDED} = package trước đó CHƯA có số xưởng nào (thu hồi sẽ gỡ sạch), {@code UPDATED}
+   * = đã có và bị đè số khác.
    */
   private static List<SupplierCostSupplementDetail> workshopChanges(
       Map<String, WorkshopSnapshot> before, List<SupplierCostRecord> records) {
@@ -313,9 +366,12 @@ public class SupplierCostReconServiceImpl implements SupplierCostReconService {
     }
     List<SupplierCostSupplementDetail> out = new ArrayList<>();
     for (Map.Entry<String, SupplierCostRecord> entry : headByPackage.entrySet()) {
-      WorkshopSnapshot old = before.get(entry.getKey());
+      // Package MỚI xuất hiện (dòng giữ chỗ vừa tạo cho package chỉ có ở file xưởng) → chưa có
+      // snapshot cũ, coi như trước đó trống rỗng để vẫn ghi lịch sử ADDED. Không ghi thì thu hồi
+      // batch này sẽ bỏ sót đúng những dòng do nó sinh ra.
+      WorkshopSnapshot old = before.getOrDefault(entry.getKey(), WorkshopSnapshot.empty());
       SupplierCostRecord now = entry.getValue();
-      if (old == null || !workshopChanged(old, now)) {
+      if (!workshopChanged(old, now)) {
         continue;
       }
       out.add(
@@ -364,9 +420,9 @@ public class SupplierCostReconServiceImpl implements SupplierCostReconService {
   }
 
   /**
-   * Hai số tiền có KHÁC nhau không — null-safe, so ở ĐÚNG độ chính xác DB lưu được
-   * ({@code DECIMAL(18,4)}). So ở độ chính xác nguyên bản thì áp LẠI ĐÚNG FILE CŨ vẫn ra "đổi số"
-   * (DB đã làm tròn khi ghi), mà lịch sử lại hiện số cũ = số mới — người xem không hiểu gì.
+   * Hai số tiền có KHÁC nhau không — null-safe, so ở ĐÚNG độ chính xác DB lưu được ({@code
+   * DECIMAL(18,4)}). So ở độ chính xác nguyên bản thì áp LẠI ĐÚNG FILE CŨ vẫn ra "đổi số" (DB đã
+   * làm tròn khi ghi), mà lịch sử lại hiện số cũ = số mới — người xem không hiểu gì.
    */
   private static boolean moneyChanged(BigDecimal a, BigDecimal b) {
     if (a == null || b == null) {

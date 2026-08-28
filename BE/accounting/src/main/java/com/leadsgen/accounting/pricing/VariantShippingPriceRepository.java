@@ -55,8 +55,10 @@ public interface VariantShippingPriceRepository extends JpaRepository<VariantShi
           + " com.leadsgen.accounting.pricing.domain.PriceSource.PROMOTION and s.active = true")
   int deactivatePromotionByBatchId(java.util.UUID batchId);
 
-  /** Khôi phục KM lần trước: bật lại active ship PROMOTION của batch. NATIVE để bypass
-   * {@code @SQLRestriction("active = 1")}; batch_id BINARY(16) → UNHEX(REPLACE(uuid,'-','')). */
+  /**
+   * Khôi phục KM lần trước: bật lại active ship PROMOTION của batch. NATIVE để bypass
+   * {@code @SQLRestriction("active = 1")}; batch_id BINARY(16) → UNHEX(REPLACE(uuid,'-','')).
+   */
   @Modifying
   @Transactional
   @Query(

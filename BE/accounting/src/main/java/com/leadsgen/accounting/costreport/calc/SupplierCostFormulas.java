@@ -70,7 +70,7 @@ public final class SupplierCostFormulas {
     if (method == null || line.variantId() == null) {
       return null;
     }
-    String zone = prices.zone(line.locationId(), line.country(), line.addState());
+    String zone = prices.zone(line.variantId(), line.locationId(), line.country(), line.addState());
     if (zone == null) {
       return null;
     }

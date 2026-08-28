@@ -4,6 +4,7 @@ import com.leadsgen.accounting.costreport.calc.SupplierImportTaxLookup;
 import com.leadsgen.accounting.costreport.calc.SupplierImportTaxRate;
 import com.leadsgen.accounting.location.LocationRepository;
 import com.leadsgen.accounting.location.domain.Location;
+import com.leadsgen.accounting.pricing.CountryCodeResolver;
 import com.leadsgen.accounting.pricing.ShippingZoneResolver;
 import com.leadsgen.accounting.pricing.supplier.SupplierPriceLoader;
 import com.leadsgen.accounting.product.ProductVariantRepository;
@@ -44,6 +45,7 @@ public class SupplierCostContextLoader {
   private final ProductVariantRepository variantRepository;
   private final SupplierPriceLoader priceLoader;
   private final ShippingZoneResolver zoneResolver;
+  private final CountryCodeResolver countryCodeResolver;
   private final EuTaxRateRepository euTaxRateRepository;
   private final VatExemptSellerRepository vatExemptSellerRepository;
   private final LocationRepository locationRepository;
@@ -58,9 +60,13 @@ public class SupplierCostContextLoader {
     Map<String, ProductVariant> variantBySku = loadVariants(skus);
     List<String> variantIds =
         variantBySku.values().stream().map(ProductVariant::getId).distinct().toList();
-    SupplierCostPriceLookup prices =
-        new SupplierCostPriceLookup(priceLoader.loadAllWindows(variantIds), zoneResolver);
     Map<String, Location> locations = loadLocations();
+    SupplierCostPriceLookup prices =
+        new SupplierCostPriceLookup(
+            priceLoader.loadAllWindows(variantIds),
+            zoneResolver,
+            countryCodeResolver,
+            sharedTagLocationIds(locations));
     return new SupplierCostContext(
         variantBySku,
         prices,
@@ -127,6 +133,27 @@ public class SupplierCostContextLoader {
   private Map<String, Location> loadLocations() {
     return locationRepository.findAll().stream()
         .collect(Collectors.toMap(Location::getId, Function.identity()));
+  }
+
+  /**
+   * Location thuộc tag mà NHIỀU location cùng dùng (tag {@code China} = Champy, EffiPrint, Xufa,
+   * Tayna, TianLong; tag {@code Sierra} = Snapfox + 240Express…).
+   *
+   * <p>Chỉ những location này mới cần nhánh "suy zone từ giá của variant" ở {@link
+   * SupplierCostPriceLookup}: bản đồ zone lưu theo TAG nên xưởng import sau ghi đè bản đồ của xưởng
+   * trước. Tag của riêng một xưởng thì bản đồ và giá luôn đến từ cùng một file, không bao giờ lệch
+   * — cho qua nhánh đó là mở rủi ro không cần thiết.
+   */
+  private static Set<String> sharedTagLocationIds(Map<String, Location> locations) {
+    Map<String, Long> countByTag =
+        locations.values().stream()
+            .map(Location::getTag)
+            .filter(tag -> tag != null && !tag.isBlank())
+            .collect(Collectors.groupingBy(tag -> tag, Collectors.counting()));
+    return locations.values().stream()
+        .filter(loc -> countByTag.getOrDefault(loc.getTag(), 0L) > 1)
+        .map(Location::getId)
+        .collect(Collectors.toSet());
   }
 
   /**

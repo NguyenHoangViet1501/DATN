@@ -82,7 +82,7 @@ public final class SupplierUsPackageFee {
     if (line.variantId() == null || !methods.contains(line.shippingMethod())) {
       return false;
     }
-    String zone = prices.zone(line.locationId(), line.country(), line.addState());
+    String zone = prices.zone(line.variantId(), line.locationId(), line.country(), line.addState());
     return ShippingZones.US.equals(zone) || ShippingZones.US_STATE.equals(zone);
   }
 }

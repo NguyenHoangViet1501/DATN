@@ -53,8 +53,11 @@ public class ShippingZoneMember {
   @Column(name = "price_source", nullable = false, length = 16)
   private PriceSource priceSource = PriceSource.FACTORY;
 
-  /** Zone key trỏ tới variant_shipping_prices.zone (US_STATE hoặc C_&lt;codes&gt;). */
-  @Column(name = "zone_key", nullable = false, length = 64)
+  /**
+   * Zone key trỏ tới variant_shipping_prices.zone (US_STATE hoặc C_&lt;codes&gt;). Dài 255 vì key
+   * nhóm country nối mọi mã ISO-2 của nhóm: bảng giá Champy gộp 31 nước EU thành 1 cột → 94 ký tự.
+   */
+  @Column(name = "zone_key", nullable = false, length = 255)
   private String zoneKey;
 
   @Enumerated(EnumType.STRING)

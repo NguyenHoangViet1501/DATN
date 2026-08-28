@@ -51,7 +51,8 @@ public class SupplierShippingPrice {
   @Column(nullable = false, length = 24)
   private ShippingMethod method;
 
-  @Column(nullable = false, length = 64)
+  /** Zone key: US / US_STATE / WW / C_&lt;codes&gt; — xem {@code ShippingZoneMember#zoneKey}. */
+  @Column(nullable = false, length = 255)
   private String zone;
 
   @Column(name = "first_amount", precision = 12, scale = 2)

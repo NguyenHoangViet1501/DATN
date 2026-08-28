@@ -75,12 +75,23 @@ public record SupplierCostContext(
   }
 
   /**
+   * TÊN location (vd "Champy") — dùng để chọn công thức khi nhiều xưởng KHÁC NHAU dùng chung một
+   * tag. Tag {@code China} có 5 location (Champy, EffiPrint, Xufa, Tayna, TianLong) là 5 xưởng
+   * riêng với bảng giá riêng, nên chọn công thức theo tag sẽ gộp sai. Xem {@code
+   * SupplierCostCalculationService#workshopKeyOf}.
+   */
+  public String workshopNameOf(String locationId) {
+    Location location = locationId == null ? null : locations.get(locationId);
+    return location == null ? null : location.getName();
+  }
+
+  /**
    * Tên xưởng (Partner) ĐÃ GOM nhóm của location — suy từ SKU của dòng, KHÔNG đọc cột Partner của
-   * file xưởng. Gom theo đúng quy tắc dùng chung với Check detail / báo cáo nhóm xưởng: biến thể
-   * "… TTS" gộp về tên gốc (TSC TTS → TSC), tag Grand gom mọi MadEngine con.
+   * file xưởng. Gom theo đúng quy tắc dùng chung với Check detail / báo cáo nhóm xưởng: biến thể "…
+   * TTS" gộp về tên gốc (TSC TTS → TSC), tag Grand gom mọi MadEngine con.
    *
-   * <p>Dòng chưa resolve được variant → null (FE hiện "—"); {@code
-   * SupplierCostPackageRecalculator} sẽ lấp bằng partner của dòng khác trong cùng package.
+   * <p>Dòng chưa resolve được variant → null (FE hiện "—"); {@code SupplierCostPackageRecalculator}
+   * sẽ lấp bằng partner của dòng khác trong cùng package.
    */
   public String partnerOf(String locationId) {
     return locationId == null ? null : partnerByLocation.get(locationId);

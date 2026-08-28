@@ -60,6 +60,13 @@ final class SupplierZoneParser {
     if (low.startsWith("us state")) {
       return List.of(usState(extractParenCodes(base)));
     }
+    // Xưởng ghi gọn "US (AK,HI,PR,GU)" thay cho "US State (…)" — vẫn là nhóm BANG XA của Mỹ, giá
+    // khác US đất liền. Phải bắt Ở ĐÂY: nhánh cắt-chú-thích ở cuối hàm sẽ biến nhãn này thành zone
+    // "US" và ĐÈ giá US đất liền khai ở cột khác (cột phải nhất thắng).
+    List<String> parenCodes = low.startsWith("us") ? extractParenCodes(base) : List.of();
+    if (isStateCodeList(parenCodes)) {
+      return List.of(usState(parenCodes));
+    }
     if (low.startsWith("ww")) {
       return List.of(new ZoneParse(ShippingZones.WW, null));
     }
@@ -67,7 +74,14 @@ final class SupplierZoneParser {
     if (!byTokens.isEmpty()) {
       return byTokens;
     }
-    // Nhãn có chú thích trong ngoặc (vd "PL (Kế toán 13.4.26)", "GB (kế toán)") → thử lại phần
+    // Nhãn "chữ mô tả + ngoặc chứa DANH SÁCH MÃ NƯỚC" — bảng giá OnePrint ghi "Rest of EU
+    // (PL,NL,FI,…,BG)". Lấy chính danh sách trong ngoặc làm nhóm country, bỏ phần chữ. Không nhận
+    // thì cột này rơi xuống nhánh Production và giá ship bị lưu thành PHÍ MẶT IN (cộng vào base).
+    List<ZoneParse> byParen = parseTokens(extractParenCodes(base));
+    if (!byParen.isEmpty()) {
+      return byParen;
+    }
+    // Nhãn có CHÚ THÍCH trong ngoặc (vd "PL (Kế toán 13.4.26)", "GB (kế toán)") → thử lại phần
     // TRƯỚC ngoặc. Đặt ở cuối để không đụng "US State (AA, US-AK)" — nhánh trên cần chính ngoặc đó
     // để lấy danh sách bang.
     int paren = base.indexOf('(');
@@ -111,6 +125,18 @@ final class SupplierZoneParser {
   private static String toIso2(String token) {
     String code = token.toUpperCase(Locale.ROOT);
     return CODE_ALIASES.getOrDefault(code, code);
+  }
+
+  /**
+   * Các mã trong ngoặc có phải DANH SÁCH BANG Mỹ (AK, HI, PR, GU, AA/AE/AP…) hay không — mã bang
+   * đều đúng 2 chữ cái.
+   *
+   * <p>Dùng để phân biệt "US (AK,HI,PR,GU)" (nhóm bang) với nhãn có CHÚ THÍCH trong ngoặc ("PL (Kế
+   * toán 13.4.26)"): chú thích sau khi bỏ ký tự không phải chữ/số không ra đúng 2 chữ cái nên rơi
+   * về nhánh cắt-chú-thích như trước.
+   */
+  private static boolean isStateCodeList(List<String> codes) {
+    return !codes.isEmpty() && codes.stream().allMatch(c -> COUNTRY_CODE.matcher(c).matches());
   }
 
   private static boolean isFixedZone(String token) {

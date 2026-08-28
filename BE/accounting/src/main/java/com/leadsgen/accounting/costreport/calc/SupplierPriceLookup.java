@@ -28,6 +28,19 @@ public interface SupplierPriceLookup {
   /** Cặp [first, adding] giá ship theo method × zone; null = không có giá ship. */
   BigDecimal[] shipping(String variantId, ShippingMethod method, String zone, LocalDateTime at);
 
-  /** Zone ship của đơn (US / US_STATE / WW / C_&lt;codes&gt;) theo xưởng + địa chỉ nhận. */
-  String zone(String locationId, String country, String addState);
+  /**
+   * Cân nặng 1 sản phẩm theo cột "Weight (gram)" của bảng giá; null = xưởng không khai.
+   *
+   * <p>Chỉ xưởng tính ship theo cân mới cần — xem {@code XufaSupplierCostCalculator}.
+   */
+  BigDecimal weightGram(String variantId, LocalDateTime at);
+
+  /**
+   * Zone ship của dòng (US / US_STATE / WW / C_&lt;codes&gt;) theo xưởng + địa chỉ nhận.
+   *
+   * <p>Nhận cả {@code variantId} vì membership zone lưu theo TAG mà nhiều xưởng có thể dùng chung
+   * một tag: khi bản đồ theo tag không có nước đó, tầng dưới còn suy được zone từ CHÍNH các zone
+   * nhóm mà variant này có giá — xem {@code SupplierCostPriceLookup}.
+   */
+  String zone(String variantId, String locationId, String country, String addState);
 }

@@ -59,14 +59,37 @@ public class SupplierCostCalculationService {
     return out;
   }
 
-  private static Map<String, List<SupplierCostLine>> byWorkshop(
+  private Map<String, List<SupplierCostLine>> byWorkshop(
       List<SupplierCostLine> lines, SupplierCostContext ctx) {
-    Map<String, List<SupplierCostLine>> byTag = new LinkedHashMap<>();
+    Map<String, List<SupplierCostLine>> byKey = new LinkedHashMap<>();
     for (SupplierCostLine line : lines) {
-      String tag = ctx.workshopTagOf(line.locationId());
-      byTag.computeIfAbsent(tag == null ? "" : tag, k -> new ArrayList<>()).add(line);
+      byKey
+          .computeIfAbsent(workshopKeyOf(line.locationId(), ctx), k -> new ArrayList<>())
+          .add(line);
     }
-    return byTag;
+    return byKey;
+  }
+
+  /**
+   * Khoá chọn công thức của 1 location: <b>TÊN location nếu có công thức khai theo tên</b>, còn lại
+   * là tag.
+   *
+   * <p>Mặc định xưởng = tag (nhiều location cùng tag là cùng một xưởng, vd Snapfox + Snapfox TTS
+   * đều tag {@code Sierra}). Nhưng tag {@code China} lại gom 5 xưởng KHÁC NHAU (Champy, EffiPrint,
+   * Xufa, Tayna, TianLong) mỗi xưởng một bảng giá — chọn theo tag thì cả 5 chạy chung một công
+   * thức. Nên ưu tiên tra theo tên trước: xưởng nào cần tách riêng thì khai calculator mang TÊN
+   * location.
+   *
+   * <p>An toàn với các xưởng cũ: đã đối chiếu toàn bộ {@code locations} — không location nào có tên
+   * trùng tag của một calculator khác, nên nhánh theo tên chỉ bắt đúng xưởng cố ý khai riêng.
+   */
+  private String workshopKeyOf(String locationId, SupplierCostContext ctx) {
+    String name = ctx.workshopNameOf(locationId);
+    if (name != null && calculators.forTag(name).isPresent()) {
+      return name;
+    }
+    String tag = ctx.workshopTagOf(locationId);
+    return tag == null ? "" : tag;
   }
 
   private static List<SupplierCostLine> withSurcharges(

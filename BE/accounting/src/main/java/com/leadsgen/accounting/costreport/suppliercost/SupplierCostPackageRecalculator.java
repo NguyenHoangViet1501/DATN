@@ -3,9 +3,13 @@ package com.leadsgen.accounting.costreport.suppliercost;
 import com.leadsgen.accounting.costreport.suppliercost.domain.SupplierCostRecord;
 import com.leadsgen.accounting.costreport.suppliercost.domain.SupplierReconStatus;
 import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -28,6 +32,10 @@ import java.util.stream.Collectors;
  *       trạng thái MATCHED (không phải null — null nghĩa là "chưa có thông tin").
  *   <li>Dòng thêm sau khi đã áp file xưởng (import bổ sung report) được chép số xưởng — kể cả
  *       Invoice no. — từ dòng cũ của cùng package. Xem {@link #carryWorkshopValues}.
+ *   <li>Package CHỈ có ở file xưởng (report không có đơn này) → phần tự tính và cả 5 chênh lệch để
+ *       TRỐNG, trạng thái {@link SupplierReconStatus#NO_INFO}; số xưởng giữ nguyên để kế toán còn
+ *       thấy mình đang bị đòi tiền cho package nào. Xem {@link #clearSelfSide}. Report bổ sung SAU
+ *       mang đơn đó về thì dòng giữ chỗ bị gỡ — xem {@link #pruneWorkshopOnly}.
  * </ul>
  */
 public final class SupplierCostPackageRecalculator {
@@ -53,6 +61,11 @@ public final class SupplierCostPackageRecalculator {
     int missingPrice = 0;
     int linesMissingPrice = 0;
     for (List<SupplierCostRecord> group : byPackage.values()) {
+      // Package CHỈ có ở file xưởng (report không có đơn này) → không có số tự tính nào để so.
+      if (group.stream().noneMatch(SupplierCostPackageRecalculator::isReportLine)) {
+        clearSelfSide(group);
+        continue;
+      }
       long unpriced = group.stream().filter(r -> !r.isPriced()).count();
       linesMissingPrice += (int) unpriced;
       SupplierReconStatus status = recomputeGroup(group, unpriced > 0);
@@ -66,6 +79,70 @@ public final class SupplierCostPackageRecalculator {
       }
     }
     return new Summary(byPackage.size(), matched, mismatch, missingPrice, linesMissingPrice);
+  }
+
+  /**
+   * Dòng đến từ SALE REPORT (có order id hoặc SKU). Ngược lại là dòng "chỉ có ở file xưởng" — bản
+   * ghi giữ chỗ do {@code SupplierCostReconServiceImpl#applyWorkshopFile} tạo cho package mà xưởng
+   * xuất hoá đơn nhưng report không có, để kế toán còn thấy số xưởng thay vì mất hẳn.
+   */
+  public static boolean isReportLine(SupplierCostRecord record) {
+    return isFilled(record.getOrderId()) || isFilled(record.getSku());
+  }
+
+  private static boolean isFilled(String value) {
+    return value != null && !value.isBlank();
+  }
+
+  /**
+   * Gỡ dòng giữ chỗ đã THỪA: package trước đó chỉ có ở file xưởng, sau đó report được bổ sung nên
+   * đã có dòng thật. Chuyển số xưởng sang dòng report TRƯỚC khi gỡ (không thì package mất sạch số
+   * xưởng và tụt về {@code NO_INFO} dù đã áp file), rồi xoá dòng giữ chỗ khỏi {@code records}.
+   *
+   * <p>Trả về danh sách dòng cần XOÁ khỏi DB — tầng service tự gọi repository, class này thuần tính
+   * toán (§1.5.1). Gọi trước {@link #recompute} và gọi lại nhiều lần không đổi kết quả.
+   */
+  public static List<SupplierCostRecord> pruneWorkshopOnly(List<SupplierCostRecord> records) {
+    Map<String, List<SupplierCostRecord>> byPackage =
+        records.stream()
+            .collect(
+                Collectors.groupingBy(
+                    SupplierCostRecord::getPackageId, LinkedHashMap::new, Collectors.toList()));
+    List<SupplierCostRecord> obsolete = new ArrayList<>();
+    for (List<SupplierCostRecord> group : byPackage.values()) {
+      if (group.stream().noneMatch(SupplierCostPackageRecalculator::isReportLine)) {
+        continue; // package vẫn CHỈ có ở file xưởng → giữ dòng giữ chỗ để còn hiển thị
+      }
+      List<SupplierCostRecord> placeholders = group.stream().filter(r -> !isReportLine(r)).toList();
+      if (placeholders.isEmpty()) {
+        continue;
+      }
+      carryWorkshopValues(group);
+      obsolete.addAll(placeholders);
+    }
+    // Xoá theo IDENTITY, không theo equals: SupplierCostRecord so bằng id, mà dòng chưa lưu đều có
+    // id null nên removeAll(...) sẽ gỡ luôn cả dòng report của package.
+    Set<SupplierCostRecord> drop = Collections.newSetFromMap(new IdentityHashMap<>());
+    drop.addAll(obsolete);
+    records.removeIf(drop::contains);
+    return obsolete;
+  }
+
+  /** Package chỉ có ở file xưởng: phần tự tính + 5 chênh lệch để TRỐNG, số xưởng giữ nguyên. */
+  private static void clearSelfSide(List<SupplierCostRecord> group) {
+    for (SupplierCostRecord record : group) {
+      record.setPkgSelfBase(null);
+      record.setPkgSelfShip(null);
+      record.setPkgSelfLabel(null);
+      record.setPkgSelfTax(null);
+      record.setPkgSelfTotal(null);
+      record.setBaseDiff(null);
+      record.setShipDiff(null);
+      record.setLabelDiff(null);
+      record.setTaxDiff(null);
+      record.setTotalDiff(null);
+      record.setReconStatus(SupplierReconStatus.NO_INFO);
+    }
   }
 
   private static SupplierReconStatus recomputeGroup(
@@ -130,10 +207,10 @@ public final class SupplierCostPackageRecalculator {
    * khi đã áp file xưởng — import bổ sung Sale report — chưa có các cột này, nên phải chép từ dòng
    * đã có trong cùng package.
    *
-   * <p>Không chép thì: cột Invoice no. / tiền xưởng của dòng mới trống, và nếu dòng mới
-   * lọt lên đầu nhóm thì {@code hasWorkshop} bên dưới đọc trúng dòng rỗng → cả package tụt về
-   * {@link SupplierReconStatus#NO_INFO} dù file xưởng đã áp. Đối soát giá vốn cũ xử lý ca này bằng
-   * {@code CostReportImportServiceImpl#carryWorkshopValues}; đây là bản cho luồng tự tính.
+   * <p>Không chép thì: cột Invoice no. / tiền xưởng của dòng mới trống, và nếu dòng mới lọt lên đầu
+   * nhóm thì {@code hasWorkshop} bên dưới đọc trúng dòng rỗng → cả package tụt về {@link
+   * SupplierReconStatus#NO_INFO} dù file xưởng đã áp. Đối soát giá vốn cũ xử lý ca này bằng {@code
+   * CostReportImportServiceImpl#carryWorkshopValues}; đây là bản cho luồng tự tính.
    *
    * <p>Chép theo TỪNG TRƯỜNG (chỉ khi đích đang null) nên gọi lại nhiều lần không đổi kết quả, và
    * cột xưởng không khai (vd shipping fee) vẫn giữ null đúng như file.
@@ -181,7 +258,8 @@ public final class SupplierCostPackageRecalculator {
   /**
    * Partner của dòng suy từ SKU nên dòng KHÔNG resolve được variant sẽ trống. Lấp bằng partner của
    * dòng khác trong CÙNG package (cùng package = cùng xưởng giao) để cột Partner không rỗng chỉ vì
-   * dòng đầu nhóm là dòng thiếu giá. Chỉ ghi vào ô đang null nên gọi lại nhiều lần không đổi kết quả.
+   * dòng đầu nhóm là dòng thiếu giá. Chỉ ghi vào ô đang null nên gọi lại nhiều lần không đổi kết
+   * quả.
    */
   private static void fillPartner(List<SupplierCostRecord> group) {
     String partner =
@@ -234,13 +312,13 @@ public final class SupplierCostPackageRecalculator {
   }
 
   /**
-   * Chênh lệch của 1 CỘT CHI TIẾT (base/ship/label/tax) — chỉ gọi khi file xưởng đã khai ít nhất một
-   * cột chi tiết cho package này.
+   * Chênh lệch của 1 CỘT CHI TIẾT (base/ship/label/tax) — chỉ gọi khi file xưởng đã khai ít nhất
+   * một cột chi tiết cho package này.
    *
    * <p>Ô TRỐNG ở đây nghĩa là xưởng KHÔNG tính phí đó, tức bằng 0 — không phải "chưa có thông tin".
-   * Trả null như trước thì phần lệch biến mất khỏi cột (và khỏi hàng TỔNG, vì hàm cộng bỏ qua null):
-   * job có tax tự tính 53.57 mà xưởng bỏ trống cột tax thì cột "Chênh lệch tax" hiện "—" và tổng ra
-   * 0.00, chỉ còn soi gián tiếp được ở cột "Chênh lệch tổng".
+   * Trả null như trước thì phần lệch biến mất khỏi cột (và khỏi hàng TỔNG, vì hàm cộng bỏ qua
+   * null): job có tax tự tính 53.57 mà xưởng bỏ trống cột tax thì cột "Chênh lệch tax" hiện "—" và
+   * tổng ra 0.00, chỉ còn soi gián tiếp được ở cột "Chênh lệch tổng".
    */
   private static BigDecimal columnDiff(BigDecimal self, BigDecimal workshop) {
     return self.subtract(workshop == null ? BigDecimal.ZERO : workshop);

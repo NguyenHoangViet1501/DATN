@@ -204,8 +204,17 @@ public class SupplierPriceImportServiceImpl implements SupplierPriceImportServic
    * "DE" (bản mới hơn bên phải). Chốt theo cột PHẢI NHẤT, đúng quy ước "khối bên phải là bản mới"
    * của file; zone cũ mất thành viên nên không còn được resolve tới — đúng ý nghĩa "đã bị thay".
    * Không lọc thì insert trùng khoá → cả lần import lỗi.
+   *
+   * <p>File KHÔNG khai zone nhóm nào (chỉ có cột US/WW — hai zone này resolver tự fallback, không
+   * cần membership) thì KHÔNG xoá gì. Nhiều xưởng có thể dùng CHUNG một tag (tag {@code China} =
+   * Champy, EffiPrint, Xufa, Tayna, TianLong) mà zone lại lưu theo tag: xoá vô điều kiện thì import
+   * xưởng chỉ-có-US/WW sẽ gỡ sạch nhóm nước của xưởng khác cùng tag, và đơn của xưởng đó âm thầm
+   * tụt về giá WW. Đã xảy ra thật: import Xufa xoá 46 mã của Champy.
    */
   private void persistZoneMembers(String tag, List<ZoneDef> zones) {
+    if (zones.isEmpty()) {
+      return;
+    }
     zoneMemberRepository.deleteByTagAndPriceSource(tag, PriceSource.SUPPLIER);
     Map<String, ZoneDef> ownerByCode = new LinkedHashMap<>();
     for (ZoneDef zone : zones) {

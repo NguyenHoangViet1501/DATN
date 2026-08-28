@@ -1,6 +1,7 @@
 package com.leadsgen.accounting.pricing.supplier.parse;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import com.leadsgen.accounting.pricing.domain.ShippingMethod;
 import com.leadsgen.accounting.pricing.domain.ZoneKind;
@@ -210,6 +211,93 @@ class SupplierPriceSheetParserTest {
     assertThat(gb.addingAmount()).isEqualByComparingTo("1.20");
   }
 
+  /**
+   * Bảng giá Champy ghi nhóm BANG XA của Mỹ gọn thành "US (AK,HI,PR,GU)" thay vì "US State (…)" —
+   * phải ra zone {@code US_STATE}, KHÔNG được cắt ngoặc thành zone "US".
+   *
+   * <p>Trước đây nhãn này rơi vào nhánh cắt-chú-thích (nhánh cho "PL (Kế toán 13.4.26)") nên thành
+   * zone "US" và ĐÈ giá US đất liền khai ở cột bên trái: mọi đơn Mỹ ăn giá bang xa.
+   */
+  @Test
+  void headerGhiNhómBangTrongNgoặc_lưuThànhZoneUsState_khôngĐèGiáUsĐấtLiền() {
+    String csv =
+        String.join(
+            "\n",
+            ",,,,,,Production service,Shipping service,,,",
+            ",,,,,,Standard,Standard,,,",
+            "Category,Product Name,SIZE,COLOR,SHORT CODE,Location,Blank Price,"
+                + "US,,\"US (AK,HI,PR,GU)\",",
+            ",,,,,,,1st,Adding,1st,Adding",
+            "Apparel,Tee,S,Black,USX,Champy,$8.00 ,$7.30 ,$3.65 ,$10.30 ,$5.15 ");
+
+    ParsedSupplierSheet sheet = parser.parseSheet(new StringReader(csv));
+    ParsedSupplierRow row = sheet.rows().get(0);
+
+    assertThat(sheet.zones()).extracting(ZoneDef::zoneKey).containsExactly("US_STATE");
+    assertThat(sheet.zones().get(0).kind()).isEqualTo(ZoneKind.US_STATE);
+    assertThat(sheet.zones().get(0).members()).containsExactly("AK", "HI", "PR", "GU");
+
+    ShippingValue us = ship(row, ShippingMethod.STANDARD, "US");
+    assertThat(us.firstAmount()).isEqualByComparingTo("7.30");
+    assertThat(us.addingAmount()).isEqualByComparingTo("3.65");
+    ShippingValue states = ship(row, ShippingMethod.STANDARD, "US_STATE");
+    assertThat(states.firstAmount()).isEqualByComparingTo("10.30");
+    assertThat(states.addingAmount()).isEqualByComparingTo("5.15");
+  }
+
+  /**
+   * Bảng giá OnePrint ghi nhóm nước dạng "chữ mô tả + ngoặc chứa mã": {@code Rest of EU
+   * (PL,NL,FI,…)}. Phải ra nhóm country theo danh sách trong ngoặc.
+   *
+   * <p>Trước đây nhãn này không nhận ra là zone, mà cột lại nằm dưới group {@code Production
+   * service} nên rơi vào nhánh "vùng in tự khai" → giá ship 10.99 bị lưu thành PHÍ MẶT IN {@code
+   * REST_OF_EU} và cộng vào base.
+   */
+  @Test
+  void nhãnChữMôTảKèmNgoặcChứaMãNước_lưuThànhNhómCountry() {
+    String csv =
+        String.join(
+            "\n",
+            ",,,,,,Production service,,,",
+            ",,,,,,Standard,Standard,,",
+            "Category,Product Name,SIZE,COLOR,SHORT CODE,Location,Blank Price,"
+                + "\"Rest of EU (PL,NL,FI)\",,",
+            ",,,,,,,1st,Adding,",
+            "Apparel,Tee,S,Black,EUX,Pura,$8.00 ,$10.99 ,$5.99 ,");
+
+    ParsedSupplierSheet sheet = parser.parseSheet(new StringReader(csv));
+    ParsedSupplierRow row = sheet.rows().get(0);
+
+    assertThat(sheet.zones()).extracting(ZoneDef::zoneKey).containsExactly("C_FI_NL_PL");
+    assertThat(sheet.zones().get(0).kind()).isEqualTo(ZoneKind.COUNTRY);
+    assertThat(sheet.zones().get(0).members()).containsExactly("FI", "NL", "PL");
+    // Giá vào ĐÚNG cột ship, KHÔNG thành phí mặt in.
+    assertThat(row.printFees()).doesNotContainKey("REST_OF_EU");
+    ShippingValue ship = ship(row, ShippingMethod.STANDARD, "C_FI_NL_PL");
+    assertThat(ship.firstAmount()).isEqualByComparingTo("10.99");
+    assertThat(ship.addingAmount()).isEqualByComparingTo("5.99");
+  }
+
+  /** Ngoặc là CHÚ THÍCH (không phải mã bang) thì vẫn cắt bỏ như trước, không thành US_STATE. */
+  @Test
+  void nhãnUsCóChúThíchTrongNgoặc_vẫnLàZoneUs() {
+    String csv =
+        String.join(
+            "\n",
+            ",,,,,,Production service,Shipping service,",
+            ",,,,,,Standard,Standard,",
+            "Category,Product Name,SIZE,COLOR,SHORT CODE,Location,Blank Price,"
+                + "US (Kế toán 13.4.26),",
+            ",,,,,,,1st,Adding",
+            "Apparel,Tee,S,Black,USX,Champy,$8.00 ,$7.30 ,$3.65 ");
+
+    ParsedSupplierSheet sheet = parser.parseSheet(new StringReader(csv));
+
+    assertThat(sheet.zones()).isEmpty();
+    ShippingValue us = ship(sheet.rows().get(0), ShippingMethod.STANDARD, "US");
+    assertThat(us.firstAmount()).isEqualByComparingTo("7.30");
+  }
+
   @Test
   void headerGhiNhómCóUk_mọiMãVềIso2() {
     // "UK,IE" → zone gom 2 nước, mã UK quy về GB nên key sort theo GB.
@@ -227,6 +315,96 @@ class SupplierPriceSheetParserTest {
 
     assertThat(sheet.zones()).extracting(ZoneDef::zoneKey).containsExactly("C_GB_IE");
     assertThat(sheet.zones().get(0).members()).containsExactly("GB", "IE");
+  }
+
+  /**
+   * Xưởng khai thêm VÙNG IN ngoài 4 vùng đã biết (file Snapfox: Left hem/Right hem, Yoke, Pouch
+   * Pocket, Hood): key suy từ nhãn cột nên lưu được ngay, không phải sửa code. 4 vùng cũ giữ NGUYÊN
+   * key để dữ liệu đã import không lệch.
+   */
+  @Test
+  void vùngInMớiTrongKhốiProduction_tựSinhKeyTheoNhãn() {
+    String csv =
+        String.join(
+            "\n",
+            ",,,,,,Production service,,,,,,,",
+            ",,,,,,Standard,,,,,,,",
+            "Category,Product Name,SIZE,COLOR,SHORT CODE,Location,Blank Price,"
+                + "Front Print Price,Back Print Price,Left hem/Right hem,Yoke,Pouch Pocket,Hood,"
+                + "Neck Label",
+            ",,,,,,,,,,,,,",
+            "Apparel,Hoodie,S,Black,USH1,Snapfox,$8.00 ,$2.00 ,$2.50 ,$1.00 ,$1.25 ,$1.50 ,$1.75 ,$0.80 ");
+
+    ParsedSupplierRow row = parser.parseSheet(new StringReader(csv)).rows().get(0);
+
+    assertThat(row.blankPrice()).isEqualByComparingTo("8.00");
+    // 4 vùng đã biết: key cũ không đổi.
+    assertThat(row.printFees())
+        .containsEntry(SupplierFeeTypes.FRONT_PRINT, new BigDecimal("2.00"))
+        .containsEntry(SupplierFeeTypes.BACK_PRINT, new BigDecimal("2.50"))
+        .containsEntry(SupplierFeeTypes.INSIDE_NECK_LABEL, new BigDecimal("0.80"));
+    // Vùng mới: key suy từ nhãn.
+    assertThat(row.printFees())
+        .containsEntry("LEFT_HEM_RIGHT_HEM", new BigDecimal("1.00"))
+        .containsEntry("YOKE", new BigDecimal("1.25"))
+        .containsEntry("POUCH_POCKET", new BigDecimal("1.50"))
+        .containsEntry("HOOD", new BigDecimal("1.75"));
+  }
+
+  /**
+   * Cột "Surcharge …" có tên RIÊNG (phụ phí vùng in) vào phí MẶT IN theo tên cột; cột "Surcharge
+   * 1st/adding Item" và "Surcharge/Pack" (tên chung) vẫn vào DỊCH VỤ THÊM với key ở tầng 2.
+   *
+   * <p>Trước đây mọi cột "Surcharge" đều vào dịch vụ thêm nên 2 cột Oversize của Snapfox cùng lấy
+   * key từ tầng 2 ("Standard") → đè nhau thành một dịch vụ tên "STANDARD".
+   */
+  @Test
+  void phụPhíVùngIn_vàoPhíMặtIn_cònSurchargeTênChung_vẫnLàDịchVụThêm() {
+    String csv =
+        String.join(
+            "\n",
+            ",,,,,,Production service,,,,,,,Additional Service",
+            ",,,,,,Standard,,,,,Priority,,Packing Slip",
+            "Category,Product Name,SIZE,COLOR,SHORT CODE,Location,Blank Price,"
+                + "Front Print Price,Back Print Price,Surcharge Front Oversize,"
+                + "Surcharge Back Oversize,Surcharge 1st Item,Surcharge adding Item,"
+                + "Surcharge/Pack",
+            ",,,,,,,,,,,,,",
+            "Apparel,Hoodie,S,Black,USH1,Snapfox,$8.00 ,$2.00 ,$2.50 ,$1.85 ,$1.85 ,"
+                + "$0.50 ,$0.25 ,$0.60 ");
+
+    ParsedSupplierRow row = parser.parseSheet(new StringReader(csv)).rows().get(0);
+
+    assertThat(row.printFees())
+        .containsEntry(SupplierFeeTypes.FRONT_PRINT, new BigDecimal("2.00"))
+        .containsEntry(SupplierFeeTypes.BACK_PRINT, new BigDecimal("2.50"))
+        .containsEntry("SURCHARGE_FRONT_OVERSIZE", new BigDecimal("1.85"))
+        .containsEntry("SURCHARGE_BACK_OVERSIZE", new BigDecimal("1.85"));
+    assertThat(row.addons())
+        .extracting(AddonValue::type, AddonValue::firstAmount, AddonValue::addingAmount)
+        .containsExactlyInAnyOrder(
+            tuple(SupplierFeeTypes.PRIORITY, new BigDecimal("0.50"), new BigDecimal("0.25")),
+            tuple("PACKING_SLIP", new BigDecimal("0.60"), null));
+    // Không còn dịch vụ rác tên "STANDARD" (nhãn tầng 2 của khối Production).
+    assertThat(row.addons()).extracting(AddonValue::type).doesNotContain("STANDARD");
+  }
+
+  @Test
+  void cộtNgoàiKhốiProduction_vẫnBịBỏNhưTrước() {
+    // Cột "Note …" (group khác Production) không được thành phí mặt in.
+    String csv =
+        String.join(
+            "\n",
+            ",,,,,,Production service,,Note 7.8.26",
+            ",,,,,,Standard,,",
+            "Category,Product Name,SIZE,COLOR,SHORT CODE,Location,Blank Price,"
+                + "Front Print Price,Ghi chú kế toán",
+            ",,,,,,,,",
+            "Apparel,Tee,S,Black,USX,Snapfox,$8.00 ,$2.00 ,xem lại giá");
+
+    ParsedSupplierRow row = parser.parseSheet(new StringReader(csv)).rows().get(0);
+
+    assertThat(row.printFees()).containsOnlyKeys(SupplierFeeTypes.FRONT_PRINT);
   }
 
   @Test

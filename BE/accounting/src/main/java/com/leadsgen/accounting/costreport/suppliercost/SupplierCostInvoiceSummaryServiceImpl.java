@@ -62,6 +62,15 @@ public class SupplierCostInvoiceSummaryServiceImpl implements SupplierCostInvoic
     return value == null ? BigDecimal.ZERO : value;
   }
 
+  /** Package mà file xưởng chỉ khai Total amount, 4 cột chi tiết đều trống. */
+  private static boolean unsplit(InvoicePackageProjection pkg) {
+    return pkg.getTotalAmount() != null
+        && pkg.getBaseCost() == null
+        && pkg.getShippingFee() == null
+        && pkg.getLabelFee() == null
+        && pkg.getTaxCost() == null;
+  }
+
   /** Bộ cộng dồn của MỘT hoá đơn — tách đơn tính phí và đơn refund thành hai nhóm. */
   private static final class InvoiceAccumulator {
 
@@ -73,6 +82,9 @@ public class SupplierCostInvoiceSummaryServiceImpl implements SupplierCostInvoic
     private BigDecimal labelFee = BigDecimal.ZERO;
     private BigDecimal taxFee = BigDecimal.ZERO;
     private BigDecimal refunds = BigDecimal.ZERO;
+
+    /** Tiền của package mà xưởng CHỈ ghi Total amount (không tách 4 cột) — xem {@link #add}. */
+    private BigDecimal unsplitCharges = BigDecimal.ZERO;
 
     void add(InvoicePackageProjection pkg) {
       BigDecimal refund = pkg.getRefundTotalAmount();
@@ -90,6 +102,12 @@ public class SupplierCostInvoiceSummaryServiceImpl implements SupplierCostInvoic
       shippingFee = shippingFee.add(nullToZero(pkg.getShippingFee()));
       labelFee = labelFee.add(nullToZero(pkg.getLabelFee()));
       taxFee = taxFee.add(nullToZero(pkg.getTaxCost()));
+      // Xét theo DỮ LIỆU của chính package này, không theo tên xưởng: file nào khai đủ 4 cột thì 4
+      // dòng trên đã cộng đúng và nhánh này không chạy. Chỉ package mà file BỎ TRỐNG cả 4 cột (chỉ
+      // có Total amount) mới vào đây — bỏ qua thì thẻ hoá đơn ra 0 dù xưởng đang đòi tiền thật.
+      if (unsplit(pkg)) {
+        unsplitCharges = unsplitCharges.add(nullToZero(pkg.getTotalAmount()));
+      }
       // Package "đã trả và refund" (có ở CẢ hai sheet): 4 dòng phí giữ số PHẢI TRẢ bên sheet
       // invoice như trên, nhưng tiền đã được hoàn lại nên vẫn phải trừ ra ở dòng Refunds.
       if (refund != null && refund.signum() != 0) {
@@ -110,7 +128,8 @@ public class SupplierCostInvoiceSummaryServiceImpl implements SupplierCostInvoic
     }
 
     CostInvoiceSummaryResponse toResponse(String invoiceNo) {
-      BigDecimal orderCharges = itemCharges.add(shippingFee).add(labelFee).add(taxFee);
+      BigDecimal orderCharges =
+          itemCharges.add(shippingFee).add(labelFee).add(taxFee).add(unsplitCharges);
       // refunds đã là số ÂM (chuẩn hoá ở addRefund) nên CỘNG chính là trừ ra khỏi amount due.
       return new CostInvoiceSummaryResponse(
           invoiceNo,

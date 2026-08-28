@@ -132,8 +132,9 @@ public class SupplierCostSupplementHistoryServiceImpl
    * ({@code ADDED}) thì gỡ sạch — kể cả Invoice no., cờ "đã trả và refund" và tiền hoàn, vì cả ba
    * đều do chính file vừa thu hồi mang tới.
    *
-   * <p>KHÔNG xoá dòng nào: khác luồng Import report, ở đây file xưởng không tạo ra dòng mới — mọi
-   * dòng đều đến từ Sale report.
+   * <p>Dòng đến từ Sale report thì chỉ GỠ SỐ, không xoá. Riêng dòng GIỮ CHỖ (package chỉ có ở file
+   * xưởng, report không có) thì xoá hẳn vì nó sinh ra bởi chính file này — gỡ số thôi sẽ để lại một
+   * dòng rỗng trơ trên bảng.
    */
   private int revokeWorkshop(UUID jobId, List<SupplierCostSupplementDetail> details) {
     Map<String, List<SupplierCostRecord>> byPackage =
@@ -142,6 +143,7 @@ public class SupplierCostSupplementHistoryServiceImpl
                 Collectors.groupingBy(
                     SupplierCostRecord::getPackageId, LinkedHashMap::new, Collectors.toList()));
     List<SupplierCostRecord> toSave = new ArrayList<>();
+    List<SupplierCostRecord> toDelete = new ArrayList<>();
     int restored = 0;
     for (SupplierCostSupplementDetail d : details) {
       List<SupplierCostRecord> group = byPackage.get(d.getPackageId());
@@ -149,6 +151,15 @@ public class SupplierCostSupplementHistoryServiceImpl
         continue; // package đã bị xoá bởi thao tác khác → không có gì để trả lại
       }
       boolean added = d.getChangeType() == CostSupplementChangeType.ADDED;
+      // Dòng giữ chỗ chỉ tồn tại VÌ file xưởng này (package không có trong report) → thu hồi phải
+      // XOÁ hẳn, gỡ số xưởng thôi thì còn lại dòng rỗng trơ trên bảng.
+      List<SupplierCostRecord> placeholders =
+          group.stream().filter(r -> !SupplierCostPackageRecalculator.isReportLine(r)).toList();
+      if (!placeholders.isEmpty()) {
+        toDelete.addAll(placeholders);
+        restored++;
+        continue;
+      }
       for (SupplierCostRecord r : group) {
         r.setBaseCost(added ? null : d.getOldBase());
         r.setShippingFee(added ? null : d.getOldShip());
@@ -166,6 +177,9 @@ public class SupplierCostSupplementHistoryServiceImpl
     }
     if (!toSave.isEmpty()) {
       recordRepository.saveAll(toSave);
+    }
+    if (!toDelete.isEmpty()) {
+      recordRepository.deleteAll(toDelete);
     }
     return restored;
   }
@@ -200,7 +214,12 @@ public class SupplierCostSupplementHistoryServiceImpl
   /** Khoá line-item của record — trùng khoá upsert của Sale report. */
   private static String recordKey(SupplierCostRecord r) {
     return String.join(
-        "|", r.getOrderId(), r.getPackageId(), r.getShippingSeq(), nz(r.getSku()), nz(r.getFfSku()));
+        "|",
+        r.getOrderId(),
+        r.getPackageId(),
+        r.getShippingSeq(),
+        nz(r.getSku()),
+        nz(r.getFfSku()));
   }
 
   /** Khoá tương ứng dựng từ dòng lịch sử. */

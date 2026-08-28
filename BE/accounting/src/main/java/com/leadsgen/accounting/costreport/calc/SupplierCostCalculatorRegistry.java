@@ -14,6 +14,10 @@ import org.springframework.stereotype.Component;
  *
  * <p>Tag chưa có công thức → {@link Optional#empty()}: caller đánh dấu đơn "chưa hỗ trợ xưởng X"
  * thay vì tính bừa bằng công thức của xưởng khác.
+ *
+ * <p>Khoá tra thường là TAG, nhưng calculator được phép khai TÊN LOCATION khi nhiều xưởng riêng
+ * dùng chung một tag (tag {@code China} = 5 xưởng khác nhau) — caller tra tên trước rồi mới tới
+ * tag, xem {@code SupplierCostCalculationService#workshopKeyOf}.
  */
 @Component
 public class SupplierCostCalculatorRegistry {
