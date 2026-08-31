@@ -24,13 +24,20 @@ export interface VariantRowKey {
   locationId: string;
 }
 
-/** Chi tiết SKU của đúng 1 dòng — chỉ fetch khi có dòng đang mở (key != null). */
-export function useProductVariants(key: VariantRowKey | null, source: PriceSource = "FACTORY") {
+/**
+ * Chi tiết SKU của đúng 1 dòng — chỉ fetch khi có dòng đang mở (key != null). `date` nằm trong
+ * queryKey để đổi ngày ở bảng ngoài là refetch, không hiện lại giá của đợt cũ trong cache.
+ */
+export function useProductVariants(
+  key: VariantRowKey | null,
+  source: PriceSource = "FACTORY",
+  date = "",
+) {
   return useQuery({
-    queryKey: ["product-variants", key?.shortcode, key?.size, key?.locationId, source],
+    queryKey: ["product-variants", key?.shortcode, key?.size, key?.locationId, source, date],
     queryFn: () =>
       key
-        ? fetchProductVariants(key.shortcode, key.size, key.locationId, source)
+        ? fetchProductVariants(key.shortcode, key.size, key.locationId, source, date)
         : Promise.resolve([]),
     enabled: key !== null,
   });

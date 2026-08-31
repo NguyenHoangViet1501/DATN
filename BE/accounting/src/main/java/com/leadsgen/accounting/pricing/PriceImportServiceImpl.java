@@ -77,7 +77,10 @@ public class PriceImportServiceImpl implements PriceImportService {
       return source == PriceSource.FACTORY;
     }
 
-    /** Khóa window cho dòng giá: FACTORY = start từ form; KM = null (không theo window). */
+    /**
+     * Khoá window cho dòng giá của XƯỞNG = start chọn ở form. KM lấy theo TỪNG DÒNG (note "Apply
+     * from") nên không dùng hàm này — xem {@code rowApplyFrom}.
+     */
     java.time.LocalDateTime valueApplyFrom() {
       return isFactory() && window != null ? window.applyFrom() : null;
     }
@@ -99,18 +102,10 @@ public class PriceImportServiceImpl implements PriceImportService {
     ImportStats stats = new ImportStats();
     WriteCtx writeCtx = new WriteCtx(source, jobId, sourceFile, window);
 
-    // FULL-REPLACE giá KHUYẾN MÃI: file KM là TOÀN BỘ KM hiện hành → SOFT-DELETE (active=0) toàn bộ
-    // PROMOTION cũ trước khi ghi, để SP đã rút khỏi KM tự biến mất khỏi bản hiệu lực mà vẫn giữ
-    // lịch
-    // sử. Variant còn trong file sẽ được ghi lại bản mới (active=1) ở vòng xử lý bên dưới. FACTORY
-    // KHÔNG đụng tới (chỉ soft-delete theo từng variant được chạm — xem deactivateOldVersions).
-    if (source == PriceSource.PROMOTION) {
-      new TransactionTemplate(transactionManager)
-          .executeWithoutResult(s -> deactivatePromotionPrices());
-      log.info(
-          "Full-replace KM: đã tắt (active=0) toàn bộ giá PROMOTION cũ trước khi import {}",
-          sourceFile);
-    }
+    // KM KHÔNG còn full-replace: mỗi lần import là MỘT ĐỢT (cửa sổ) mới, đợt cũ giữ nguyên active
+    // nên đơn của kỳ cũ vẫn tính đúng giá của kỳ đó. Sản phẩm không có trong file = KHÔNG đổi gì
+    // (trước đây bị tắt sạch). Muốn kết thúc KM thì import lại đúng đợt đó kèm note "Apply to".
+    // Xưởng: vẫn soft-delete theo từng variant được chạm — xem deactivateOldVersions.
 
     // Gom dòng theo TAG (cột Location). File có thể GỘP NHIỀU XƯỞNG (vd CTKM: cùng SKU ở Matterhorn
     // 7.5 và Sierra 6.35) → mỗi tag phải resolve location RIÊNG, nếu không giá xưởng này áp nhầm
@@ -215,6 +210,19 @@ public class PriceImportServiceImpl implements PriceImportService {
       Map<String, Set<String>> explicitColors,
       WriteCtx ctx,
       ImportStats stats) {
+    // KM: mỗi dòng mang cửa sổ riêng (note "Apply from") → BẮT BUỘC có, vì đó là khoá đợt. Thiếu
+    // thì bỏ dòng kèm lý do, KHÔNG ghi null: null là "đợt nền" của dữ liệu cũ, ghi thêm bản null
+    // nữa sẽ thành 2 đợt nền trùng nhau mà unique key không chặn được (NULL != NULL trong MySQL).
+    java.time.LocalDateTime rowApplyFrom = rowApplyFrom(row, ctx);
+    if (!ctx.isFactory() && rowApplyFrom == null) {
+      stats.skip(
+          row.shortcode(),
+          String.join(",", row.sizeNames()),
+          row.color(),
+          row.rowNumber(),
+          "giá KM thiếu note \"Apply from\" — không xác định được đợt áp dụng");
+      return;
+    }
     List<ProductVariant> variants =
         variantResolver.resolve(row, locationIds, primaryLocation, explicitColors, stats);
     for (ProductVariant variant : variants) {
@@ -223,17 +231,17 @@ public class PriceImportServiceImpl implements PriceImportService {
       // cũ về active=0, tránh đụng unique 1-active-per-key. Bản giữ lại để truy ngược lịch sử.
       // FACTORY: chỉ tắt bản CÙNG WINDOW (apply_from) → các window khác giữ nguyên cùng tồn tại.
       if (stats.markForDeactivation(variant.getId())) {
-        deactivateOldVersions(variant.getId(), ctx);
+        deactivateOldVersions(variant.getId(), ctx, rowApplyFrom);
       }
       // fresh = chưa có price sheet ACTIVE cho variant Ở NGUỒN/WINDOW NÀY → bỏ luôn các findBy con
       // (insert thẳng). Sau deactivate, lần đầu chạm → fresh=true; dòng sau cùng variant →
       // fresh=false
       // (update bản vừa ghi). Mọi bản ghi đều gắn batch_id = jobId.
-      boolean fresh = upsertSheet(variant, row, ctx);
-      upsertTiers(variant.getId(), row.tierPrices(), ctx, fresh);
-      upsertSideFees(variant.getId(), row.sideFees(), ctx, fresh);
-      upsertAddons(variant.getId(), row.addons(), ctx, fresh);
-      upsertShipping(variant.getId(), row.shippingPrices(), ctx, fresh);
+      boolean fresh = upsertSheet(variant, row, ctx, rowApplyFrom);
+      upsertTiers(variant.getId(), row.tierPrices(), ctx, fresh, rowApplyFrom);
+      upsertSideFees(variant.getId(), row.sideFees(), ctx, fresh, rowApplyFrom);
+      upsertAddons(variant.getId(), row.addons(), ctx, fresh, rowApplyFrom);
+      upsertShipping(variant.getId(), row.shippingPrices(), ctx, fresh, rowApplyFrom);
     }
     stats.addPriced(variants.size());
   }
@@ -243,23 +251,16 @@ public class PriceImportServiceImpl implements PriceImportService {
    * (JPQL @Modifying) nên đẩy thẳng xuống DB trước các INSERT bản mới (flush cuối dòng). Nhờ vậy
    * partial-unique (1 active/key) không bị đụng. Giữ row cũ làm lịch sử (không xoá).
    */
-  private void deactivateOldVersions(String variantId, WriteCtx ctx) {
-    // FACTORY: tắt theo WINDOW (apply_from) để re-import 1 cửa sổ không đụng cửa sổ khác. KM: tắt
-    // toàn bộ bản active của variant ở nguồn (1-active-per-key như cũ).
-    if (ctx.isFactory()) {
-      java.time.LocalDateTime from = ctx.valueApplyFrom();
-      sheetRepository.deactivateActive(variantId, ctx.source(), from);
-      tierRepository.deactivateActive(variantId, ctx.source(), from);
-      sideFeeRepository.deactivateActive(variantId, ctx.source(), from);
-      addonRepository.deactivateActive(variantId, ctx.source(), from);
-      shippingRepository.deactivateActive(variantId, ctx.source(), from);
-      return;
-    }
-    sheetRepository.deactivateActive(variantId, ctx.source());
-    tierRepository.deactivateActive(variantId, ctx.source());
-    sideFeeRepository.deactivateActive(variantId, ctx.source());
-    addonRepository.deactivateActive(variantId, ctx.source());
-    shippingRepository.deactivateActive(variantId, ctx.source());
+  private void deactivateOldVersions(
+      String variantId, WriteCtx ctx, java.time.LocalDateTime applyFrom) {
+    // Tắt theo WINDOW (apply_from) cho CẢ hai nguồn: re-import một đợt chỉ đụng đúng đợt đó, các
+    // đợt khác của variant giữ nguyên. KM trước đây tắt sạch mọi đợt (full-replace) nên kỳ cũ mất
+    // giá — xem javadoc phương thức.
+    sheetRepository.deactivateActive(variantId, ctx.source(), applyFrom);
+    tierRepository.deactivateActive(variantId, ctx.source(), applyFrom);
+    sideFeeRepository.deactivateActive(variantId, ctx.source(), applyFrom);
+    addonRepository.deactivateActive(variantId, ctx.source(), applyFrom);
+    shippingRepository.deactivateActive(variantId, ctx.source(), applyFrom);
   }
 
   // ----- Location -----
@@ -320,13 +321,14 @@ public class PriceImportServiceImpl implements PriceImportService {
   /**
    * @return true nếu sheet chưa tồn tại (variant mới được gán giá lần đầu).
    */
-  private boolean upsertSheet(ProductVariant variant, ParsedPriceRow row, WriteCtx ctx) {
+  private boolean upsertSheet(
+      ProductVariant variant, ParsedPriceRow row, WriteCtx ctx, java.time.LocalDateTime applyFrom) {
     PriceSource source = ctx.source();
+    // Tra theo (variant, nguồn, ĐỢT): KM giờ cũng nhiều đợt như giá xưởng nên phải khoá theo
+    // apply_from, nếu không import đợt mới sẽ ghi đè header của đợt cũ.
     VariantPriceSheet sheet =
-        (ctx.isFactory()
-                ? sheetRepository.findByVariantIdAndPriceSourceAndApplyFrom(
-                    variant.getId(), source, ctx.valueApplyFrom())
-                : sheetRepository.findByVariantIdAndPriceSource(variant.getId(), source))
+        sheetRepository
+            .findByVariantIdAndPriceSourceAndApplyFrom(variant.getId(), source, applyFrom)
             .orElse(null);
     boolean fresh = sheet == null;
     if (fresh) {
@@ -347,11 +349,19 @@ public class PriceImportServiceImpl implements PriceImportService {
       sheet.setApplyFrom(ctx.window().applyFrom());
       sheet.setApplyTo(ctx.window().applyTo());
     } else {
-      sheet.setApplyFrom(atStartOfDay(row.applyFrom()));
+      sheet.setApplyFrom(applyFrom);
       sheet.setApplyTo(atStartOfDay(row.applyTo()));
     }
     sheetRepository.save(sheet);
     return fresh;
+  }
+
+  /**
+   * Đợt (cửa sổ) của MỘT dòng: giá xưởng lấy start từ form, giá KM lấy note "Apply from" của chính
+   * dòng đó. Đây là khoá đợt cho cả 5 bảng giá + header.
+   */
+  private static java.time.LocalDateTime rowApplyFrom(ParsedPriceRow row, WriteCtx ctx) {
+    return ctx.isFactory() ? ctx.valueApplyFrom() : atStartOfDay(row.applyFrom());
   }
 
   /** KM: note "Apply from" parse ra LocalDate → lưu LocalDateTime (đầu ngày). NULL giữ NULL. */
@@ -360,9 +370,12 @@ public class PriceImportServiceImpl implements PriceImportService {
   }
 
   private void upsertTiers(
-      String variantId, Map<TierCode, BigDecimal> tiers, WriteCtx ctx, boolean fresh) {
+      String variantId,
+      Map<TierCode, BigDecimal> tiers,
+      WriteCtx ctx,
+      boolean fresh,
+      java.time.LocalDateTime applyFrom) {
     PriceSource source = ctx.source();
-    java.time.LocalDateTime applyFrom = ctx.valueApplyFrom();
     tiers.forEach(
         (code, price) -> {
           if (price == null) {
@@ -401,9 +414,12 @@ public class PriceImportServiceImpl implements PriceImportService {
   }
 
   private void upsertSideFees(
-      String variantId, Map<String, BigDecimal> sideFees, WriteCtx ctx, boolean fresh) {
+      String variantId,
+      Map<String, BigDecimal> sideFees,
+      WriteCtx ctx,
+      boolean fresh,
+      java.time.LocalDateTime applyFrom) {
     PriceSource source = ctx.source();
-    java.time.LocalDateTime applyFrom = ctx.valueApplyFrom();
     sideFees.forEach(
         (type, amount) -> {
           if (amount == null) {
@@ -442,9 +458,12 @@ public class PriceImportServiceImpl implements PriceImportService {
   }
 
   private void upsertAddons(
-      String variantId, List<AddonValue> addons, WriteCtx ctx, boolean fresh) {
+      String variantId,
+      List<AddonValue> addons,
+      WriteCtx ctx,
+      boolean fresh,
+      java.time.LocalDateTime applyFrom) {
     PriceSource source = ctx.source();
-    java.time.LocalDateTime applyFrom = ctx.valueApplyFrom();
     for (AddonValue addon : addons) {
       String type = addon.type();
       VariantAddonFee entity =
@@ -485,19 +504,6 @@ public class PriceImportServiceImpl implements PriceImportService {
    * rồi insert lại để re-import idempotent. Chỉ US_STATE &amp; nhóm COUNTRY có member; US/WW
    * fallback ở resolver nên bỏ qua.
    */
-  /**
-   * SOFT-DELETE mọi dòng giá nguồn PROMOTION đang hiệu lực (5 bảng) — full-replace khi import file
-   * KM: tắt active=0 toàn bộ KM cũ (kể cả SP đã rút khỏi file) nhưng GIỮ làm lịch sử. Variant còn
-   * trong file mới sẽ được ghi lại bản active=1 ở vòng xử lý chính.
-   */
-  private void deactivatePromotionPrices() {
-    tierRepository.deactivateActiveBySource(PriceSource.PROMOTION);
-    sideFeeRepository.deactivateActiveBySource(PriceSource.PROMOTION);
-    addonRepository.deactivateActiveBySource(PriceSource.PROMOTION);
-    shippingRepository.deactivateActiveBySource(PriceSource.PROMOTION);
-    sheetRepository.deactivateActiveBySource(PriceSource.PROMOTION);
-  }
-
   private void persistZoneMembers(String tag, List<ZoneDef> zones, PriceSource source) {
     zoneMemberRepository.deleteByTagAndPriceSource(tag, source);
     for (ZoneDef zone : zones) {
@@ -515,9 +521,12 @@ public class PriceImportServiceImpl implements PriceImportService {
   }
 
   private void upsertShipping(
-      String variantId, List<ShippingValue> shippingPrices, WriteCtx ctx, boolean fresh) {
+      String variantId,
+      List<ShippingValue> shippingPrices,
+      WriteCtx ctx,
+      boolean fresh,
+      java.time.LocalDateTime applyFrom) {
     PriceSource source = ctx.source();
-    java.time.LocalDateTime applyFrom = ctx.valueApplyFrom();
     for (ShippingValue ship : shippingPrices) {
       VariantShippingPrice entity =
           fresh

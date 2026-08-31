@@ -43,7 +43,7 @@ export default function ProductsPage() {
   }, [search]);
 
   const catalog = useProductCatalog(page, PAGE_SIZE, appliedQ, tag, "FACTORY", date);
-  const variantsQuery = useProductVariants(expanded);
+  const variantsQuery = useProductVariants(expanded, "FACTORY", date);
 
   const locations = useLocations();
   const tags = useMemo(() => {

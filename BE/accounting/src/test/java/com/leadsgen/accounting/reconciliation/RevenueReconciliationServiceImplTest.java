@@ -10,6 +10,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.leadsgen.accounting.location.LocationRepository;
+import com.leadsgen.accounting.location.domain.Location;
 import com.leadsgen.accounting.pricing.CountryCodeResolver;
 import com.leadsgen.accounting.pricing.ShippingZoneResolver;
 import com.leadsgen.accounting.pricing.VariantAddonFeeRepository;
@@ -31,21 +32,21 @@ import com.leadsgen.accounting.product.domain.Product;
 import com.leadsgen.accounting.product.domain.ProductVariant;
 import com.leadsgen.accounting.reconciliation.domain.OrderReconciliationLineResult;
 import com.leadsgen.accounting.reconciliation.domain.OrderReconciliationResult;
-import com.leadsgen.accounting.reconciliation.dto.OrderReconResponse;
-import com.leadsgen.accounting.reconciliation.dto.ReconciliationResponse;
 import com.leadsgen.accounting.reconciliation.dto.LineCorrection;
 import com.leadsgen.accounting.reconciliation.dto.LineCorrectionSummary;
-import com.leadsgen.accounting.salereport.SaleReportRecordRepository;
+import com.leadsgen.accounting.reconciliation.dto.OrderReconResponse;
+import com.leadsgen.accounting.reconciliation.dto.ReconciliationResponse;
 import com.leadsgen.accounting.reconciliation.exception.ReconciliationException;
+import com.leadsgen.accounting.salereport.SaleReportRecordRepository;
 import com.leadsgen.accounting.salereport.domain.SaleReportRecord;
 import com.leadsgen.accounting.salereport.parse.PaymentHistoryParser;
 import com.leadsgen.accounting.seller.SellerTierHistoryRepository;
+import com.leadsgen.accounting.seller.domain.SellerTierHistory;
 import com.leadsgen.accounting.tax.eu.EuTaxRateRepository;
-import com.leadsgen.accounting.location.domain.Location;
-import com.leadsgen.accounting.tax.vat.VatExemptSellerRepository;
 import com.leadsgen.accounting.tax.eu.domain.EuTaxRate;
 import com.leadsgen.accounting.tax.importtax.VariantImportTaxRepository;
 import com.leadsgen.accounting.tax.importtax.domain.VariantImportTax;
+import com.leadsgen.accounting.tax.vat.VatExemptSellerRepository;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
@@ -224,7 +225,8 @@ class RevenueReconciliationServiceImplTest {
 
   @Test
   void reconcileAndPersist_loadsPriceCatalogOnceAcrossChunks() {
-    // >PERSIST_CHUNK (200) đơn → nhiều chunk GHI, nhưng bảng giá chỉ nạp 1 LẦN (không lặp loadPrices
+    // >PERSIST_CHUNK (200) đơn → nhiều chunk GHI, nhưng bảng giá chỉ nạp 1 LẦN (không lặp
+    // loadPrices
     // mỗi chunk như trước). Chỉ kiểm số lần gọi query, không phụ thuộc kết quả định giá.
     List<SaleReportRecord> records = new ArrayList<>();
     for (int i = 0; i < 201; i++) {
@@ -408,7 +410,8 @@ class RevenueReconciliationServiceImplTest {
   /** Order EU/IOSS dropship: stub thuế suất + chuẩn hoá country → ISO-2. */
   private void stubEuTax() {
     when(euTaxRateRepository.findAll())
-        .thenReturn(List.of(euRate("DE", "0.1900"), euRate("FR", "0.2000"), euRate("GB", "0.2000")));
+        .thenReturn(
+            List.of(euRate("DE", "0.1900"), euRate("FR", "0.2000"), euRate("GB", "0.2000")));
     when(countryCodeResolver.toIso2("Germany")).thenReturn("DE");
     when(countryCodeResolver.toIso2("France")).thenReturn("FR");
     when(countryCodeResolver.toIso2("United Kingdom")).thenReturn("GB");
@@ -608,7 +611,8 @@ class RevenueReconciliationServiceImplTest {
     assertThat(o.sellerPaidOnly()).isTrue();
     assertThat(o.note()).isEqualTo("state: not processed");
     // SKU "UNKNOWN" không có variant → KHÔNG định giá được. Trước đây đơn not-processed vẫn báo
-    // MATCHED với self = seller_paid (số của REPORT) — che mất việc mình chưa hề tính được đồng nào.
+    // MATCHED với self = seller_paid (số của REPORT) — che mất việc mình chưa hề tính được đồng
+    // nào.
     assertThat(o.status()).isEqualTo("MISSING_PRICE");
     assertThat(o.selfTotal()).isNull();
     assertThat(o.buyerPaidSelf()).isNull();
@@ -1049,7 +1053,8 @@ class RevenueReconciliationServiceImplTest {
         List.of("O1"),
         List.of(serviceLine("1", "S1A", "5.00", addons), serviceLine("2", "S1B", "5.00", addons)));
     when(variantRepository.findBySkuIn(any()))
-        .thenReturn(List.of(labelVariant("vA", "S1A", "PROD1"), labelVariant("vB", "S1B", "PROD1")));
+        .thenReturn(
+            List.of(labelVariant("vA", "S1A", "PROD1"), labelVariant("vB", "S1B", "PROD1")));
     when(tierRepository.findByVariantIdIn(any()))
         .thenReturn(List.of(starter("vA", "5.00"), starter("vB", "5.00")));
     when(addonRepository.findByVariantIdIn(any()))
@@ -1066,7 +1071,8 @@ class RevenueReconciliationServiceImplTest {
 
   @Test
   void dichVuCongThem_congDonVoiProactive_vaBoQuaKeyChuaCoGia() {
-    // 1 dòng vừa ProActive (0.50) vừa Gift Message (0.25) → scan = 0.75. Key STICKER_2X2 chưa import
+    // 1 dòng vừa ProActive (0.50) vừa Gift Message (0.25) → scan = 0.75. Key STICKER_2X2 chưa
+    // import
     // giá → bỏ qua, không làm hỏng đơn.
     String addons =
         "{\"PRIORITY\":false,\"SCAN_LABEL\":true,\"ORDER_WITH_LABEL\":false,"
@@ -1561,8 +1567,10 @@ class RevenueReconciliationServiceImplTest {
 
   @Test
   void applyPaymentHistory_sellerPaidOnly_chanReportLaySoReportKhongPhaiSoTuTinh() {
-    // Phép so 3 cột phải so ĐÚNG 3 số: tính (buyer_paid_self) · report (seller_paid_system + scan) ·
-    // thực tế (payment). Trước đây chân "report" lấy self_total nên với đơn REFUND (self_total là số
+    // Phép so 3 cột phải so ĐÚNG 3 số: tính (buyer_paid_self) · report (seller_paid_system + scan)
+    // ·
+    // thực tế (payment). Trước đây chân "report" lấy self_total nên với đơn REFUND (self_total là
+    // số
     // TỰ TÍNH, khác seller_paid) nó tự so với chính mình → co lại còn 2 cột và bỏ lọt lệch.
     // Ở đây tính = thực tế = 12.78 nhưng report chỉ 10.65 → phải MISMATCH.
     OrderReconciliationResult o =
@@ -1854,7 +1862,7 @@ class RevenueReconciliationServiceImplTest {
           }
         };
     when(recordRepository.findSellerEmailsByJobId(jobId))
-        .thenReturn(List.<Object[]>of(new Object[]{"S1", "seller1@test.com"}));
+        .thenReturn(List.<Object[]>of(new Object[] {"S1", "seller1@test.com"}));
     when(resultRepository.findSellerSummaries(jobId, null, null)).thenReturn(List.of(p1));
 
     List<com.leadsgen.accounting.reconciliation.dto.SellerSummaryResponse> res =
@@ -1947,7 +1955,7 @@ class RevenueReconciliationServiceImplTest {
           }
         };
     when(recordRepository.findSellerEmailsByJobId(jobId))
-        .thenReturn(List.<Object[]>of(new Object[]{"S1", "seller1@test.com"}));
+        .thenReturn(List.<Object[]>of(new Object[] {"S1", "seller1@test.com"}));
     when(resultRepository.findSellerSummaries(jobId, null, null)).thenReturn(List.of(p1));
     when(lineResultRepository.findSellerTierDiffT6T0(jobId, null, null)).thenReturn(List.of(d1));
 
@@ -2000,7 +2008,7 @@ class RevenueReconciliationServiceImplTest {
           }
         };
     when(recordRepository.findSellerEmailsByJobId(jobId))
-        .thenReturn(List.<Object[]>of(new Object[]{"S1", "seller1@test.com"}));
+        .thenReturn(List.<Object[]>of(new Object[] {"S1", "seller1@test.com"}));
     when(resultRepository.findSellerSummaries(jobId, null, null)).thenReturn(List.of(p1));
 
     byte[] csv = service.exportSellerSummariesCsv(jobId, null, null);
@@ -2140,7 +2148,8 @@ class RevenueReconciliationServiceImplTest {
   @Test
   void tier6Match_khongGuiGia_diffZero_khopKhongNote() {
     // Không gửi giá: thực tế trả theo giá tier0 = buyer paid tính → diff = 0 → khớp, KHÔNG note.
-    String[] r = RevenueReconciliationServiceImpl.tier6Match(new BigDecimal("0.00"), new BigDecimal("3.50"));
+    String[] r =
+        RevenueReconciliationServiceImpl.tier6Match(new BigDecimal("0.00"), new BigDecimal("3.50"));
     assertThat(r[0]).isEqualTo("MATCHED");
     assertThat(r[1]).isNull();
   }
@@ -2148,7 +2157,8 @@ class RevenueReconciliationServiceImplTest {
   @Test
   void tier6Match_guiGia_diffBangLechT6T0_khopCashback() {
     // Gửi giá: thực tế theo tier6, chênh đúng bằng Lệch T6-T0 → khớp, note cashback tier 6.
-    String[] r = RevenueReconciliationServiceImpl.tier6Match(new BigDecimal("3.50"), new BigDecimal("3.50"));
+    String[] r =
+        RevenueReconciliationServiceImpl.tier6Match(new BigDecimal("3.50"), new BigDecimal("3.50"));
     assertThat(r[0]).isEqualTo("MATCHED");
     assertThat(r[1]).isEqualTo("cashback tier 6");
   }
@@ -2156,7 +2166,8 @@ class RevenueReconciliationServiceImplTest {
   @Test
   void tier6Match_lechThat_layKhoangCachGanNhat() {
     // diff=1.00 gần điểm 0 hơn (|1| < |1-3.5|=2.5) → lệch thật 1.00.
-    String[] near0 = RevenueReconciliationServiceImpl.tier6Match(new BigDecimal("1.00"), new BigDecimal("3.50"));
+    String[] near0 =
+        RevenueReconciliationServiceImpl.tier6Match(new BigDecimal("1.00"), new BigDecimal("3.50"));
     assertThat(near0[0]).isEqualTo("MISMATCH");
     assertThat(near0[1]).isEqualTo("lệch: 1.00");
     // diff=3.00 gần điểm cashback hơn (residual=-0.50) → lệch thật -0.50.
@@ -2166,7 +2177,15 @@ class RevenueReconciliationServiceImplTest {
     assertThat(nearCashback[1]).isEqualTo("lệch: -0.50");
   }
 
-  private SaleReportRecord customLine(String orderId, String country, String sellerId, LocalDateTime paymentDate, String reportTax, String discount, String locationId, String ioss) {
+  private SaleReportRecord customLine(
+      String orderId,
+      String country,
+      String sellerId,
+      LocalDateTime paymentDate,
+      String reportTax,
+      String discount,
+      String locationId,
+      String ioss) {
     return SaleReportRecord.builder()
         .orderId(orderId)
         .packageId("P1")
@@ -2227,25 +2246,19 @@ class RevenueReconciliationServiceImplTest {
   }
 
   /**
-   * 2 cửa sổ giá xưởng của v1: cửa sổ CŨ (từ 1/6) và cửa sổ MỚI (từ 1/7) — base giống nhau, chỉ khác
-   * giá ship, để tách bạch việc xét ship khỏi việc xét base.
+   * 2 cửa sổ giá xưởng của v1: cửa sổ CŨ (từ 1/6) và cửa sổ MỚI (từ 1/7) — base giống nhau, chỉ
+   * khác giá ship, để tách bạch việc xét ship khỏi việc xét base.
    */
-  private void stubTwoFactoryWindows(String baseOld, String shipOld, String baseNew, String shipNew) {
+  private void stubTwoFactoryWindows(
+      String baseOld, String shipOld, String baseNew, String shipNew) {
     LocalDateTime fromOld = LocalDateTime.of(2026, 6, 1, 0, 0);
     LocalDateTime fromNew = LocalDateTime.of(2026, 7, 1, 0, 0);
-    ProductVariant v =
-        ProductVariant.builder().id("v1").sku("S1").productShortcode("X").build();
+    ProductVariant v = ProductVariant.builder().id("v1").sku("S1").productShortcode("X").build();
     when(variantRepository.findBySkuIn(any())).thenReturn(List.of(v));
     when(tierRepository.findByVariantIdIn(any()))
-        .thenReturn(
-            List.of(
-                windowTier(baseOld, fromOld),
-                windowTier(baseNew, fromNew)));
+        .thenReturn(List.of(windowTier(baseOld, fromOld), windowTier(baseNew, fromNew)));
     when(shippingRepository.findByVariantIdIn(any()))
-        .thenReturn(
-            List.of(
-                windowShip(shipOld, fromOld),
-                windowShip(shipNew, fromNew)));
+        .thenReturn(List.of(windowShip(shipOld, fromOld), windowShip(shipNew, fromNew)));
     when(zoneResolver.resolve(any(), anyString(), any(), any())).thenReturn("US");
   }
 
@@ -2296,7 +2309,8 @@ class RevenueReconciliationServiceImplTest {
 
   @Test
   void priceDateFallback_orderDateCungLechShip_giuNguyenPaymentDate() {
-    // Cửa sổ cũ cũng KHÔNG khớp ship report (2.00) → không có ngày nào chữa được → GIỮ payment_date,
+    // Cửa sổ cũ cũng KHÔNG khớp ship report (2.00) → không có ngày nào chữa được → GIỮ
+    // payment_date,
     // đơn hiện lệch để kế toán rà, KHÔNG âm thầm đổi ngày giá.
     stubPage(
         List.of("O1"),
@@ -2317,7 +2331,8 @@ class RevenueReconciliationServiceImplTest {
 
   @Test
   void priceDateFallback_caBaseVaShipLech_orderDateKhopCaHai_thiChuyen() {
-    // Cửa sổ mới lệch cả base (7.00 vs 5.00) lẫn ship (9.00 vs 3.00); order_date khớp CẢ HAI → chuyển.
+    // Cửa sổ mới lệch cả base (7.00 vs 5.00) lẫn ship (9.00 vs 3.00); order_date khớp CẢ HAI →
+    // chuyển.
     stubPage(
         List.of("O1"),
         List.of(
@@ -2417,8 +2432,7 @@ class RevenueReconciliationServiceImplTest {
     when(priceSheetRepository.findByVariantIdInAndPriceSource(any(), eq(PriceSource.PROMOTION)))
         .thenReturn(
             List.of(
-                promoSheet(
-                    "v1", "L_ZION", LocalDate.of(2026, 4, 1), LocalDate.of(2026, 4, 30))));
+                promoSheet("v1", "L_ZION", LocalDate.of(2026, 4, 1), LocalDate.of(2026, 4, 30))));
 
     OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
 
@@ -2435,8 +2449,428 @@ class RevenueReconciliationServiceImplTest {
     when(priceSheetRepository.findByVariantIdInAndPriceSource(any(), eq(PriceSource.PROMOTION)))
         .thenReturn(
             List.of(
-                promoSheet(
-                    "v1", "L_OTHER", LocalDate.of(2026, 4, 1), LocalDate.of(2026, 4, 30))));
+                promoSheet("v1", "L_OTHER", LocalDate.of(2026, 4, 1), LocalDate.of(2026, 4, 30))));
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.baseSelf()).isEqualByComparingTo("5.00");
+  }
+
+  /**
+   * Stub variant có giá xưởng 5.00 + HAI đợt KM: đợt cũ 7.50 (từ 01/05) và đợt mới 6.00 (từ 01/09,
+   * hết 30/09) — đúng ca Matterhorn: cập nhật giá KM cho tháng 9 nhưng kỳ cũ phải giữ giá cũ.
+   */
+  private void stubTwoPromoWindows(String locationId) {
+    ProductVariant v =
+        ProductVariant.builder()
+            .id("v1")
+            .sku("S1")
+            .productShortcode("X")
+            .locationId(locationId)
+            .build();
+    when(variantRepository.findBySkuIn(any())).thenReturn(List.of(v));
+    when(tierRepository.findByVariantIdIn(any()))
+        .thenReturn(
+            List.of(
+                VariantTierPrice.builder()
+                    .variantId("v1")
+                    .tierCode(TierCode.STARTER)
+                    .priceSource(PriceSource.FACTORY)
+                    .applyFrom(LocalDateTime.of(2026, 1, 1, 0, 0))
+                    .price(new BigDecimal("5.00"))
+                    .build(),
+                VariantTierPrice.builder()
+                    .variantId("v1")
+                    .tierCode(TierCode.STARTER)
+                    .priceSource(PriceSource.PROMOTION)
+                    .applyFrom(LocalDateTime.of(2026, 5, 1, 0, 0))
+                    .price(new BigDecimal("7.50"))
+                    .build(),
+                VariantTierPrice.builder()
+                    .variantId("v1")
+                    .tierCode(TierCode.STARTER)
+                    .priceSource(PriceSource.PROMOTION)
+                    .applyFrom(LocalDateTime.of(2026, 9, 1, 0, 0))
+                    .price(new BigDecimal("6.00"))
+                    .build()));
+    when(shippingRepository.findByVariantIdIn(any())).thenReturn(List.of());
+    when(zoneResolver.resolve(any(), anyString(), any(), any())).thenReturn("US");
+  }
+
+  /** Header của 2 đợt KM: đợt 01/05 chưa có ngày kết thúc, đợt 01/09 hết 30/09. */
+  private void stubTwoPromoHeaders(String locationId) {
+    when(priceSheetRepository.findByVariantIdInAndPriceSource(any(), eq(PriceSource.PROMOTION)))
+        .thenReturn(
+            List.of(
+                promoSheetOpen("v1", locationId, LocalDate.of(2026, 5, 1)),
+                promoSheet("v1", locationId, LocalDate.of(2026, 9, 1), LocalDate.of(2026, 9, 30))));
+  }
+
+  /** Header giá KM chưa có ngày kết thúc (KM đang chạy vô thời hạn). */
+  private com.leadsgen.accounting.pricing.domain.VariantPriceSheet promoSheetOpen(
+      String variantId, String locationId, LocalDate applyFrom) {
+    return com.leadsgen.accounting.pricing.domain.VariantPriceSheet.builder()
+        .variantId(variantId)
+        .locationId(locationId)
+        .productShortcode("X")
+        .priceSource(PriceSource.PROMOTION)
+        .applyFrom(applyFrom.atStartOfDay())
+        .build();
+  }
+
+  /** Dòng đơn SKU "S1" với ngày thanh toán tuỳ ý — để thử chọn đợt KM theo ngày. */
+  private SaleReportRecord lineAt(String orderId, LocalDateTime paymentDate) {
+    return SaleReportRecord.builder()
+        .orderId(orderId)
+        .packageId("P1")
+        .shippingSeq("1")
+        .sku("S1")
+        .qty(1)
+        .side("{\"front\":1,\"back\":0,\"other\":0}")
+        .addons("{\"PRIORITY\":false,\"SCAN_LABEL\":false}")
+        .shippingMethod("standard")
+        .shippingGroup("G-" + orderId)
+        .country("United States")
+        .sellerId("A1")
+        .paymentDate(paymentDate)
+        .sellerPaid(new BigDecimal("5.00"))
+        .build();
+  }
+
+  private SaleReportRecord lineAtPaid(
+      String orderId, LocalDateTime paymentDate, String sellerPaid) {
+    return SaleReportRecord.builder()
+        .orderId(orderId)
+        .packageId("P1")
+        .shippingSeq("1")
+        .sku("S1")
+        .qty(1)
+        .side("{\"front\":1,\"back\":0,\"other\":0}")
+        .addons("{\"PRIORITY\":false,\"SCAN_LABEL\":false}")
+        .shippingMethod("standard")
+        .shippingGroup("G-" + orderId)
+        .country("United States")
+        .sellerId("A1")
+        .paymentDate(paymentDate)
+        .sellerPaid(new BigDecimal(sellerPaid))
+        .build();
+  }
+
+  /**
+   * Đúng ca Matterhorn thật: đợt KM CŨ là dữ liệu import TRƯỚC khi bật multi-đợt nên dòng giá KHÔNG
+   * có {@code apply_from} (chỉ header có), còn đợt MỚI thì cả dòng giá lẫn header đều có ngày.
+   *
+   * <p>Dòng giá đợt cũ phải tìm về đợt của mình qua {@code batch_id}. Trước khi sửa, header được
+   * gom theo variantId nên variant có 2 header thì đợt sau ghi đè đợt trước → dòng giá cũ bị gán
+   * sang đợt MỚI, mất đợt nền, và đơn trước 25/08 tụt về giá xưởng.
+   */
+  private void stubLegacyPlusNewPromoWindow(String locationId) {
+    ProductVariant v =
+        ProductVariant.builder()
+            .id("v1")
+            .sku("S1")
+            .productShortcode("X")
+            .locationId(locationId)
+            .build();
+    when(variantRepository.findBySkuIn(any())).thenReturn(List.of(v));
+    when(tierRepository.findByVariantIdIn(any()))
+        .thenReturn(
+            List.of(
+                VariantTierPrice.builder()
+                    .variantId("v1")
+                    .tierCode(TierCode.STARTER)
+                    .priceSource(PriceSource.FACTORY)
+                    .applyFrom(LocalDateTime.of(2026, 1, 1, 0, 0))
+                    .price(new BigDecimal("6.75"))
+                    .build(),
+                // Đợt CŨ: dòng giá KHÔNG có apply_from, chỉ nhận diện được qua batch.
+                VariantTierPrice.builder()
+                    .variantId("v1")
+                    .tierCode(TierCode.STARTER)
+                    .priceSource(PriceSource.PROMOTION)
+                    .batchId(OLD_PROMO_BATCH)
+                    .price(new BigDecimal("6.00"))
+                    .build(),
+                // Đợt MỚI: có cả apply_from ở dòng giá.
+                VariantTierPrice.builder()
+                    .variantId("v1")
+                    .tierCode(TierCode.STARTER)
+                    .priceSource(PriceSource.PROMOTION)
+                    .batchId(NEW_PROMO_BATCH)
+                    .applyFrom(LocalDateTime.of(2026, 8, 25, 0, 0))
+                    .price(new BigDecimal("5.00"))
+                    .build()));
+    when(shippingRepository.findByVariantIdIn(any())).thenReturn(List.of());
+    when(zoneResolver.resolve(any(), anyString(), any(), any())).thenReturn("US");
+    when(priceSheetRepository.findByVariantIdInAndPriceSource(any(), eq(PriceSource.PROMOTION)))
+        .thenReturn(
+            List.of(
+                com.leadsgen.accounting.pricing.domain.VariantPriceSheet.builder()
+                    .variantId("v1")
+                    .locationId(locationId)
+                    .productShortcode("X")
+                    .priceSource(PriceSource.PROMOTION)
+                    .batchId(OLD_PROMO_BATCH)
+                    .build(), // header đợt cũ: KHÔNG có ngày
+                com.leadsgen.accounting.pricing.domain.VariantPriceSheet.builder()
+                    .variantId("v1")
+                    .locationId(locationId)
+                    .productShortcode("X")
+                    .priceSource(PriceSource.PROMOTION)
+                    .batchId(NEW_PROMO_BATCH)
+                    .applyFrom(LocalDateTime.of(2026, 8, 25, 0, 0))
+                    .applyTo(LocalDateTime.of(2026, 9, 30, 0, 0))
+                    .build()));
+  }
+
+  /**
+   * MỘT lần import CTKM cũ khai "Apply from" RIÊNG cho từng dòng nên một {@code batch_id} mang
+   * NHIỀU mốc bắt đầu (batch thật đang có 12 mốc / 12.857 header). Dòng giá cũ (không có {@code
+   * apply_from}) phải tra mốc theo (variant, batch): tra theo batch trơn thì mốc của variant sau
+   * ghi đè variant trước, dòng giá bị gán sang đợt không tồn tại của variant mình rồi tụt về giá
+   * xưởng.
+   */
+  private void stubOneBatchTwoStarts(String locationId) {
+    when(variantRepository.findBySkuIn(any()))
+        .thenReturn(
+            List.of(
+                ProductVariant.builder()
+                    .id("v1")
+                    .sku("S1")
+                    .productShortcode("X")
+                    .locationId(locationId)
+                    .build(),
+                ProductVariant.builder()
+                    .id("v2")
+                    .sku("S2")
+                    .productShortcode("X")
+                    .locationId(locationId)
+                    .build()));
+    when(tierRepository.findByVariantIdIn(any()))
+        .thenReturn(
+            List.of(
+                VariantTierPrice.builder()
+                    .variantId("v1")
+                    .tierCode(TierCode.STARTER)
+                    .priceSource(PriceSource.FACTORY)
+                    .applyFrom(LocalDateTime.of(2026, 1, 1, 0, 0))
+                    .price(new BigDecimal("6.75"))
+                    .build(),
+                // Hai dòng giá KM cũ, CÙNG batch, KHÔNG có apply_from.
+                VariantTierPrice.builder()
+                    .variantId("v1")
+                    .tierCode(TierCode.STARTER)
+                    .priceSource(PriceSource.PROMOTION)
+                    .batchId(OLD_PROMO_BATCH)
+                    .price(new BigDecimal("6.00"))
+                    .build(),
+                VariantTierPrice.builder()
+                    .variantId("v2")
+                    .tierCode(TierCode.STARTER)
+                    .priceSource(PriceSource.PROMOTION)
+                    .batchId(OLD_PROMO_BATCH)
+                    .price(new BigDecimal("9.00"))
+                    .build()));
+    when(shippingRepository.findByVariantIdIn(any())).thenReturn(List.of());
+    when(zoneResolver.resolve(any(), anyString(), any(), any())).thenReturn("US");
+    // Cùng batch nhưng hai mốc bắt đầu khác nhau.
+    when(priceSheetRepository.findByVariantIdInAndPriceSource(any(), eq(PriceSource.PROMOTION)))
+        .thenReturn(
+            List.of(
+                com.leadsgen.accounting.pricing.domain.VariantPriceSheet.builder()
+                    .variantId("v1")
+                    .locationId(locationId)
+                    .productShortcode("X")
+                    .priceSource(PriceSource.PROMOTION)
+                    .batchId(OLD_PROMO_BATCH)
+                    .applyFrom(LocalDateTime.of(2026, 8, 25, 0, 0))
+                    .build(),
+                com.leadsgen.accounting.pricing.domain.VariantPriceSheet.builder()
+                    .variantId("v2")
+                    .locationId(locationId)
+                    .productShortcode("X")
+                    .priceSource(PriceSource.PROMOTION)
+                    .batchId(OLD_PROMO_BATCH)
+                    .applyFrom(LocalDateTime.of(2025, 8, 11, 0, 0))
+                    .build()));
+  }
+
+  /** Đơn 17/08 TRƯỚC đợt KM của chính variant mình (25/08) → giá xưởng, không mượn mốc của v2. */
+  @Test
+  void mộtBatchNhiềuMốcBắtĐầu_khôngMượnMốcCủaVariantKhác() {
+    stubPage(List.of("O1"), List.of(lineAt("O1", LocalDateTime.of(2026, 8, 17, 10, 0))));
+    when(locationRepository.findAll()).thenReturn(List.of(workshopLocation("L1", "Matterhorn")));
+    stubOneBatchTwoStarts("L1");
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.baseSelf()).isEqualByComparingTo("6.75");
+  }
+
+  /** Đơn 26/08 (trong đợt của v1) ăn đúng giá KM của v1. */
+  @Test
+  void mộtBatchNhiềuMốcBắtĐầu_trongĐợtCủaMình_ănGiáKm() {
+    stubPage(List.of("O1"), List.of(lineAt("O1", LocalDateTime.of(2026, 8, 26, 10, 0))));
+    when(locationRepository.findAll()).thenReturn(List.of(workshopLocation("L1", "Matterhorn")));
+    stubOneBatchTwoStarts("L1");
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.baseSelf()).isEqualByComparingTo("6.00");
+  }
+
+  /**
+   * Seller bậc 6 mà variant ĐANG có KM: bậc 6 chỉ có nguồn FACTORY (file KM không khai bậc này) nên
+   * phải lấy giá bậc 6 của xưởng, KHÔNG được rơi về STARTER của đợt KM. Rơi về STARTER thì chênh
+   * T6→T0 = 0, {@link #tier6Match} không trừ được và cả đơn báo lệch đúng bằng (giá bậc 6 − tier0)
+   * × qty — đúng ca 332 đơn tier-6 lệch 3.50/item.
+   */
+  @Test
+  void sellerBậc6_variantCóKm_vẫnDùngGiáBậc6CủaXưởng() {
+    // Seller trả theo GIÁ BẬC 6 (12.50) → đơn phải khớp theo cashback tier 6.
+    stubPage(
+        List.of("O1"), List.of(lineAtPaid("O1", LocalDateTime.of(2026, 8, 18, 10, 0), "12.50")));
+    when(locationRepository.findAll()).thenReturn(List.of(workshopLocation("L1", "Matterhorn")));
+    stubTier6WithPromo("L1");
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.baseSelf()).isEqualByComparingTo("9.00"); // base theo tier0 của KM
+    assertThat(o.tierDiffT6T0()).isEqualByComparingTo("-3.50"); // 9.00 − 12.50 (giá bậc 6 xưởng)
+    assertThat(o.status()).isEqualTo("MATCHED");
+  }
+
+  private void stubTier6WithPromo(String locationId) {
+    when(variantRepository.findBySkuIn(any()))
+        .thenReturn(
+            List.of(
+                ProductVariant.builder()
+                    .id("v1")
+                    .sku("S1")
+                    .productShortcode("X")
+                    .locationId(locationId)
+                    .build()));
+    when(tierHistoryRepository.findBySellerIdInAndDeletedFalse(any()))
+        .thenReturn(
+            List.of(
+                SellerTierHistory.builder()
+                    .sellerId("A1")
+                    .tier(6)
+                    .effectiveFrom(LocalDateTime.of(2026, 1, 1, 0, 0))
+                    .build()));
+    when(tierRepository.findByVariantIdIn(any()))
+        .thenReturn(
+            List.of(
+                // Bậc 6 nạp riêng: KHÔNG có ở đợt giá xưởng mới, cũng không có ở file KM.
+                VariantTierPrice.builder()
+                    .variantId("v1")
+                    .tierCode(TierCode.TIER_6)
+                    .priceSource(PriceSource.FACTORY)
+                    .applyFrom(LocalDateTime.of(2026, 6, 1, 0, 0))
+                    .price(new BigDecimal("12.50"))
+                    .build(),
+                VariantTierPrice.builder()
+                    .variantId("v1")
+                    .tierCode(TierCode.STARTER)
+                    .priceSource(PriceSource.FACTORY)
+                    .applyFrom(LocalDateTime.of(2026, 8, 1, 0, 0))
+                    .price(new BigDecimal("12.00"))
+                    .build(),
+                VariantTierPrice.builder()
+                    .variantId("v1")
+                    .tierCode(TierCode.STARTER)
+                    .priceSource(PriceSource.PROMOTION)
+                    .batchId(OLD_PROMO_BATCH)
+                    .price(new BigDecimal("9.00"))
+                    .build()));
+    when(shippingRepository.findByVariantIdIn(any())).thenReturn(List.of());
+    when(zoneResolver.resolve(any(), anyString(), any(), any())).thenReturn("US");
+    when(priceSheetRepository.findByVariantIdInAndPriceSource(any(), eq(PriceSource.PROMOTION)))
+        .thenReturn(
+            List.of(
+                com.leadsgen.accounting.pricing.domain.VariantPriceSheet.builder()
+                    .variantId("v1")
+                    .locationId(locationId)
+                    .productShortcode("X")
+                    .priceSource(PriceSource.PROMOTION)
+                    .batchId(OLD_PROMO_BATCH)
+                    .build()));
+  }
+
+  private static final UUID OLD_PROMO_BATCH =
+      UUID.fromString("35687799-73ab-4f53-baa3-fe04628790b4");
+  private static final UUID NEW_PROMO_BATCH =
+      UUID.fromString("8b164c2c-1fa7-46c2-992f-94a1fbd96c84");
+
+  /** Đơn 17/08 (trước đợt mới) phải ăn ĐỢT CŨ 6.00, không tụt về giá xưởng 6.75. */
+  @Test
+  void đợtCũKhôngCóNgàyỞDòngGiá_đơnTrướcĐợtMới_vẫnĂnGiáKmCũ() {
+    stubPage(List.of("O1"), List.of(lineAt("O1", LocalDateTime.of(2026, 8, 17, 10, 0))));
+    when(locationRepository.findAll()).thenReturn(List.of(workshopLocation("L1", "Matterhorn")));
+    stubLegacyPlusNewPromoWindow("L1");
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.baseSelf()).isEqualByComparingTo("6.00");
+  }
+
+  /** Đơn 26/08 ăn đợt MỚI 5.00. */
+  @Test
+  void đợtCũKhôngCóNgàyỞDòngGiá_đơnTrongĐợtMới_ănGiáKmMới() {
+    stubPage(List.of("O1"), List.of(lineAt("O1", LocalDateTime.of(2026, 8, 26, 10, 0))));
+    when(locationRepository.findAll()).thenReturn(List.of(workshopLocation("L1", "Matterhorn")));
+    stubLegacyPlusNewPromoWindow("L1");
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.baseSelf()).isEqualByComparingTo("5.00");
+  }
+
+  /** Sau 30/09 hết KM → giá xưởng 6.75, KHÔNG sống lại đợt cũ 6.00. */
+  @Test
+  void đợtCũKhôngCóNgàyỞDòngGiá_sauKhiĐợtMớiHết_vềGiáXưởng() {
+    stubPage(List.of("O1"), List.of(lineAt("O1", LocalDateTime.of(2026, 10, 5, 10, 0))));
+    when(locationRepository.findAll()).thenReturn(List.of(workshopLocation("L1", "Matterhorn")));
+    stubLegacyPlusNewPromoWindow("L1");
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.baseSelf()).isEqualByComparingTo("6.75");
+  }
+
+  /** Đơn tháng 6 phải ăn ĐỢT CŨ (7.50), không bị đợt tháng 9 đè — thứ hiện tại đang mất. */
+  @Test
+  void twoPromoWindows_orderBeforeNewWindow_usesOldPromoPrice() {
+    stubPage(List.of("O1"), List.of(lineAt("O1", LocalDateTime.of(2026, 6, 15, 10, 0))));
+    when(locationRepository.findAll()).thenReturn(List.of(workshopLocation("L1", "Matterhorn")));
+    stubTwoPromoWindows("L1");
+    stubTwoPromoHeaders("L1");
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.baseSelf()).isEqualByComparingTo("7.50");
+  }
+
+  /** Đơn trong tháng 9 ăn ĐỢT MỚI (6.00). */
+  @Test
+  void twoPromoWindows_orderInNewWindow_usesNewPromoPrice() {
+    stubPage(List.of("O1"), List.of(lineAt("O1", LocalDateTime.of(2026, 9, 15, 10, 0))));
+    when(locationRepository.findAll()).thenReturn(List.of(workshopLocation("L1", "Matterhorn")));
+    stubTwoPromoWindows("L1");
+    stubTwoPromoHeaders("L1");
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.baseSelf()).isEqualByComparingTo("6.00");
+  }
+
+  /** Sau 30/09 KM hết, KHÔNG quay lại đợt cũ mà về giá xưởng (5.00). */
+  @Test
+  void twoPromoWindows_orderAfterLastWindow_fallsBackToFactory() {
+    stubPage(List.of("O1"), List.of(lineAt("O1", LocalDateTime.of(2026, 10, 5, 10, 0))));
+    when(locationRepository.findAll()).thenReturn(List.of(workshopLocation("L1", "Matterhorn")));
+    stubTwoPromoWindows("L1");
+    stubTwoPromoHeaders("L1");
 
     OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
 
@@ -2444,13 +2878,17 @@ class RevenueReconciliationServiceImplTest {
   }
 
   private com.leadsgen.accounting.tax.vat.domain.VatExemptSeller exemptSeller(String id) {
-    return com.leadsgen.accounting.tax.vat.domain.VatExemptSeller.builder().id(id).state("approved").build();
+    return com.leadsgen.accounting.tax.vat.domain.VatExemptSeller.builder()
+        .id(id)
+        .state("approved")
+        .build();
   }
 
   @Test
   void euOrder_inWindow_workshopInEu_sellerNotExempt_vatEuCalculatedWithDiscount() {
     LocalDateTime paymentDate = LocalDateTime.of(2026, 7, 5, 0, 0, 0);
-    SaleReportRecord r = customLine("O-DE", "Germany", "A_NOT_EXEMPT", paymentDate, "1.95", "1.00", "L_EU", null);
+    SaleReportRecord r =
+        customLine("O-DE", "Germany", "A_NOT_EXEMPT", paymentDate, "1.95", "1.00", "L_EU", null);
     stubPage(List.of("O-DE"), List.of(r));
     stubEuVariant("5.75");
     stubEuTax();
@@ -2464,12 +2902,14 @@ class RevenueReconciliationServiceImplTest {
   @Test
   void euOrder_inWindow_workshopInEu_sellerExempt_vatEuZero() {
     LocalDateTime paymentDate = LocalDateTime.of(2026, 7, 5, 0, 0, 0);
-    SaleReportRecord r = customLine("O-DE", "Germany", "A_EXEMPT", paymentDate, "0.00", "1.00", "L_EU", null);
+    SaleReportRecord r =
+        customLine("O-DE", "Germany", "A_EXEMPT", paymentDate, "0.00", "1.00", "L_EU", null);
     stubPage(List.of("O-DE"), List.of(r));
     stubEuVariant("5.75");
     stubEuTax();
     when(locationRepository.findAll()).thenReturn(List.of(location("L_EU", true)));
-    when(vatExemptSellerRepository.findByState("approved")).thenReturn(List.of(exemptSeller("A_EXEMPT")));
+    when(vatExemptSellerRepository.findByState("approved"))
+        .thenReturn(List.of(exemptSeller("A_EXEMPT")));
 
     OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
 
@@ -2479,7 +2919,8 @@ class RevenueReconciliationServiceImplTest {
   @Test
   void euOrder_inWindow_workshopNotInEu_notExemptFromIoss_iossCalculatedWithDiscount() {
     LocalDateTime paymentDate = LocalDateTime.of(2026, 7, 5, 0, 0, 0);
-    SaleReportRecord r = customLine("O-DE", "Germany", "A_NOT_EXEMPT", paymentDate, "1.95", "1.00", "L_US", null);
+    SaleReportRecord r =
+        customLine("O-DE", "Germany", "A_NOT_EXEMPT", paymentDate, "1.95", "1.00", "L_US", null);
     stubPage(List.of("O-DE"), List.of(r));
     stubEuVariant("5.75");
     stubEuTax();
@@ -2493,7 +2934,9 @@ class RevenueReconciliationServiceImplTest {
   @Test
   void euOrder_inWindow_workshopNotInEu_exemptFromIoss_iossZero() {
     LocalDateTime paymentDate = LocalDateTime.of(2026, 7, 5, 0, 0, 0);
-    SaleReportRecord r = customLine("O-DE", "Germany", "A_NOT_EXEMPT", paymentDate, "0.00", "1.00", "L_US", "IM12345");
+    SaleReportRecord r =
+        customLine(
+            "O-DE", "Germany", "A_NOT_EXEMPT", paymentDate, "0.00", "1.00", "L_US", "IM12345");
     stubPage(List.of("O-DE"), List.of(r));
     stubEuVariant("5.75");
     stubEuTax();
@@ -2507,7 +2950,9 @@ class RevenueReconciliationServiceImplTest {
   @Test
   void ukOrder_inWindow_sellerNotExempt_vatUkCalculatedWithDiscount() {
     LocalDateTime paymentDate = LocalDateTime.of(2026, 7, 5, 0, 0, 0);
-    SaleReportRecord r = customLine("O-GB", "United Kingdom", "A_NOT_EXEMPT", paymentDate, "2.05", "1.00", "L_US", null);
+    SaleReportRecord r =
+        customLine(
+            "O-GB", "United Kingdom", "A_NOT_EXEMPT", paymentDate, "2.05", "1.00", "L_US", null);
     stubPage(List.of("O-GB"), List.of(r));
     stubEuVariant("5.75");
     stubEuTax();
@@ -2520,11 +2965,13 @@ class RevenueReconciliationServiceImplTest {
   @Test
   void ukOrder_inWindow_sellerExempt_vatUkZero() {
     LocalDateTime paymentDate = LocalDateTime.of(2026, 7, 5, 0, 0, 0);
-    SaleReportRecord r = customLine("O-GB", "United Kingdom", "A_EXEMPT", paymentDate, "0.00", "1.00", "L_US", null);
+    SaleReportRecord r =
+        customLine("O-GB", "United Kingdom", "A_EXEMPT", paymentDate, "0.00", "1.00", "L_US", null);
     stubPage(List.of("O-GB"), List.of(r));
     stubEuVariant("5.75");
     stubEuTax();
-    when(vatExemptSellerRepository.findByState("approved")).thenReturn(List.of(exemptSeller("A_EXEMPT")));
+    when(vatExemptSellerRepository.findByState("approved"))
+        .thenReturn(List.of(exemptSeller("A_EXEMPT")));
 
     OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
 
@@ -2534,7 +2981,8 @@ class RevenueReconciliationServiceImplTest {
   @Test
   void euOrder_outsideWindow_oldFormulaCalculated() {
     LocalDateTime paymentDate = LocalDateTime.of(2026, 6, 25, 0, 0, 0);
-    SaleReportRecord r = customLine("O-DE", "Germany", "A_NOT_EXEMPT", paymentDate, "1.95", "1.00", "L_US", null);
+    SaleReportRecord r =
+        customLine("O-DE", "Germany", "A_NOT_EXEMPT", paymentDate, "1.95", "1.00", "L_US", null);
     stubPage(List.of("O-DE"), List.of(r));
     stubEuVariant("5.75");
     stubEuTax();
@@ -2611,7 +3059,8 @@ class RevenueReconciliationServiceImplTest {
   }
 
   private void stubImportTax(String variantId, String amount) {
-    // loadImportTaxCtx() nạp qua findByDeletedFalse() (KHÔNG lọc calc_type). Stub sai method thì mock
+    // loadImportTaxCtx() nạp qua findByDeletedFalse() (KHÔNG lọc calc_type). Stub sai method thì
+    // mock
     // trả rỗng và thuế nhập khẩu bị bỏ qua âm thầm — test vẫn xanh dù không tính gì.
     // apply_from là cột NOT NULL: cửa sổ nền = 1/7 (mốc thuế nhập khẩu bắt đầu áp).
     when(variantImportTaxRepository.findByDeletedFalse())
@@ -2647,7 +3096,8 @@ class RevenueReconciliationServiceImplTest {
   @Test
   void euOrder_fromJuly11_workshopNotInEu_notExemptFromIoss_iossCalculatedWithImportTaxInBase() {
     LocalDateTime paymentDate = LocalDateTime.of(2026, 7, 12, 0, 0, 0);
-    SaleReportRecord r = customLine("O-DE", "Germany", "A_NOT_EXEMPT", paymentDate, "2.52", "1.00", "L_US", null);
+    SaleReportRecord r =
+        customLine("O-DE", "Germany", "A_NOT_EXEMPT", paymentDate, "2.52", "1.00", "L_US", null);
     stubPage(List.of("O-DE"), List.of(r));
     stubEuVariant("5.75");
     stubImportTax("vEU", "3.00");
@@ -2705,8 +3155,7 @@ class RevenueReconciliationServiceImplTest {
                     "3.00",
                     LocalDateTime.of(2026, 7, 14, 0, 0),
                     LocalDateTime.of(2026, 7, 14, 12, 0)),
-                importTaxWindowAt(
-                    "vEU", "5.00", LocalDateTime.of(2026, 7, 14, 12, 0), null)));
+                importTaxWindowAt("vEU", "5.00", LocalDateTime.of(2026, 7, 14, 12, 0), null)));
     when(locationRepository.findAll()).thenReturn(List.of(location("L_US", false)));
 
     OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
@@ -2739,7 +3188,8 @@ class RevenueReconciliationServiceImplTest {
   @Test
   void euOrder_fromJuly11_workshopInEu_sellerNotExempt_vatCalculatedWithImportTaxInBase() {
     LocalDateTime paymentDate = LocalDateTime.of(2026, 7, 12, 0, 0, 0);
-    SaleReportRecord r = customLine("O-DE", "Germany", "A_NOT_EXEMPT", paymentDate, "1.95", "1.00", "L_EU", null);
+    SaleReportRecord r =
+        customLine("O-DE", "Germany", "A_NOT_EXEMPT", paymentDate, "1.95", "1.00", "L_EU", null);
     stubPage(List.of("O-DE"), List.of(r));
     stubEuVariant("5.75");
     stubImportTax("vEU", "3.00");
@@ -2749,7 +3199,8 @@ class RevenueReconciliationServiceImplTest {
     OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
 
     // Thuế nhập khẩu đi theo VÙNG ĐÍCH + cấu hình tax_eu của variant, KHÔNG theo xưởng: variant có
-    // tax_eu thì vẫn cộng dù xưởng ở EU (thực tế variant xưởng EU không cấu hình tax_eu nên bằng 0).
+    // tax_eu thì vẫn cộng dù xưởng ở EU (thực tế variant xưởng EU không cấu hình tax_eu nên bằng
+    // 0).
     // Nhánh xưởng EU đi VAT EU (không phải IOSS) nhưng cùng công thức nên ra cùng số.
     // base 5.50 + ship 5.75 - discount 1.00 + importTax 3.00 = base 13.25
     // 13.25 * 0.19 = 2.5175 -> 2.52; totalTax = 2.52 + 3.00 = 5.52
@@ -2761,7 +3212,9 @@ class RevenueReconciliationServiceImplTest {
   void ukOrder_fromJuly11_workshopInUk_sellerNotExempt_vatUkCalculated() {
     // Từ 10/7: VAT UK CHỈ tính khi xưởng thuộc UK VÀ ship đến UK.
     LocalDateTime paymentDate = LocalDateTime.of(2026, 7, 12, 0, 0, 0);
-    SaleReportRecord r = customLine("O-GB", "United Kingdom", "A_NOT_EXEMPT", paymentDate, "2.05", "1.00", "L_UK", null);
+    SaleReportRecord r =
+        customLine(
+            "O-GB", "United Kingdom", "A_NOT_EXEMPT", paymentDate, "2.05", "1.00", "L_UK", null);
     stubPage(List.of("O-GB"), List.of(r));
     when(locationRepository.findAll()).thenReturn(List.of(ukLocation("L_UK")));
     stubEuVariant("5.75");
@@ -2781,7 +3234,9 @@ class RevenueReconciliationServiceImplTest {
   void ukOrder_fromJuly11_workshopNotInUk_noVatUkAndNoIoss() {
     // Ship đến UK nhưng xưởng KHÔNG thuộc UK → KHÔNG có VAT UK và KHÔNG có nhánh IOSS (khác EU).
     LocalDateTime paymentDate = LocalDateTime.of(2026, 7, 12, 0, 0, 0);
-    SaleReportRecord r = customLine("O-GB", "United Kingdom", "A_NOT_EXEMPT", paymentDate, "2.05", "1.00", "L_US", null);
+    SaleReportRecord r =
+        customLine(
+            "O-GB", "United Kingdom", "A_NOT_EXEMPT", paymentDate, "2.05", "1.00", "L_US", null);
     stubPage(List.of("O-GB"), List.of(r));
     when(locationRepository.findAll()).thenReturn(List.of(location("L_US", false)));
     stubEuVariant("5.75");
@@ -2796,7 +3251,9 @@ class RevenueReconciliationServiceImplTest {
   void ukOrder_inWindow_workshopNotInUk_giuHanhViCu_vanTinhVatUk() {
     // Nhánh 1/7→10/7 KHÔNG áp rule xưởng UK: chỉ xét ship đến UK như trước.
     LocalDateTime paymentDate = LocalDateTime.of(2026, 7, 5, 0, 0, 0);
-    SaleReportRecord r = customLine("O-GB", "United Kingdom", "A_NOT_EXEMPT", paymentDate, "2.05", "1.00", "L_US", null);
+    SaleReportRecord r =
+        customLine(
+            "O-GB", "United Kingdom", "A_NOT_EXEMPT", paymentDate, "2.05", "1.00", "L_US", null);
     stubPage(List.of("O-GB"), List.of(r));
     when(locationRepository.findAll()).thenReturn(List.of(location("L_US", false)));
     stubEuVariant("5.75");
@@ -2810,31 +3267,31 @@ class RevenueReconciliationServiceImplTest {
   @Test
   void importLineCorrections_skipsMatchedOrders() {
     byte[] content = "dummy-content".getBytes();
-    LineCorrection c1 = new LineCorrection("O1", "P1", "1", "S1", new BigDecimal("10.00"), null, null, null, null, null, null);
-    LineCorrection c2 = new LineCorrection("O2", "P1", "1", "S1", new BigDecimal("20.00"), null, null, null, null, null, null);
+    LineCorrection c1 =
+        new LineCorrection(
+            "O1", "P1", "1", "S1", new BigDecimal("10.00"), null, null, null, null, null, null);
+    LineCorrection c2 =
+        new LineCorrection(
+            "O2", "P1", "1", "S1", new BigDecimal("20.00"), null, null, null, null, null, null);
     when(correctionParser.parse(content)).thenReturn(List.of(c1, c2));
 
-    OrderReconciliationResult res1 = OrderReconciliationResult.builder()
-        .orderId("O1")
-        .status("MATCHED")
-        .sellerTier(1)
-        .build();
-    OrderReconciliationResult res2 = OrderReconciliationResult.builder()
-        .orderId("O2")
-        .status("MISMATCH")
-        .sellerTier(1)
-        .build();
+    OrderReconciliationResult res1 =
+        OrderReconciliationResult.builder().orderId("O1").status("MATCHED").sellerTier(1).build();
+    OrderReconciliationResult res2 =
+        OrderReconciliationResult.builder().orderId("O2").status("MISMATCH").sellerTier(1).build();
     when(resultRepository.findByJobIdAndOrderIdIn(any(), any())).thenReturn(List.of(res1, res2));
 
-    OrderReconciliationLineResult line2 = OrderReconciliationLineResult.builder()
-        .orderId("O2")
-        .packageId("P1")
-        .shippingSeq("1")
-        .sku("S1")
-        .baseSelf(new BigDecimal("15.00"))
-        .priced(true)
-        .build();
-    when(lineResultRepository.findByJobIdAndOrderIdInOrderByOrderIdAscPackageIdAscShippingSeqAsc(any(), any()))
+    OrderReconciliationLineResult line2 =
+        OrderReconciliationLineResult.builder()
+            .orderId("O2")
+            .packageId("P1")
+            .shippingSeq("1")
+            .sku("S1")
+            .baseSelf(new BigDecimal("15.00"))
+            .priced(true)
+            .build();
+    when(lineResultRepository.findByJobIdAndOrderIdInOrderByOrderIdAscPackageIdAscShippingSeqAsc(
+            any(), any()))
         .thenReturn(List.of(line2));
     when(resultRepository.findByJobId(any())).thenReturn(List.of(res2));
 
@@ -2995,8 +3452,17 @@ class RevenueReconciliationServiceImplTest {
     byte[] content = "dummy-content".getBytes();
     LineCorrection c =
         new LineCorrection(
-            "O1", "P1", "1", "S1", new BigDecimal("33.85"), null, null, null,
-            new BigDecimal("5.00"), null, null);
+            "O1",
+            "P1",
+            "1",
+            "S1",
+            new BigDecimal("33.85"),
+            null,
+            null,
+            null,
+            new BigDecimal("5.00"),
+            null,
+            null);
     when(correctionParser.parse(content)).thenReturn(List.of(c));
 
     OrderReconciliationResult order =
@@ -3038,7 +3504,8 @@ class RevenueReconciliationServiceImplTest {
     // lệch đúng bằng Lệch T6−T0 bị đánh MISMATCH thay vì KHỚP như đơn tier 6 tính tự động.
     byte[] content = "dummy-content".getBytes();
     LineCorrection c =
-        new LineCorrection("O1", "P1", "1", "S1", new BigDecimal("10.00"), null, null, null, null, null, null);
+        new LineCorrection(
+            "O1", "P1", "1", "S1", new BigDecimal("10.00"), null, null, null, null, null, null);
     when(correctionParser.parse(content)).thenReturn(List.of(c));
 
     // buyer_paid_self (theo giá tier0) = 10.00; thực trả 8.00 (giá tier6) → diff = 2.00 = cashback.
@@ -3078,7 +3545,8 @@ class RevenueReconciliationServiceImplTest {
     // Lệch còn dư sau khi bù cashback → vẫn MISMATCH (không nới lỏng rule cho đơn tier 6).
     byte[] content = "dummy-content".getBytes();
     LineCorrection c =
-        new LineCorrection("O1", "P1", "1", "S1", new BigDecimal("11.00"), null, null, null, null, null, null);
+        new LineCorrection(
+            "O1", "P1", "1", "S1", new BigDecimal("11.00"), null, null, null, null, null, null);
     when(correctionParser.parse(content)).thenReturn(List.of(c));
 
     OrderReconciliationResult order =
@@ -3167,7 +3635,8 @@ class RevenueReconciliationServiceImplTest {
 
   @Test
   void reconcile_refund_hienLechChuKhongTuKhop() {
-    // Trước đây đơn refund ăn lối tắt "self = seller_paid" → luôn MATCHED diff 0 → kế toán KHÔNG sửa
+    // Trước đây đơn refund ăn lối tắt "self = seller_paid" → luôn MATCHED diff 0 → kế toán KHÔNG
+    // sửa
     // được tier (import file sửa đối soát bỏ qua đơn đã MATCHED). Giờ phải hiện lệch thật:
     // self (tier0) = 9.00 vs seller_paid 12.50 → diff −3.50.
     stubPage(List.of("O1"), List.of(refundLine("S1", "12.50", "12.50")));
@@ -3223,7 +3692,8 @@ class RevenueReconciliationServiceImplTest {
     assertThat(o.note()).isEqualTo("đơn refund | cashback tier 6");
   }
 
-  // ----- Đơn REFUND ship EU/UK: report ZERO cả 3 cột nên KHÔNG dùng systemTax làm cờ tính VAT -----
+  // ----- Đơn REFUND ship EU/UK: report ZERO cả 3 cột nên KHÔNG dùng systemTax làm cờ tính VAT
+  // -----
 
   /** Dòng refund của đơn EU/UK: report ZERO base/ship/tax, seller_paid giữ nguyên (A24117). */
   private SaleReportRecord refundEuLine(String country, String sellerPaid) {

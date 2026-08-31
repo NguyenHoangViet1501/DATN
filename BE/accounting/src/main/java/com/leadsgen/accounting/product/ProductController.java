@@ -39,14 +39,19 @@ public class ProductController {
         productCatalogService.listCatalog(Math.max(page, 0), safeSize, q, tag, source, date));
   }
 
-  /** GET /api/v1/products/{shortcode}/variants?size=&locationId=&source= — SKU của đúng 1 dòng. */
+  /**
+   * GET /api/v1/products/{shortcode}/variants?size=&locationId=&source=&date= — SKU của đúng 1
+   * dòng. {@code date} = ngày xem giá (đợt hiệu lực), bỏ trống là hôm nay.
+   */
   @GetMapping("/{shortcode}/variants")
   public ApiResponse<List<ProductRowResponse>> variants(
       @PathVariable String shortcode,
       @RequestParam String size,
       @RequestParam String locationId,
-      @RequestParam(defaultValue = "FACTORY") PriceSource source) {
+      @RequestParam(defaultValue = "FACTORY") PriceSource source,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+          LocalDate date) {
     return ApiResponse.ok(
-        productCatalogService.variantsForRow(shortcode, size, locationId, source));
+        productCatalogService.variantsForRow(shortcode, size, locationId, source, date));
   }
 }

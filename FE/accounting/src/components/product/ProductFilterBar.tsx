@@ -55,7 +55,7 @@ export function ProductFilterBar({
               type="date"
               value={date ?? ""}
               onChange={(e) => onDateChange(e.target.value)}
-              aria-label="Xem bảng giá xưởng hiệu lực vào ngày"
+              aria-label="Xem bảng giá hiệu lực vào ngày"
               className="bg-transparent text-sm text-zinc-800 focus:outline-none cursor-pointer"
             />
             {date ? (
