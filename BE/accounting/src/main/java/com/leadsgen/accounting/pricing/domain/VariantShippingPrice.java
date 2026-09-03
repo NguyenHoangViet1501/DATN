@@ -46,7 +46,7 @@ public class VariantShippingPrice {
   private ShippingMethod method;
 
   /** Zone key động theo file: US / US_STATE / WW / C_&lt;codes&gt; (nhóm country). */
-  @Column(nullable = false, length = 64)
+  @Column(nullable = false, length = 255)
   private String zone;
 
   @Builder.Default

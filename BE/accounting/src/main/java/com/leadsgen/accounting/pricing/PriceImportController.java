@@ -66,6 +66,13 @@ public class PriceImportController {
           @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
           LocalDateTime applyTo)
       throws IOException {
+    // SUPPLIER là nguồn của bảng giá TRẢ SUP (bảng supplier_*) — không được ghi vào variant_* qua
+    // endpoint giá bán, xem PriceSource.SUPPLIER. Import giá trả sup dùng /api/v1/supplier-prices.
+    if (source == PriceSource.SUPPLIER) {
+      throw new BusinessException(
+          ErrorCode.VALIDATION_ERROR,
+          "Giá trả sup import qua /api/v1/supplier-prices, không dùng endpoint giá bán.");
+    }
     // Giá xưởng: START bắt buộc (window). KM (PROMOTION) giữ nguyên — bỏ qua tham số window.
     ImportWindow window = null;
     if (source == PriceSource.FACTORY) {

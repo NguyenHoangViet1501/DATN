@@ -1,5 +1,14 @@
 import type { CSSProperties } from "react";
-import type { PriceColumn } from "@/features/product/lib/columns";
+
+/**
+ * Phần cột mà header cần (khỏi phụ thuộc kiểu dòng) — bảng giá bán và bảng giá trả sup dùng CHUNG
+ * header này, chỉ khác bộ cột giá bên trong.
+ */
+export interface HeaderColumn {
+  key: string;
+  group: string;
+  label: string;
+}
 
 export interface IdCol {
   key: string;
@@ -38,7 +47,7 @@ export function idStyle(i: number, top: number): CSSProperties {
 }
 
 interface ProductCatalogHeaderProps {
-  priceCols: PriceColumn[];
+  priceCols: ReadonlyArray<HeaderColumn>;
   spans: Array<{ group: string; span: number }>;
   groupStart: boolean[];
   showApplyWindow: boolean;

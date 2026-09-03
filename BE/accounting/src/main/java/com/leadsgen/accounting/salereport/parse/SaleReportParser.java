@@ -154,7 +154,8 @@ public class SaleReportParser {
         nullIfEmpty(g(rec, "PAYMENT_METHOD")),
         nullIfEmpty(g(rec, "TRANSACTION_ID")),
         nullIfEmpty(g(rec, "TRACKING_CODE")),
-        nullIfEmpty(g(rec, "IOSS")));
+        nullIfEmpty(g(rec, "IOSS")),
+        nullIfEmpty(g(rec, "S_PARTNER_TAX_SNAPSHOT")));
   }
 
   /** {@code {"front":1,"back":1,"other":0}} từ FRONT/BACK/OTHER_SIDES (số mặt in mỗi vùng). */
@@ -170,8 +171,8 @@ public class SaleReportParser {
    * SCAN_LABEL khi SCANLABEL='ProActive Tracking' hoặc S_ADDITIONAL_SERVICE chứa "scan_label" /
    * "proactive" — 2 cột cùng ghi thì vẫn là MỘT cờ, phí ProActive chỉ tính 1 lần.
    *
-   * <p>Kèm theo các dịch vụ cộng thêm khác đọc từ S_ADDITIONAL_SERVICE (Gift Message, Packing
-   * Slip, Sticker…) — mỗi dịch vụ 1 key {@code true}, tên key khớp bảng giá (xem {@link
+   * <p>Kèm theo các dịch vụ cộng thêm khác đọc từ S_ADDITIONAL_SERVICE (Gift Message, Packing Slip,
+   * Sticker…) — mỗi dịch vụ 1 key {@code true}, tên key khớp bảng giá (xem {@link
    * AdditionalServiceParser}). ProActive KHÔNG sinh key riêng ở đó: cờ SCAN_LABEL đã gánh, tách ra
    * sẽ thu 2 lần.
    */

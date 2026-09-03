@@ -46,14 +46,22 @@ export async function fetchProductCatalog(
   );
 }
 
-/** GET /api/v1/products/{shortcode}/variants?size=&locationId=&source= — SKU của đúng 1 dòng khi expand. */
+/**
+ * GET /api/v1/products/{shortcode}/variants?size=&locationId=&source=&date= — SKU của đúng 1 dòng
+ * khi expand. `date` = ngày đang lọc ở bảng ngoài (rỗng = hôm nay): giá có nhiều ĐỢT nên không
+ * truyền thì chi tiết SKU hiện giá đợt hôm nay còn bảng ngoài hiện đợt của ngày khác.
+ */
 export async function fetchProductVariants(
   shortcode: string,
   size: string,
   locationId: string,
   source: PriceSource = "FACTORY",
+  date = "",
 ): Promise<ProductRow[]> {
   const search = new URLSearchParams({ size, locationId, source });
+  if (date) {
+    search.set("date", date);
+  }
   const res = await apiFetch(
     `/api/v1/products/${encodeURIComponent(shortcode)}/variants?${search.toString()}`,
     { schema: rowsEnvelope },

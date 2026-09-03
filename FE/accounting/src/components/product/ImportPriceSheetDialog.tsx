@@ -7,43 +7,69 @@ import { Button } from "@/components/ui/Button";
 import { DateTime24Field } from "@/components/ui/DateTime24Field";
 import type { PriceSource } from "@/features/product/api/price-import-api";
 import { usePriceImportJob, useSubmitPriceImport } from "@/features/product/hooks/use-price-import";
+import {
+  useSubmitSupplierPriceImport,
+  useSupplierImportJob,
+} from "@/features/supplier-price/hooks/use-supplier-price-import";
 import { authErrorMessage } from "@/features/auth/api/auth-api";
+
+/**
+ * Loại giá chọn trong dialog. SUPPLIER = bảng giá TRẢ SUP (giá vốn xưởng) — đi endpoint riêng
+ * /api/v1/supplier-prices, lưu ở bộ bảng supplier_* chứ không phải bảng giá bán.
+ */
+type ImportKind = PriceSource | "SUPPLIER";
 
 interface Props {
   open: boolean;
   onClose: () => void;
   /** Loại giá chọn sẵn khi mở dialog (tab KM mở sẵn PROMOTION). Mặc định FACTORY. */
-  defaultSource?: PriceSource;
+  defaultSource?: ImportKind;
 }
 
 export function ImportPriceSheetDialog({ open, onClose, defaultSource = "FACTORY" }: Props) {
   const queryClient = useQueryClient();
   const [file, setFile] = useState<File | null>(null);
-  const [source, setSource] = useState<PriceSource>(defaultSource);
-  // Cửa sổ hiệu lực giá xưởng (ISO yyyy-MM-ddTHH:mm, giờ 24h): start bắt buộc, end tùy chọn. KM
-  // không dùng.
+  const [source, setSource] = useState<ImportKind>(defaultSource);
+  // Cửa sổ hiệu lực (ISO yyyy-MM-ddTHH:mm, giờ 24h): start bắt buộc, end tùy chọn — dùng cho giá
+  // xưởng và giá trả sup. KM không dùng (đọc cửa sổ từ note trong file).
   const [applyFrom, setApplyFrom] = useState<string>("");
   const [applyTo, setApplyTo] = useState<string>("");
   const [jobId, setJobId] = useState<string | null>(null);
 
   const isFactory = source === "FACTORY";
-  const missingStart = isFactory && !applyFrom;
+  const isSupplier = source === "SUPPLIER";
+  const needsWindow = isFactory || isSupplier;
+  const missingStart = needsWindow && !applyFrom;
   // End để 00:00 = BE coi như cuối ngày → so sánh hợp lệ cũng phải dùng cuối ngày, tránh báo lỗi oan.
   const endForCompare = applyTo.endsWith("T00:00") ? `${applyTo.slice(0, 10)}T23:59` : applyTo;
-  const invalidRange = isFactory && !!applyTo && !!applyFrom && endForCompare < applyFrom;
+  const invalidRange = needsWindow && !!applyTo && !!applyFrom && endForCompare < applyFrom;
 
   const submit = useSubmitPriceImport();
-  const jobQuery = usePriceImportJob(jobId);
-  const job = jobQuery.data;
-  const running = job?.status === "PENDING" || job?.status === "RUNNING" || submit.isPending;
+  const submitSupplier = useSubmitSupplierPriceImport();
+  // Hook phải gọi vô điều kiện (§2.7) → bật/tắt bằng jobId: chỉ 1 trong 2 poll chạy.
+  const priceJobQuery = usePriceImportJob(isSupplier ? null : jobId);
+  const supplierJobQuery = useSupplierImportJob(isSupplier ? jobId : null);
+  const job = isSupplier ? supplierJobQuery.data : priceJobQuery.data;
+  const submitting = isSupplier ? submitSupplier.isPending : submit.isPending;
+  const submitError = isSupplier ? submitSupplier.error : submit.error;
+  const isSubmitError = isSupplier ? submitSupplier.isError : submit.isError;
+  const running = job?.status === "PENDING" || job?.status === "RUNNING" || submitting;
 
-  // Import xong → refresh bảng catalog VÀ chi tiết SKU đang mở (cả 2 key) để hiện giá mới.
+  // Import xong → refresh dữ liệu liên quan: giá bán làm mới catalog + chi tiết SKU đang mở; giá trả
+  // sup làm mới lịch sử import của nó.
   useEffect(() => {
-    if (job?.status === "SUCCEEDED") {
-      void queryClient.invalidateQueries({ queryKey: ["product-catalog"] });
-      void queryClient.invalidateQueries({ queryKey: ["product-variants"] });
+    if (job?.status !== "SUCCEEDED") {
+      return;
     }
-  }, [job?.status, queryClient]);
+    if (isSupplier) {
+      void queryClient.invalidateQueries({ queryKey: ["supplier-import-history"] });
+      void queryClient.invalidateQueries({ queryKey: ["supplier-catalog"] });
+      void queryClient.invalidateQueries({ queryKey: ["supplier-catalog-variants"] });
+      return;
+    }
+    void queryClient.invalidateQueries({ queryKey: ["product-catalog"] });
+    void queryClient.invalidateQueries({ queryKey: ["product-variants"] });
+  }, [job?.status, isSupplier, queryClient]);
 
   if (!open) {
     return null;
@@ -56,6 +82,7 @@ export function ImportPriceSheetDialog({ open, onClose, defaultSource = "FACTORY
     setApplyTo("");
     setJobId(null);
     submit.reset();
+    submitSupplier.reset();
   };
   const close = () => {
     if (running) {
@@ -68,8 +95,17 @@ export function ImportPriceSheetDialog({ open, onClose, defaultSource = "FACTORY
     if (!file || missingStart || invalidRange) {
       return;
     }
-    // Giá xưởng mới gửi window; KM bỏ qua (đọc cửa sổ từ note trong file như cũ). Bỏ hẳn key khi
-    // không có (exactOptionalPropertyTypes không nhận undefined tường minh).
+    const onSuccess = (j: { jobId: string | null }) => setJobId(j.jobId);
+    // Bỏ hẳn key applyTo khi không có (exactOptionalPropertyTypes không nhận undefined tường minh).
+    if (isSupplier) {
+      const supplierVars: { file: File; applyFrom: string; applyTo?: string } = { file, applyFrom };
+      if (applyTo) {
+        supplierVars.applyTo = applyTo;
+      }
+      submitSupplier.mutate(supplierVars, { onSuccess });
+      return;
+    }
+    // Giá xưởng mới gửi window; KM bỏ qua (đọc cửa sổ từ note trong file như cũ).
     const vars: { file: File; source: PriceSource; applyFrom?: string; applyTo?: string } = {
       file,
       source,
@@ -80,7 +116,7 @@ export function ImportPriceSheetDialog({ open, onClose, defaultSource = "FACTORY
         vars.applyTo = applyTo;
       }
     }
-    submit.mutate(vars, { onSuccess: (j) => setJobId(j.jobId) });
+    submit.mutate(vars, { onSuccess });
   };
 
   return (
@@ -102,21 +138,24 @@ export function ImportPriceSheetDialog({ open, onClose, defaultSource = "FACTORY
         {!jobId ? (
           <div className="flex flex-col gap-4">
             <p className="text-sm text-zinc-500">
-              Chọn file CSV “Giá bán …” hoặc file khuyến mãi (CTKM). Hệ thống tự nhận tag (location)
-              từ file và import nền.
+              {isSupplier
+                ? "Chọn file CSV “Bảng giá Dev Vận hành …” của xưởng (giá trả sup)."
+                : "Chọn file CSV “Giá bán …” hoặc file khuyến mãi (CTKM)."}{" "}
+              Hệ thống tự nhận tag (location) từ file và import nền.
             </p>
             <label className="flex flex-col gap-1 text-sm">
               <span className="font-medium text-zinc-700">Loại giá</span>
               <select
                 value={source}
-                onChange={(e) => setSource(e.target.value as PriceSource)}
+                onChange={(e) => setSource(e.target.value as ImportKind)}
                 className="rounded-md border border-zinc-300 px-3 py-2 focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
               >
                 <option value="FACTORY">Giá xưởng</option>
                 <option value="PROMOTION">Giá khuyến mãi (CTKM)</option>
+                <option value="SUPPLIER">Giá trả sup (giá vốn xưởng)</option>
               </select>
             </label>
-            {isFactory ? (
+            {needsWindow ? (
               <div className="flex flex-col gap-3 rounded-md border border-zinc-200 bg-zinc-50/60 p-3">
                 <DateTime24Field
                   label="Ngày bắt đầu áp dụng"
@@ -131,8 +170,10 @@ export function ImportPriceSheetDialog({ open, onClose, defaultSource = "FACTORY
                 />
                 <p className="text-xs text-zinc-500">
                   Giờ nhập theo định dạng 24h (00–23). Để trống ngày kết thúc = áp dụng vô thời hạn.
-                  Ngày kết thúc để giờ 00:00 = hết hiệu lực cuối ngày đó. Đối soát lấy giá theo
-                  payment date của đơn.
+                  Ngày kết thúc để giờ 00:00 = hết hiệu lực cuối ngày đó.{" "}
+                  {isSupplier
+                    ? "Import lại cùng ngày bắt đầu sẽ ghi đè đúng đợt giá đó (bản cũ giữ làm lịch sử)."
+                    : "Đối soát lấy giá theo payment date của đơn."}
                 </p>
                 {invalidRange ? (
                   <p className="text-xs text-red-600">Ngày kết thúc phải sau ngày bắt đầu.</p>
@@ -145,14 +186,14 @@ export function ImportPriceSheetDialog({ open, onClose, defaultSource = "FACTORY
               onChange={(e) => setFile(e.target.files?.[0] ?? null)}
               className="block w-full text-sm file:mr-3 file:rounded-md file:border-0 file:bg-brand/10 file:px-3 file:py-2 file:text-brand"
             />
-            {submit.isError ? (
-              <p className="text-sm text-red-600">{authErrorMessage(submit.error)}</p>
+            {isSubmitError ? (
+              <p className="text-sm text-red-600">{authErrorMessage(submitError)}</p>
             ) : null}
             <div className="flex justify-end gap-2">
               <SecondaryButton onClick={close}>Huỷ</SecondaryButton>
               <Button
                 onClick={start}
-                loading={submit.isPending}
+                loading={submitting}
                 disabled={!file || missingStart || invalidRange}
               >
                 Tải lên &amp; import
@@ -172,19 +213,50 @@ export function ImportPriceSheetDialog({ open, onClose, defaultSource = "FACTORY
             </div>
           </div>
         ) : (
-          <ResultSummary job={job} onAgain={reset} onClose={close} />
+          <ResultSummary
+            job={job}
+            historyHref={
+              isSupplier
+                ? "/dashboard/products/supplier-price"
+                : "/dashboard/products/import-history"
+            }
+            onAgain={reset}
+            onClose={close}
+          />
         )}
       </div>
     </div>
   );
 }
 
+/**
+ * Phần chung của kết quả import (giá bán và giá trả sup có cùng bộ số liệu + cùng dạng chi tiết) →
+ * khai báo cấu trúc tối thiểu thay vì buộc đúng 1 kiểu job.
+ */
+interface ImportJobSummary {
+  sourceFile: string | null;
+  rowsTotal: number;
+  variantsPriced: number;
+  variantsCreated: number;
+  rowsSkipped: number;
+  details: readonly {
+    type: string;
+    shortcode: string | null | undefined;
+    productName: string | null | undefined;
+    sku: string | null | undefined;
+    rowNumber: number | null | undefined;
+    reason: string | null | undefined;
+  }[];
+}
+
 function ResultSummary({
   job,
+  historyHref,
   onAgain,
   onClose,
 }: {
-  job: NonNullable<ReturnType<typeof usePriceImportJob>["data"]>;
+  job: ImportJobSummary;
+  historyHref: string;
   onAgain: () => void;
   onClose: () => void;
 }) {
@@ -194,7 +266,7 @@ function ResultSummary({
   const pending = job.details.filter((d) => d.type === "PRODUCT_NOT_CREATED");
   const viewHistory = () => {
     onClose();
-    router.push("/dashboard/products/import-history");
+    router.push(historyHref);
   };
   return (
     <div className="flex flex-col gap-3">

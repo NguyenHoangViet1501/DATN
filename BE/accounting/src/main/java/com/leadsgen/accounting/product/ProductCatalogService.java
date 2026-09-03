@@ -22,7 +22,13 @@ public interface ProductCatalogService {
   ProductCatalogPageResponse listCatalog(
       int page, int size, String q, String tag, PriceSource source, LocalDate date);
 
-  /** Chi tiết SKU của đúng 1 dòng (shortcode + size + location): các màu/SKU kèm giá theo nguồn. */
+  /**
+   * Chi tiết SKU của đúng 1 dòng (shortcode + size + location): các màu/SKU kèm giá theo nguồn.
+   *
+   * @param date ngày xem giá — phải TRUYỀN LẠI đúng ngày đang lọc ở bảng ngoài, nếu không chi tiết
+   *     SKU sẽ hiện giá của đợt hôm nay trong khi bảng ngoài hiện đợt của ngày khác. null = hôm
+   *     nay.
+   */
   List<ProductRowResponse> variantsForRow(
-      String shortcode, String size, String locationId, PriceSource source);
+      String shortcode, String size, String locationId, PriceSource source, LocalDate date);
 }

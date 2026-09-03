@@ -305,4 +305,69 @@ class WorkshopCostParserTest {
     assertThat(row.totalAmount()).isEqualByComparingTo("10.00");
     assertThat(row.invoiceNo()).isEqualTo("TSC w30-26");
   }
+
+  @Test
+  void parse_readsInvoiceFromRefundSheetColumnNamedInvoiceRefundNo() throws IOException {
+    // Template thật của xưởng: sheet Invoice đặt "Invoice no.", sheet Refund đặt
+    // "Invoice refund no." → trước đây package chỉ có ở sheet Refund mất sạch số hoá đơn.
+    byte[] xlsx;
+    try (Workbook wb = new XSSFWorkbook();
+        ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+      Sheet inv = wb.createSheet("Invoice");
+      Row h1 = inv.createRow(0);
+      h1.createCell(0).setCellValue("PackageID");
+      h1.createCell(1).setCellValue("Base cost");
+      h1.createCell(2).setCellValue("Partner");
+      h1.createCell(3).setCellValue("Invoice no.");
+      Row d1 = inv.createRow(1);
+      d1.createCell(0).setCellValue("PKG_INV");
+      d1.createCell(1).setCellValue(10.00);
+      d1.createCell(2).setCellValue("Swift POD");
+      d1.createCell(3).setCellValue("TSC w32-26");
+
+      Sheet ref = wb.createSheet("Refund");
+      Row h2 = ref.createRow(0);
+      h2.createCell(0).setCellValue("PackageID");
+      h2.createCell(1).setCellValue("Base cost");
+      h2.createCell(2).setCellValue("Partner");
+      h2.createCell(3).setCellValue("Invoice refund no.");
+      Row d2 = ref.createRow(1);
+      d2.createCell(0).setCellValue("PKG_REF");
+      d2.createCell(1).setCellValue(5.00);
+      d2.createCell(2).setCellValue("TSC");
+      d2.createCell(3).setCellValue("TSC w32-26");
+      wb.write(out);
+      xlsx = out.toByteArray();
+    }
+
+    Map<String, ParsedWorkshopRow> out = parser.parse(xlsx).byPackage();
+
+    assertThat(out.get("PKG_REF").invoiceNo()).isEqualTo("TSC w32-26");
+    assertThat(out.get("PKG_REF").partner()).isEqualTo("TSC");
+    assertThat(out.get("PKG_REF").isRefund()).isTrue();
+    // Sheet Invoice vẫn đọc theo tên cũ.
+    assertThat(out.get("PKG_INV").invoiceNo()).isEqualTo("TSC w32-26");
+  }
+
+  @Test
+  void parse_toleratesInvoiceHeaderSpellingDrift() throws IOException {
+    // "Invoice No" thiếu dấu chấm: chuẩn hoá tên cột nên vẫn khớp, không im lặng trả rỗng.
+    byte[] xlsx;
+    try (Workbook wb = new XSSFWorkbook();
+        ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+      Sheet ref = wb.createSheet("Refund");
+      Row h = ref.createRow(0);
+      h.createCell(0).setCellValue("PackageID");
+      h.createCell(1).setCellValue("Base cost");
+      h.createCell(2).setCellValue("Invoice No");
+      Row d = ref.createRow(1);
+      d.createCell(0).setCellValue("PKG_REF");
+      d.createCell(1).setCellValue(5.00);
+      d.createCell(2).setCellValue("TSC w32-26");
+      wb.write(out);
+      xlsx = out.toByteArray();
+    }
+
+    assertThat(parser.parse(xlsx).byPackage().get("PKG_REF").invoiceNo()).isEqualTo("TSC w32-26");
+  }
 }

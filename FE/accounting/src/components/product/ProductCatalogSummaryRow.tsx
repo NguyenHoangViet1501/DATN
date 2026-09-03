@@ -1,24 +1,51 @@
 import type { ReactNode } from "react";
 import { ChevronDown, ChevronRight, MapPin } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
-import type { PriceColumn } from "@/features/product/lib/columns";
-import type { ProductGroup, ProductRow } from "@/features/product/schemas/product-schema";
 import { ID_COLS, ID_LEFT } from "./ProductCatalogHeader";
 
-interface ProductCatalogSummaryRowProps {
-  group: ProductGroup;
-  row: ProductRow;
-  priceCols: PriceColumn[];
+/**
+ * Phần dòng mà bảng cần để vẽ (6 cột định danh + cửa sổ hiệu lực). Khai báo tối thiểu để bảng giá
+ * bán và bảng giá trả sup dùng CHUNG một dòng — 2 bảng khác nhau về bộ cột giá, không khác về
+ * khung hiển thị.
+ */
+export interface CatalogRowLike {
+  size: string | null | undefined;
+  color: string | null | undefined;
+  location: string | null | undefined;
+  locationId: string | null;
+  sku: string | null | undefined;
+  applyFrom: string | null;
+  applyTo: string | null;
+}
+
+export interface CatalogGroupLike {
+  shortcode: string;
+  productName: string;
+  category: string | null | undefined;
+}
+
+/** 1 cột giá: nhãn để vẽ header + cách lấy giá trị của dòng kiểu {@code R}. */
+export interface CatalogColumnLike<R> {
+  key: string;
+  group: string;
+  label: string;
+  get: (row: R) => string;
+}
+
+interface ProductCatalogSummaryRowProps<R extends CatalogRowLike> {
+  group: CatalogGroupLike;
+  row: R;
+  priceCols: ReadonlyArray<CatalogColumnLike<R>>;
   groupStart: boolean[];
   isOpen: boolean;
   totalCols: number;
   showApplyWindow: boolean;
-  variants: ProductRow[] | undefined;
+  variants: R[] | undefined;
   variantsLoading: boolean;
   onToggle: () => void;
 }
 
-export function ProductCatalogSummaryRow({
+export function ProductCatalogSummaryRow<R extends CatalogRowLike>({
   group,
   row,
   priceCols,
@@ -29,7 +56,7 @@ export function ProductCatalogSummaryRow({
   variants,
   variantsLoading,
   onToggle,
-}: ProductCatalogSummaryRowProps) {
+}: ProductCatalogSummaryRowProps<R>) {
   const expandable = row.locationId != null;
 
   return (
@@ -213,7 +240,7 @@ function idCells(
   });
 }
 
-function fmtWindow(row: ProductRow): string {
+function fmtWindow(row: CatalogRowLike): string {
   const from = row.applyFrom ? fmtDate(row.applyFrom) : null;
   const to = row.applyTo ? fmtDate(row.applyTo) : null;
   if (from && to) {

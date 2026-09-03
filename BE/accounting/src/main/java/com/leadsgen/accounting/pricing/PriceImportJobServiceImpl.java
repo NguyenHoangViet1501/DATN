@@ -144,10 +144,12 @@ public class PriceImportJobServiceImpl implements PriceImportJobService {
   }
 
   /**
-   * Thu hồi 1 batch KM: KM là full-replace (import mới đã tắt toàn bộ KM cũ) nên chỉ tắt batch này
-   * là KHÔNG đủ — sẽ rơi về giá xưởng. Vì vậy: (1) tắt active KM của batch này; (2) BẬT LẠI toàn bộ
-   * KM của batch KM SUCCEEDED liền trước (chưa thu hồi) để khôi phục đúng bảng KM lần trước. Không
-   * có batch trước → về giá xưởng (không bật lại gì).
+   * Thu hồi 1 batch KM: chỉ TẮT giá của batch này. KM giờ lưu theo ĐỢT (mỗi lần import là một cửa
+   * sổ, không còn full-replace) nên tắt đợt vừa import là đợt TRƯỚC tự trở lại thành đợt mới nhất —
+   * không phải bật lại batch nào, cũng không phải hoàn `apply_to` cho đợt cũ vì đợt cũ chưa từng bị
+   * sửa.
+   *
+   * <p>Không còn đợt nào phủ ngày thanh toán → đối soát tự về giá xưởng, đúng như khi chưa có KM.
    */
   private PriceImportJobResponse revokePromotion(PriceImportJob job) {
     UUID id = job.getId();
@@ -157,30 +159,9 @@ public class PriceImportJobServiceImpl implements PriceImportJobService {
             + sideFeeRepository.deactivatePromotionByBatchId(id)
             + addonRepository.deactivatePromotionByBatchId(id)
             + shippingRepository.deactivatePromotionByBatchId(id);
-    PriceImportJob prev =
-        jobRepository
-            .findFirstByPriceSourceAndStatusAndRevokedAtIsNullAndCreatedAtLessThanOrderByCreatedAtDesc(
-                PriceSource.PROMOTION, PriceImportStatus.SUCCEEDED, job.getCreatedAt())
-            .orElse(null);
-    int on = 0;
-    if (prev != null) {
-      String prevId = prev.getId().toString();
-      on =
-          sheetRepository.reactivatePromotionByBatchId(prevId)
-              + tierRepository.reactivatePromotionByBatchId(prevId)
-              + sideFeeRepository.reactivatePromotionByBatchId(prevId)
-              + addonRepository.reactivatePromotionByBatchId(prevId)
-              + shippingRepository.reactivatePromotionByBatchId(prevId);
-    }
     job.setRevokedAt(Instant.now());
     jobRepository.save(job);
-    log.info(
-        "Thu hồi import giá KM {} ({}): tắt {} dòng; khôi phục KM lần trước {} ({} dòng bật lại).",
-        id,
-        job.getSourceFile(),
-        off,
-        prev == null ? "(không có → về giá xưởng)" : prev.getId(),
-        on);
+    log.info("Thu hồi import giá KM {} ({}): tắt {} dòng giá.", id, job.getSourceFile(), off);
     return PriceImportJobResponse.from(job);
   }
 

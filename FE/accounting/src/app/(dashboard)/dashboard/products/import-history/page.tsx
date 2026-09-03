@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Calendar, History, X } from "lucide-react";
 import { ImportHistoryRow } from "@/components/product/ImportHistoryRow";
+import { SupplierImportHistoryPanel } from "@/components/product/SupplierImportHistoryPanel";
 import { Button } from "@/components/ui/Button";
 import { Pagination } from "@/components/ui/Pagination";
 import { SearchBar } from "@/components/ui/SearchBar";
@@ -10,7 +11,15 @@ import { useImportHistory } from "@/features/product/hooks/use-price-import";
 
 const PAGE_SIZE = 10;
 
+/** Hai nguồn lịch sử: giá bán (xưởng/KM) và giá trả sup — mỗi loại 1 bảng job riêng ở BE. */
+const KINDS = [
+  { key: "sale", label: "Giá bán / khuyến mãi" },
+  { key: "supplier", label: "Giá trả sup" },
+] as const;
+type HistoryKind = (typeof KINDS)[number]["key"];
+
 export default function ImportHistoryPage() {
+  const [kind, setKind] = useState<HistoryKind>("sale");
   const [page, setPage] = useState(0);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -59,9 +68,30 @@ export default function ImportHistoryPage() {
           ) : null}
         </div>
         <p className="text-sm text-zinc-500">
-          Nhật ký lưu vết mỗi lần import bảng giá xưởng/khuyến mãi. Bấm từng dòng để xem chi tiết sản phẩm tạo mới và dòng bị bỏ qua.
+          Nhật ký lưu vết mỗi lần import bảng giá xưởng/khuyến mãi và bảng giá trả sup. Bấm từng dòng để xem chi tiết sản phẩm tạo mới và dòng bị bỏ qua.
         </p>
       </div>
+
+      <div className="inline-flex w-fit items-center gap-1 rounded-xl border border-zinc-200/80 bg-zinc-100/80 p-1 shadow-2xs">
+        {KINDS.map((k) => (
+          <button
+            key={k.key}
+            type="button"
+            onClick={() => setKind(k.key)}
+            className={
+              "rounded-lg px-3.5 py-2 text-xs font-semibold transition-all " +
+              (kind === k.key ? "bg-white text-brand shadow-xs" : "text-zinc-600 hover:text-zinc-900")
+            }
+          >
+            {k.label}
+          </button>
+        ))}
+      </div>
+
+      {kind === "supplier" ? (
+        <SupplierImportHistoryPanel />
+      ) : (
+        <>
 
       <div className="flex flex-wrap items-center gap-3 rounded-xl border border-zinc-200/80 bg-white p-3.5 shadow-2xs">
         <SearchBar
@@ -144,6 +174,8 @@ export default function ImportHistoryPage() {
             itemLabel="lượt import"
           />
         </div>
+      )}
+        </>
       )}
     </div>
   );

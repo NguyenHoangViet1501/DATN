@@ -23,6 +23,9 @@ export default function PromotionProductsPage() {
   const [search, setSearch] = useState("");
   const [appliedQ, setAppliedQ] = useState("");
   const [tag, setTag] = useState("");
+  // Giá KM giờ có nhiều ĐỢT (mỗi lần import CTKM là một cửa sổ) → xem bảng giá theo NGÀY như tab giá
+  // xưởng. Rỗng = hôm nay. BE chọn đợt bằng cùng thuật toán mà đối soát dùng.
+  const [date, setDate] = useState("");
   const [importOpen, setImportOpen] = useState(false);
 
   useEffect(() => {
@@ -34,8 +37,8 @@ export default function PromotionProductsPage() {
     return () => clearTimeout(timer);
   }, [search]);
 
-  const catalog = useProductCatalog(page, PAGE_SIZE, appliedQ, tag, "PROMOTION");
-  const variantsQuery = useProductVariants(expanded, "PROMOTION");
+  const catalog = useProductCatalog(page, PAGE_SIZE, appliedQ, tag, "PROMOTION", date);
+  const variantsQuery = useProductVariants(expanded, "PROMOTION", date);
 
   const locations = useLocations();
   const tags = useMemo(() => {
@@ -109,6 +112,12 @@ export default function PromotionProductsPage() {
         tag={tag}
         onTagChange={onTagChange}
         tags={tags}
+        date={date}
+        onDateChange={(val) => {
+          setDate(val);
+          setPage(0);
+          setExpanded(null);
+        }}
       />
 
       {catalog.isLoading ? (
