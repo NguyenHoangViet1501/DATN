@@ -34,6 +34,7 @@ import com.leadsgen.accounting.reconciliation.domain.OrderReconciliationLineResu
 import com.leadsgen.accounting.reconciliation.domain.OrderReconciliationResult;
 import com.leadsgen.accounting.reconciliation.dto.LineCorrection;
 import com.leadsgen.accounting.reconciliation.dto.LineCorrectionSummary;
+import com.leadsgen.accounting.reconciliation.dto.LineReconResponse;
 import com.leadsgen.accounting.reconciliation.dto.OrderReconResponse;
 import com.leadsgen.accounting.reconciliation.dto.ReconciliationResponse;
 import com.leadsgen.accounting.reconciliation.exception.ReconciliationException;
@@ -595,6 +596,46 @@ class RevenueReconciliationServiceImplTest {
         .status(state)
         .buyerPaid(buyerPaid == null ? null : new BigDecimal(buyerPaid))
         .build();
+  }
+
+  /**
+   * Đơn "not processed" của seller bậc 6 vẫn đi NHÁNH TIER 6 THƯỜNG (không dùng lối tắt self =
+   * seller_paid) và mang CẢ HAI nhãn. Trước đây điều kiện là "variant có giá trong bảng bậc 6"; nay
+   * bậc 6 = tier0 + phụ phí nên áp cho mọi đơn tier 6 tính được giá — chốt lại bằng test để lần sau
+   * không ai vô tình đẩy đơn tier 6 về lối tắt.
+   */
+  @Test
+  void notProcessed_sellerBậc6_điNhánhTier6VàGiữCảHaiNhãn() {
+    stubPage(List.of("O1"), List.of(notProcessedLine("13.50", "not processed", "0")));
+    when(tierHistoryRepository.findBySellerIdInAndDeletedFalse(any()))
+        .thenReturn(
+            List.of(
+                com.leadsgen.accounting.seller.domain.SellerTierHistory.builder()
+                    .sellerId("A1")
+                    .tier(6)
+                    .effectiveFrom(LocalDateTime.MIN)
+                    .effectiveTo(LocalDateTime.MAX)
+                    .build()));
+    when(variantRepository.findBySkuIn(any()))
+        .thenReturn(
+            List.of(
+                ProductVariant.builder().id("v1").sku("UNKNOWN").productShortcode("X").build()));
+    when(tierRepository.findByVariantIdIn(any()))
+        .thenReturn(
+            List.of(
+                VariantTierPrice.builder()
+                    .variantId("v1")
+                    .tierCode(TierCode.STARTER)
+                    .price(new BigDecimal("10.00"))
+                    .build()));
+    when(zoneResolver.resolve(any(), anyString(), any(), any())).thenReturn("US");
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.sellerPaidOnly()).isTrue();
+    assertThat(o.selfTotal()).isEqualByComparingTo("10.00"); // số TỰ TÍNH theo tier0, không mượn
+    assertThat(o.tierDiffT6T0()).isEqualByComparingTo("-3.50");
+    assertThat(o.note()).isEqualTo("state: not processed | cashback tier 6");
   }
 
   @Test
@@ -2025,9 +2066,14 @@ class RevenueReconciliationServiceImplTest {
     assertThat(totalIndex).isLessThan(sellerIndex);
   }
 
+  /**
+   * Bậc 6 = tier0 + phụ phí 3.50 (không đọc bảng giá bậc 6): report thu 13.50 trên tier0 10.00 →
+   * diff đúng bằng chênh T6→T0 → khớp theo cashback. Dòng giá TIER_6 để giá vô lý 99.00 nhằm chứng
+   * minh bảng giá bậc 6 KHÔNG còn tham gia đối soát.
+   */
   @Test
   void reconcile_calculatesTierDiffT6T0_forTier6Seller() {
-    stubPage(List.of("O1"), List.of(line("O1", "S1", "8.00")));
+    stubPage(List.of("O1"), List.of(line("O1", "S1", "13.50")));
 
     when(tierHistoryRepository.findBySellerIdInAndDeletedFalse(any()))
         .thenReturn(
@@ -2047,7 +2093,7 @@ class RevenueReconciliationServiceImplTest {
                 VariantTierPrice.builder()
                     .variantId("v1")
                     .tierCode(TierCode.TIER_6)
-                    .price(new BigDecimal("8.00"))
+                    .price(new BigDecimal("99.00")) // bị bỏ qua hoàn toàn
                     .build(),
                 VariantTierPrice.builder()
                     .variantId("v1")
@@ -2060,22 +2106,57 @@ class RevenueReconciliationServiceImplTest {
     ReconciliationResponse res = service.reconcile(JOB, 0, 20);
 
     OrderReconResponse o = res.orders().items().get(0);
-    // Rule tier6: base tính theo tier0 (10.00), không phải tier6 (8.00). seller_paid=8.00 → diff
-    // (theo
-    // tier0) = 2.00 đúng bằng Lệch T6→T0 → KHỚP (cashback), note "cashback tier 6".
     assertThat(o.status()).isEqualTo("MATCHED");
-    assertThat(o.baseSelf()).isEqualByComparingTo("10.00");
-    assertThat(o.diff()).isEqualByComparingTo("2.00");
-    assertThat(o.tierDiffT6T0()).isEqualByComparingTo("2.00");
+    assertThat(o.baseSelf()).isEqualByComparingTo("10.00"); // base theo tier0
+    assertThat(o.diff()).isEqualByComparingTo("-3.50");
+    assertThat(o.tierDiffT6T0()).isEqualByComparingTo("-3.50");
     assertThat(o.note()).isEqualTo("cashback tier 6");
-    assertThat(o.lines().get(0).tierDiffT6T0()).isEqualByComparingTo("2.00");
+    assertThat(o.lines().get(0).tierDiffT6T0()).isEqualByComparingTo("-3.50");
+  }
+
+  /**
+   * Ca thứ hai của bậc 6 (ít gặp): xưởng thu ĐÚNG giá tier0, không phụ phí → khớp bình thường,
+   * KHÔNG note và KHÔNG hiện chênh T6→T0. Phải giữ được ca này khi bỏ bảng giá bậc 6, nếu không các
+   * xưởng không thu phụ phí (Beeful VN · Trường Sơn · Print Logistics…) sẽ báo lệch oan 3.50/item.
+   */
+  @Test
+  void sellerBậc6_xưởngThuĐúngTier0_khớpThườngKhôngHiệnChênh() {
+    stubPage(List.of("O1"), List.of(line("O1", "S1", "10.00")));
+    when(tierHistoryRepository.findBySellerIdInAndDeletedFalse(any()))
+        .thenReturn(
+            List.of(
+                com.leadsgen.accounting.seller.domain.SellerTierHistory.builder()
+                    .sellerId("A1")
+                    .tier(6)
+                    .effectiveFrom(LocalDateTime.MIN)
+                    .effectiveTo(LocalDateTime.MAX)
+                    .build()));
+    when(variantRepository.findBySkuIn(any()))
+        .thenReturn(
+            List.of(ProductVariant.builder().id("v1").sku("S1").productShortcode("X").build()));
+    when(tierRepository.findByVariantIdIn(any()))
+        .thenReturn(
+            List.of(
+                VariantTierPrice.builder()
+                    .variantId("v1")
+                    .tierCode(TierCode.STARTER)
+                    .price(new BigDecimal("10.00"))
+                    .build()));
+    when(zoneResolver.resolve(any(), anyString(), any(), any())).thenReturn("US");
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.status()).isEqualTo("MATCHED");
+    assertThat(o.diff()).isEqualByComparingTo("0.00");
+    assertThat(o.note()).isNull();
+    assertThat(o.tierDiffT6T0()).isNull(); // không dùng giá bậc 6 → không phồng cột "Lệch T6-T0"
   }
 
   @Test
   void reconcile_tier6Mismatch_whenGapExceedsCashback() {
-    // tier6 8.00, tier0 10.00 → cashback 2.00. seller_paid=7.00 → diff(tier0)=3.00, dư = 3−2 = 1.00
-    // ≠ 0 → MISMATCH, note "lệch: 1.00".
-    stubPage(List.of("O1"), List.of(line("O1", "S1", "7.00")));
+    // tier0 10.00 → cashback 3.50 (13.50). Report thu 14.50 → diff = −4.50, dư = −4.50 + 3.50 =
+    // −1.00 ≠ 0 → MISMATCH, note "lệch: -1.00".
+    stubPage(List.of("O1"), List.of(line("O1", "S1", "14.50")));
     when(tierHistoryRepository.findBySellerIdInAndDeletedFalse(any()))
         .thenReturn(
             List.of(
@@ -2092,11 +2173,6 @@ class RevenueReconciliationServiceImplTest {
             List.of(
                 VariantTierPrice.builder()
                     .variantId("v1")
-                    .tierCode(TierCode.TIER_6)
-                    .price(new BigDecimal("8.00"))
-                    .build(),
-                VariantTierPrice.builder()
-                    .variantId("v1")
                     .tierCode(TierCode.STARTER)
                     .price(new BigDecimal("10.00"))
                     .build()));
@@ -2105,9 +2181,9 @@ class RevenueReconciliationServiceImplTest {
     OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
 
     assertThat(o.status()).isEqualTo("MISMATCH");
-    assertThat(o.diff()).isEqualByComparingTo("3.00");
+    assertThat(o.diff()).isEqualByComparingTo("-4.50");
     assertThat(o.tierDiffT6T0()).isNull();
-    assertThat(o.note()).isEqualTo("lệch: 1.00");
+    assertThat(o.note()).isEqualTo("lệch: -1.00");
   }
 
   @Test
@@ -2795,6 +2871,36 @@ class RevenueReconciliationServiceImplTest {
                     .priceSource(PriceSource.PROMOTION)
                     .batchId(OLD_PROMO_BATCH)
                     .build()));
+  }
+
+  /**
+   * Cột "phiên bản giá" phải chỉ đúng file KM ĐÃ DÙNG cho đơn. Đọc map phẳng theo variant thì
+   * variant nhiều đợt khoe batch của đợt nạp trước (file CTKM cũ) trong khi tiền tính theo đợt mới
+   * — kế toán lần theo file đó sẽ không thấy con số nào khớp.
+   */
+  @Test
+  void đơnTrongĐợtMới_phiênBảnGiáKmChỉĐúngBatchĐợtMới() {
+    stubPage(List.of("O1"), List.of(lineAt("O1", LocalDateTime.of(2026, 8, 26, 10, 0))));
+    when(locationRepository.findAll()).thenReturn(List.of(workshopLocation("L1", "Matterhorn")));
+    stubLegacyPlusNewPromoWindow("L1");
+
+    LineReconResponse l = service.reconcile(JOB, 0, 20).orders().items().get(0).lines().get(0);
+
+    assertThat(l.tierPrice()).isEqualByComparingTo("5.00"); // giá của đợt mới
+    assertThat(l.promotionBatchId()).isEqualTo(NEW_PROMO_BATCH);
+  }
+
+  /** Đơn trước đợt mới: phiên bản giá phải là batch của ĐỢT CŨ, không phải batch mới nhất. */
+  @Test
+  void đơnTrướcĐợtMới_phiênBảnGiáKmChỉĐúngBatchĐợtCũ() {
+    stubPage(List.of("O1"), List.of(lineAt("O1", LocalDateTime.of(2026, 8, 17, 10, 0))));
+    when(locationRepository.findAll()).thenReturn(List.of(workshopLocation("L1", "Matterhorn")));
+    stubLegacyPlusNewPromoWindow("L1");
+
+    LineReconResponse l = service.reconcile(JOB, 0, 20).orders().items().get(0).lines().get(0);
+
+    assertThat(l.tierPrice()).isEqualByComparingTo("6.00");
+    assertThat(l.promotionBatchId()).isEqualTo(OLD_PROMO_BATCH);
   }
 
   private static final UUID OLD_PROMO_BATCH =

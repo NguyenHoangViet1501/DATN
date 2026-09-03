@@ -136,6 +136,21 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
   // Nhãn ghi chú khi đơn tier6 KHỚP theo rule (chênh tier0 đúng bằng cashback tier6). Chỉ để hiển
   // thị (sửa tay được) — KHÔNG dùng làm cờ logic.
   private static final String TIER6_CASHBACK_NOTE = "cashback tier 6";
+
+  /**
+   * Phụ phí bậc 6 trên MỖI ITEM: xưởng thu {@code giá tier0 của đợt đang dùng + 3.50}. Đối soát
+   * KHÔNG đọc bảng giá bậc 6 nữa — bảng đó nạp rời (file/Oracle) nên mỗi lần giá tier0 hoặc KM đổi
+   * là nó lệch nhịp, và vì nó không có cửa sổ ngày, sửa nó một lần là MỌI kỳ đã chốt đổi số theo.
+   *
+   * <p>Đo trên report thật (job 24-31.08, đơn tier 6 một dòng không phí in): 328/333 đơn report thu
+   * đúng tier0 + 3.50 — Matterhorn 256, Helia 55, Grand 16, Barnett 1. Các mức chênh lạ trong bảng
+   * giá bậc 6 (2.75 · 0.50 · 3.25…) là hệ quả bảng lệch nhịp, không phải chính sách riêng.
+   *
+   * <p>Xưởng thu đúng tier0 (không phụ phí) vẫn khớp bình thường qua điểm {@code diff ≈ 0} của
+   * {@link #tier6Match} — xem javadoc hàm đó.
+   */
+  private static final BigDecimal TIER6_SURCHARGE = new BigDecimal("3.50");
+
   private static final String REMAKE_NOTE = "remake";
   private static final String TIER_EDIT_NOTE = "sửa tier";
   private static final String DISCOUNT_EDIT_NOTE = "sửa discount";
@@ -2744,7 +2759,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
                   taxLine,
                   taxSurcharge,
                   ctx.factoryBatchOf(vid, priceDate.getOrDefault(r, r.getPaymentDate())),
-                  ctx.promotionBatchOf(vid))
+                  ctx.promotionBatchOf(vid, priceDate.getOrDefault(r, r.getPaymentDate())))
               .withDiscount(ctx.discountOf(r)));
     }
 
@@ -2787,14 +2802,14 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     // Tổng chênh T6→T0 lưu cấp order (chỉ set cho đơn tier6 tính được giá tier0). null = không phải
     // tier6.
     BigDecimal orderTierDiff = null;
-    // Đơn seller-paid-only của seller TIER 6 CÓ BẢNG GIÁ: KHÔNG dùng lối tắt "self = seller_paid"
+    // Đơn seller-paid-only của seller TIER 6 tính được giá: KHÔNG dùng lối tắt "self = seller_paid"
     // nữa mà tính tiền GIỐNG đơn tier 6 thường (self theo giá tier0) để buyer_paid tự tính nhất
     // quán
     // với mọi đơn tier 6 khác — nhiều báo cáo dựa vào cột này. Việc "vì là not processed nên bù
     // chênh
     // T6−T0 rồi mới so 2 tổng còn lại" do tier6Match lo (residual = diff − chênh T6−T0 ≈ 0 → khớp).
     // Cờ sellerPaidOnly + nhãn "state: not processed" vẫn giữ nguyên cho hiển thị/lọc.
-    boolean tier6WithPrice = tier == 6 && tierDiffTotal.signum() != 0 && !missing;
+    boolean tier6Priced = tier == 6 && tierDiffTotal.signum() != 0 && !missing;
     // CHỈ đơn not-processed mới ăn lối tắt "self = seller_paid". Đơn REFUND đi nhánh thường để HIỆN
     // CHÊNH LỆCH khi import — có lệch thì kế toán mới sửa được tier (import file sửa đối soát bỏ
     // qua
@@ -2808,7 +2823,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       diff = null;
       buyerPaidSelf = null;
       taxSelf = null;
-    } else if (notProcessed && !tier6WithPrice) {
+    } else if (notProcessed && !tier6Priced) {
       // VẪN không đối soát từng phần base/ship/tax với report (giữ nguyên quy tắc seller-paid-only:
       // chỉ so tổng với payment ở applyPaymentHistory), NHƯNG các cột tiền phải là SỐ TỰ TÍNH thật.
       // Trước đây gán self_total = seller_paid và ép tax_self = 0 → "Tổng Buyer Paid (tính)" chính
@@ -2834,6 +2849,14 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       // Buyer paid CUỐI CÙNG = base+ship+tax+scan − discount (discount toàn order, theo từng item).
       buyerPaidSelf = scale2(selfTotal.add(scale2(scan)).subtract(scale2(discount)));
       diff = scale2(selfTotal.subtract(scale2(sellerPaid)));
+      // Component-wise (§2.1): base/ship/tax mỗi phần phải khớp report THÌ mới xét tổng — tránh TH
+      // base lệch +x / ship lệch −x triệt tiêu nhau ở tổng. Đơn REFUND: report ZERO base/ship/tax
+      // nên so từng phần luôn lệch → chỉ so TỔNG.
+      boolean componentsOk =
+          refunded
+              || (componentMatched(scale2(base), baseSystem)
+                  && componentMatched(scale2(ship), shipSystem)
+                  && componentMatched(taxSelf, taxSystem));
       boolean tier6Rule = tier == 6 && tierDiffTotal.signum() != 0;
       if (tier6Rule) {
         // Rule tier6: base/buyer_paid đã tính theo tier0 → diff (cấp order) cũng theo tier0 và HIỆN
@@ -2846,6 +2869,13 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         String[] r = tier6Match(diff, orderTierDiff);
         status = r[0];
         boolean cashback = TIER6_CASHBACK_NOTE.equals(r[1]);
+        // Khớp ở điểm "trả đúng tier0" thì vẫn phải khớp TỪNG THÀNH PHẦN như đơn thường (§2.1):
+        // trước đây đơn tier 6 không tra được giá bậc 6 đi nhánh component-wise, giờ mọi đơn tier 6
+        // vào đây nên không được lỏng hơn — base lệch +x / ship lệch −x không được triệt tiêu nhau.
+        if ("MATCHED".equals(status) && !cashback && !componentsOk) {
+          status = "MISMATCH";
+          note = appendNoteOnce(note, "lệch thành phần");
+        }
         // THÊM nhãn tier6 vào nhãn nghiệp vụ đang có thay vì ghi đè: đơn seller-paid-only tier6 gửi
         // giá phải mang CẢ HAI nhãn ("state: not processed | cashback tier 6"). Đơn thường có note
         // =
@@ -2863,18 +2893,6 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
                   .collect(Collectors.toList());
         }
       } else {
-        // Component-wise (§2.1): base/ship/tax mỗi phần phải khớp report (diff = 0) THÌ mới xét
-        // tổng.
-        // Tránh TH base lệch +x / ship lệch −x triệt tiêu nhau ở tổng → tổng khớp nhưng thực chất
-        // sai.
-        // Đơn REFUND: report ZERO base/ship/tax nên so từng thành phần luôn lệch → chỉ so TỔNG với
-        // seller_paid. Đơn thường vẫn component-wise (§2.1) để lệch base/ship không triệt tiêu
-        // nhau.
-        boolean componentsOk =
-            refunded
-                || (componentMatched(scale2(base), baseSystem)
-                    && componentMatched(scale2(ship), shipSystem)
-                    && componentMatched(taxSelf, taxSystem));
         status = componentsOk && diff.abs().compareTo(TOLERANCE) <= 0 ? "MATCHED" : "MISMATCH";
       }
     }
@@ -2933,7 +2951,10 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     }
     // accepted = NGÀY GIÁ hiệu lực (mặc định payment_date; có thể là order_date khi rơi vào nhánh
     // fallback lệch base — xem reconcileOrder). Gate cửa sổ KM + window giá xưởng theo ngày này.
-    BigDecimal tierPrice = ctx.tierPrice(variant.getId(), tierCode, accepted);
+    // Bậc 6 định giá theo TIER0 + phụ phí (xem TIER6_SURCHARGE) nên tra thẳng giá tier0: bảng giá
+    // bậc 6 không còn tham gia đối soát.
+    TierCode priceTier = tierCode == TierCode.TIER_6 ? TierCode.STARTER : tierCode;
+    BigDecimal tierPrice = ctx.tierPrice(variant.getId(), priceTier, accepted);
     if (tierPrice == null) {
       return LineCalc.missing("chưa có giá tier cho variant");
     }
@@ -2961,17 +2982,12 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     // base KHÔNG gồm "Order with Label": phí label của SP US-Label được report tính ở cột SHIPPING,
     // nên cộng vào SHIP (xem reconcileOrder), không vào base → khớp đúng từng thành phần với
     // report.
-    // Rule tier6: base tính theo GIÁ TIER0 (Starter), không phải giá tier6 → để hiện chênh base so
-    // report. Chênh T6→T0 = (giá tier0 − giá tier6) × qty (vẫn tính như cũ). Thiếu giá tier0 → giữ
-    // nguyên giá tier6 (phòng thủ).
+    // Rule tier6: base tính theo GIÁ TIER0 (Starter) để hiện chênh base so report; chênh T6→T0 =
+    // −phụ phí × qty (giá bậc 6 = tier0 + phụ phí nên hiệu luôn là hằng số, không cần bảng giá).
     BigDecimal basePrice = tierPrice;
     BigDecimal tierDiffT6T0 = null;
     if (tierCode == TierCode.TIER_6) {
-      BigDecimal starterPrice = ctx.tierPrice(variant.getId(), TierCode.STARTER, accepted);
-      if (starterPrice != null) {
-        tierDiffT6T0 = starterPrice.subtract(tierPrice).multiply(BigDecimal.valueOf(qty));
-        basePrice = starterPrice;
-      }
+      tierDiffT6T0 = TIER6_SURCHARGE.negate().multiply(BigDecimal.valueOf(qty));
     }
     BigDecimal baseLine = basePrice.add(printFee).multiply(BigDecimal.valueOf(qty)).add(priority);
     return new LineCalc(true, basePrice, printFee, priority, scan, baseLine, tierDiffT6T0, null);
@@ -3404,10 +3420,10 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     Map<String, UUID> factoryBatch = new HashMap<>();
     Map<String, UUID> promotionBatch = new HashMap<>();
     // Giá XƯỞNG theo CỬA SỔ THỜI GIAN: (variantId → apply_from → FactoryWindow). Đối soát chọn theo
-    // payment_date. tier6Factory tách riêng: TIER_6 là base seller, KHÔNG theo window. promoWindow:
-    // cửa sổ apply KM theo variant (xưởng PROMO_ALWAYS_WORKSHOP_TAG không nạp → KM luôn hiệu lực).
+    // payment_date. Bậc TIER_6 bị BỎ khỏi window: bậc 6 định giá bằng tier0 + TIER6_SURCHARGE nên
+    // bảng giá bậc 6 không tham gia đối soát. promoWindow: cửa sổ apply KM theo variant (xưởng
+    // PROMO_ALWAYS_WORKSHOP_TAG không nạp → KM luôn hiệu lực).
     Map<String, Map<LocalDateTime, FactoryPriceWindow>> factoryWin = new HashMap<>();
-    Map<String, BigDecimal> tier6Factory = new HashMap<>();
     // Giá KM cũng theo ĐỢT (cửa sổ) như giá xưởng: (variantId → apply_from → window). Dòng KM cũ
     // chưa có apply_from (import trước khi bật multi-đợt) gom vào ĐỢT NỀN — xem
     // PriceWindowResolver.
@@ -3430,15 +3446,12 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
           PriceSource source =
               t.getPriceSource() != null ? t.getPriceSource() : PriceSource.FACTORY;
           recordBatch(factoryBatch, promotionBatch, t.getVariantId(), source, t.getBatchId());
-          if (source == PriceSource.FACTORY) {
-            if (t.getTierCode() == TierCode.TIER_6) {
-              // TIER_6 = base seller (nạp file riêng) → KHÔNG theo window, giữ phẳng theo variant.
-              tier6Factory.put(t.getVariantId(), t.getPrice());
-            } else if (t.getApplyFrom() != null) {
-              factoryWindow(factoryWin, t.getVariantId(), t.getApplyFrom())
-                  .tier
-                  .put(t.getTierCode(), t.getPrice());
-            }
+          if (source == PriceSource.FACTORY
+              && t.getTierCode() != TierCode.TIER_6
+              && t.getApplyFrom() != null) {
+            factoryWindow(factoryWin, t.getVariantId(), t.getApplyFrom())
+                .tier
+                .put(t.getTierCode(), t.getPrice());
           }
           boolean keep =
               keepSource(t.getVariantId(), source, effectiveSource)
@@ -3651,7 +3664,6 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         factoryBatch,
         promotionBatch,
         factoryWindows,
-        tier6Factory,
         promoWindows,
         alwaysPromoVariants);
   }
@@ -3668,9 +3680,16 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       String variantId,
       LocalDateTime applyFrom,
       UUID batchId) {
-    return map.computeIfAbsent(variantId, k -> new HashMap<>())
-        .computeIfAbsent(
-            promoWindowKey(headers, variantId, applyFrom, batchId), FactoryPriceWindow::new);
+    FactoryPriceWindow w =
+        map.computeIfAbsent(variantId, k -> new HashMap<>())
+            .computeIfAbsent(
+                promoWindowKey(headers, variantId, applyFrom, batchId), FactoryPriceWindow::new);
+    if (w.batchId == null && batchId != null) {
+      // Batch của ĐỢT (lần đầu thắng, như recordBatch) — để cột "phiên bản giá" chỉ đúng file KM đã
+      // dùng cho đơn. Lượt nạp biên kết thúc từ header truyền batchId null nên không ghi đè.
+      w.batchId = batchId;
+    }
+    return w;
   }
 
   /**
@@ -3984,13 +4003,13 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     // không
     // có KM). tier/side/addon/shipping ở trên là bản "hiệu lực" (KM đè nếu có). factoryWindows:
     // variant_id → danh sách window, resolve theo payment_date (xem resolveFactoryWindow).
-    // tier6Factory: TIER_6 (base seller) KHÔNG theo window. promoWindows: giá KM theo ĐỢT — mỗi
+    // Bậc TIER_6 không có ở đây (giá bậc 6 = tier0 + TIER6_SURCHARGE). promoWindows: giá KM theo
+    // ĐỢT — mỗi
     // lần import CTKM là một đợt, chọn theo payment_date (xem resolvePromoWindow).
     // alwaysPromoVariants: variant của xưởng PROMO_ALWAYS_WORKSHOP_TAG — bỏ qua cửa sổ ngày.
     private final Map<String, List<FactoryPriceWindow>> factoryWindows;
     private final Map<String, List<FactoryPriceWindow>> promoWindows;
     private final Set<String> alwaysPromoVariants;
-    private final Map<String, BigDecimal> tier6Factory;
     private final Map<String, String> zoneCache = new HashMap<>();
 
     // ÉP TIER cho 1 seller (what-if xem chênh lệch giá theo tier). null = tính tier theo lịch sử
@@ -4014,7 +4033,6 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         Map<String, UUID> factoryBatch,
         Map<String, UUID> promotionBatch,
         Map<String, List<FactoryPriceWindow>> factoryWindows,
-        Map<String, BigDecimal> tier6Factory,
         Map<String, List<FactoryPriceWindow>> promoWindows,
         Set<String> alwaysPromoVariants) {
       this.variantBySku = variantBySku;
@@ -4028,7 +4046,6 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       this.factoryBatch = factoryBatch;
       this.promotionBatch = promotionBatch;
       this.factoryWindows = factoryWindows;
-      this.tier6Factory = tier6Factory;
       this.promoWindows = promoWindows;
       this.alwaysPromoVariants = alwaysPromoVariants;
     }
@@ -4153,8 +4170,21 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       return factoryBatch.get(variantId); // fallback: batch xưởng đầu tiên của variant
     }
 
-    UUID promotionBatchOf(String variantId) {
-      return variantId == null ? null : promotionBatch.get(variantId);
+    /**
+     * Batch KM để HIỂN THỊ cột "phiên bản giá": batch của ĐỢT đã dùng theo payment_date — phải
+     * giống cách {@link #factoryBatchOf} làm. Đọc map phẳng thì variant nhiều đợt sẽ khoe file của
+     * đợt nạp trước (thường là file CTKM cũ) trong khi tiền lại tính theo đợt mới, người đối soát
+     * lần theo file đó sẽ không tìm ra con số.
+     */
+    UUID promotionBatchOf(String variantId, LocalDateTime paymentDate) {
+      if (variantId == null) {
+        return null;
+      }
+      FactoryPriceWindow w = resolvePromoWindow(variantId, paymentDate);
+      if (w != null && w.batchId != null) {
+        return w.batchId;
+      }
+      return promotionBatch.get(variantId); // fallback: giá KM ghi trước khi có versioning
     }
 
     boolean isOrderWithLabel(String shortcode) {
@@ -4206,18 +4236,12 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       return null;
     }
 
+    /**
+     * Giá theo bậc. KHÔNG bao giờ được gọi với {@link TierCode#TIER_6}: bậc 6 định giá bằng tier0 +
+     * {@link #TIER6_SURCHARGE} nên bảng giá bậc 6 không tham gia đối soát — xem {@code
+     * computeLine}.
+     */
     BigDecimal tierPrice(String variantId, TierCode tierCode, LocalDateTime accepted) {
-      // TIER_6 = base seller, nạp bằng file/Oracle RIÊNG và CHỈ có nguồn FACTORY — file KM không
-      // bao
-      // giờ khai bậc này. Phải chốt trước cả nhánh KM: đọc theo đợt KM thì bậc 6 không có trong đợt
-      // nên rơi về STARTER của KM, chênh T6→T0 thành 0 và cả đơn tier-6 bị báo lệch đúng bằng
-      // (giá bậc 6 − giá tier0) × qty.
-      if (tierCode == TierCode.TIER_6) {
-        BigDecimal p6 = tier6Factory.get(variantId);
-        if (p6 != null) {
-          return p6;
-        }
-      }
       if (usePromo(variantId, accepted)) {
         // Giá tier lọc CỨNG theo nguồn KM → đọc đúng ĐỢT phủ ngày thanh toán, không lấy map phẳng
         // (map phẳng chỉ giữ được một đợt nên nhiều đợt sẽ đọc trộn).

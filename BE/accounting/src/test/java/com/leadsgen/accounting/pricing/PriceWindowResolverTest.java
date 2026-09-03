@@ -96,6 +96,28 @@ class PriceWindowResolverTest {
     assertThat(PriceWindowResolver.resolvePromoStart(null, at(9, 1))).isNull();
   }
 
+  /**
+   * Đúng dữ liệu Matterhorn thật: đợt NỀN (dữ liệu KM cũ, không mốc, không hạn) + đợt import mới
+   * 25/08 → 30/09. Đây là ca sẽ chạy khi có đơn từ 25/08 trở đi.
+   */
+  @Test
+  void đợtNềnCộngĐợtMới_ănĐúngGiáTheoNgàyĐơn() {
+    Map<LocalDateTime, LocalDateTime> windows = new HashMap<>();
+    windows.put(PriceWindowResolver.PROMO_BASE_START, null);
+    windows.put(LocalDateTime.of(2026, 8, 25, 0, 0), LocalDateTime.of(2026, 9, 30, 0, 0));
+
+    // Trước 25/08 → vẫn đợt nền (giá KM cũ).
+    assertThat(PriceWindowResolver.resolvePromoStart(windows, at(8, 24)))
+        .isEqualTo(PriceWindowResolver.PROMO_BASE_START);
+    // 25/08 → 30/09 → đợt mới.
+    assertThat(PriceWindowResolver.resolvePromoStart(windows, at(8, 25)))
+        .isEqualTo(LocalDateTime.of(2026, 8, 25, 0, 0));
+    assertThat(PriceWindowResolver.resolvePromoStart(windows, at(9, 30)))
+        .isEqualTo(LocalDateTime.of(2026, 8, 25, 0, 0));
+    // Sau 30/09 → HẾT KM, không quay lại đợt nền → đối soát về giá xưởng.
+    assertThat(PriceWindowResolver.resolvePromoStart(windows, at(10, 1))).isNull();
+  }
+
   // ----- Giá xưởng: giữ nguyên luật cũ (không mất giá) -----
 
   @Test
