@@ -55,7 +55,7 @@ public record SupplierCostContext(
     boolean shipToUk = "GB".equals(iso2);
     boolean shipToEu = !shipToUk && euTaxRates.containsKey(iso2);
     return new SupplierTaxOrderInfo(
-        euTaxRates.get(iso2), shipToEu, shipToUk, exemptSellerIds.contains(sellerId));
+        euTaxRates.get(iso2), shipToEu, shipToUk, exemptSellerIds.contains(sellerId), iso2);
   }
 
   public boolean workshopInEu(String locationId) {

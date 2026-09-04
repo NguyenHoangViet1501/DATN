@@ -5,6 +5,8 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.NavigableMap;
+import java.util.TreeMap;
 
 /**
  * Bảng giá trả sup dựng tay cho test — thay cho việc nạp từ DB. Mặc định 1 đợt giá duy nhất (bỏ qua
@@ -18,6 +20,10 @@ class FakeSupplierPrices implements SupplierPriceLookup {
   private final Map<String, BigDecimal> print = new HashMap<>();
   private final Map<String, BigDecimal[]> addons = new HashMap<>();
   private final Map<String, BigDecimal[]> shipping = new HashMap<>();
+
+  /** Bậc ship theo cân: khoá "workshop|country|group" → (trần gram → giá). */
+  private final Map<String, NavigableMap<Integer, BigDecimal>> weightShip = new HashMap<>();
+
   private String zone = "US";
 
   /** Mốc bắt đầu của đợt giá đang khai; null = đợt "mọi lúc". */
@@ -144,5 +150,25 @@ class FakeSupplierPrices implements SupplierPriceLookup {
   @Override
   public String zone(String variantId, String locationId, String country, String addState) {
     return zone;
+  }
+
+  /**
+   * Khai bậc ship theo cân của (xưởng, nước, nhóm SP): {@code shipWeight("Rocky", "GB", "POSTER",
+   * 249, "6.50")}. Gọi nhiều lần để thêm bậc.
+   */
+  FakeSupplierPrices shipWeight(
+      String workshopKey, String country, String productGroup, int weightGMax, String price) {
+    weightShip
+        .computeIfAbsent(workshopKey + "|" + country + "|" + productGroup, k -> new TreeMap<>())
+        .put(weightGMax, new BigDecimal(price));
+    return this;
+  }
+
+  @Override
+  public NavigableMap<Integer, BigDecimal> weightShipTiers(
+      String workshopKey, String country, String productGroup, LocalDateTime at) {
+    NavigableMap<Integer, BigDecimal> tiers =
+        weightShip.get(workshopKey + "|" + country + "|" + productGroup);
+    return tiers == null ? new TreeMap<>() : tiers;
   }
 }

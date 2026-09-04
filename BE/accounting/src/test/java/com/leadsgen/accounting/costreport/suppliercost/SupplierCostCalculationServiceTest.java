@@ -79,6 +79,12 @@ class SupplierCostCalculationServiceTest {
       }
 
       @Override
+      public java.util.NavigableMap<Integer, BigDecimal> weightShipTiers(
+          String workshopKey, String country, String productGroup, LocalDateTime at) {
+        return new java.util.TreeMap<>(); // không xưởng nào trong test này tính ship theo cân
+      }
+
+      @Override
       public String zone(String variantId, String locationId, String country, String addState) {
         return "US";
       }

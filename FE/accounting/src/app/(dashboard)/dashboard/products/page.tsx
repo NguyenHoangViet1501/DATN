@@ -1,11 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Package, Plus, Sparkles, Upload } from "lucide-react";
+import { Package, Sparkles, Upload } from "lucide-react";
 import { AutoProductUpdateDialog } from "@/components/product/AutoProductUpdateDialog";
 import { AutoTier6UpdateDialog } from "@/components/product/AutoTier6UpdateDialog";
 import { ImportPriceSheetDialog } from "@/components/product/ImportPriceSheetDialog";
-import { ImportProductUpdateDialog } from "@/components/product/ImportProductUpdateDialog";
 import { ProductCatalogTable } from "@/components/product/ProductCatalogTable";
 import { ProductFilterBar } from "@/components/product/ProductFilterBar";
 import { ProductTabs } from "@/components/product/ProductTabs";
@@ -29,7 +28,6 @@ export default function ProductsPage() {
   const [date, setDate] = useState("");
 
   const [importOpen, setImportOpen] = useState(false);
-  const [updateOpen, setUpdateOpen] = useState(false);
   const [autoUpdateOpen, setAutoUpdateOpen] = useState(false);
   const [autoTier6Open, setAutoTier6Open] = useState(false);
 
@@ -104,13 +102,6 @@ export default function ProductsPage() {
             Cập nhật giá Tier 6
           </Button>
           <Button
-            variant="outline"
-            leftIcon={<Plus className="h-4 w-4 text-zinc-600" />}
-            onClick={() => setUpdateOpen(true)}
-          >
-            Update sản phẩm
-          </Button>
-          <Button
             variant="secondary"
             leftIcon={<Sparkles className="h-4 w-4 text-yellow-400" />}
             onClick={() => setAutoUpdateOpen(true)}
@@ -130,7 +121,6 @@ export default function ProductsPage() {
       <ProductTabs />
 
       <ImportPriceSheetDialog open={importOpen} onClose={() => setImportOpen(false)} />
-      <ImportProductUpdateDialog open={updateOpen} onClose={() => setUpdateOpen(false)} />
       <AutoProductUpdateDialog open={autoUpdateOpen} onClose={() => setAutoUpdateOpen(false)} />
       <AutoTier6UpdateDialog open={autoTier6Open} onClose={() => setAutoTier6Open(false)} />
 

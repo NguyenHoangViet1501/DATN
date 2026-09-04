@@ -8,6 +8,7 @@ import com.leadsgen.accounting.pricing.domain.ShippingMethod;
 import com.leadsgen.accounting.pricing.domain.ShippingZones;
 import com.leadsgen.accounting.pricing.supplier.SupplierPriceLoader.SupplierPriceWindows;
 import com.leadsgen.accounting.pricing.supplier.dto.SupplierPriceCells;
+import com.leadsgen.accounting.pricing.supplier.ship.SupplierShipWeightLoader.ShipWeightWindows;
 import com.leadsgen.accounting.product.dto.AmountPair;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -15,6 +16,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.NavigableMap;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -34,6 +36,7 @@ public class SupplierCostPriceLookup implements SupplierPriceLookup {
   private static final Logger log = LoggerFactory.getLogger(SupplierCostPriceLookup.class);
 
   private final SupplierPriceWindows prices;
+  private final ShipWeightWindows shipWeights;
   private final ShippingZoneResolver zoneResolver;
   private final CountryCodeResolver countryCodeResolver;
   private final Set<String> sharedTagLocationIds;
@@ -46,13 +49,21 @@ public class SupplierCostPriceLookup implements SupplierPriceLookup {
    */
   public SupplierCostPriceLookup(
       SupplierPriceWindows prices,
+      ShipWeightWindows shipWeights,
       ShippingZoneResolver zoneResolver,
       CountryCodeResolver countryCodeResolver,
       Set<String> sharedTagLocationIds) {
     this.prices = prices;
+    this.shipWeights = shipWeights;
     this.zoneResolver = zoneResolver;
     this.countryCodeResolver = countryCodeResolver;
     this.sharedTagLocationIds = sharedTagLocationIds;
+  }
+
+  @Override
+  public NavigableMap<Integer, BigDecimal> weightShipTiers(
+      String workshopKey, String country, String productGroup, LocalDateTime at) {
+    return shipWeights.tiersAt(workshopKey, countryCodeResolver.toIso2(country), productGroup, at);
   }
 
   @Override
