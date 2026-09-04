@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.leadsgen.accounting.pricing.domain.ShippingMethod;
 import com.leadsgen.accounting.pricing.supplier.domain.SupplierFeeTypes;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -45,6 +46,176 @@ class BrevaSupplierCostCalculatorTest {
 
   private SupplierCostLineResult calc(SupplierCostLine line, FakeSupplierPrices prices) {
     return calc.calculate(List.of(line), prices, NO_TAX).get(0);
+  }
+
+  /** Bảng bậc cân thật của xưởng (21 bậc, 250g → 9.000g) rút gọn còn 3 bậc + 1 shortcode. */
+  private static FakeSupplierPrices shipPrices() {
+    return prices()
+        .weight("v1", "240")
+        .shipWeight("Breva", "United States", "USGDPL", 250, "5.13")
+        .shipWeight("Breva", "United States", "USGDPL", 450, "6.81")
+        .shipWeight("Breva", "United States", "USGDPL", 1000, "11.29")
+        .shipWeight("Breva", "United States", "USGDPL", 9000, "26.81");
+  }
+
+  /**
+   * @param shortcode null = SKU không nằm trong danh sách được áp ship theo cân
+   */
+  private static SupplierCostLine shipLine(
+      String key,
+      String shipmentKey,
+      int qty,
+      String country,
+      String addState,
+      ShippingMethod method,
+      String shortcode) {
+    return new SupplierCostLine(
+        key,
+        "OD1",
+        "PK1",
+        shipmentKey,
+        "v1",
+        "loc-breva",
+        qty,
+        new SupplierCostSides(1, 0, 0),
+        SupplierCostServices.NONE,
+        country,
+        addState,
+        method,
+        SupplierTaxLineInfo.none(),
+        shortcode);
+  }
+
+  private static Map<String, SupplierCostLineResult> byKey(List<SupplierCostLineResult> rows) {
+    return rows.stream()
+        .collect(
+            java.util.stream.Collectors.toMap(
+                SupplierCostLineResult::lineKey, java.util.function.Function.identity()));
+  }
+
+  @Test
+  void shortcodeCóTrongBảng_shipTheoBậcCân() {
+    SupplierCostLineResult r =
+        calc.calculate(
+                List.of(
+                    shipLine(
+                        "l1",
+                        "G|SG1",
+                        1,
+                        "United States",
+                        null,
+                        ShippingMethod.STANDARD,
+                        "USGDPL")),
+                shipPrices(),
+                NO_TAX)
+            .get(0);
+
+    assertThat(r.shippingFee()).isEqualByComparingTo("5.13"); // 240g → bậc 250
+  }
+
+  /** Cân cả KIỆN quyết định bậc: 2 dòng × 240g = 480g → bậc 1000; thu MỘT lần. */
+  @Test
+  void cânTínhCảKiện_thuMộtLầnMỗiShipment() {
+    List<SupplierCostLine> lines =
+        List.of(
+            shipLine("l1", "G|SG1", 1, "United States", null, ShippingMethod.STANDARD, "USGDPL"),
+            shipLine("l2", "G|SG1", 1, "United States", null, ShippingMethod.STANDARD, "USGDPL"));
+
+    Map<String, SupplierCostLineResult> rows = byKey(calc.calculate(lines, shipPrices(), NO_TAX));
+
+    assertThat(rows.get("l1").shippingFee()).isEqualByComparingTo("11.29");
+    assertThat(rows.get("l2").shippingFee()).isEqualByComparingTo("0.00");
+  }
+
+  /** Nặng hơn bậc cuối (9.000g) thì kẹp ở giá bậc cuối. */
+  @Test
+  void vượtBậcCuối_lấyGiáBậcCuối() {
+    SupplierCostLineResult r =
+        calc.calculate(
+                List.of(
+                    shipLine(
+                        "l1",
+                        "G|SG1",
+                        50,
+                        "United States",
+                        null,
+                        ShippingMethod.STANDARD,
+                        "USGDPL")),
+                shipPrices(),
+                NO_TAX)
+            .get(0);
+
+    assertThat(r.shippingFee()).isEqualByComparingTo("26.81"); // 12kg vẫn tính bậc 9000
+  }
+
+  /** Bang xa tính CHUNG như US (không phân biệt xa gần). */
+  @Test
+  void bangXa_vẫnTínhNhưUs() {
+    SupplierCostLineResult r =
+        calc.calculate(
+                List.of(
+                    shipLine(
+                        "l1",
+                        "G|SG1",
+                        1,
+                        "United States",
+                        "HI",
+                        ShippingMethod.STANDARD,
+                        "USGDPL")),
+                shipPrices(),
+                NO_TAX)
+            .get(0);
+
+    assertThat(r.shippingFee()).isEqualByComparingTo("5.13");
+  }
+
+  /** Shortcode KHÔNG có trong bảng → ship = 0 và VẪN tính được giá (khác Rocky). */
+  @Test
+  void shortcodeKhôngCóTrongBảng_shipBằngKhôngChứKhôngThiếuGiá() {
+    SupplierCostLineResult r =
+        calc.calculate(
+                List.of(
+                    shipLine(
+                        "l1",
+                        "G|SG1",
+                        1,
+                        "United States",
+                        null,
+                        ShippingMethod.STANDARD,
+                        "USTEE001")),
+                shipPrices(),
+                NO_TAX)
+            .get(0);
+
+    assertThat(r.priced()).isTrue();
+    assertThat(r.shippingFee()).isEqualByComparingTo("0.00");
+  }
+
+  @Test
+  void methodKhácStandard_shipBằngKhông() {
+    SupplierCostLineResult r =
+        calc.calculate(
+                List.of(
+                    shipLine(
+                        "l1", "G|SG1", 1, "United States", null, ShippingMethod.EXPRESS, "USGDPL")),
+                shipPrices(),
+                NO_TAX)
+            .get(0);
+
+    assertThat(r.shippingFee()).isEqualByComparingTo("0.00");
+  }
+
+  @Test
+  void đơnNgoàiUs_shipBằngKhông() {
+    SupplierCostLineResult r =
+        calc.calculate(
+                List.of(
+                    shipLine("l1", "G|SG1", 1, "Canada", null, ShippingMethod.STANDARD, "USGDPL")),
+                shipPrices(),
+                NO_TAX)
+            .get(0);
+
+    assertThat(r.shippingFee()).isEqualByComparingTo("0.00");
   }
 
   @Test
