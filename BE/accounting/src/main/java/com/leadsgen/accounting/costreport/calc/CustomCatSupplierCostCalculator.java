@@ -1,5 +1,6 @@
 package com.leadsgen.accounting.costreport.calc;
 
+import com.leadsgen.accounting.shared.tax.UsStateSaleTax;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
@@ -32,6 +33,26 @@ public class CustomCatSupplierCostCalculator extends StandardSupplierCostCalcula
   @Override
   public String workshopTag() {
     return TAG;
+  }
+
+  /**
+   * Thuế của dòng = <b>sale tax Mỹ</b> (chỉ bang Hawaii, 4.5% × {@code base + ship} — xem {@link
+   * UsStateSaleTax}) <b>+ thuế nhập khẩu</b> của SKU có cấu hình.
+   *
+   * <p>Cùng công thức sale tax với RVPrint, chỉ khác danh sách bang: bảng suất khai theo xưởng nên
+   * hai bên dùng chung một nguồn với đối soát doanh thu.
+   *
+   * <p>KHÔNG thu VAT/IOSS (xưởng ở US) — giữ nguyên như trước, xem {@link #vatCollectedByWorkshop}.
+   */
+  @Override
+  protected SupplierTaxAmount taxOf(
+      SupplierTaxOrderInfo taxInfo, SupplierCostLine line, BigDecimal base, BigDecimal ship) {
+    BigDecimal surcharge = line.tax().surcharge();
+    BigDecimal saleTax = UsStateSaleTax.taxOf(TAG, line.country(), line.addState(), base, ship);
+    if (saleTax == null) {
+      return SupplierTaxAmount.surchargeOnly(surcharge);
+    }
+    return new SupplierTaxAmount(saleTax, surcharge, saleTax.add(surcharge));
   }
 
   /**

@@ -1,6 +1,5 @@
 package com.leadsgen.accounting.reconciliation;
 
-import com.leadsgen.accounting.costreport.calc.EmorySupplierCostCalculator;
 import com.leadsgen.accounting.location.LocationRepository;
 import com.leadsgen.accounting.location.domain.Location;
 import com.leadsgen.accounting.pricing.CountryCodeResolver;
@@ -2422,14 +2421,11 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     return location != null && location.isEu();
   }
 
-  /**
-   * Dòng có thuộc xưởng RVPrint (tag {@code Emory}) không — xưởng DUY NHẤT thu sale tax Mỹ theo
-   * bang. So theo TAG của location nên hai location cùng xưởng (nếu sau này tách) đều nhận.
-   */
-  private static boolean emoryWorkshop(
+  /** TAG xưởng của dòng — dùng để tra bảng sale tax Mỹ theo xưởng ({@link UsStateSaleTax}). */
+  private static String workshopTag(
       SaleReportRecord r, ProductVariant variant, Map<String, Location> locationsMap) {
     Location location = workshopLocation(r, variant, locationsMap);
-    return location != null && EmorySupplierCostCalculator.TAG.equalsIgnoreCase(location.getTag());
+    return location == null ? null : location.getTag();
   }
 
   /** Xưởng của dòng có ở UK không (theo location_id dòng, fallback location của variant). */
@@ -2754,14 +2750,18 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
             vatLine = scale2(taxRate.multiply(taxBase));
           }
         }
-        // SALE TAX MỸ theo BANG — chỉ xưởng RVPrint (tag Emory) và chỉ 3 bang HI/MD/NY. Nằm ở
-        // nhánh riêng vì nó KHÔNG phải VAT: không gate EU/UK/IOSS, không trừ discount, và không phụ
-        // thuộc cờ thuế của report (report để trống thuế thì đây chính là chênh lệch cần thấy).
-        // Dùng chung bảng suất với giá vốn tự tính (UsStateSaleTax) để hai luồng không lệch nhau.
+        // SALE TAX MỸ theo BANG — chỉ những xưởng có khai trong UsStateSaleTax (RVPrint: HI/MD/NY,
+        // CustomCat: HI) và chỉ khi đơn ship vào đúng bang đó. Nằm ở nhánh riêng vì nó KHÔNG phải
+        // VAT: không gate EU/UK/IOSS, không trừ discount, và không phụ thuộc cờ thuế của report
+        // (report để trống thuế thì đây chính là chênh lệch cần thấy). Dùng chung bảng suất với giá
+        // vốn tự tính để hai luồng không lệch nhau.
         BigDecimal usSaleTax =
-            emoryWorkshop(r, variant, locationsMap)
-                ? UsStateSaleTax.taxOf(r.getCountry(), r.getAddState(), c.baseLine, shipLine)
-                : null;
+            UsStateSaleTax.taxOf(
+                workshopTag(r, variant, locationsMap),
+                r.getCountry(),
+                r.getAddState(),
+                c.baseLine,
+                shipLine);
         if (usSaleTax != null) {
           vatLine = usSaleTax;
         }

@@ -42,6 +42,24 @@ class CustomCatSupplierCostCalculatorTest {
         new SupplierTaxLineInfo(PAID_AT, false, false, false, true, new BigDecimal(surcharge)));
   }
 
+  /** Dòng ship vào một BANG của Mỹ — bang quyết định có sale tax hay không. */
+  private static SupplierCostLine lineToState(String variantId, String addState) {
+    return new SupplierCostLine(
+        "l1",
+        "OD1",
+        "PK1",
+        "G|PK1",
+        variantId,
+        "loc-customcat",
+        1,
+        new SupplierCostSides(1, 0, 0),
+        SupplierCostServices.NONE,
+        "US",
+        addState,
+        ShippingMethod.STANDARD,
+        new SupplierTaxLineInfo(PAID_AT, false, false, false, true, BigDecimal.ZERO));
+  }
+
   private static Map<String, SupplierCostLineResult> byKey(List<SupplierCostLineResult> rows) {
     return rows.stream()
         .collect(Collectors.toMap(SupplierCostLineResult::lineKey, Function.identity()));
@@ -131,6 +149,53 @@ class CustomCatSupplierCostCalculatorTest {
             .get(0);
 
     assertThat(r.taxCost()).isEqualByComparingTo("0.00");
+  }
+
+  /**
+   * Sale tax Mỹ: CHỈ bang Hawaii, 4.5% × (base + ship) — cùng công thức RVPrint, khác danh sách
+   * bang. base 9.30 (8.30 + 1.00 phí in) + ship 4.75 = 14.05 → 0.63.
+   */
+  @Test
+  void bangHawaii_thuSaleTax45PhầnTrăm() {
+    SupplierCostLineResult r =
+        calc.calculate(List.of(lineToState("v2", "HI")), prices(), NO_TAX).get(0);
+
+    assertThat(r.baseCost()).isEqualByComparingTo("9.30");
+    assertThat(r.shippingFee()).isEqualByComparingTo("4.75");
+    assertThat(r.taxCost()).isEqualByComparingTo("0.63");
+  }
+
+  /** Hai bang có thuế của RVPrint KHÔNG áp cho xưởng này. */
+  @Test
+  void bangNyVàMd_khôngThuSaleTax() {
+    assertThat(calc.calculate(List.of(lineToState("v2", "NY")), prices(), NO_TAX).get(0).taxCost())
+        .isEqualByComparingTo("0.00");
+    assertThat(calc.calculate(List.of(lineToState("v2", "MD")), prices(), NO_TAX).get(0).taxCost())
+        .isEqualByComparingTo("0.00");
+  }
+
+  /** Sale tax và thuế nhập khẩu CỘNG nhau, không cái nào nuốt cái nào. */
+  @Test
+  void hawaiiCóCảThuếNhậpKhẩu_thìCộngCảHai() {
+    SupplierCostLine line =
+        new SupplierCostLine(
+            "l1",
+            "OD1",
+            "PK1",
+            "G|PK1",
+            "v2",
+            "loc-customcat",
+            1,
+            new SupplierCostSides(1, 0, 0),
+            SupplierCostServices.NONE,
+            "US",
+            "HI",
+            ShippingMethod.STANDARD,
+            new SupplierTaxLineInfo(PAID_AT, false, false, false, true, new BigDecimal("3.00")));
+
+    SupplierCostLineResult r = calc.calculate(List.of(line), prices(), NO_TAX).get(0);
+
+    assertThat(r.taxCost()).isEqualByComparingTo("3.63"); // 0.63 sale tax + 3.00 nhập khẩu
   }
 
   @Test

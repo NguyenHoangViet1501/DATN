@@ -2989,10 +2989,17 @@ class RevenueReconciliationServiceImplTest {
     assertThat(emoryTax("CA", "Emory")).isEqualByComparingTo("0.00");
   }
 
-  /** Xưởng khác (cùng bang NY) → không thu: luật này chỉ của RVPrint. */
+  /** Xưởng không khai sale tax (cùng bang NY) → không thu. */
   @Test
   void saleTaxMỹ_xưởngKhác_khôngThu() {
     assertThat(emoryTax("NY", "Matterhorn")).isEqualByComparingTo("0.00");
+  }
+
+  /** CustomCat (tag Barnett) chỉ thu ở Hawaii, cùng suất 4.5% với RVPrint. */
+  @Test
+  void saleTaxMỹ_customcatChỉThuỞHawaii() {
+    assertThat(emoryTax("HI", "Barnett")).isEqualByComparingTo("1.65"); // 36.72 × 4.5%
+    assertThat(emoryTax("NY", "Barnett")).isEqualByComparingTo("0.00");
   }
 
   private static final UUID OLD_PROMO_BATCH =

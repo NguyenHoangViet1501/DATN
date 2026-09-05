@@ -66,7 +66,7 @@ public class EmorySupplierCostCalculator extends StandardSupplierCostCalculator 
   @Override
   protected SupplierTaxAmount taxOf(
       SupplierTaxOrderInfo taxInfo, SupplierCostLine line, BigDecimal base, BigDecimal ship) {
-    BigDecimal saleTax = UsStateSaleTax.taxOf(line.country(), line.addState(), base, ship);
+    BigDecimal saleTax = UsStateSaleTax.taxOf(TAG, line.country(), line.addState(), base, ship);
     return saleTax == null
         ? SupplierTaxAmount.zero()
         : new SupplierTaxAmount(saleTax, BigDecimal.ZERO, saleTax);
