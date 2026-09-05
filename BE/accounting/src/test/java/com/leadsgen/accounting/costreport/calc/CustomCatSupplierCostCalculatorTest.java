@@ -174,9 +174,9 @@ class CustomCatSupplierCostCalculatorTest {
         .isEqualByComparingTo("0.00");
   }
 
-  /** Sale tax và thuế nhập khẩu CỘNG nhau, không cái nào nuốt cái nào. */
+  /** Xưởng CHỈ thu sale tax: thuế nhập khẩu tầng điều phối gắn sẵn cũng KHÔNG được thu. */
   @Test
-  void hawaiiCóCảThuếNhậpKhẩu_thìCộngCảHai() {
+  void hawaiiCóThuếNhậpKhẩuGắnSẵn_vẫnChỉThuSaleTax() {
     SupplierCostLine line =
         new SupplierCostLine(
             "l1",
@@ -195,16 +195,17 @@ class CustomCatSupplierCostCalculatorTest {
 
     SupplierCostLineResult r = calc.calculate(List.of(line), prices(), NO_TAX).get(0);
 
-    assertThat(r.taxCost()).isEqualByComparingTo("3.63"); // 0.63 sale tax + 3.00 nhập khẩu
+    assertThat(r.taxCost()).isEqualByComparingTo("0.63"); // chỉ sale tax, bỏ 3.00 nhập khẩu
   }
 
+  /** Không thu thuế nhập khẩu nữa — nghiệp vụ chốt xưởng chỉ thu sale tax Mỹ. */
   @Test
-  void vẫnThuThuếNhậpKhẩu_khiSkuCóCấuHình() {
+  void khôngThuThuếNhậpKhẩu_dùSkuCóCấuHình() {
     SupplierCostLineResult r =
         calc.calculate(List.of(line("l1", "PK1", "v2", 1, "Germany", "3.00")), prices(), NO_TAX)
             .get(0);
 
-    assertThat(r.taxCost()).isEqualByComparingTo("3.00");
+    assertThat(r.taxCost()).isEqualByComparingTo("0.00");
   }
 
   @Test

@@ -2995,6 +2995,60 @@ class RevenueReconciliationServiceImplTest {
     assertThat(emoryTax("NY", "Matterhorn")).isEqualByComparingTo("0.00");
   }
 
+  /**
+   * Đơn của CustomCat/RVPrint ship vào EU vẫn chạy nhánh IOSS như mọi xưởng US — sale tax Mỹ chỉ
+   * thay số ở đơn ĐI MỸ vào đúng bang có thuế, không đụng nhánh EU.
+   */
+  @Test
+  void đơnEuCủaXưởngCóSaleTax_vẫnTínhIossNhưCũ() {
+    SaleReportRecord de =
+        SaleReportRecord.builder()
+            .orderId("O1")
+            .packageId("P1")
+            .shippingSeq("1")
+            .sku("S1")
+            .qty(1)
+            .side("{\"front\":1,\"back\":0,\"other\":0}")
+            .addons("{\"PRIORITY\":false,\"SCAN_LABEL\":false}")
+            .shippingMethod("standard")
+            .shippingGroup("G-O1")
+            .country("Germany")
+            .sellerId("A1")
+            .paymentDate(LocalDateTime.of(2026, 8, 1, 10, 0))
+            .sellerPaid(new BigDecimal("10.00"))
+            .systemTax(new BigDecimal("6.98")) // report CÓ thuế → bật nhánh VAT/IOSS
+            .build();
+    stubPage(List.of("O1"), List.of(de));
+    when(locationRepository.findAll()).thenReturn(List.of(workshopLocation("L1", "Barnett")));
+    stubEuTax();
+    when(variantRepository.findBySkuIn(any()))
+        .thenReturn(
+            List.of(
+                ProductVariant.builder()
+                    .id("v1")
+                    .sku("S1")
+                    .productShortcode("X")
+                    .locationId("L1")
+                    .build()));
+    when(tierRepository.findByVariantIdIn(any()))
+        .thenReturn(
+            List.of(
+                VariantTierPrice.builder()
+                    .variantId("v1")
+                    .tierCode(TierCode.STARTER)
+                    .priceSource(PriceSource.FACTORY)
+                    .applyFrom(LocalDateTime.of(2026, 1, 1, 0, 0))
+                    .price(new BigDecimal("22.66"))
+                    .build()));
+    when(shippingRepository.findByVariantIdIn(any())).thenReturn(List.of());
+    when(zoneResolver.resolve(any(), anyString(), any(), any())).thenReturn("WW");
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    // IOSS: 19% × base 22.66 = 4.31 — sale tax Mỹ KHÔNG can thiệp vào đơn EU.
+    assertThat(o.taxSelf()).isEqualByComparingTo("4.31");
+  }
+
   /** CustomCat (tag Barnett) chỉ thu ở Hawaii, cùng suất 4.5% với RVPrint. */
   @Test
   void saleTaxMỹ_customcatChỉThuỞHawaii() {
