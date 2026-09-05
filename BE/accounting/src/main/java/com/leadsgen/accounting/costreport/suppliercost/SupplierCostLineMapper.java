@@ -86,7 +86,8 @@ public final class SupplierCostLineMapper {
         row.addState(),
         methodOf(row.shippingMethod()),
         taxInfoOf(row, ctx, effectiveLocation),
-        variant == null ? null : variant.getProductShortcode());
+        variant == null ? null : variant.getProductShortcode(),
+        variant == null ? null : ctx.productName(variant.getProductShortcode()));
   }
 
   /** Khoá dòng: trùng khoá nghiệp vụ của Sale report (order|package|seq|sku). */
@@ -153,8 +154,8 @@ public final class SupplierCostLineMapper {
   }
 
   /**
-   * Thuế nhập khẩu để trống ở đây — tính theo ĐƠN ở bước sau rồi gắn lại vào dòng. Sale tax thì đọc
-   * ngay từ cột {@code S_PARTNER_TAX_SNAPSHOT} của chính dòng đó.
+   * Thuế nhập khẩu để trống ở đây — tính theo ĐƠN ở bước sau rồi gắn lại vào dòng. Sale tax của Mỹ
+   * KHÔNG lấy từ report nữa mà tra theo bang ở tầng tính (xem {@code UsStateSaleTax}).
    */
   private static SupplierTaxLineInfo taxInfoOf(
       ParsedSaleRow row, SupplierCostContext ctx, String locationId) {
@@ -166,8 +167,7 @@ public final class SupplierCostLineMapper {
         ctx.workshopInUk(locationId),
         iossExempt,
         reportHasTax,
-        BigDecimal.ZERO,
-        PartnerSaleTaxSnapshot.rateOf(row.partnerTaxSnapshot()));
+        BigDecimal.ZERO);
   }
 
   private static ShippingMethod methodOf(String raw) {

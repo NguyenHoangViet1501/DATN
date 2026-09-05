@@ -2903,6 +2903,98 @@ class RevenueReconciliationServiceImplTest {
     assertThat(l.promotionBatchId()).isEqualTo(OLD_PROMO_BATCH);
   }
 
+  /**
+   * SALE TAX MỸ của xưởng RVPrint (tag Emory): {@code rate × (base + ship)} với HI 4.5% · MD 6% ·
+   * NY 8.54%; bang khác và xưởng khác đều 0. Dùng chung bảng suất với giá vốn tự tính.
+   */
+  private void stubEmoryOrder(String state, String tag) {
+    stubPage(
+        List.of("O1"),
+        List.of(
+            SaleReportRecord.builder()
+                .orderId("O1")
+                .packageId("P1")
+                .shippingSeq("1")
+                .sku("S1")
+                .qty(1)
+                .side("{\"front\":1,\"back\":0,\"other\":0}")
+                .addons("{\"PRIORITY\":false,\"SCAN_LABEL\":false}")
+                .shippingMethod("standard")
+                .shippingGroup("G-O1")
+                .country("United States")
+                .addState(state)
+                .sellerId("A1")
+                .paymentDate(LocalDateTime.of(2026, 8, 1, 10, 0))
+                .sellerPaid(new BigDecimal("10.00"))
+                .build()));
+    when(locationRepository.findAll()).thenReturn(List.of(workshopLocation("L1", tag)));
+    when(variantRepository.findBySkuIn(any()))
+        .thenReturn(
+            List.of(
+                ProductVariant.builder()
+                    .id("v1")
+                    .sku("S1")
+                    .productShortcode("X")
+                    .locationId("L1")
+                    .build()));
+    when(tierRepository.findByVariantIdIn(any()))
+        .thenReturn(
+            List.of(
+                VariantTierPrice.builder()
+                    .variantId("v1")
+                    .tierCode(TierCode.STARTER)
+                    .priceSource(PriceSource.FACTORY)
+                    .applyFrom(LocalDateTime.of(2026, 1, 1, 0, 0))
+                    .price(new BigDecimal("22.66"))
+                    .build()));
+    when(shippingRepository.findByVariantIdIn(any()))
+        .thenReturn(
+            List.of(
+                VariantShippingPrice.builder()
+                    .variantId("v1")
+                    .method(ShippingMethod.STANDARD)
+                    .zone("US")
+                    .priceSource(PriceSource.FACTORY)
+                    .applyFrom(LocalDateTime.of(2026, 1, 1, 0, 0))
+                    .firstAmount(new BigDecimal("14.06"))
+                    .addingAmount(BigDecimal.ZERO)
+                    .build()));
+    when(zoneResolver.resolve(any(), anyString(), any(), any())).thenReturn("US");
+  }
+
+  private BigDecimal emoryTax(String state, String tag) {
+    stubEmoryOrder(state, tag);
+    return service.reconcile(JOB, 0, 20).orders().items().get(0).taxSelf();
+  }
+
+  /** Số của xưởng: (22.66 + 14.06) × 8.54% = 3.14 — cùng công thức mà giá vốn tự tính dùng. */
+  @Test
+  void saleTaxMỹ_bangNy_thu854PhầnTrăm() {
+    assertThat(emoryTax("NY", "Emory")).isEqualByComparingTo("3.14");
+  }
+
+  @Test
+  void saleTaxMỹ_bangHiVàMd() {
+    assertThat(emoryTax("HI", "Emory")).isEqualByComparingTo("1.65"); // 36.72 × 4.5%
+  }
+
+  @Test
+  void saleTaxMỹ_bangMd() {
+    assertThat(emoryTax("MD", "Emory")).isEqualByComparingTo("2.20"); // 36.72 × 6%
+  }
+
+  /** Bang ngoài danh sách → không thu. */
+  @Test
+  void saleTaxMỹ_bangKhác_khôngThu() {
+    assertThat(emoryTax("CA", "Emory")).isEqualByComparingTo("0.00");
+  }
+
+  /** Xưởng khác (cùng bang NY) → không thu: luật này chỉ của RVPrint. */
+  @Test
+  void saleTaxMỹ_xưởngKhác_khôngThu() {
+    assertThat(emoryTax("NY", "Matterhorn")).isEqualByComparingTo("0.00");
+  }
+
   private static final UUID OLD_PROMO_BATCH =
       UUID.fromString("35687799-73ab-4f53-baa3-fe04628790b4");
   private static final UUID NEW_PROMO_BATCH =

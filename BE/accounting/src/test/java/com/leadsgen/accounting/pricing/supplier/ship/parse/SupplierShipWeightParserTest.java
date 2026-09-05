@@ -81,6 +81,25 @@ class SupplierShipWeightParserTest {
     assertThat(row.prices()).containsOnlyKeys(249, 749);
   }
 
+  /**
+   * File Textildruck khai HAI cột cùng trần "1,000" (cột cuối khối bước 100g và cột đầu khối bước
+   * 1kg) với giá khác nhau → giữ cột ĐẦU, đúng như bảng đang chạy ở hệ thống nguồn.
+   */
+  @Test
+  void trầnCânLặpỞHaiCột_giữCộtĐầu() {
+    List<ParsedShipWeightRow> rows =
+        parser.parse(
+            new StringReader(
+                "DHL International (USD),,,\n"
+                    + "Country,Code,Product,900,1000,1000,2000\n"
+                    + "Belgium,BE,All,$9.35 ,$9.59 ,$8.46 ,$8.89 \n"));
+
+    assertThat(rows.get(0).prices())
+        .containsEntry(900, new java.math.BigDecimal("9.35"))
+        .containsEntry(1000, new java.math.BigDecimal("9.59")) // cột đầu, KHÔNG phải 8.46
+        .containsEntry(2000, new java.math.BigDecimal("8.89"));
+  }
+
   @Test
   void headerKhôngCóCộtBậc_báoLỗiRõ() {
     assertThatThrownBy(

@@ -81,14 +81,32 @@ public class SupplierShipWeightParser {
     return out;
   }
 
-  /** Cột bậc: index cột → trần cân (gram). Cột Note / cột trống bị bỏ. */
-  private static Map<Integer, Integer> tierColumns(String[] header) {
+  /**
+   * Cột bậc: index cột → trần cân (gram). Cột Note / cột trống bị bỏ.
+   *
+   * <p>Trần cân LẶP LẠI ở hai cột (file Textildruck có hai cột "1,000": cột cuối của khối bước 100g
+   * và cột đầu của khối bước 1kg, giá khác nhau) → giữ cột ĐẦU TIÊN và cảnh báo. Giữ cột đầu là để
+   * khớp bảng đang chạy trên hệ thống nguồn: ở đó mỗi trần cân chỉ có một giá, và giá đó đúng bằng
+   * cột đầu (vd BE 1.000g = 9.59 của cột đầu, không phải 8.46 của cột sau). Lấy cột sau thì mọi kiện
+   * quanh 1kg bị tính sai mà không ai thấy.
+   */
+  private Map<Integer, Integer> tierColumns(String[] header) {
     Map<Integer, Integer> tiers = new LinkedHashMap<>();
+    Map<Integer, Integer> firstColOfCap = new LinkedHashMap<>();
     for (int i = FIRST_TIER_COL; i < header.length; i++) {
       String raw = clean(header[i]).replace(",", "");
-      if (WEIGHT_CAP.matcher(raw).matches()) {
-        tiers.put(i, Integer.valueOf(raw));
+      if (!WEIGHT_CAP.matcher(raw).matches()) {
+        continue;
       }
+      Integer cap = Integer.valueOf(raw);
+      Integer seenAt = firstColOfCap.get(cap);
+      if (seenAt != null) {
+        log.warn(
+            "Bậc cân {}g khai ở hai cột ({} và {}) — giữ cột đầu, bỏ cột sau.", cap, seenAt, i);
+        continue;
+      }
+      firstColOfCap.put(cap, i);
+      tiers.put(i, cap);
     }
     return tiers;
   }

@@ -1,7 +1,7 @@
 package com.leadsgen.accounting.costreport.calc;
 
+import com.leadsgen.accounting.shared.tax.UsStateSaleTax;
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.util.List;
 import java.util.Map;
 import org.springframework.stereotype.Component;
@@ -18,8 +18,8 @@ import org.springframework.stereotype.Component;
  *   <li><b>Label</b> = giá label của SKU order-with-label, thu 1 lần / package, ở ĐÚNG cột label
  *       (không cộng vào base hay ship) — xem {@link #labelByLine}.
  *   <li><b>Tax</b> = CHỈ sale tax của Mỹ theo bang: {@code thuế suất × (base + ship)}, thuế suất
- *       đọc từ cột {@code S_PARTNER_TAX_SNAPSHOT} của report. Không VAT/IOSS, không thuế nhập khẩu
- *       — xem {@link #taxOf}.
+ *       theo BANG nhận (HI 4.5% · MD 6% · NY 8.54%). Không VAT/IOSS, không thuế nhập khẩu — xem
+ *       {@link #taxOf}.
  * </ul>
  *
  * <p>Bảng giá tách hẳn 2 nhóm nên không variant nào có cả hai loại giá: 51 variant category "Order
@@ -52,13 +52,13 @@ public class EmorySupplierCostCalculator extends StandardSupplierCostCalculator 
   /**
    * Thuế của dòng = <b>SALE TAX</b> {@code = thuế suất × (base + ship)} — thuế suất lấy từ cột
    * {@code S_PARTNER_TAX_SNAPSHOT} của report (xem {@code PartnerSaleTaxSnapshot}), và nhân trên
-   * base/ship của GIÁ VỐN TỰ TÍNH chứ không lấy {@code amount} có sẵn trong snapshot.
+   * base/ship của GIÁ VỐN TỰ TÍNH.
    *
-   * <p>Đối chiếu số thật của xưởng: đơn A35944-CT-5781567 ship vào bang NY, snapshot khai {@code
-   * value = 0.0854 · base = PRODUCT_PLUS_SHIP}; số xưởng {@code (22.66 + 14.06) × 0.0854 = 3.14} —
-   * đúng cột {@code SUP_TAX_COST} của report.
+   * <p>Suất theo BANG lấy ở {@link UsStateSaleTax} — dùng CHUNG với đối soát doanh thu để hai luồng
+   * không thể lệch nhau. Đơn ngoài US hoặc bang không nằm trong 3 bang có thuế → thuế 0.
    *
-   * <p>Dòng không có snapshot (đa số đơn — chỉ một số bang có sale tax) → thuế 0.
+   * <p>Đối chiếu số thật của xưởng: đơn A35944-CT-5781567 ship vào bang NY — {@code (22.66 + 14.06)
+   * × 8.54% = 3.14}, đúng cột {@code SUP_TAX_COST} của report.
    *
    * <p>KHÔNG thu VAT/IOSS (khoản đó thu hộ seller) và KHÔNG thu thuế nhập khẩu, kể cả khoản tầng
    * điều phối đã gắn vào {@code line.tax().surcharge()}.
@@ -66,11 +66,9 @@ public class EmorySupplierCostCalculator extends StandardSupplierCostCalculator 
   @Override
   protected SupplierTaxAmount taxOf(
       SupplierTaxOrderInfo taxInfo, SupplierCostLine line, BigDecimal base, BigDecimal ship) {
-    BigDecimal rate = line.tax().saleTaxRate();
-    if (rate == null) {
-      return SupplierTaxAmount.zero();
-    }
-    BigDecimal saleTax = rate.multiply(base.add(ship)).setScale(2, RoundingMode.HALF_UP);
-    return new SupplierTaxAmount(saleTax, BigDecimal.ZERO, saleTax);
+    BigDecimal saleTax = UsStateSaleTax.taxOf(line.country(), line.addState(), base, ship);
+    return saleTax == null
+        ? SupplierTaxAmount.zero()
+        : new SupplierTaxAmount(saleTax, BigDecimal.ZERO, saleTax);
   }
 }

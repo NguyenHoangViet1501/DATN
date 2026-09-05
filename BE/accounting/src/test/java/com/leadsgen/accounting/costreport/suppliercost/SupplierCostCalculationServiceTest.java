@@ -110,6 +110,7 @@ class SupplierCostCalculationServiceTest {
             "loc-champy", location("loc-champy", "Champy", "China"),
             "loc-xufa", location("loc-xufa", "Xufa", "China"),
             "loc-snapfox", location("loc-snapfox", "Snapfox TTS", "Sierra")),
+        Map.of(),
         Map.of());
   }
 

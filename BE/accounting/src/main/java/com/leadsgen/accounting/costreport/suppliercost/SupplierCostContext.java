@@ -30,7 +30,13 @@ public record SupplierCostContext(
     Map<String, BigDecimal> euTaxRates,
     Set<String> exemptSellerIds,
     Map<String, Location> locations,
-    Map<String, String> partnerByLocation) {
+    Map<String, String> partnerByLocation,
+    Map<String, String> productNameByShortcode) {
+
+  /** Tên sản phẩm theo shortcode — Hatta phân nhóm ship mug/hàng khác theo TÊN, xem calculator. */
+  public String productName(String shortcode) {
+    return shortcode == null ? null : productNameByShortcode.get(shortcode);
+  }
 
   /** Variant theo SKU: ưu tiên đúng xưởng của dòng, không có thì lấy variant cùng SKU bất kỳ. */
   public ProductVariant variantOf(String sku, String ffSku, String locationId) {

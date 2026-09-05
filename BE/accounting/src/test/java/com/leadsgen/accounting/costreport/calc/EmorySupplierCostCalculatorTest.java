@@ -14,8 +14,8 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Emory (tag Emory / RVPrint): base ra base · ship ra ship (chỉ khai STANDARD × US, còn lại 0) ·
- * label ra CỘT LABEL · tax = SALE TAX theo thuế suất trong {@code S_PARTNER_TAX_SNAPSHOT}. Số theo
- * bảng giá thật: label {@code 0.60 / 0.00}.
+ * label ra CỘT LABEL · tax = SALE TAX MỸ theo BANG nhận (HI 4.5% · MD 6% · NY 8.54%), tính trên
+ * {@code base + ship}. Số theo bảng giá thật: label {@code 0.60 / 0.00}.
  */
 class EmorySupplierCostCalculatorTest {
 
@@ -48,8 +48,8 @@ class EmorySupplierCostCalculatorTest {
         new SupplierTaxLineInfo(PAID_AT, false, false, false, true, new BigDecimal(surcharge)));
   }
 
-  /** Dòng có sale tax: thuế suất đã được mapper đọc từ cột S_PARTNER_TAX_SNAPSHOT. */
-  private static SupplierCostLine lineWithSaleTax(String key, int qty, String rate) {
+  /** Dòng ship vào một BANG của Mỹ — bang quyết định có sale tax hay không. */
+  private static SupplierCostLine lineToState(String key, int qty, String addState) {
     return new SupplierCostLine(
         key,
         "OD1",
@@ -61,10 +61,9 @@ class EmorySupplierCostCalculatorTest {
         new SupplierCostSides(1, 0, 0),
         SupplierCostServices.NONE,
         "US",
-        "NY",
+        addState,
         ShippingMethod.STANDARD,
-        new SupplierTaxLineInfo(
-            PAID_AT, false, false, false, true, BigDecimal.ZERO, new BigDecimal(rate)));
+        new SupplierTaxLineInfo(PAID_AT, false, false, false, true, BigDecimal.ZERO));
   }
 
   private static Map<String, SupplierCostLineResult> byKey(List<SupplierCostLineResult> rows) {
@@ -191,7 +190,7 @@ class EmorySupplierCostCalculatorTest {
             .ship("v1", ShippingMethod.STANDARD, "US", "14.06", "0.00");
 
     SupplierCostLineResult r =
-        calc.calculate(List.of(lineWithSaleTax("l1", 1, "0.0854")), prices, NO_TAX).get(0);
+        calc.calculate(List.of(lineToState("l1", 1, "NY")), prices, NO_TAX).get(0);
 
     assertThat(r.baseCost()).isEqualByComparingTo("22.66");
     assertThat(r.shippingFee()).isEqualByComparingTo("14.06");
@@ -201,17 +200,37 @@ class EmorySupplierCostCalculatorTest {
 
   @Test
   void saleTaxTínhTrênSốTựTính_khôngLấyAmountCủaXưởng() {
-    // base/ship của mình khác số xưởng → thuế phải theo số của mình: (7.00 + 5.20) × 0.0854.
+    // base/ship của mình khác số xưởng → thuế phải theo số của mình: (7.00 + 5.20) × 8.54%.
     SupplierCostLineResult r =
-        calc.calculate(List.of(lineWithSaleTax("l1", 1, "0.0854")), prices(), NO_TAX).get(0);
+        calc.calculate(List.of(lineToState("l1", 1, "NY")), prices(), NO_TAX).get(0);
 
     assertThat(r.baseCost()).isEqualByComparingTo("8.50"); // 7.00 + 1.50 phí in
     assertThat(r.shippingFee()).isEqualByComparingTo("5.20");
     assertThat(r.taxCost()).isEqualByComparingTo("1.17"); // 13.70 × 0.0854 = 1.17
   }
 
+  /** Ba bang có thuế, mỗi bang một suất — tính trên (base + ship) = 13.70. */
   @Test
-  void dòngKhôngCóSnapshot_thìKhôngCóSaleTax() {
+  void baBangCóThuế_mỗiBangMộtSuất() {
+    assertThat(taxOfState("HI")).isEqualByComparingTo("0.62"); // 13.70 × 4.5%
+    assertThat(taxOfState("MD")).isEqualByComparingTo("0.82"); // 13.70 × 6%
+    assertThat(taxOfState("NY")).isEqualByComparingTo("1.17"); // 13.70 × 8.54%
+  }
+
+  private BigDecimal taxOfState(String addState) {
+    return calc.calculate(List.of(lineToState("l1", 1, addState)), prices(), NO_TAX)
+        .get(0)
+        .taxCost();
+  }
+
+  /** Bang KHÔNG nằm trong 3 bang có thuế (vd California) → thuế 0. */
+  @Test
+  void bangKhácKhôngThuThuế() {
+    assertThat(taxOfState("CA")).isEqualByComparingTo("0.00");
+  }
+
+  @Test
+  void dòngThiếuBang_thìKhôngCóSaleTax() {
     SupplierCostLineResult r =
         calc.calculate(
                 List.of(line("l1", "PK1", "v1", 1, ShippingMethod.STANDARD, "US", "0")),
