@@ -30,6 +30,9 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>Thu hồi theo LIFO — chỉ lần MỚI NHẤT chưa thu hồi mới được gỡ. Cho gỡ lần cũ trong khi lần mới
  * còn hiệu lực thì cặp số cũ/mới của hai batch chồng nhau và trả về sai.
+ *
+ * <p>Lượt "đối soát lại theo bảng giá" ({@link CostSupplementKind#PRICE_WINDOW}) chỉ để XEM: không
+ * thu hồi được và cũng không chặn LIFO của các lần nạp file — xem {@link #REVOCABLE_KINDS}.
  */
 @Service
 @RequiredArgsConstructor
@@ -39,6 +42,10 @@ public class SupplierCostSupplementHistoryServiceImpl
   private static final Logger log =
       LoggerFactory.getLogger(SupplierCostSupplementHistoryServiceImpl.class);
 
+  /** Chỉ 2 loại này thu hồi được; PRICE_WINDOW nằm ngoài (không dựng lại được số cũ đầy đủ). */
+  private static final java.util.Set<CostSupplementKind> REVOCABLE_KINDS =
+      java.util.EnumSet.of(CostSupplementKind.REPORT, CostSupplementKind.WORKSHOP);
+
   private final SupplierCostSupplementBatchRepository batchRepository;
   private final SupplierCostSupplementDetailRepository detailRepository;
   private final SupplierCostRecordRepository recordRepository;
@@ -47,11 +54,7 @@ public class SupplierCostSupplementHistoryServiceImpl
   @Override
   @Transactional(readOnly = true)
   public List<SupplierCostSupplementBatchResponse> listBatches(UUID jobId) {
-    UUID revocableId =
-        batchRepository
-            .findFirstByImportJobIdAndRevokedAtIsNullOrderByCreatedAtDesc(jobId)
-            .map(SupplierCostSupplementBatch::getId)
-            .orElse(null);
+    UUID revocableId = newestRevocable(jobId).map(SupplierCostSupplementBatch::getId).orElse(null);
     return batchRepository.findByImportJobIdOrderByCreatedAtDesc(jobId).stream()
         .map(b -> SupplierCostSupplementBatchResponse.from(b, b.getId().equals(revocableId)))
         .toList();
@@ -78,6 +81,12 @@ public class SupplierCostSupplementHistoryServiceImpl
     SupplierCostSupplementBatch batch = requireBatchOfJob(jobId, batchId);
     if (batch.getRevokedAt() != null) {
       return SupplierCostSupplementBatchResponse.from(batch, false); // idempotent
+    }
+    if (!REVOCABLE_KINDS.contains(batch.getKind())) {
+      throw new BusinessException(
+          ErrorCode.VALIDATION_ERROR,
+          "Lượt đối soát lại theo bảng giá không thu hồi được."
+              + " Chọn lại đúng bảng giá cũ rồi đối soát lại là về như trước.");
     }
     requireNewestUnrevoked(jobId, batch);
 
@@ -199,11 +208,14 @@ public class SupplierCostSupplementHistoryServiceImpl
     return batch;
   }
 
+  /** Lần bổ sung mới nhất chưa thu hồi TRONG CÁC LOẠI thu hồi được. */
+  private java.util.Optional<SupplierCostSupplementBatch> newestRevocable(UUID jobId) {
+    return batchRepository.findFirstByImportJobIdAndRevokedAtIsNullAndKindInOrderByCreatedAtDesc(
+        jobId, REVOCABLE_KINDS);
+  }
+
   private void requireNewestUnrevoked(UUID jobId, SupplierCostSupplementBatch batch) {
-    SupplierCostSupplementBatch newest =
-        batchRepository
-            .findFirstByImportJobIdAndRevokedAtIsNullOrderByCreatedAtDesc(jobId)
-            .orElse(null);
+    SupplierCostSupplementBatch newest = newestRevocable(jobId).orElse(null);
     if (newest == null || !newest.getId().equals(batch.getId())) {
       throw new BusinessException(
           ErrorCode.VALIDATION_ERROR,

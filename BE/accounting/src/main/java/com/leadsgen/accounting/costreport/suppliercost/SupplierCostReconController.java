@@ -7,10 +7,13 @@ import com.leadsgen.accounting.costreport.suppliercost.domain.SupplierReconStatu
 import com.leadsgen.accounting.costreport.suppliercost.dto.SupplierCostJobPageResponse;
 import com.leadsgen.accounting.costreport.suppliercost.dto.SupplierCostJobResponse;
 import com.leadsgen.accounting.costreport.suppliercost.dto.SupplierCostNoteRequest;
+import com.leadsgen.accounting.costreport.suppliercost.dto.SupplierCostPriceWindowResponse;
 import com.leadsgen.accounting.costreport.suppliercost.dto.SupplierCostRecordPageResponse;
 import com.leadsgen.accounting.costreport.suppliercost.dto.SupplierCostRenameRequest;
 import com.leadsgen.accounting.costreport.suppliercost.dto.SupplierCostSupplementBatchResponse;
 import com.leadsgen.accounting.costreport.suppliercost.dto.SupplierCostSupplementDetailPageResponse;
+import com.leadsgen.accounting.costreport.suppliercost.dto.SupplierCostWindowRecalcRequest;
+import com.leadsgen.accounting.costreport.suppliercost.dto.SupplierCostWindowRecalcResponse;
 import com.leadsgen.accounting.costreport.suppliercost.export.SupplierCostCsvWriter;
 import com.leadsgen.accounting.shared.web.ApiResponse;
 import jakarta.validation.Valid;
@@ -56,6 +59,7 @@ public class SupplierCostReconController {
   private final SupplierCostJobService jobService;
   private final SupplierCostInvoiceSummaryService invoiceSummaryService;
   private final SupplierCostSupplementHistoryService supplementHistoryService;
+  private final SupplierCostWindowRecalcService windowRecalcService;
 
   /**
    * POST — nạp Sale report (bắt buộc) + file invoice xưởng (tuỳ chọn, áp luôn sau khi tính). Giá
@@ -124,7 +128,9 @@ public class SupplierCostReconController {
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
       @RequestParam(required = false) List<BigDecimal> totalDiffs,
-      @RequestParam(required = false) List<String> notes) {
+      @RequestParam(required = false) List<String> notes,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+          List<LocalDate> paymentDates) {
     SupplierCostRecordQuery query =
         new SupplierCostRecordQuery(
             jobId,
@@ -137,7 +143,8 @@ public class SupplierCostReconController {
             from,
             to,
             totalDiffs,
-            notes);
+            notes,
+            paymentDates);
     return ApiResponse.ok(jobService.records(query));
   }
 
@@ -155,10 +162,23 @@ public class SupplierCostReconController {
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
       @RequestParam(required = false) List<BigDecimal> totalDiffs,
-      @RequestParam(required = false) List<String> notes) {
+      @RequestParam(required = false) List<String> notes,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+          List<LocalDate> paymentDates) {
     SupplierCostRecordQuery query =
         new SupplierCostRecordQuery(
-            jobId, 0, MAX_SIZE, orderId, packageId, status, invoiceNo, from, to, totalDiffs, notes);
+            jobId,
+            0,
+            MAX_SIZE,
+            orderId,
+            packageId,
+            status,
+            invoiceNo,
+            from,
+            to,
+            totalDiffs,
+            notes,
+            paymentDates);
     byte[] csv = jobService.exportCsv(query);
     String reconName = jobService.get(jobId).getSourceFile();
     return ResponseEntity.ok()
@@ -167,6 +187,27 @@ public class SupplierCostReconController {
             SupplierCostCsvWriter.contentDisposition(status, reconName))
         .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
         .body(csv);
+  }
+
+  /**
+   * GET — các ĐỢT bảng giá trả sup của xưởng đang xét, cho hộp thoại "đối soát lại theo bảng giá
+   * ngày …". Các package truyền vào phải cùng một xưởng (khác xưởng → 422).
+   */
+  @GetMapping("/{jobId}/price-windows")
+  public ApiResponse<List<SupplierCostPriceWindowResponse>> priceWindows(
+      @PathVariable UUID jobId, @RequestParam List<String> packageIds) {
+    return ApiResponse.ok(windowRecalcService.windowsOf(jobId, packageIds));
+  }
+
+  /**
+   * POST — tính lại các package đã chọn bằng ĐÚNG đợt giá được chỉ định (thay vì suy đợt theo ngày
+   * thanh toán), rồi dựng lại tổng + chênh lệch của lần đối soát.
+   */
+  @PostMapping("/{jobId}/recalc-window")
+  public ApiResponse<SupplierCostWindowRecalcResponse> recalcWindow(
+      @PathVariable UUID jobId, @Valid @RequestBody SupplierCostWindowRecalcRequest request) {
+    return ApiResponse.ok(
+        windowRecalcService.recalcWithWindow(jobId, request.packageIds(), request.applyFrom()));
   }
 
   /** PUT — đánh dấu lần đối soát ĐÃ HOÀN THÀNH (chuyển sang tab đã hoàn thành). */

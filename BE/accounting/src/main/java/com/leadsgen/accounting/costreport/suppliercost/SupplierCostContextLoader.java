@@ -20,6 +20,7 @@ import com.leadsgen.accounting.tax.importtax.domain.VariantImportTax;
 import com.leadsgen.accounting.tax.vat.VatExemptSellerRepository;
 import com.leadsgen.accounting.tax.vat.domain.VatExemptSeller;
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -61,6 +62,20 @@ public class SupplierCostContextLoader {
    */
   @Transactional(readOnly = true)
   public SupplierCostContext load(Collection<String> skus) {
+    return load(skus, null);
+  }
+
+  /**
+   * Như {@link #load(Collection)} nhưng GHIM giá trả sup vào đúng đợt {@code pinnedWindow} (null =
+   * suy đợt theo ngày giá của từng dòng như thường).
+   *
+   * <p>Dùng cho "đối soát lại theo bảng giá ngày …": chỉ bảng GIÁ TRẢ SUP bị ghim; bậc cân ship và
+   * thuế nhập khẩu vẫn theo ngày giá vì chúng là bảng khác, có cửa sổ riêng.
+   *
+   * @param pinnedWindow {@code apply_from} của đợt giá được chọn
+   */
+  @Transactional(readOnly = true)
+  public SupplierCostContext load(Collection<String> skus, LocalDateTime pinnedWindow) {
     Map<String, ProductVariant> variantBySku = loadVariants(skus);
     List<String> variantIds =
         variantBySku.values().stream().map(ProductVariant::getId).distinct().toList();
@@ -72,6 +87,9 @@ public class SupplierCostContextLoader {
             zoneResolver,
             countryCodeResolver,
             sharedTagLocationIds(locations));
+    if (pinnedWindow != null) {
+      prices.pinWindow(pinnedWindow);
+    }
     return new SupplierCostContext(
         variantBySku,
         prices,

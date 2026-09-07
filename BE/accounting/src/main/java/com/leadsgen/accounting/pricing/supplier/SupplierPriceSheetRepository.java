@@ -37,6 +37,29 @@ public interface SupplierPriceSheetRepository extends JpaRepository<SupplierPric
   /** Batch theo variant (tra cứu / hiển thị) — tránh N+1. */
   List<SupplierPriceSheet> findByVariantIdIn(Collection<String> variantIds);
 
+  /**
+   * Các ĐỢT giá đang active của một/nhiều location (xưởng) — cho chức năng "đối soát lại theo bảng
+   * giá ngày …". Gom theo (apply_from, apply_to, file nguồn) để mỗi lần import hiện một dòng.
+   */
+  @Query(
+      "select s.applyFrom as applyFrom, s.applyTo as applyTo, s.sourceFile as sourceFile,"
+          + " count(s) as rowCount from SupplierPriceSheet s"
+          + " where s.active = true and s.locationId in :locationIds"
+          + " group by s.applyFrom, s.applyTo, s.sourceFile"
+          + " order by s.applyFrom desc")
+  List<PriceWindowRow> findWindowsByLocationIds(Collection<String> locationIds);
+
+  /** Một đợt giá của xưởng, dạng chỉ-đọc cho danh sách lựa chọn. */
+  interface PriceWindowRow {
+    LocalDateTime getApplyFrom();
+
+    LocalDateTime getApplyTo();
+
+    String getSourceFile();
+
+    long getRowCount();
+  }
+
   /** Shortcode ĐANG có giá trả sup (bảng giá chỉ hiện những sản phẩm này). */
   @Query("select distinct s.productShortcode from SupplierPriceSheet s")
   List<String> findDistinctShortcodes();

@@ -4,7 +4,9 @@ import com.leadsgen.accounting.costreport.suppliercost.domain.SupplierCostRecord
 import com.leadsgen.accounting.costreport.suppliercost.domain.SupplierReconStatus;
 import jakarta.persistence.QueryHint;
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
@@ -29,7 +31,8 @@ public interface SupplierCostRecordRepository extends JpaRepository<SupplierCost
           + " and (:from is null or r.paymentDate >= :from)"
           + " and (:to is null or r.paymentDate < :to)"
           + " and (:diffOff = true or round(r.totalDiff, 2) in :totalDiffs)"
-          + " and (:noteOff = true or coalesce(r.note, '') in :notes)")
+          + " and (:noteOff = true or coalesce(r.note, '') in :notes)"
+          + " and (:pdOff = true or cast(r.paymentDate as date) in :paymentDates)")
   Page<SupplierCostRecord> search(
       @Param("jobId") UUID jobId,
       @Param("orderId") String orderId,
@@ -42,6 +45,8 @@ public interface SupplierCostRecordRepository extends JpaRepository<SupplierCost
       @Param("totalDiffs") List<BigDecimal> totalDiffs,
       @Param("noteOff") boolean noteOff,
       @Param("notes") List<String> notes,
+      @Param("pdOff") boolean pdOff,
+      @Param("paymentDates") List<LocalDate> paymentDates,
       Pageable pageable);
 
   /**
@@ -70,6 +75,7 @@ public interface SupplierCostRecordRepository extends JpaRepository<SupplierCost
           + " and (:to is null or r.paymentDate < :to)"
           + " and (:diffOff = true or round(r.totalDiff, 2) in :totalDiffs)"
           + " and (:noteOff = true or coalesce(r.note, '') in :notes)"
+          + " and (:pdOff = true or cast(r.paymentDate as date) in :paymentDates)"
           + " group by r.packageId")
   List<PackageTotals> findPackageTotals(
       @Param("jobId") UUID jobId,
@@ -82,7 +88,9 @@ public interface SupplierCostRecordRepository extends JpaRepository<SupplierCost
       @Param("diffOff") boolean diffOff,
       @Param("totalDiffs") List<BigDecimal> totalDiffs,
       @Param("noteOff") boolean noteOff,
-      @Param("notes") List<String> notes);
+      @Param("notes") List<String> notes,
+      @Param("pdOff") boolean pdOff,
+      @Param("paymentDates") List<LocalDate> paymentDates);
 
   /**
    * Các giá trị "Chênh lệch tổng" có trong lần đối soát (đã làm tròn 2 chữ số như bảng hiển thị) để
@@ -138,6 +146,35 @@ public interface SupplierCostRecordRepository extends JpaRepository<SupplierCost
       @Param("to") LocalDateTime to);
 
   /** Số liệu 1 package (đã gom) — service cộng dồn thành hàng TỔNG. */
+  /**
+   * Các NGÀY thanh toán có trong lần đối soát để dựng dropdown lọc của cột payment date.
+   *
+   * <p>Áp ĐÚNG các bộ lọc khác nhưng KHÔNG áp chính bộ lọc ngày — người dùng vẫn thấy đủ lựa chọn
+   * để bỏ tick/chọn lại (lọc chéo kiểu Excel), giống cách 2 cột lọc kia đang làm.
+   *
+   * <p>Trả về PROJECTION chứ không phải {@code List<LocalDate>} thẳng: {@code cast(... as date)}
+   * cho ra {@code java.sql.Date}, mà Spring Data không tự đổi sang {@code LocalDate} cho kết quả vô
+   * hướng (chỉ làm được qua getter của projection) — trả thẳng sẽ lỗi ConverterNotFound.
+   */
+  @Query(
+      "select distinct cast(r.paymentDate as date) as day from SupplierCostRecord r"
+          + " where r.importJobId = :jobId and r.paymentDate is not null"
+          + " and (:orderId is null or lower(r.orderId) like lower(concat('%', :orderId, '%')))"
+          + " and (:packageId is null or lower(r.packageId) like lower(concat('%', :packageId, '%')))"
+          + " and (:status is null or r.reconStatus = :status)"
+          + " and (:invoiceNo is null or r.invoiceNo = :invoiceNo)"
+          + " and (:from is null or r.paymentDate >= :from)"
+          + " and (:to is null or r.paymentDate < :to)"
+          + " order by cast(r.paymentDate as date)")
+  List<PaymentDayRow> findDistinctPaymentDates(
+      @Param("jobId") UUID jobId,
+      @Param("orderId") String orderId,
+      @Param("packageId") String packageId,
+      @Param("status") SupplierReconStatus status,
+      @Param("invoiceNo") String invoiceNo,
+      @Param("from") LocalDateTime from,
+      @Param("to") LocalDateTime to);
+
   interface PackageTotals {
     BigDecimal getSelfBase();
 
@@ -254,12 +291,24 @@ public interface SupplierCostRecordRepository extends JpaRepository<SupplierCost
     Integer getPaidAndRefunded();
   }
 
+  /** Một NGÀY thanh toán có trong job (mức ngày, đã bỏ giờ). */
+  interface PaymentDayRow {
+    LocalDate getDay();
+  }
+
   /** Invoice no. có trong job — nguồn cho dropdown lọc hoá đơn. */
   @Query(
       "select distinct r.invoiceNo from SupplierCostRecord r"
           + " where r.importJobId = :jobId and r.invoiceNo is not null and r.invoiceNo <> ''"
           + " order by r.invoiceNo")
   List<String> findInvoiceNos(@Param("jobId") UUID jobId);
+
+  /**
+   * Dòng của một số package trong 1 job — cho "đối soát lại theo bảng giá ngày …". Lấy TRỌN dòng
+   * của package (kể cả dòng người dùng không tích) vì ship/label tính theo shipment.
+   */
+  List<SupplierCostRecord> findByImportJobIdAndPackageIdIn(
+      UUID importJobId, Collection<String> packageIds);
 
   /** Toàn bộ dòng của job — dùng khi áp file xưởng rồi tính lại tổng theo package. */
   List<SupplierCostRecord> findByImportJobIdOrderByPackageIdAscIdAsc(UUID importJobId);

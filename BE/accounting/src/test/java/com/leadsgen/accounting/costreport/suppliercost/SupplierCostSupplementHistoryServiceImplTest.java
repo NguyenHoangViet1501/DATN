@@ -3,6 +3,8 @@ package com.leadsgen.accounting.costreport.suppliercost;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -55,7 +57,8 @@ class SupplierCostSupplementHistoryServiceImplTest {
     SupplierCostSupplementBatch older = batch(olderId, CostSupplementKind.REPORT, null);
     when(batchRepository.findByImportJobIdOrderByCreatedAtDesc(JOB))
         .thenReturn(List.of(newest, older));
-    when(batchRepository.findFirstByImportJobIdAndRevokedAtIsNullOrderByCreatedAtDesc(JOB))
+    when(batchRepository.findFirstByImportJobIdAndRevokedAtIsNullAndKindInOrderByCreatedAtDesc(
+            eq(JOB), anyCollection()))
         .thenReturn(Optional.of(newest));
 
     List<SupplierCostSupplementBatchResponse> out = service.listBatches(JOB);
@@ -71,7 +74,8 @@ class SupplierCostSupplementHistoryServiceImplTest {
   void thuHồiLầnCũTrongKhiLầnMớiCònHiệuLực_bịChặn() {
     SupplierCostSupplementBatch older = batch(BATCH, CostSupplementKind.WORKSHOP, null);
     when(batchRepository.findById(BATCH)).thenReturn(Optional.of(older));
-    when(batchRepository.findFirstByImportJobIdAndRevokedAtIsNullOrderByCreatedAtDesc(JOB))
+    when(batchRepository.findFirstByImportJobIdAndRevokedAtIsNullAndKindInOrderByCreatedAtDesc(
+            eq(JOB), anyCollection()))
         .thenReturn(Optional.of(batch(UUID.randomUUID(), CostSupplementKind.REPORT, null)));
 
     assertThatThrownBy(() -> service.revoke(JOB, BATCH))
@@ -206,10 +210,21 @@ class SupplierCostSupplementHistoryServiceImplTest {
 
   // ----- Helpers -----
 
+  @Test
+  void luotDoiSoatLaiTheoBangGia_khongThuHoiDuoc() {
+    SupplierCostSupplementBatch priceWindow = batch(BATCH, CostSupplementKind.PRICE_WINDOW, null);
+    when(batchRepository.findById(BATCH)).thenReturn(Optional.of(priceWindow));
+
+    assertThatThrownBy(() -> service.revoke(JOB, BATCH))
+        .isInstanceOf(BusinessException.class)
+        .hasMessageContaining("không thu hồi được");
+  }
+
   private void stubNewest(CostSupplementKind kind) {
     SupplierCostSupplementBatch b = batch(BATCH, kind, null);
     when(batchRepository.findById(BATCH)).thenReturn(Optional.of(b));
-    when(batchRepository.findFirstByImportJobIdAndRevokedAtIsNullOrderByCreatedAtDesc(JOB))
+    when(batchRepository.findFirstByImportJobIdAndRevokedAtIsNullAndKindInOrderByCreatedAtDesc(
+            eq(JOB), anyCollection()))
         .thenReturn(Optional.of(b));
   }
 

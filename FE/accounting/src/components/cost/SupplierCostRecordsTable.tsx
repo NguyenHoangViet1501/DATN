@@ -112,7 +112,10 @@ function fitWidthSku(
  * "Ship trả bởi" (giá vốn tự tính không dùng cột này). 4 cột khoá tính động theo nội dung.
  */
 const W_FIXED = {
-  paymentDate: 110,
+  /** Cột tích chọn package (chỉ hiện khi lọc đơn lệch). */
+  check: 44,
+  // Rộng hơn cột ngày thường vì header còn chứa nút lọc (giống cột "Chênh lệch tổng").
+  paymentDate: 120,
   acceptedDate: 110,
   state: 130,
   quantity: 90,
@@ -190,6 +193,12 @@ export function SupplierCostRecordsTable({
   noteOptions,
   selectedNotes,
   onNoteFilterChange,
+  paymentDateOptions,
+  selectedPaymentDates,
+  onPaymentDateFilterChange,
+  selectable,
+  selectedPackages,
+  onSelectedPackagesChange,
 }: {
   jobId: string;
   rows: SupplierCostRecord[];
@@ -204,6 +213,18 @@ export function SupplierCostRecordsTable({
   noteOptions: string[];
   selectedNotes: Set<string> | null;
   onNoteFilterChange: (values: Set<string> | null) => void;
+  /** Các ngày thanh toán (yyyy-MM-dd) của TOÀN BỘ lần đối soát — nguồn cho dropdown lọc của cột. */
+  paymentDateOptions: string[];
+  selectedPaymentDates: Set<string> | null;
+  onPaymentDateFilterChange: (values: Set<string> | null) => void;
+  /**
+   * Bật cột tích chọn ở ngoài cùng bên trái — chỉ khi đang lọc đơn LỆCH, vì chức năng "đối soát lại
+   * theo bảng giá" chỉ dùng cho các package lệch.
+   */
+  selectable: boolean;
+  /** PACKAGE_ID đang tích (tích theo package: package 2 dòng thì 1 ô cho cả 2). */
+  selectedPackages: Set<string>;
+  onSelectedPackagesChange: (values: Set<string>) => void;
 }) {
   // Dropdown lọc nhận chuỗi: đưa số về đúng 2 chữ số như ô trên bảng để tick khớp giá trị đang thấy.
   const diffFilterValues = useMemo(
@@ -221,31 +242,75 @@ export function SupplierCostRecordsTable({
     [rows],
   );
 
-  // firstOfPackage (hiện số package ở dòng đầu) + colorIdx (tô so le theo package).
+  // firstOfPackage (hiện số package ở dòng đầu) + colorIdx (tô so le theo package) + span (số
+  // dòng của package, để ô tích chọn gộp cả nhóm thành MỘT ô).
   const pkgMeta = useMemo(() => {
-    const out: { first: boolean; colorIdx: number }[] = [];
+    const out: { first: boolean; colorIdx: number; span: number }[] = [];
     let colorIdx = -1;
     let prevKey: string | null = null;
-    for (const r of rows) {
+    let firstIdx = 0;
+    for (const [i, r] of rows.entries()) {
       const key = `${r.orderId}|${r.packageId}`;
       const first = key !== prevKey;
       if (first) {
         colorIdx += 1;
+        firstIdx = i;
+      } else {
+        const head = out[firstIdx];
+        if (head) {
+          head.span += 1;
+        }
       }
-      out.push({ first, colorIdx });
+      out.push({ first, colorIdx, span: 1 });
       prevKey = key;
     }
     return out;
   }, [rows]);
 
+  /** Package (khác nhau) đang hiện ở trang này — nguồn cho ô tích tất cả ở header. */
+  const pagePackageIds = useMemo(
+    () => Array.from(new Set(rows.map((r) => r.packageId))),
+    [rows],
+  );
+  const allPageSelected =
+    pagePackageIds.length > 0 && pagePackageIds.every((id) => selectedPackages.has(id));
+
+  /**
+   * Tích tất cả / bỏ tích tất cả — chỉ tác động các package của TRANG ĐANG XEM, còn lựa chọn ở
+   * trang khác giữ nguyên (người dùng chọn dần qua nhiều trang rồi mới bấm đối soát lại).
+   */
+  const toggleAllOnPage = () => {
+    const next = new Set(selectedPackages);
+    for (const id of pagePackageIds) {
+      if (allPageSelected) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+    }
+    onSelectedPackagesChange(next);
+  };
+
+  const toggle = (packageId: string) => {
+    const next = new Set(selectedPackages);
+    if (!next.delete(packageId)) {
+      next.add(packageId);
+    }
+    onSelectedPackagesChange(next);
+  };
+
   // Offset ghim = width cộng dồn của các cột trái đứng trước (giống bảng Import report).
-  const lAccepted = W_FIXED.paymentDate;
+  // Cột tích chọn chỉ tồn tại khi đang lọc đơn lệch → không bật thì mọi offset lùi về như cũ.
+  const wCheck = selectable ? W_FIXED.check : 0;
+  const lPayment = wCheck;
+  const lAccepted = lPayment + W_FIXED.paymentDate;
   const lOrder = lAccepted + W_FIXED.acceptedDate;
   const lPackage = lOrder + keyW.orderId;
   const lBurger = lPackage + keyW.packageId;
   const lSup = lBurger + keyW.burgerSku;
 
   const totalWidth =
+    wCheck +
     W_FIXED.paymentDate +
     W_FIXED.acceptedDate +
     keyW.orderId +
@@ -291,6 +356,7 @@ export function SupplierCostRecordsTable({
         style={{ tableLayout: "fixed", width: totalWidth }}
       >
         <colgroup>
+          {selectable ? <col style={{ width: W_FIXED.check }} /> : null}
           <col style={{ width: W_FIXED.paymentDate }} />
           <col style={{ width: W_FIXED.acceptedDate }} />
           <col style={{ width: keyW.orderId }} />
@@ -332,8 +398,36 @@ export function SupplierCostRecordsTable({
 
         <thead>
           <tr style={{ height: 36 }}>
-            <th style={headSticky(0)} className={TH}>
-              Payment date
+            {selectable ? (
+              <th style={headSticky(0)} className={TH + " text-center"}>
+                <input
+                  type="checkbox"
+                  checked={allPageSelected}
+                  onChange={toggleAllOnPage}
+                  disabled={pagePackageIds.length === 0}
+                  aria-label={
+                    allPageSelected
+                      ? "Bỏ tích toàn bộ package ở trang này"
+                      : "Tích toàn bộ package ở trang này"
+                  }
+                  title={
+                    allPageSelected
+                      ? "Bỏ tích toàn bộ package ở trang này"
+                      : "Tích toàn bộ package ở trang này"
+                  }
+                  className="h-3.5 w-3.5 cursor-pointer accent-brand-navy"
+                />
+              </th>
+            ) : null}
+            <th style={{ ...headSticky(lPayment), textOverflow: "clip" }} className={TH}>
+              <span className="inline-flex items-center gap-1">
+                Payment date
+                <ClFilterDropdown
+                  allValues={paymentDateOptions}
+                  selectedValues={selectedPaymentDates}
+                  onApplyFilter={onPaymentDateFilterChange}
+                />
+              </span>
             </th>
             <th style={headSticky(lAccepted)} className={TH}>
               Accepted date
@@ -470,8 +564,14 @@ export function SupplierCostRecordsTable({
               className="bg-amber-100 font-bold border-b border-zinc-300 text-slate-900"
               style={{ height: 36 }}
             >
+              {selectable ? (
+                <td
+                  style={totalSticky(0)}
+                  className="border-r border-b border-zinc-300 bg-amber-100 px-3 py-2"
+                />
+              ) : null}
               <td
-                style={totalSticky(0)}
+                style={totalSticky(lPayment)}
                 className="border-r border-b border-zinc-300 bg-amber-100 px-3 py-2 font-bold text-center"
               >
                 TỔNG
@@ -679,7 +779,7 @@ export function SupplierCostRecordsTable({
 
         <tbody>
           {rows.map((r, i) => {
-            const meta = pkgMeta[i] ?? { first: true, colorIdx: 0 };
+            const meta = pkgMeta[i] ?? { first: true, colorIdx: 0, span: 1 };
             const head = meta.first;
             // Dòng chưa tra được giá: nền hổ phách để nhìn ra ngay package bị hụt tiền.
             const bg = r.priced ? packageBg(meta.colorIdx) : "bg-amber-50";
@@ -690,7 +790,24 @@ export function SupplierCostRecordsTable({
                 key={r.id ?? `${r.packageId}-${i}`}
                 className="hover:bg-amber-50/50 transition-colors"
               >
-                <td style={bodySticky(0)} className={cellCls(bg)}>
+                {selectable && head ? (
+                  <td
+                    style={bodySticky(0)}
+                    rowSpan={meta.span}
+                    className={
+                      "border-r border-b border-zinc-100 px-3 py-2 text-center align-middle " + bg
+                    }
+                  >
+                    <input
+                      type="checkbox"
+                      checked={selectedPackages.has(r.packageId)}
+                      onChange={() => toggle(r.packageId)}
+                      aria-label={`Chọn package ${r.packageId || r.orderId}`}
+                      className="h-3.5 w-3.5 cursor-pointer accent-brand-navy"
+                    />
+                  </td>
+                ) : null}
+                <td style={bodySticky(lPayment)} className={cellCls(bg)}>
                   {fmtDate(r.paymentDate)}
                 </td>
                 <td style={bodySticky(lAccepted)} className={cellCls(bg)}>

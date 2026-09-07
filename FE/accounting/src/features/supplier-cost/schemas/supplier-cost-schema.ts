@@ -236,6 +236,8 @@ export const supplierCostRecordPageSchema = z
     all_total_diffs: z.array(z.number()).nullish(),
     /** Giá trị "Ghi chú" để dựng dropdown lọc (chuỗi rỗng = dòng chưa có ghi chú). */
     all_notes: z.array(z.string()).nullish(),
+    /** Các NGÀY thanh toán (yyyy-MM-dd) để dựng dropdown lọc của cột Payment date. */
+    all_payment_dates: z.array(z.string()).nullish(),
   })
   .transform((p) => ({
     items: p.items,
@@ -246,8 +248,43 @@ export const supplierCostRecordPageSchema = z
     totalPages: p.total_pages,
     allTotalDiffs: p.all_total_diffs ?? [],
     allNotes: p.all_notes ?? [],
+    allPaymentDates: p.all_payment_dates ?? [],
   }));
 export type SupplierCostRecordPage = z.infer<typeof supplierCostRecordPageSchema>;
+
+/** Một ĐỢT bảng giá trả sup của xưởng — lựa chọn cho "đối soát lại theo bảng giá ngày …". */
+export const supplierCostPriceWindowSchema = z
+  .object({
+    apply_from: z.string(),
+    apply_to: z.string().nullish(),
+    source_file: z.string().nullish(),
+    row_count: z.number().nullish(),
+  })
+  .transform((w) => ({
+    applyFrom: w.apply_from,
+    applyTo: w.apply_to ?? null,
+    sourceFile: w.source_file ?? null,
+    rowCount: w.row_count ?? 0,
+  }));
+export type SupplierCostPriceWindow = z.infer<typeof supplierCostPriceWindowSchema>;
+
+/** Kết quả tính lại theo đợt giá đã chọn. */
+export const supplierCostWindowRecalcSchema = z
+  .object({
+    packages: z.number(),
+    lines: z.number(),
+    still_missing_price: z.number().nullish(),
+    matched_packages: z.number().nullish(),
+    guessed_tax_flag_lines: z.number().nullish(),
+  })
+  .transform((r) => ({
+    packages: r.packages,
+    lines: r.lines,
+    stillMissingPrice: r.still_missing_price ?? 0,
+    matchedPackages: r.matched_packages ?? 0,
+    guessedTaxFlagLines: r.guessed_tax_flag_lines ?? 0,
+  }));
+export type SupplierCostWindowRecalc = z.infer<typeof supplierCostWindowRecalcSchema>;
 
 /** Kết quả áp file invoice xưởng. */
 export const workshopApplyResultSchema = z
@@ -265,8 +302,11 @@ export const workshopApplyResultSchema = z
   }));
 export type WorkshopApplyResult = z.infer<typeof workshopApplyResultSchema>;
 
-/** Loại file được import bổ sung vào 1 lần đối soát (khớp CostSupplementKind ở BE). */
-export const SUPPLIER_SUPPLEMENT_KINDS = ["REPORT", "WORKSHOP"] as const;
+/**
+ * Loại thao tác được ghi lịch sử của 1 lần đối soát (khớp CostSupplementKind ở BE): 2 loại nạp
+ * file + lượt đối soát lại theo một đợt bảng giá.
+ */
+export const SUPPLIER_SUPPLEMENT_KINDS = ["REPORT", "WORKSHOP", "PRICE_WINDOW"] as const;
 export type SupplierSupplementKind = (typeof SUPPLIER_SUPPLEMENT_KINDS)[number];
 
 /** Kiểu thay đổi của 1 dòng trong lần bổ sung. */

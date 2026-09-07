@@ -41,6 +41,16 @@ public class SupplierCostPriceLookup implements SupplierPriceLookup {
   private final CountryCodeResolver countryCodeResolver;
   private final Set<String> sharedTagLocationIds;
   private final Map<String, SupplierPriceCells> cellsCache = new HashMap<>();
+
+  /**
+   * Đợt giá bị GHIM cho cả lượt tính (null = suy đợt theo ngày giá của từng dòng như thường).
+   *
+   * <p>Chỉ dùng cho chức năng "đối soát lại theo bảng giá ngày …": kế toán chọn một đợt cụ thể thì
+   * mọi dòng ăn đúng đợt đó, không phụ thuộc payment_date. Các bảng phụ khác (bậc cân ship, thuế
+   * nhập khẩu) VẪN theo ngày giá — chúng có cửa sổ riêng, không phải bảng giá trả sup.
+   */
+  private LocalDateTime pinnedWindow;
+
   private final Map<String, String> zoneCache = new HashMap<>();
 
   /**
@@ -64,6 +74,12 @@ public class SupplierCostPriceLookup implements SupplierPriceLookup {
   public NavigableMap<Integer, BigDecimal> weightShipTiers(
       String workshopKey, String country, String productGroup, LocalDateTime at) {
     return shipWeights.tiersAt(workshopKey, countryCodeResolver.toIso2(country), productGroup, at);
+  }
+
+  /** Ghim mọi dòng vào đúng một đợt giá trả sup — xem {@link #pinnedWindow}. */
+  public void pinWindow(LocalDateTime applyFrom) {
+    this.pinnedWindow = applyFrom;
+    cellsCache.clear();
   }
 
   @Override
@@ -184,6 +200,10 @@ public class SupplierCostPriceLookup implements SupplierPriceLookup {
   private static final String GROUP_PREFIX = "C_";
 
   private SupplierPriceCells cells(String variantId, LocalDateTime at) {
+    if (pinnedWindow != null) {
+      return cellsCache.computeIfAbsent(
+          variantId + "|pin", k -> prices.cellsAtWindow(variantId, pinnedWindow));
+    }
     return cellsCache.computeIfAbsent(variantId + "|" + at, k -> prices.cellsAt(variantId, at));
   }
 

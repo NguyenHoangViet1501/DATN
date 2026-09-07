@@ -16,6 +16,7 @@ import {
 import { SupplierCostInvoiceSummaryTab } from "@/components/cost/SupplierCostInvoiceSummaryTab";
 import { SupplierCostSupplementHistoryTab } from "@/components/cost/SupplierCostSupplementHistoryTab";
 import { SupplierCostRecordsTable } from "@/components/cost/SupplierCostRecordsTable";
+import { SupplierCostWindowRecalcDialog } from "@/components/cost/SupplierCostWindowRecalcDialog";
 import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Pagination } from "@/components/ui/Pagination";
@@ -79,6 +80,16 @@ export function SupplierCostReconDetail({ jobId }: { jobId: string }) {
   const [totalDiffs, setTotalDiffs] = useState<Set<string> | null>(null);
   /** Giá trị "Ghi chú" đang tick; null = không lọc. Chuỗi rỗng = dòng chưa có ghi chú. */
   const [notes, setNotes] = useState<Set<string> | null>(null);
+  /** Ngày thanh toán (yyyy-MM-dd) đang tick ở dropdown lọc của cột; null = không lọc. */
+  const [paymentDates, setPaymentDates] = useState<Set<string> | null>(null);
+  /**
+   * PACKAGE_ID đang tích để "đối soát lại theo bảng giá". Chỉ tích được khi đang lọc đơn LỆCH —
+   * đổi bộ lọc là xoá lựa chọn, tránh gửi package không còn thấy trên bảng.
+   */
+  const [selectedPackages, setSelectedPackages] = useState<Set<string>>(new Set());
+  const [windowDialogOpen, setWindowDialogOpen] = useState(false);
+  /** Cột tích chọn chỉ hiện khi đang lọc riêng các đơn lệch. */
+  const selectable = status === "MISMATCH";
   const fileInput = useRef<HTMLInputElement>(null);
   const reportInput = useRef<HTMLInputElement>(null);
   const [completeConfirmOpen, setCompleteConfirmOpen] = useState(false);
@@ -89,6 +100,7 @@ export function SupplierCostReconDetail({ jobId }: { jobId: string }) {
   // Dropdown lọc trả chuỗi 2 chữ số; BE nhận số nên đổi lại trước khi gửi.
   const totalDiffFilter = totalDiffs ? Array.from(totalDiffs).map(Number) : undefined;
   const noteFilter = notes ? Array.from(notes) : undefined;
+  const paymentDateFilter = paymentDates ? Array.from(paymentDates) : undefined;
   const recordsQuery = useSupplierCostRecords(jobId, page, PAGE_SIZE, {
     ...(status === "" ? {} : { status }),
     ...(orderId ? { orderId } : {}),
@@ -98,6 +110,7 @@ export function SupplierCostReconDetail({ jobId }: { jobId: string }) {
     ...(to ? { to } : {}),
     ...(totalDiffFilter ? { totalDiffs: totalDiffFilter } : {}),
     ...(noteFilter ? { notes: noteFilter } : {}),
+    ...(paymentDateFilter ? { paymentDates: paymentDateFilter } : {}),
   });
   const applyWorkshop = useApplySupplierCostWorkshopFile(jobId);
   const appendReport = useAppendSupplierCostReport(jobId);
@@ -118,6 +131,7 @@ export function SupplierCostReconDetail({ jobId }: { jobId: string }) {
         ...(to ? { to } : {}),
         ...(totalDiffFilter ? { totalDiffs: totalDiffFilter } : {}),
         ...(noteFilter ? { notes: noteFilter } : {}),
+        ...(paymentDateFilter ? { paymentDates: paymentDateFilter } : {}),
       },
       {
         onSuccess: (r) => {
@@ -465,7 +479,7 @@ export function SupplierCostReconDetail({ jobId }: { jobId: string }) {
           <History
             className={"h-3.5 w-3.5 " + (tab === "history" ? "text-violet-600" : "text-zinc-400")}
           />
-          <span>Lịch sử bổ sung</span>
+          <span>Lịch sử</span>
         </button>
       </div>
 
@@ -487,6 +501,8 @@ export function SupplierCostReconDetail({ jobId }: { jobId: string }) {
                 value={status}
                 onChange={(e) => {
                   setStatus(e.target.value as SupplierReconStatus | "");
+                  // Rời khỏi bộ lọc "đơn lệch" là mất cột tích chọn → xoá luôn lựa chọn cũ.
+                  setSelectedPackages(new Set());
                   setPage(0);
                 }}
                 className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs text-zinc-800 shadow-2xs hover:border-zinc-300 focus:border-brand focus:outline-none"
@@ -647,6 +663,40 @@ export function SupplierCostReconDetail({ jobId }: { jobId: string }) {
         </div>
       ) : (
         <div className="flex flex-col gap-3">
+          {selectable ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-200/80 bg-white px-4 py-2.5 text-xs text-zinc-600 shadow-2xs">
+              <span>
+                {selectedPackages.size === 0
+                  ? "Tích vào ô ngoài cùng bên trái để chọn package cần đối soát lại theo bảng giá khác."
+                  : `Đã chọn ${selectedPackages.size} package.`}
+              </span>
+              <div className="flex items-center gap-2">
+                {selectedPackages.size > 0 ? (
+                  <Button variant="ghost" size="sm" onClick={() => setSelectedPackages(new Set())}>
+                    Bỏ chọn
+                  </Button>
+                ) : null}
+                <Button
+                  size="sm"
+                  disabled={selectedPackages.size === 0}
+                  onClick={() => setWindowDialogOpen(true)}
+                >
+                  Đối soát lại theo bảng giá…
+                </Button>
+              </div>
+            </div>
+          ) : null}
+          <SupplierCostWindowRecalcDialog
+            open={windowDialogOpen}
+            jobId={jobId}
+            packageIds={Array.from(selectedPackages)}
+            onClose={() => setWindowDialogOpen(false)}
+            onDone={(message) => {
+              setWindowDialogOpen(false);
+              setSelectedPackages(new Set());
+              showToast(message, "success");
+            }}
+          />
           <SupplierCostRecordsTable
             jobId={jobId}
             rows={records.items}
@@ -663,6 +713,16 @@ export function SupplierCostReconDetail({ jobId }: { jobId: string }) {
               setNotes(values);
               setPage(0);
             }}
+            paymentDateOptions={records.allPaymentDates}
+            selectedPaymentDates={paymentDates}
+            onPaymentDateFilterChange={(values) => {
+              setPaymentDates(values);
+              setSelectedPackages(new Set());
+              setPage(0);
+            }}
+            selectable={selectable}
+            selectedPackages={selectedPackages}
+            onSelectedPackagesChange={setSelectedPackages}
           />
           <Pagination
             page={page}

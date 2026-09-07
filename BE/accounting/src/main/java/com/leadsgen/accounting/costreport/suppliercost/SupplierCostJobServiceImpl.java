@@ -117,6 +117,8 @@ public class SupplierCostJobServiceImpl implements SupplierCostJobService {
                 query.totalDiffsForIn(),
                 query.noteFilterOff(),
                 query.notesForIn(),
+                query.paymentDateFilterOff(),
+                query.paymentDatesForIn(),
                 pageable)
             .map(SupplierCostRecordResponse::from);
     return new SupplierCostRecordPageResponse(
@@ -141,7 +143,19 @@ public class SupplierCostJobServiceImpl implements SupplierCostJobService {
             query.status(),
             query.invoiceNoOrNull(),
             query.fromAt(),
-            query.toExclusive()));
+            query.toExclusive()),
+        recordRepository
+            .findDistinctPaymentDates(
+                query.jobId(),
+                query.orderIdOrNull(),
+                query.packageIdOrNull(),
+                query.status(),
+                query.invoiceNoOrNull(),
+                query.fromAt(),
+                query.toExclusive())
+            .stream()
+            .map(SupplierCostRecordRepository.PaymentDayRow::getDay)
+            .toList());
   }
 
   @Override
@@ -169,6 +183,8 @@ public class SupplierCostJobServiceImpl implements SupplierCostJobService {
                 query.totalDiffsForIn(),
                 query.noteFilterOff(),
                 query.notesForIn(),
+                query.paymentDateFilterOff(),
+                query.paymentDatesForIn(),
                 pageable)
             .getContent();
     return SupplierCostCsvWriter.write(records);
@@ -188,7 +204,9 @@ public class SupplierCostJobServiceImpl implements SupplierCostJobService {
             query.totalDiffFilterOff(),
             query.totalDiffsForIn(),
             query.noteFilterOff(),
-            query.notesForIn());
+            query.notesForIn(),
+            query.paymentDateFilterOff(),
+            query.paymentDatesForIn());
     return new SupplierCostTotals(
         sum(packages, PackageTotals::getSelfBase),
         sum(packages, PackageTotals::getSelfShip),

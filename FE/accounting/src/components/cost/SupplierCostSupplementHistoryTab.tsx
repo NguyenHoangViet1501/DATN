@@ -46,6 +46,10 @@ function fmtText(s: string | null): string {
 const KIND_BADGE: Record<SupplierSupplementKind, { label: string; cls: string }> = {
   REPORT: { label: "Sale report", cls: "bg-sky-50 text-sky-700 border-sky-200" },
   WORKSHOP: { label: "File xưởng", cls: "bg-emerald-50 text-emerald-700 border-emerald-200" },
+  PRICE_WINDOW: {
+    label: "Đối soát lại theo bảng giá",
+    cls: "bg-violet-50 text-violet-700 border-violet-200",
+  },
 };
 
 const STATUS_LABEL: Record<string, string> = {
@@ -56,12 +60,15 @@ const STATUS_LABEL: Record<string, string> = {
 };
 
 /**
- * Tab "Lịch sử bổ sung" của đối soát giá vốn TỰ TÍNH: mỗi lần bổ sung là 1 thanh (tên file · ngày
- * giờ · số dòng), bấm mở ra bảng chi tiết. Có nút thu hồi cho lần mới nhất.
+ * Tab "Lịch sử" của đối soát giá vốn TỰ TÍNH: mỗi thao tác là 1 thanh (tên file / đợt giá · ngày
+ * giờ · số dòng), bấm mở ra bảng chi tiết. Có nút thu hồi cho lần NẠP FILE mới nhất.
  *
  * <p>Khác luồng Import report ở một điểm nghiệp vụ: bổ sung Sale report ở đây chỉ THÊM dòng, tiền
  * vẫn do hệ thống tự tính từ bảng giá — nên batch REPORT không có cặp số cũ/mới, thu hồi = xoá đúng
  * những dòng đó.
+ *
+ * <p>Lượt "đối soát lại theo bảng giá" (PRICE_WINDOW) chỉ để XEM lại đã đổi số dòng nào: cặp số
+ * cũ/mới là số TỰ TÍNH, và BE không cho thu hồi (chọn lại đúng đợt giá cũ là về như trước).
  */
 export function SupplierCostSupplementHistoryTab({ jobId }: { jobId: string }) {
   const query = useSupplierCostSupplements(jobId);
@@ -69,14 +76,14 @@ export function SupplierCostSupplementHistoryTab({ jobId }: { jobId: string }) {
   if (query.isLoading) {
     return (
       <div className="flex h-32 items-center justify-center rounded-xl border border-dashed border-zinc-200 text-sm text-zinc-500">
-        Đang tải lịch sử bổ sung...
+        Đang tải lịch sử...
       </div>
     );
   }
   if (query.isError) {
     return (
       <div className="flex flex-col items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-        <span>Không tải được lịch sử bổ sung.</span>
+        <span>Không tải được lịch sử.</span>
         <Button
           variant="outline"
           size="sm"
@@ -92,7 +99,7 @@ export function SupplierCostSupplementHistoryTab({ jobId }: { jobId: string }) {
   if (batches.length === 0) {
     return (
       <div className="flex h-32 flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-zinc-200 p-6 text-center text-sm text-zinc-500">
-        <p>Lần đối soát này chưa có lần bổ sung nào.</p>
+        <p>Lần đối soát này chưa có thao tác nào được ghi lịch sử.</p>
         <p className="text-xs">
           Lần nạp đầu tiên không nằm ở đây — kể cả file xưởng nạp kèm lúc import.
         </p>
@@ -129,6 +136,7 @@ function SupplementBatchRow({
   const kind = KIND_BADGE[batch.kind];
   const revoked = batch.revokedAt !== null;
   const isReport = batch.kind === "REPORT";
+  const isPriceWindow = batch.kind === "PRICE_WINDOW";
 
   const onConfirmRevoke = () => {
     revoke.mutate(batch.batchId, { onSettled: () => setConfirmOpen(false) });
@@ -165,7 +173,9 @@ function SupplementBatchRow({
               <span className="text-zinc-600">
                 {isReport
                   ? `${batch.rowsAdded} dòng thêm mới`
-                  : `${batch.rowsUpdated} package đổi số · ${batch.rowsAdded} package mới có số xưởng`}
+                  : isPriceWindow
+                    ? `${batch.rowsUpdated} dòng đổi số tự tính`
+                    : `${batch.rowsUpdated} package đổi số · ${batch.rowsAdded} package mới có số xưởng`}
               </span>
               {revoked ? (
                 <span className="text-zinc-500">
@@ -274,9 +284,14 @@ const TD = "border-b border-zinc-100 px-2 py-1.5 align-top whitespace-nowrap";
 const TD_NUM = TD + " text-right font-mono";
 
 /**
- * Bảng chi tiết. WORKSHOP gộp theo PACKAGE và có đủ 5 cặp số cũ/mới; REPORT là danh sách dòng MỚI
- * thêm (có SKU) nên không hiện cột số nào — tiền của dòng mới do hệ thống tự tính, không có "số cũ"
- * để đối chiếu.
+ * Bảng chi tiết, 3 dạng:
+ *
+ * <ul>
+ *   <li>WORKSHOP — gộp theo PACKAGE, có đủ 5 cặp số cũ/mới (số XƯỞNG).
+ *   <li>REPORT — danh sách dòng MỚI thêm (có SKU), không cột số nào: tiền dòng mới do hệ thống tự
+ *       tính nên không có "số cũ" để đối chiếu.
+ *   <li>PRICE_WINDOW — theo TỪNG DÒNG như REPORT, kèm 5 cặp số cũ/mới là số TỰ TÍNH.
+ * </ul>
  */
 function SupplementDetailTable({
   kind,
@@ -289,17 +304,22 @@ function SupplementDetailTable({
     return <p className="text-sm text-zinc-500">Lần bổ sung này không đổi số dòng nào.</p>;
   }
   const isReport = kind === "REPORT";
+  const isPriceWindow = kind === "PRICE_WINDOW";
+  /** Cột khoá theo dòng (order + SKU) — WORKSHOP gộp theo package nên không có. */
+  const byLine = isReport || isPriceWindow;
+  /** Cặp số cũ/mới — REPORT không có số cũ. */
+  const showPairs = !isReport;
   return (
     <div className="overflow-x-auto">
       <table className="w-full border-separate border-spacing-0 text-xs">
         <thead className="bg-zinc-50">
           <tr>
-            {isReport ? <th className={TH}>Order ID</th> : null}
+            {byLine ? <th className={TH}>Order ID</th> : null}
             <th className={TH}>Package ID</th>
-            {isReport ? <th className={TH}>BURGER_SKU</th> : null}
-            {isReport ? <th className={TH}>SUP_SKU</th> : null}
+            {byLine ? <th className={TH}>BURGER_SKU</th> : null}
+            {byLine ? <th className={TH}>SUP_SKU</th> : null}
             <th className={TH}>Thay đổi</th>
-            {isReport ? null : (
+            {showPairs ? (
               <>
                 <PairHead label="Base" />
                 <PairHead label="Ship" />
@@ -307,17 +327,17 @@ function SupplementDetailTable({
                 <PairHead label="Tax" />
                 <PairHead label="Tổng" />
               </>
-            )}
+            ) : null}
             <th className={TH}>Trạng thái sau update</th>
           </tr>
         </thead>
         <tbody>
           {items.map((d, i) => (
             <tr key={`${d.orderId}|${d.packageId}|${d.burgerSku}|${d.supSku}|${i}`}>
-              {isReport ? <td className={TD + " font-mono"}>{fmtText(d.orderId)}</td> : null}
+              {byLine ? <td className={TD + " font-mono"}>{fmtText(d.orderId)}</td> : null}
               <td className={TD + " font-mono"}>{fmtText(d.packageId)}</td>
-              {isReport ? <td className={TD + " font-mono"}>{fmtText(d.burgerSku)}</td> : null}
-              {isReport ? <td className={TD + " font-mono"}>{fmtText(d.supSku)}</td> : null}
+              {byLine ? <td className={TD + " font-mono"}>{fmtText(d.burgerSku)}</td> : null}
+              {byLine ? <td className={TD + " font-mono"}>{fmtText(d.supSku)}</td> : null}
               <td className={TD}>
                 {d.changeType === "ADDED" ? (
                   <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-emerald-700">
@@ -327,7 +347,7 @@ function SupplementDetailTable({
                   <span className="rounded bg-amber-50 px-1.5 py-0.5 text-amber-700">Đổi số</span>
                 )}
               </td>
-              {isReport ? null : (
+              {showPairs ? (
                 <>
                   <PairCell oldValue={fmtNum(d.oldBase)} newValue={fmtNum(d.newBase)} />
                   <PairCell oldValue={fmtNum(d.oldShip)} newValue={fmtNum(d.newShip)} />
@@ -335,7 +355,7 @@ function SupplementDetailTable({
                   <PairCell oldValue={fmtNum(d.oldTax)} newValue={fmtNum(d.newTax)} />
                   <PairCell oldValue={fmtNum(d.oldTotal)} newValue={fmtNum(d.newTotal)} />
                 </>
-              )}
+              ) : null}
               <td className={TD}>{STATUS_LABEL[d.reconStatusAfter ?? ""] ?? "—"}</td>
             </tr>
           ))}
