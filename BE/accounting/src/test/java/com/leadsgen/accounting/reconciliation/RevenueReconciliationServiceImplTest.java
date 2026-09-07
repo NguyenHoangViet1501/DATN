@@ -4011,4 +4011,313 @@ class RevenueReconciliationServiceImplTest {
     assertThat(o.selfTotal()).isEqualByComparingTo("11.25");
     assertThat(o.status()).isEqualTo("MATCHED");
   }
+
+  // ===== Luật giá riêng seller A27123 (bậc 15, kỳ 9/2026) — xem SellerA27123PriceRule =====
+
+  /**
+   * 1 dòng cho test luật riêng. Bắt buộc set {@code id}: {@code SaleReportRecord} so sánh theo id
+   * nên nhiều dòng cùng id null sẽ đè nhau trong các map theo dòng (ship, giá).
+   */
+  private SaleReportRecord tier15Line(
+      long id, String sellerId, String sku, int qty, String sellerPaid, LocalDateTime payAt) {
+    return SaleReportRecord.builder()
+        .id(id)
+        .orderId("O1")
+        .packageId("P" + id)
+        .shippingSeq("1")
+        .sku(sku)
+        .qty(qty)
+        .side("{\"front\":1,\"back\":0,\"other\":0}")
+        .addons("{\"PRIORITY\":false,\"SCAN_LABEL\":false}")
+        .shippingMethod("standard")
+        .shippingGroup("G-O1-" + id)
+        .country("United States")
+        .sellerId(sellerId)
+        .paymentDate(payAt)
+        .sellerPaid(new BigDecimal(sellerPaid))
+        .build();
+  }
+
+  private void stubTier15History(String sellerId) {
+    when(tierHistoryRepository.findBySellerIdInAndDeletedFalse(any()))
+        .thenReturn(
+            List.of(
+                SellerTierHistory.builder()
+                    .sellerId(sellerId)
+                    .tier(15)
+                    .effectiveFrom(LocalDateTime.of(2026, 9, 1, 0, 0))
+                    .effectiveTo(LocalDateTime.of(2029, 12, 31, 23, 59, 59))
+                    .build()));
+  }
+
+  /**
+   * v1/S1 = short code thoả thuận (USG5000), v2/S2 = short code khác. STARTER 5.00, DIAMOND 10.00.
+   */
+  private void stubTier15Prices() {
+    when(variantRepository.findBySkuIn(any()))
+        .thenReturn(
+            List.of(
+                ProductVariant.builder().id("v1").sku("S1").productShortcode("USG5000").build(),
+                ProductVariant.builder().id("v2").sku("S2").productShortcode("X").build()));
+    when(tierRepository.findByVariantIdIn(any()))
+        .thenReturn(
+            List.of(
+                tier15Price("v1", TierCode.STARTER, "5.00"),
+                tier15Price("v1", TierCode.DIAMOND, "10.00"),
+                tier15Price("v2", TierCode.STARTER, "5.00"),
+                tier15Price("v2", TierCode.DIAMOND, "10.00")));
+    when(zoneResolver.resolve(any(), anyString(), any(), any())).thenReturn("US");
+  }
+
+  private static VariantTierPrice tier15Price(String variantId, TierCode tier, String price) {
+    return VariantTierPrice.builder()
+        .variantId(variantId)
+        .tierCode(tier)
+        .price(new BigDecimal(price))
+        .build();
+  }
+
+  @Test
+  void a27123_truoc5Thang9_anGiaDiamondVaKhongCongPhuPhi() {
+    // 04/09: đã ở bậc 15 nhưng chưa tới mốc phụ phí → base = giá DIAMOND 10.00, KHÔNG +0.50.
+    stubPage(
+        List.of("O1"),
+        List.of(tier15Line(1L, "A27123", "S1", 1, "10.00", LocalDateTime.of(2026, 9, 4, 23, 59))));
+    stubTier15History("A27123");
+    stubTier15Prices();
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.baseSelf()).isEqualByComparingTo("10.00");
+    assertThat(o.status()).isEqualTo("MATCHED");
+    assertThat(o.sellerTier()).isEqualTo(15); // bậc gốc giữ nguyên để hiển thị
+    assertThat(o.tierDiffT6T0()).isNull(); // KHÔNG còn bị clamp về bậc 6
+  }
+
+  @Test
+  void a27123_tu5Thang9_congPhuPhi050ChoMoiSanPhamThuocThoaThuan() {
+    // 05/09 00:00 = mốc bắt đầu (biên trong): base = DIAMOND 10.00 + 0.50 = 10.50.
+    stubPage(
+        List.of("O1"),
+        List.of(tier15Line(1L, "A27123", "S1", 1, "10.50", LocalDateTime.of(2026, 9, 5, 0, 0))));
+    stubTier15History("A27123");
+    stubTier15Prices();
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.baseSelf()).isEqualByComparingTo("10.50");
+    assertThat(o.status()).isEqualTo("MATCHED");
+  }
+
+  @Test
+  void a27123_phuPhiTinhTheoSoLuongVaChiChoShortCodeThoaThuan() {
+    // 2 dòng cùng đơn: S1 (USG5000, qty 2) = (10.00 + 0.50) × 2 = 21.00; S2 (short code khác,
+    // qty 1) = 10.00 → base đơn = 31.00. Chứng minh phụ phí per-item và KHÔNG lan sang mã khác.
+    stubPage(
+        List.of("O1"),
+        List.of(
+            tier15Line(1L, "A27123", "S1", 2, "21.00", LocalDateTime.of(2026, 9, 10, 8, 0)),
+            tier15Line(2L, "A27123", "S2", 1, "10.00", LocalDateTime.of(2026, 9, 10, 8, 0))));
+    stubTier15History("A27123");
+    stubTier15Prices();
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.baseSelf()).isEqualByComparingTo("31.00");
+    assertThat(o.status()).isEqualTo("MATCHED");
+  }
+
+  @Test
+  void a27123_ngay30Thang9_vanConHieuLuc() {
+    // Biên cuối: "đến hết 30/9" → 30/09 23:59 vẫn +0.50.
+    stubPage(
+        List.of("O1"),
+        List.of(tier15Line(1L, "A27123", "S1", 1, "10.50", LocalDateTime.of(2026, 9, 30, 23, 59))));
+    stubTier15History("A27123");
+    stubTier15Prices();
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.baseSelf()).isEqualByComparingTo("10.50");
+    assertThat(o.status()).isEqualTo("MATCHED");
+  }
+
+  @Test
+  void a27123_tuThang10_hetHieuLucVaKhongConBiClampVeBac6() {
+    // 01/10: luật riêng hết hạn → bậc 15 rơi về STARTER (5.00) kèm log WARN, KHÔNG phụ phí và
+    // KHÔNG mang chênh T6-T0 rác như thời còn clamp min(tier, 6).
+    stubPage(
+        List.of("O1"),
+        List.of(tier15Line(1L, "A27123", "S1", 1, "5.00", LocalDateTime.of(2026, 10, 1, 0, 0))));
+    stubTier15History("A27123");
+    stubTier15Prices();
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.baseSelf()).isEqualByComparingTo("5.00");
+    assertThat(o.tierDiffT6T0()).isNull();
+    assertThat(o.note()).isNull();
+  }
+
+  @Test
+  void sellerKhac_duCoBac15_khongApLuatRiengCuaA27123() {
+    // Bậc 15 KHÔNG phải chính sách chung: seller khác lên bậc 15 phải rơi về nhánh mặc định
+    // (STARTER), không được ăn giá DIAMOND cũng không được +0.50.
+    stubPage(
+        List.of("O1"),
+        List.of(tier15Line(1L, "A99999", "S1", 1, "5.00", LocalDateTime.of(2026, 9, 10, 8, 0))));
+    stubTier15History("A99999");
+    stubTier15Prices();
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.baseSelf()).isEqualByComparingTo("5.00");
+    assertThat(o.tierDiffT6T0()).isNull();
+  }
+
+  // ===== Bậc 6: xưởng gửi giá theo TỪNG ITEM (đơn trộn) =====
+
+  /**
+   * 1 dòng bậc 6 CÓ base ở report ({@code systemBaseCost} per-unit) — bằng chứng để biết item đó có
+   * được gửi giá bậc 6 hay không. id riêng vì record so sánh theo id.
+   */
+  private SaleReportRecord tier6Line(long id, String sku, String reportBase, String sellerPaid) {
+    return SaleReportRecord.builder()
+        .id(id)
+        .orderId("O1")
+        .packageId("P1")
+        .shippingSeq(String.valueOf(id))
+        .sku(sku)
+        .qty(1)
+        .side("{\"front\":1,\"back\":0,\"other\":0}")
+        .addons("{\"PRIORITY\":false,\"SCAN_LABEL\":false}")
+        .shippingMethod("standard")
+        .shippingGroup("G-O1")
+        .country("United States")
+        .sellerId("A1")
+        .paymentDate(LocalDateTime.of(2026, 6, 5, 0, 0, 0))
+        .sellerPaid(new BigDecimal(sellerPaid))
+        .systemBaseCost(new BigDecimal(reportBase))
+        .systemShippingFee(BigDecimal.ZERO)
+        .systemTax(BigDecimal.ZERO)
+        .build();
+  }
+
+  /** Seller bậc 6; 3 variant S1/S2/S3 đều có giá tier0 10.00 (không phí in, không giá ship). */
+  private void stubTier6Order(List<SaleReportRecord> lines) {
+    stubPage(List.of("O1"), lines);
+    when(tierHistoryRepository.findBySellerIdInAndDeletedFalse(any()))
+        .thenReturn(
+            List.of(
+                SellerTierHistory.builder()
+                    .sellerId("A1")
+                    .tier(6)
+                    .effectiveFrom(LocalDateTime.MIN)
+                    .effectiveTo(LocalDateTime.MAX)
+                    .build()));
+    when(variantRepository.findBySkuIn(any()))
+        .thenReturn(
+            List.of(
+                ProductVariant.builder().id("v1").sku("S1").productShortcode("X").build(),
+                ProductVariant.builder().id("v2").sku("S2").productShortcode("X").build(),
+                ProductVariant.builder().id("v3").sku("S3").productShortcode("X").build()));
+    when(tierRepository.findByVariantIdIn(any()))
+        .thenReturn(
+            List.of(
+                VariantTierPrice.builder()
+                    .variantId("v1")
+                    .tierCode(TierCode.STARTER)
+                    .price(new BigDecimal("10.00"))
+                    .build(),
+                VariantTierPrice.builder()
+                    .variantId("v2")
+                    .tierCode(TierCode.STARTER)
+                    .price(new BigDecimal("10.00"))
+                    .build(),
+                VariantTierPrice.builder()
+                    .variantId("v3")
+                    .tierCode(TierCode.STARTER)
+                    .price(new BigDecimal("10.00"))
+                    .build()));
+    when(zoneResolver.resolve(any(), anyString(), any(), any())).thenReturn("US");
+  }
+
+  /**
+   * Ca thật A36124-CT-5881556: đơn 3 item của seller bậc 6, item 1 ăn giá tier0 (report 10.00) còn
+   * item 2-3 được gửi giá bậc 6 (report 13.50 = 10.00 + 3.50). Trước đây cashback tính theo TIỀM
+   * NĂNG cả đơn (3 × 3.50 = 10.50) nên diff −7.00 nằm giữa 2 điểm khớp → báo "lệch: 3.50" oan. Nay
+   * cashback lấy đúng 2 item đã gửi giá (−7.00) → KHỚP.
+   */
+  @Test
+  void tier6_donTron_motSoItemGuiGia_thiKhopTheoCashbackCuaDungCacItemDo() {
+    stubTier6Order(
+        List.of(
+            tier6Line(1L, "S1", "10.00", "10.00"),
+            tier6Line(2L, "S2", "13.50", "13.50"),
+            tier6Line(3L, "S3", "13.50", "13.50")));
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.status()).isEqualTo("MATCHED");
+    assertThat(o.note()).isEqualTo("cashback tier 6");
+    assertThat(o.baseSelf()).isEqualByComparingTo("30.00"); // 3 × tier0
+    assertThat(o.diff()).isEqualByComparingTo("-7.00");
+    assertThat(o.tierDiffT6T0()).isEqualByComparingTo("-7.00"); // 2 item, KHÔNG phải 10.50
+    // Chênh T6-T0 chỉ nằm ở đúng những dòng đã gửi giá.
+    assertThat(o.lines().get(0).tierDiffT6T0()).isNull();
+    assertThat(o.lines().get(1).tierDiffT6T0()).isEqualByComparingTo("-3.50");
+    assertThat(o.lines().get(2).tierDiffT6T0()).isEqualByComparingTo("-3.50");
+  }
+
+  /**
+   * Đơn trộn mà phần dư KHÔNG về 0 thì vẫn phải báo lệch — mức lệch so với cashback THỰC của các
+   * item đã gửi giá, không phải so với tiềm năng cả đơn.
+   */
+  @Test
+  void tier6_donTron_conLechThat_thiVanBaoLech() {
+    stubTier6Order(
+        List.of(
+            tier6Line(1L, "S1", "10.00", "10.00"),
+            tier6Line(2L, "S2", "13.50", "13.50"),
+            tier6Line(3L, "S3", "13.50", "14.50"))); // xưởng thu quá 1.00
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.status()).isEqualTo("MISMATCH");
+    assertThat(o.diff()).isEqualByComparingTo("-8.00");
+    assertThat(o.note()).isEqualTo("lệch: -1.00");
+  }
+
+  /** Mọi item đều gửi giá → cashback = tiềm năng cả đơn, y như hành vi cũ. */
+  @Test
+  void tier6_moiItemGuiGia_giuNguyenHanhViCu() {
+    stubTier6Order(
+        List.of(
+            tier6Line(1L, "S1", "13.50", "13.50"),
+            tier6Line(2L, "S2", "13.50", "13.50"),
+            tier6Line(3L, "S3", "13.50", "13.50")));
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.status()).isEqualTo("MATCHED");
+    assertThat(o.note()).isEqualTo("cashback tier 6");
+    assertThat(o.tierDiffT6T0()).isEqualByComparingTo("-10.50");
+  }
+
+  /** Không item nào gửi giá → khớp thường ở điểm diff ≈ 0, không note, không phồng cột T6-T0. */
+  @Test
+  void tier6_khongItemNaoGuiGia_khopThuongKhongNote() {
+    stubTier6Order(
+        List.of(
+            tier6Line(1L, "S1", "10.00", "10.00"),
+            tier6Line(2L, "S2", "10.00", "10.00"),
+            tier6Line(3L, "S3", "10.00", "10.00")));
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.status()).isEqualTo("MATCHED");
+    assertThat(o.note()).isNull();
+    assertThat(o.tierDiffT6T0()).isNull();
+    assertThat(o.lines()).allSatisfy(l -> assertThat(l.tierDiffT6T0()).isNull());
+  }
 }
