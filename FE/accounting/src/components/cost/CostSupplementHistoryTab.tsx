@@ -350,12 +350,8 @@ function SupplementDetailTable({
   kind: CostSupplementKind;
   items: readonly CostSupplementDetail[];
 }) {
-  if (items.length === 0) {
-    return <p className="py-2 text-xs text-zinc-500">Lần bổ sung này không đổi số dòng nào.</p>;
-  }
-  const isReport = kind === "REPORT";
-
-  // Tính colorIdx so le theo packageId (các dòng cùng packageId tô chung 1 màu, so le khi đổi package)
+  // Nền so le theo packageId (dòng cùng package tô chung 1 màu). Hook phải nằm TRƯỚC mọi return
+  // sớm, nếu không thứ tự hook đổi giữa các lần render (bảng rỗng ↔ có dòng).
   const pkgMeta = useMemo(() => {
     const out: { colorIdx: number }[] = [];
     let colorIdx = -1;
@@ -374,6 +370,11 @@ function SupplementDetailTable({
     }
     return out;
   }, [items]);
+
+  if (items.length === 0) {
+    return <p className="py-2 text-xs text-zinc-500">Lần bổ sung này không đổi số dòng nào.</p>;
+  }
+  const isReport = kind === "REPORT";
 
   return (
     <div className="overflow-x-auto rounded-xl border border-zinc-200/80 bg-white shadow-2xs">

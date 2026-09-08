@@ -119,6 +119,8 @@ public class SupplierCostJobServiceImpl implements SupplierCostJobService {
                 query.notesForIn(),
                 query.paymentDateFilterOff(),
                 query.paymentDatesForIn(),
+                query.partnerFilterOff(),
+                query.partnersForIn(),
                 pageable)
             .map(SupplierCostRecordResponse::from);
     return new SupplierCostRecordPageResponse(
@@ -155,7 +157,15 @@ public class SupplierCostJobServiceImpl implements SupplierCostJobService {
                 query.toExclusive())
             .stream()
             .map(SupplierCostRecordRepository.PaymentDayRow::getDay)
-            .toList());
+            .toList(),
+        recordRepository.findDistinctPartners(
+            query.jobId(),
+            query.orderIdOrNull(),
+            query.packageIdOrNull(),
+            query.status(),
+            query.invoiceNoOrNull(),
+            query.fromAt(),
+            query.toExclusive()));
   }
 
   @Override
@@ -185,6 +195,8 @@ public class SupplierCostJobServiceImpl implements SupplierCostJobService {
                 query.notesForIn(),
                 query.paymentDateFilterOff(),
                 query.paymentDatesForIn(),
+                query.partnerFilterOff(),
+                query.partnersForIn(),
                 pageable)
             .getContent();
     return SupplierCostCsvWriter.write(records);
@@ -206,7 +218,9 @@ public class SupplierCostJobServiceImpl implements SupplierCostJobService {
             query.noteFilterOff(),
             query.notesForIn(),
             query.paymentDateFilterOff(),
-            query.paymentDatesForIn());
+            query.paymentDatesForIn(),
+            query.partnerFilterOff(),
+            query.partnersForIn());
     return new SupplierCostTotals(
         sum(packages, PackageTotals::getSelfBase),
         sum(packages, PackageTotals::getSelfShip),

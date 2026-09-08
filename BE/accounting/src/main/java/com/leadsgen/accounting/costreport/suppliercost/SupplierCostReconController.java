@@ -130,7 +130,8 @@ public class SupplierCostReconController {
       @RequestParam(required = false) List<BigDecimal> totalDiffs,
       @RequestParam(required = false) List<String> notes,
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
-          List<LocalDate> paymentDates) {
+          List<LocalDate> paymentDates,
+      @RequestParam(required = false) List<String> partners) {
     SupplierCostRecordQuery query =
         new SupplierCostRecordQuery(
             jobId,
@@ -144,7 +145,8 @@ public class SupplierCostReconController {
             to,
             totalDiffs,
             notes,
-            paymentDates);
+            paymentDates,
+            partners);
     return ApiResponse.ok(jobService.records(query));
   }
 
@@ -164,7 +166,8 @@ public class SupplierCostReconController {
       @RequestParam(required = false) List<BigDecimal> totalDiffs,
       @RequestParam(required = false) List<String> notes,
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
-          List<LocalDate> paymentDates) {
+          List<LocalDate> paymentDates,
+      @RequestParam(required = false) List<String> partners) {
     SupplierCostRecordQuery query =
         new SupplierCostRecordQuery(
             jobId,
@@ -178,7 +181,8 @@ public class SupplierCostReconController {
             to,
             totalDiffs,
             notes,
-            paymentDates);
+            paymentDates,
+            partners);
     byte[] csv = jobService.exportCsv(query);
     String reconName = jobService.get(jobId).getSourceFile();
     return ResponseEntity.ok()

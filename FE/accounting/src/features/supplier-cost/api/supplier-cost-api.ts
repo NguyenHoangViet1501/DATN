@@ -128,6 +128,8 @@ export interface SupplierCostRecordFilters {
    * {@code from}/{@code to} (khoảng ngày), đây là từng ngày rời rạc.
    */
   paymentDates?: string[] | undefined;
+  /** Các XƯỞNG (cột Partner) được tick — đúng giá trị BE trả trong {@code all_partners}. */
+  partners?: string[] | undefined;
 }
 
 /**

@@ -196,6 +196,9 @@ export function SupplierCostRecordsTable({
   paymentDateOptions,
   selectedPaymentDates,
   onPaymentDateFilterChange,
+  partnerOptions,
+  selectedPartners,
+  onPartnerFilterChange,
   selectable,
   selectedPackages,
   onSelectedPackagesChange,
@@ -217,6 +220,10 @@ export function SupplierCostRecordsTable({
   paymentDateOptions: string[];
   selectedPaymentDates: Set<string> | null;
   onPaymentDateFilterChange: (values: Set<string> | null) => void;
+  /** Các XƯỞNG của TOÀN BỘ lần đối soát (BE trả) — nguồn cho dropdown lọc cột Partner. */
+  partnerOptions: string[];
+  selectedPartners: Set<string> | null;
+  onPartnerFilterChange: (values: Set<string> | null) => void;
   /**
    * Bật cột tích chọn ở ngoài cùng bên trái — chỉ khi đang lọc đơn LỆCH, vì chức năng "đối soát lại
    * theo bảng giá" chỉ dùng cho các package lệch.
@@ -468,8 +475,18 @@ export function SupplierCostRecordsTable({
             <th style={stickyHeadStyle} className={TH}>
               Shipping method
             </th>
-            <th style={stickyHeadStyle} className={TH}>
-              Partner
+            <th
+              style={{ ...stickyHeadStyle, textOverflow: "clip" }}
+              className={TH}
+            >
+              <span className="inline-flex items-center gap-1">
+                Partner
+                <ClFilterDropdown
+                  allValues={partnerOptions}
+                  selectedValues={selectedPartners}
+                  onApplyFilter={onPartnerFilterChange}
+                />
+              </span>
             </th>
             <th style={stickyHeadStyle} className={TH_SELF + " text-right"}>
               SUP_COST

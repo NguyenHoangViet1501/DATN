@@ -82,6 +82,8 @@ export function SupplierCostReconDetail({ jobId }: { jobId: string }) {
   const [notes, setNotes] = useState<Set<string> | null>(null);
   /** Ngày thanh toán (yyyy-MM-dd) đang tick ở dropdown lọc của cột; null = không lọc. */
   const [paymentDates, setPaymentDates] = useState<Set<string> | null>(null);
+  /** Xưởng đang tick ở dropdown lọc cột Partner; null = không lọc. */
+  const [partners, setPartners] = useState<Set<string> | null>(null);
   /**
    * PACKAGE_ID đang tích để "đối soát lại theo bảng giá". Chỉ tích được khi đang lọc đơn LỆCH —
    * đổi bộ lọc là xoá lựa chọn, tránh gửi package không còn thấy trên bảng.
@@ -101,6 +103,7 @@ export function SupplierCostReconDetail({ jobId }: { jobId: string }) {
   const totalDiffFilter = totalDiffs ? Array.from(totalDiffs).map(Number) : undefined;
   const noteFilter = notes ? Array.from(notes) : undefined;
   const paymentDateFilter = paymentDates ? Array.from(paymentDates) : undefined;
+  const partnerFilter = partners ? Array.from(partners) : undefined;
   const recordsQuery = useSupplierCostRecords(jobId, page, PAGE_SIZE, {
     ...(status === "" ? {} : { status }),
     ...(orderId ? { orderId } : {}),
@@ -111,6 +114,7 @@ export function SupplierCostReconDetail({ jobId }: { jobId: string }) {
     ...(totalDiffFilter ? { totalDiffs: totalDiffFilter } : {}),
     ...(noteFilter ? { notes: noteFilter } : {}),
     ...(paymentDateFilter ? { paymentDates: paymentDateFilter } : {}),
+    ...(partnerFilter ? { partners: partnerFilter } : {}),
   });
   const applyWorkshop = useApplySupplierCostWorkshopFile(jobId);
   const appendReport = useAppendSupplierCostReport(jobId);
@@ -132,6 +136,7 @@ export function SupplierCostReconDetail({ jobId }: { jobId: string }) {
         ...(totalDiffFilter ? { totalDiffs: totalDiffFilter } : {}),
         ...(noteFilter ? { notes: noteFilter } : {}),
         ...(paymentDateFilter ? { paymentDates: paymentDateFilter } : {}),
+        ...(partnerFilter ? { partners: partnerFilter } : {}),
       },
       {
         onSuccess: (r) => {
@@ -717,6 +722,14 @@ export function SupplierCostReconDetail({ jobId }: { jobId: string }) {
             selectedPaymentDates={paymentDates}
             onPaymentDateFilterChange={(values) => {
               setPaymentDates(values);
+              setSelectedPackages(new Set());
+              setPage(0);
+            }}
+            partnerOptions={records.allPartners}
+            selectedPartners={partners}
+            onPartnerFilterChange={(values) => {
+              setPartners(values);
+              // Lọc xưởng khác đi thì package đã tích có thể không còn trên bảng.
               setSelectedPackages(new Set());
               setPage(0);
             }}

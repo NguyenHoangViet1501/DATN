@@ -238,6 +238,8 @@ export const supplierCostRecordPageSchema = z
     all_notes: z.array(z.string()).nullish(),
     /** Các NGÀY thanh toán (yyyy-MM-dd) để dựng dropdown lọc của cột Payment date. */
     all_payment_dates: z.array(z.string()).nullish(),
+    /** Các XƯỞNG để dựng dropdown lọc của cột Partner (dòng chưa rõ xưởng mang nhãn riêng). */
+    all_partners: z.array(z.string()).nullish(),
   })
   .transform((p) => ({
     items: p.items,
@@ -249,6 +251,7 @@ export const supplierCostRecordPageSchema = z
     allTotalDiffs: p.all_total_diffs ?? [],
     allNotes: p.all_notes ?? [],
     allPaymentDates: p.all_payment_dates ?? [],
+    allPartners: p.all_partners ?? [],
   }));
 export type SupplierCostRecordPage = z.infer<typeof supplierCostRecordPageSchema>;
 

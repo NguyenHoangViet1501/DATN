@@ -20,6 +20,9 @@ import java.util.UUID;
  * @param paymentDates các NGÀY thanh toán ĐƯỢC CHỌN ở dropdown lọc của cột (mức ngày, bỏ giờ);
  *     null/rỗng = không lọc cột này. Khác {@code from}/{@code to} (khoảng ngày) — cái này là tick
  *     từng ngày rời rạc
+ * @param partners các XƯỞNG (cột Partner) ĐƯỢC CHỌN ở dropdown lọc của cột — đúng các giá trị BE
+ *     trả trong {@code all_partners}, trong đó dòng chưa xác định được xưởng mang nhãn "Chưa rõ
+ *     xưởng". null/rỗng = không lọc cột này
  */
 public record SupplierCostRecordQuery(
     UUID jobId,
@@ -33,7 +36,8 @@ public record SupplierCostRecordQuery(
     LocalDate to,
     List<BigDecimal> totalDiffs,
     List<String> notes,
-    List<LocalDate> paymentDates) {
+    List<LocalDate> paymentDates,
+    List<String> partners) {
 
   /** Giá trị dùng làm chỗ giữ chỗ cho danh sách IN khi KHÔNG lọc (query bỏ qua nhờ cờ off). */
   private static final List<BigDecimal> NO_DIFF = List.of(BigDecimal.ZERO);
@@ -41,6 +45,8 @@ public record SupplierCostRecordQuery(
   private static final List<String> NO_NOTE = List.of("");
 
   private static final List<LocalDate> NO_DATE = List.of(LocalDate.of(1970, 1, 1));
+
+  private static final List<String> NO_PARTNER = List.of("");
 
   /** Không lọc theo cột "Chênh lệch tổng" → query dùng cờ này để bỏ qua mệnh đề IN. */
   public boolean totalDiffFilterOff() {
@@ -73,6 +79,15 @@ public record SupplierCostRecordQuery(
   /** Danh sách cho mệnh đề {@code in} — không lọc thì trả list 1 phần tử giữ chỗ. */
   public List<LocalDate> paymentDatesForIn() {
     return paymentDateFilterOff() ? NO_DATE : paymentDates;
+  }
+
+  /** Không lọc theo cột "Partner" → query dùng cờ này để bỏ qua mệnh đề IN. */
+  public boolean partnerFilterOff() {
+    return partners == null || partners.isEmpty();
+  }
+
+  public List<String> partnersForIn() {
+    return partnerFilterOff() ? NO_PARTNER : partners;
   }
 
   public String orderIdOrNull() {
