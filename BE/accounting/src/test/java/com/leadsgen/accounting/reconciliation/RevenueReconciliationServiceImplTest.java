@@ -2533,6 +2533,151 @@ class RevenueReconciliationServiceImplTest {
   }
 
   /**
+   * KM hết hạn → dòng ăn giá xưởng thì cột "phiên bản giá" KHÔNG được đính kèm file CTKM. Trước
+   * đây {@code promotionBatchOf} rơi xuống map phẳng theo variant nên mọi variant TỪNG có KM đều
+   * khoe file CTKM, kế toán mở file ra không thấy con số nào khớp.
+   */
+  @Test
+  void kmHếtHạn_phiênBảnGiáKhôngĐínhKèmFileKm() {
+    stubPage(List.of("O1"), List.of(line("O1", "S1", "5.00")));
+    when(locationRepository.findAll()).thenReturn(List.of(workshopLocation("L_OTHER", "Nevis")));
+    when(variantRepository.findBySkuIn(any()))
+        .thenReturn(
+            List.of(
+                ProductVariant.builder()
+                    .id("v1")
+                    .sku("S1")
+                    .productShortcode("X")
+                    .locationId("L_OTHER")
+                    .build()));
+    when(tierRepository.findByVariantIdIn(any()))
+        .thenReturn(
+            List.of(
+                VariantTierPrice.builder()
+                    .variantId("v1")
+                    .tierCode(TierCode.STARTER)
+                    .priceSource(PriceSource.FACTORY)
+                    .applyFrom(LocalDateTime.of(2026, 1, 1, 0, 0))
+                    .price(new BigDecimal("5.00"))
+                    .build(),
+                VariantTierPrice.builder()
+                    .variantId("v1")
+                    .tierCode(TierCode.STARTER)
+                    .priceSource(PriceSource.PROMOTION)
+                    .applyFrom(LocalDate.of(2026, 4, 1).atStartOfDay())
+                    .batchId(OLD_PROMO_BATCH)
+                    .price(new BigDecimal("7.50"))
+                    .build()));
+    when(shippingRepository.findByVariantIdIn(any())).thenReturn(List.of());
+    when(zoneResolver.resolve(any(), anyString(), any(), any())).thenReturn("US");
+    when(priceSheetRepository.findByVariantIdInAndPriceSource(any(), eq(PriceSource.PROMOTION)))
+        .thenReturn(
+            List.of(
+                promoSheet("v1", "L_OTHER", LocalDate.of(2026, 4, 1), LocalDate.of(2026, 4, 30))));
+
+    LineReconResponse l = service.reconcile(JOB, 0, 20).orders().items().get(0).lines().get(0);
+
+    assertThat(l.tierPrice()).isEqualByComparingTo("5.00"); // đơn 5/6/2026 → giá xưởng
+    assertThat(l.promotionBatchId()).isNull();
+  }
+
+  /** Dòng not-processed của variant S1: report XOÁ TRẮNG base/ship/tax, có D_ORDER riêng. */
+  private SaleReportRecord notProcessedZeroedLine(
+      String sellerPaid, LocalDateTime paymentDate, LocalDateTime orderDate) {
+    return SaleReportRecord.builder()
+        .orderId("O1")
+        .packageId("P1")
+        .shippingSeq("1")
+        .sku("S1")
+        .qty(1)
+        .side("{\"front\":1,\"back\":0,\"other\":0}")
+        .addons("{\"PRIORITY\":false,\"SCAN_LABEL\":false}")
+        .shippingMethod("standard")
+        .shippingGroup("G-O1")
+        .country("United States")
+        .sellerId("A1")
+        .status("not proccesed")
+        .buyerPaid(BigDecimal.ZERO)
+        .systemBaseCost(BigDecimal.ZERO)
+        .systemShippingFee(BigDecimal.ZERO)
+        .systemTax(BigDecimal.ZERO)
+        .paymentDate(paymentDate)
+        .orderDate(orderDate)
+        .sellerPaid(new BigDecimal(sellerPaid))
+        .build();
+  }
+
+  @Test
+  void notProcessed_reportZeroed_dungGiaTheoDOrderKhiTongKhop() {
+    // Đơn thanh toán 01/5 (KM đã hết 30/4 → giá xưởng 5.00) nhưng ĐẶT ngày 20/4 (còn KM 7.50).
+    // Report xoá trắng base/ship/tax nên phép thử theo dòng (khớp base/ship report) vô dụng — phải
+    // chọn ngày giá bằng TỔNG: 7.50 khớp seller_paid → nhận giá theo D_ORDER.
+    stubPage(
+        List.of("O1"),
+        List.of(
+            notProcessedZeroedLine(
+                "7.50",
+                LocalDateTime.of(2026, 5, 1, 2, 45),
+                LocalDateTime.of(2026, 4, 20, 23, 18))));
+    when(locationRepository.findAll()).thenReturn(List.of(workshopLocation("L_OTHER", "Nevis")));
+    stubFactoryAndPromoPrice("L_OTHER");
+    when(priceSheetRepository.findByVariantIdInAndPriceSource(any(), eq(PriceSource.PROMOTION)))
+        .thenReturn(
+            List.of(
+                promoSheet("v1", "L_OTHER", LocalDate.of(2026, 4, 1), LocalDate.of(2026, 4, 30))));
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.sellerPaidOnly()).isTrue();
+    assertThat(o.baseSelf()).isEqualByComparingTo("7.50");
+    assertThat(o.buyerPaidSelf()).isEqualByComparingTo("7.50");
+  }
+
+  @Test
+  void notProcessed_reportZeroed_giuGiaTheoPaymentDateKhiDOrderVanLech() {
+    // Cùng bối cảnh nhưng seller_paid 9.00: cả 2 ngày đều không ra tổng khớp → GIỮ kết quả theo
+    // payment_date (giá xưởng 5.00) để kế toán dò nguyên nhân, không im lặng đổi sang D_ORDER.
+    stubPage(
+        List.of("O1"),
+        List.of(
+            notProcessedZeroedLine(
+                "9.00",
+                LocalDateTime.of(2026, 5, 1, 2, 45),
+                LocalDateTime.of(2026, 4, 20, 23, 18))));
+    when(locationRepository.findAll()).thenReturn(List.of(workshopLocation("L_OTHER", "Nevis")));
+    stubFactoryAndPromoPrice("L_OTHER");
+    when(priceSheetRepository.findByVariantIdInAndPriceSource(any(), eq(PriceSource.PROMOTION)))
+        .thenReturn(
+            List.of(
+                promoSheet("v1", "L_OTHER", LocalDate.of(2026, 4, 1), LocalDate.of(2026, 4, 30))));
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.baseSelf()).isEqualByComparingTo("5.00");
+  }
+
+  @Test
+  void notProcessed_reportConBaseShip_giuNguyenDuongCu() {
+    // Report VẪN còn base/ship (5.00) → không phải ca "xoá trắng": giữ nguyên phép thử theo dòng,
+    // KHÔNG được nhảy sang D_ORDER dù tổng theo D_ORDER (7.50) khớp seller_paid.
+    SaleReportRecord r =
+        notProcessedZeroedLine(
+            "7.50", LocalDateTime.of(2026, 5, 1, 2, 45), LocalDateTime.of(2026, 4, 20, 23, 18));
+    r.setSystemBaseCost(new BigDecimal("5.00"));
+    stubPage(List.of("O1"), List.of(r));
+    when(locationRepository.findAll()).thenReturn(List.of(workshopLocation("L_OTHER", "Nevis")));
+    stubFactoryAndPromoPrice("L_OTHER");
+    when(priceSheetRepository.findByVariantIdInAndPriceSource(any(), eq(PriceSource.PROMOTION)))
+        .thenReturn(
+            List.of(
+                promoSheet("v1", "L_OTHER", LocalDate.of(2026, 4, 1), LocalDate.of(2026, 4, 30))));
+
+    OrderReconResponse o = service.reconcile(JOB, 0, 20).orders().items().get(0);
+
+    assertThat(o.baseSelf()).isEqualByComparingTo("5.00");
+  }
+
+  /**
    * Stub variant có giá xưởng 5.00 + HAI đợt KM: đợt cũ 7.50 (từ 01/05) và đợt mới 6.00 (từ 01/09,
    * hết 30/09) — đúng ca Matterhorn: cập nhật giá KM cho tháng 9 nhưng kỳ cũ phải giữ giá cũ.
    */

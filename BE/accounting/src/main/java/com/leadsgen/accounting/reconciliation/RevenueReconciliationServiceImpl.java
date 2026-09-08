@@ -2564,6 +2564,17 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     return out;
   }
 
+  /**
+   * Đối soát 1 order. Mặc định định giá theo {@code payment_date}, mỗi dòng tự thử {@code D_ORDER}
+   * khi lệch so report (xem vòng chọn ngày giá bên trong).
+   *
+   * <p>NGOẠI LỆ — đơn seller-paid-only mà report XOÁ TRẮNG base/ship/tax (not processed / refund):
+   * phép thử theo dòng ở trên vô dụng vì tiêu chí nghiệm thu của nó là "khớp base/ship report", mà
+   * report không còn số nào để khớp (base report = 0 thì giá tính ra 7.00 hay 7.50 đều trượt). Đơn
+   * loại này vốn chỉ so TỔNG (xem {@code applyPaymentHistory}) nên ở đây cũng chọn ngày giá bằng
+   * TỔNG: tính lại CẢ ĐƠN theo {@code D_ORDER} và chỉ nhận khi tổng tự tính khớp tổng report. Đơn
+   * not-processed/refund mà report VẪN còn base/ship thì giữ nguyên đường cũ (so theo dòng).
+   */
   private OrderReconResponse reconcileOrder(
       String orderId,
       List<SaleReportRecord> lines,
@@ -2572,6 +2583,85 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       ImportTaxCtx importTaxCtx,
       Set<String> exemptSellerIds,
       Map<String, Location> locationsMap) {
+    OrderReconResponse byPaymentDate =
+        reconcileOrderPriced(
+            orderId, lines, ctx, euTaxRates, importTaxCtx, exemptSellerIds, locationsMap, false);
+    if (!needsOrderDatePriceRetry(byPaymentDate, lines)) {
+      return byPaymentDate;
+    }
+    OrderReconResponse byOrderDate =
+        reconcileOrderPriced(
+            orderId, lines, ctx, euTaxRates, importTaxCtx, exemptSellerIds, locationsMap, true);
+    BigDecimal gap = sellerPaidOnlyGap(byOrderDate);
+    return gap != null && gap.compareTo(TOLERANCE) <= 0 ? byOrderDate : byPaymentDate;
+  }
+
+  /**
+   * Chênh giữa TỔNG tự tính và TỔNG report của đơn seller-paid-only — đúng phép so {@code
+   * diffSelfReport} ở {@code applyPaymentHistory} (report = seller_paid + scan; seller_paid đã net
+   * discount nên KHÔNG trừ discount lần nữa). null = chưa định giá được (MISSING_PRICE).
+   */
+  private static BigDecimal sellerPaidOnlyGap(OrderReconResponse o) {
+    if (o.buyerPaidSelf() == null) {
+      return null;
+    }
+    return o.buyerPaidSelf().subtract(nz(o.sellerPaidSystem()).add(nz(o.scanSelf()))).abs();
+  }
+
+  /**
+   * Có đáng tính lại cả đơn theo {@code D_ORDER} không: đơn seller-paid-only, report xoá trắng
+   * base/ship/tax ở MỌI dòng, có dòng D_ORDER khác payment_date, và tổng tự tính đang LỆCH tổng
+   * report. Đơn tier6 (đã có chênh T6→T0) đứng ngoài — điểm khớp của nó là "lệch đúng bằng
+   * cashback", không phải lệch 0, nên phép so tổng ở đây không kết luận được.
+   */
+  private static boolean needsOrderDatePriceRetry(
+      OrderReconResponse o, List<SaleReportRecord> lines) {
+    if (!o.sellerPaidOnly() || o.tierDiffT6T0() != null) {
+      return false;
+    }
+    if (!lines.stream().allMatch(RevenueReconciliationServiceImpl::reportZeroed)) {
+      return false;
+    }
+    boolean anyOrderDate =
+        lines.stream()
+            .anyMatch(
+                r ->
+                    r.getOrderDate() != null
+                        && r.getPaymentDate() != null
+                        && !r.getOrderDate().equals(r.getPaymentDate()));
+    if (!anyOrderDate) {
+      return false;
+    }
+    BigDecimal gap = sellerPaidOnlyGap(o);
+    return gap != null && gap.compareTo(TOLERANCE) > 0;
+  }
+
+  /**
+   * Bậc giá dùng khi định giá dòng theo {@code D_ORDER}: tier lấy theo lịch sử tại NGÀY ĐẶT, nhưng
+   * {@code priceTierOf} vẫn gate theo {@code payment_date} của đơn (luật riêng theo ngày thanh
+   * toán). Tier what-if đang bật ({@code forced}) thì giữ nguyên bậc đang xem.
+   */
+  private TierCode orderDateTier(
+      SaleReportRecord head, PriceCtx ctx, Integer forced, TierCode tierCode, LocalDateTime ordAt) {
+    return forced != null
+        ? tierCode
+        : priceTierOf(
+            head.getSellerId(), resolveTier(head.getSellerId(), ordAt, ctx), head.getPaymentDate());
+  }
+
+  /**
+   * @param useOrderDatePrice ép MỌI dòng định giá theo {@code D_ORDER} (lượt 2 của {@link
+   *     #reconcileOrder}); false = luồng thường theo {@code payment_date}.
+   */
+  private OrderReconResponse reconcileOrderPriced(
+      String orderId,
+      List<SaleReportRecord> lines,
+      PriceCtx ctx,
+      Map<String, BigDecimal> euTaxRates,
+      ImportTaxCtx importTaxCtx,
+      Set<String> exemptSellerIds,
+      Map<String, Location> locationsMap,
+      boolean useOrderDatePrice) {
     SaleReportRecord head = lines.get(0);
     // Tier what-if (nếu đang xem chênh lệch giá theo tier cho seller này) đè tier theo lịch sử.
     Integer forced = ctx.forcedTierFor(head.getSellerId());
@@ -2665,17 +2755,36 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       boolean payOk =
           baseMatches(chosen.baseLine(), reportBase)
               && componentMatched(shipByPaymentDate.get(r), reportShip);
-      if (chosen.priced() && payAt != null && reportBase != null && !payOk) {
+      if (useOrderDatePrice) {
+        // Lượt 2 (đơn seller-paid-only bị report xoá trắng số): ép theo D_ORDER, KHÔNG nghiệm thu
+        // theo base/ship report — người gọi so TỔNG rồi mới quyết giữ lượt nào.
+        LocalDateTime ordAt = r.getOrderDate();
+        if (ordAt != null && payAt != null && !ordAt.equals(payAt)) {
+          LineCalc cOrd =
+              computeLine(
+                  r,
+                  v,
+                  orderDateTier(head, ctx, forced, tierCode, ordAt),
+                  ctx,
+                  ordAt,
+                  baseSurcharge);
+          if (cOrd.priced()) {
+            chosen = cOrd;
+            chosenDate = ordAt;
+            anyFallback = true;
+          }
+        }
+      } else if (chosen.priced() && payAt != null && reportBase != null && !payOk) {
         LocalDateTime ordAt = r.getOrderDate();
         if (ordAt != null && !ordAt.equals(payAt)) {
-          TierCode ordTier =
-              forced != null
-                  ? tierCode
-                  : priceTierOf(
-                      head.getSellerId(),
-                      resolveTier(head.getSellerId(), ordAt, ctx),
-                      head.getPaymentDate());
-          LineCalc cOrd = computeLine(r, v, ordTier, ctx, ordAt, baseSurcharge);
+          LineCalc cOrd =
+              computeLine(
+                  r,
+                  v,
+                  orderDateTier(head, ctx, forced, tierCode, ordAt),
+                  ctx,
+                  ordAt,
+                  baseSurcharge);
           if (cOrd.priced()
               && baseMatches(cOrd.baseLine(), reportBase)
               && componentMatched(shipByOrderDate.get(r), reportShip)) {
@@ -4307,16 +4416,22 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
      * giống cách {@link #factoryBatchOf} làm. Đọc map phẳng thì variant nhiều đợt sẽ khoe file của
      * đợt nạp trước (thường là file CTKM cũ) trong khi tiền lại tính theo đợt mới, người đối soát
      * lần theo file đó sẽ không tìm ra con số.
+     *
+     * <p>KHÔNG đợt nào phủ ngày (KM hết hạn / chưa bắt đầu) → {@code null}: dòng đó ăn giá xưởng,
+     * hiện file CTKM là chỉ sai. Khác {@link #factoryBatchOf} ở chỗ đó — giá xưởng luôn có bản nền
+     * để lùi về, còn KM không áp thì không có gì để khoe. Trước đây rơi thẳng xuống map phẳng nên
+     * mọi variant TỪNG có KM đều đính kèm file CTKM, kể cả đơn tính theo giá xưởng.
      */
     UUID promotionBatchOf(String variantId, LocalDateTime paymentDate) {
       if (variantId == null) {
         return null;
       }
       FactoryPriceWindow w = resolvePromoWindow(variantId, paymentDate);
-      if (w != null && w.batchId != null) {
-        return w.batchId;
+      if (w == null) {
+        return null; // KM không áp cho mốc này (xem usePromo — cùng một phép resolve)
       }
-      return promotionBatch.get(variantId); // fallback: giá KM ghi trước khi có versioning
+      // Đợt có áp nhưng thiếu batch_id = giá KM ghi trước khi có versioning → map phẳng.
+      return w.batchId != null ? w.batchId : promotionBatch.get(variantId);
     }
 
     boolean isOrderWithLabel(String shortcode) {
