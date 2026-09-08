@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { X } from "lucide-react";
+import { Calendar, X } from "lucide-react";
 import { SupplierImportHistoryRow } from "@/components/product/SupplierImportHistoryRow";
 import { Button } from "@/components/ui/Button";
 import { Pagination } from "@/components/ui/Pagination";
@@ -52,6 +52,12 @@ export function SupplierImportHistoryPanel() {
           ariaLabel="Tìm theo tên file đã import"
           className="w-full sm:w-72"
         />
+
+        <div className="flex items-center gap-2 text-xs font-medium text-zinc-500">
+          <Calendar className="h-4 w-4 text-zinc-400 shrink-0" />
+          <span>Khoảng thời gian:</span>
+        </div>
+
         <div className="flex items-center gap-2">
           <input
             type="date"
