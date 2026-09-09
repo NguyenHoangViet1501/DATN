@@ -234,7 +234,7 @@ export const supplierCostRecordPageSchema = z
     total_pages: z.number(),
     /** Giá trị "Chênh lệch tổng" để dựng dropdown lọc — tính trên toàn bộ dòng khớp bộ lọc khác. */
     all_total_diffs: z.array(z.number()).nullish(),
-    /** Giá trị "Ghi chú" để dựng dropdown lọc (chuỗi rỗng = dòng chưa có ghi chú). */
+    /** Giá trị "Ghi chú" để dựng dropdown lọc (dòng chưa có ghi chú mang nhãn riêng). */
     all_notes: z.array(z.string()).nullish(),
     /** Các NGÀY thanh toán (yyyy-MM-dd) để dựng dropdown lọc của cột Payment date. */
     all_payment_dates: z.array(z.string()).nullish(),

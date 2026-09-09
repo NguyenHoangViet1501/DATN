@@ -121,7 +121,7 @@ export interface SupplierCostRecordFilters {
    * BE lọc theo giá trị đã làm tròn 2 chữ số nên gửi đúng số đang hiện trên bảng.
    */
   totalDiffs?: number[] | undefined;
-  /** Các giá trị "Ghi chú" được tick; chuỗi rỗng = dòng chưa có ghi chú. */
+  /** Các giá trị "Ghi chú" được tick — đúng giá trị BE trả trong {@code all_notes}. */
   notes?: string[] | undefined;
   /**
    * Các NGÀY thanh toán (yyyy-MM-dd) được tick ở dropdown lọc của cột Payment date — khác

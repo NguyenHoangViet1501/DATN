@@ -212,7 +212,7 @@ export function SupplierCostRecordsTable({
   /** Giá trị đang tick; null = không lọc (hiện tất cả, kể cả dòng chưa có chênh lệch). */
   selectedTotalDiffs: Set<string> | null;
   onTotalDiffFilterChange: (values: Set<string> | null) => void;
-  /** Các giá trị "Ghi chú" của TOÀN BỘ lần đối soát (BE trả); chuỗi rỗng = chưa có ghi chú. */
+  /** Các giá trị "Ghi chú" của lần đối soát (BE trả); dòng chưa có ghi chú mang nhãn riêng. */
   noteOptions: string[];
   selectedNotes: Set<string> | null;
   onNoteFilterChange: (values: Set<string> | null) => void;

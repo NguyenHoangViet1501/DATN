@@ -15,8 +15,9 @@ import java.util.UUID;
  * @param to lọc theo payment_date đến ngày (bao gồm cả ngày đó — quy về &lt; ngày kế)
  * @param totalDiffs các giá trị "Chênh lệch tổng" ĐƯỢC CHỌN ở dropdown lọc của cột (đã làm tròn 2
  *     chữ số như bảng hiển thị); null/rỗng = không lọc cột này
- * @param notes các giá trị "Ghi chú" ĐƯỢC CHỌN ở dropdown lọc của cột; chuỗi rỗng = dòng chưa có
- *     ghi chú. null/rỗng = không lọc cột này
+ * @param notes các giá trị "Ghi chú" ĐƯỢC CHỌN ở dropdown lọc của cột — đúng các giá trị BE trả
+ *     trong {@code all_notes}, trong đó dòng chưa có ghi chú mang nhãn "Chưa có ghi chú". null/rỗng
+ *     = không lọc cột này
  * @param paymentDates các NGÀY thanh toán ĐƯỢC CHỌN ở dropdown lọc của cột (mức ngày, bỏ giờ);
  *     null/rỗng = không lọc cột này. Khác {@code from}/{@code to} (khoảng ngày) — cái này là tick
  *     từng ngày rời rạc

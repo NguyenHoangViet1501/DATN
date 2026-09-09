@@ -31,7 +31,7 @@ public interface SupplierCostRecordRepository extends JpaRepository<SupplierCost
           + " and (:from is null or r.paymentDate >= :from)"
           + " and (:to is null or r.paymentDate < :to)"
           + " and (:diffOff = true or round(r.totalDiff, 2) in :totalDiffs)"
-          + " and (:noteOff = true or coalesce(r.note, '') in :notes)"
+          + " and (:noteOff = true or coalesce(nullif(trim(r.note), ''), 'Chưa có ghi chú') in :notes)"
           + " and (:pdOff = true or cast(r.paymentDate as date) in :paymentDates)"
           + " and (:partnerOff = true or coalesce(nullif(trim(r.partner), ''), 'Chưa rõ xưởng') in :partners)")
   Page<SupplierCostRecord> search(
@@ -77,7 +77,7 @@ public interface SupplierCostRecordRepository extends JpaRepository<SupplierCost
           + " and (:from is null or r.paymentDate >= :from)"
           + " and (:to is null or r.paymentDate < :to)"
           + " and (:diffOff = true or round(r.totalDiff, 2) in :totalDiffs)"
-          + " and (:noteOff = true or coalesce(r.note, '') in :notes)"
+          + " and (:noteOff = true or coalesce(nullif(trim(r.note), ''), 'Chưa có ghi chú') in :notes)"
           + " and (:pdOff = true or cast(r.paymentDate as date) in :paymentDates)"
           + " and (:partnerOff = true or coalesce(nullif(trim(r.partner), ''), 'Chưa rõ xưởng') in :partners)"
           + " group by r.packageId")
@@ -100,8 +100,10 @@ public interface SupplierCostRecordRepository extends JpaRepository<SupplierCost
 
   /**
    * Các giá trị "Chênh lệch tổng" có trong lần đối soát (đã làm tròn 2 chữ số như bảng hiển thị) để
-   * dựng dropdown lọc của cột. Áp ĐÚNG các bộ lọc khác nhưng KHÔNG áp chính bộ lọc chênh lệch —
-   * người dùng vẫn thấy đủ lựa chọn để bỏ tick/chọn lại (lọc chéo kiểu Excel).
+   * dựng dropdown lọc của cột. Áp ĐÚNG các bộ lọc khác — kể cả 3 cột lọc còn lại (Ghi chú, Payment
+   * date, Partner) — nhưng KHÔNG áp chính bộ lọc chênh lệch, để người dùng vẫn bỏ tick/chọn lại
+   * được (lọc chéo kiểu Excel). Bỏ 3 cột kia ra thì dropdown liệt kê cả giá trị của xưởng/ngày đã
+   * bị lọc mất, tick vào là ra bảng rỗng.
    *
    * <p>Dòng chưa có thông tin xưởng ({@code total_diff} null) KHÔNG có trong danh sách: đã chọn giá
    * trị cụ thể thì dòng không có giá trị nào không khớp.
@@ -115,6 +117,10 @@ public interface SupplierCostRecordRepository extends JpaRepository<SupplierCost
           + " and (:invoiceNo is null or r.invoiceNo = :invoiceNo)"
           + " and (:from is null or r.paymentDate >= :from)"
           + " and (:to is null or r.paymentDate < :to)"
+          + " and (:diffOff = true or round(r.totalDiff, 2) in :totalDiffs)"
+          + " and (:noteOff = true or coalesce(nullif(trim(r.note), ''), 'Chưa có ghi chú') in :notes)"
+          + " and (:pdOff = true or cast(r.paymentDate as date) in :paymentDates)"
+          + " and (:partnerOff = true or coalesce(nullif(trim(r.partner), ''), 'Chưa rõ xưởng') in :partners)"
           + " order by round(r.totalDiff, 2)")
   List<BigDecimal> findDistinctTotalDiffs(
       @Param("jobId") UUID jobId,
@@ -123,17 +129,29 @@ public interface SupplierCostRecordRepository extends JpaRepository<SupplierCost
       @Param("status") SupplierReconStatus status,
       @Param("invoiceNo") String invoiceNo,
       @Param("from") LocalDateTime from,
-      @Param("to") LocalDateTime to);
+      @Param("to") LocalDateTime to,
+      @Param("diffOff") boolean diffOff,
+      @Param("totalDiffs") List<BigDecimal> totalDiffs,
+      @Param("noteOff") boolean noteOff,
+      @Param("notes") List<String> notes,
+      @Param("pdOff") boolean pdOff,
+      @Param("paymentDates") List<LocalDate> paymentDates,
+      @Param("partnerOff") boolean partnerOff,
+      @Param("partners") List<String> partners);
 
   /**
    * Các giá trị "Ghi chú" có trong lần đối soát để dựng dropdown lọc của cột. Dòng chưa có ghi chú
-   * trả về CHUỖI RỖNG (dropdown hiện "(Rỗng)") để vẫn lọc riêng được nhóm đó.
+   * trả về nhãn "Chưa có ghi chú" (KHÔNG phải chuỗi rỗng): giá trị rỗng đứng một mình trên query
+   * string bị Spring hiểu là "không lọc" nên tick riêng ô đó sẽ ra CẢ BẢNG — đúng lỗi "lọc ghi chú
+   * rỗng mà vẫn dính refund". Có nhãn thật thì lọc chạy đúng.
+   *
+   * <p>So sánh sau khi {@code trim} nên ghi chú chỉ gồm khoảng trắng cũng vào nhóm "chưa có".
    *
    * <p>Áp ĐÚNG các bộ lọc khác nhưng KHÔNG áp chính bộ lọc ghi chú — người dùng vẫn thấy đủ lựa
    * chọn để bỏ tick/chọn lại (lọc chéo kiểu Excel).
    */
   @Query(
-      "select distinct coalesce(r.note, '') from SupplierCostRecord r"
+      "select distinct coalesce(nullif(trim(r.note), ''), 'Chưa có ghi chú') from SupplierCostRecord r"
           + " where r.importJobId = :jobId"
           + " and (:orderId is null or lower(r.orderId) like lower(concat('%', :orderId, '%')))"
           + " and (:packageId is null or lower(r.packageId) like lower(concat('%', :packageId, '%')))"
@@ -141,7 +159,11 @@ public interface SupplierCostRecordRepository extends JpaRepository<SupplierCost
           + " and (:invoiceNo is null or r.invoiceNo = :invoiceNo)"
           + " and (:from is null or r.paymentDate >= :from)"
           + " and (:to is null or r.paymentDate < :to)"
-          + " order by coalesce(r.note, '')")
+          + " and (:diffOff = true or round(r.totalDiff, 2) in :totalDiffs)"
+          + " and (:noteOff = true or coalesce(nullif(trim(r.note), ''), 'Chưa có ghi chú') in :notes)"
+          + " and (:pdOff = true or cast(r.paymentDate as date) in :paymentDates)"
+          + " and (:partnerOff = true or coalesce(nullif(trim(r.partner), ''), 'Chưa rõ xưởng') in :partners)"
+          + " order by coalesce(nullif(trim(r.note), ''), 'Chưa có ghi chú')")
   List<String> findDistinctNotes(
       @Param("jobId") UUID jobId,
       @Param("orderId") String orderId,
@@ -149,7 +171,15 @@ public interface SupplierCostRecordRepository extends JpaRepository<SupplierCost
       @Param("status") SupplierReconStatus status,
       @Param("invoiceNo") String invoiceNo,
       @Param("from") LocalDateTime from,
-      @Param("to") LocalDateTime to);
+      @Param("to") LocalDateTime to,
+      @Param("diffOff") boolean diffOff,
+      @Param("totalDiffs") List<BigDecimal> totalDiffs,
+      @Param("noteOff") boolean noteOff,
+      @Param("notes") List<String> notes,
+      @Param("pdOff") boolean pdOff,
+      @Param("paymentDates") List<LocalDate> paymentDates,
+      @Param("partnerOff") boolean partnerOff,
+      @Param("partners") List<String> partners);
 
   /** Số liệu 1 package (đã gom) — service cộng dồn thành hàng TỔNG. */
   /**
@@ -171,6 +201,10 @@ public interface SupplierCostRecordRepository extends JpaRepository<SupplierCost
           + " and (:invoiceNo is null or r.invoiceNo = :invoiceNo)"
           + " and (:from is null or r.paymentDate >= :from)"
           + " and (:to is null or r.paymentDate < :to)"
+          + " and (:diffOff = true or round(r.totalDiff, 2) in :totalDiffs)"
+          + " and (:noteOff = true or coalesce(nullif(trim(r.note), ''), 'Chưa có ghi chú') in :notes)"
+          + " and (:pdOff = true or cast(r.paymentDate as date) in :paymentDates)"
+          + " and (:partnerOff = true or coalesce(nullif(trim(r.partner), ''), 'Chưa rõ xưởng') in :partners)"
           + " order by cast(r.paymentDate as date)")
   List<PaymentDayRow> findDistinctPaymentDates(
       @Param("jobId") UUID jobId,
@@ -179,7 +213,15 @@ public interface SupplierCostRecordRepository extends JpaRepository<SupplierCost
       @Param("status") SupplierReconStatus status,
       @Param("invoiceNo") String invoiceNo,
       @Param("from") LocalDateTime from,
-      @Param("to") LocalDateTime to);
+      @Param("to") LocalDateTime to,
+      @Param("diffOff") boolean diffOff,
+      @Param("totalDiffs") List<BigDecimal> totalDiffs,
+      @Param("noteOff") boolean noteOff,
+      @Param("notes") List<String> notes,
+      @Param("pdOff") boolean pdOff,
+      @Param("paymentDates") List<LocalDate> paymentDates,
+      @Param("partnerOff") boolean partnerOff,
+      @Param("partners") List<String> partners);
 
   interface PackageTotals {
     BigDecimal getSelfBase();
@@ -314,6 +356,10 @@ public interface SupplierCostRecordRepository extends JpaRepository<SupplierCost
           + " and (:invoiceNo is null or r.invoiceNo = :invoiceNo)"
           + " and (:from is null or r.paymentDate >= :from)"
           + " and (:to is null or r.paymentDate < :to)"
+          + " and (:diffOff = true or round(r.totalDiff, 2) in :totalDiffs)"
+          + " and (:noteOff = true or coalesce(nullif(trim(r.note), ''), 'Chưa có ghi chú') in :notes)"
+          + " and (:pdOff = true or cast(r.paymentDate as date) in :paymentDates)"
+          + " and (:partnerOff = true or coalesce(nullif(trim(r.partner), ''), 'Chưa rõ xưởng') in :partners)"
           + " order by coalesce(nullif(trim(r.partner), ''), 'Chưa rõ xưởng')")
   List<String> findDistinctPartners(
       @Param("jobId") UUID jobId,
@@ -322,7 +368,15 @@ public interface SupplierCostRecordRepository extends JpaRepository<SupplierCost
       @Param("status") SupplierReconStatus status,
       @Param("invoiceNo") String invoiceNo,
       @Param("from") LocalDateTime from,
-      @Param("to") LocalDateTime to);
+      @Param("to") LocalDateTime to,
+      @Param("diffOff") boolean diffOff,
+      @Param("totalDiffs") List<BigDecimal> totalDiffs,
+      @Param("noteOff") boolean noteOff,
+      @Param("notes") List<String> notes,
+      @Param("pdOff") boolean pdOff,
+      @Param("paymentDates") List<LocalDate> paymentDates,
+      @Param("partnerOff") boolean partnerOff,
+      @Param("partners") List<String> partners);
 
   /** Một NGÀY thanh toán có trong job (mức ngày, đã bỏ giờ). */
   interface PaymentDayRow {
