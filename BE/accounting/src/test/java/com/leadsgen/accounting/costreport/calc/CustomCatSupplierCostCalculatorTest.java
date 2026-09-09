@@ -42,6 +42,24 @@ class CustomCatSupplierCostCalculatorTest {
         new SupplierTaxLineInfo(PAID_AT, false, false, false, true, new BigDecimal(surcharge)));
   }
 
+  /** Dòng ship vào một BANG của Mỹ — bang quyết định có sale tax hay không. */
+  private static SupplierCostLine lineToState(String variantId, String addState) {
+    return new SupplierCostLine(
+        "l1",
+        "OD1",
+        "PK1",
+        "G|PK1",
+        variantId,
+        "loc-customcat",
+        1,
+        new SupplierCostSides(1, 0, 0),
+        SupplierCostServices.NONE,
+        "US",
+        addState,
+        ShippingMethod.STANDARD,
+        new SupplierTaxLineInfo(PAID_AT, false, false, false, true, BigDecimal.ZERO));
+  }
+
   private static Map<String, SupplierCostLineResult> byKey(List<SupplierCostLineResult> rows) {
     return rows.stream()
         .collect(Collectors.toMap(SupplierCostLineResult::lineKey, Function.identity()));
@@ -133,13 +151,61 @@ class CustomCatSupplierCostCalculatorTest {
     assertThat(r.taxCost()).isEqualByComparingTo("0.00");
   }
 
+  /**
+   * Sale tax Mỹ: CHỈ bang Hawaii, 4.5% × (base + ship) — cùng công thức RVPrint, khác danh sách
+   * bang. base 9.30 (8.30 + 1.00 phí in) + ship 4.75 = 14.05 → 0.63.
+   */
   @Test
-  void vẫnThuThuếNhậpKhẩu_khiSkuCóCấuHình() {
+  void bangHawaii_thuSaleTax45PhầnTrăm() {
+    SupplierCostLineResult r =
+        calc.calculate(List.of(lineToState("v2", "HI")), prices(), NO_TAX).get(0);
+
+    assertThat(r.baseCost()).isEqualByComparingTo("9.30");
+    assertThat(r.shippingFee()).isEqualByComparingTo("4.75");
+    assertThat(r.taxCost()).isEqualByComparingTo("0.63");
+  }
+
+  /** Hai bang có thuế của RVPrint KHÔNG áp cho xưởng này. */
+  @Test
+  void bangNyVàMd_khôngThuSaleTax() {
+    assertThat(calc.calculate(List.of(lineToState("v2", "NY")), prices(), NO_TAX).get(0).taxCost())
+        .isEqualByComparingTo("0.00");
+    assertThat(calc.calculate(List.of(lineToState("v2", "MD")), prices(), NO_TAX).get(0).taxCost())
+        .isEqualByComparingTo("0.00");
+  }
+
+  /** Xưởng CHỈ thu sale tax: thuế nhập khẩu tầng điều phối gắn sẵn cũng KHÔNG được thu. */
+  @Test
+  void hawaiiCóThuếNhậpKhẩuGắnSẵn_vẫnChỉThuSaleTax() {
+    SupplierCostLine line =
+        new SupplierCostLine(
+            "l1",
+            "OD1",
+            "PK1",
+            "G|PK1",
+            "v2",
+            "loc-customcat",
+            1,
+            new SupplierCostSides(1, 0, 0),
+            SupplierCostServices.NONE,
+            "US",
+            "HI",
+            ShippingMethod.STANDARD,
+            new SupplierTaxLineInfo(PAID_AT, false, false, false, true, new BigDecimal("3.00")));
+
+    SupplierCostLineResult r = calc.calculate(List.of(line), prices(), NO_TAX).get(0);
+
+    assertThat(r.taxCost()).isEqualByComparingTo("0.63"); // chỉ sale tax, bỏ 3.00 nhập khẩu
+  }
+
+  /** Không thu thuế nhập khẩu nữa — nghiệp vụ chốt xưởng chỉ thu sale tax Mỹ. */
+  @Test
+  void khôngThuThuếNhậpKhẩu_dùSkuCóCấuHình() {
     SupplierCostLineResult r =
         calc.calculate(List.of(line("l1", "PK1", "v2", 1, "Germany", "3.00")), prices(), NO_TAX)
             .get(0);
 
-    assertThat(r.taxCost()).isEqualByComparingTo("3.00");
+    assertThat(r.taxCost()).isEqualByComparingTo("0.00");
   }
 
   @Test

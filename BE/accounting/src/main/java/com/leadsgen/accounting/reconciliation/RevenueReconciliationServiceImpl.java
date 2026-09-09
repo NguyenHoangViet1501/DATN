@@ -24,6 +24,7 @@ import com.leadsgen.accounting.product.ProductRepository;
 import com.leadsgen.accounting.product.ProductVariantRepository;
 import com.leadsgen.accounting.product.domain.ProductVariant;
 import com.leadsgen.accounting.reconciliation.calc.AdditionalServiceFlags;
+import com.leadsgen.accounting.reconciliation.calc.SellerA27123PriceRule;
 import com.leadsgen.accounting.reconciliation.domain.OrderReconciliationLineResult;
 import com.leadsgen.accounting.reconciliation.domain.OrderReconciliationResult;
 import com.leadsgen.accounting.reconciliation.domain.RefundRecord;
@@ -51,6 +52,7 @@ import com.leadsgen.accounting.seller.SellerTierHistoryRepository;
 import com.leadsgen.accounting.seller.domain.SellerTierHistory;
 import com.leadsgen.accounting.shared.error.ErrorCode;
 import com.leadsgen.accounting.shared.exception.BusinessException;
+import com.leadsgen.accounting.shared.tax.UsStateSaleTax;
 import com.leadsgen.accounting.tax.eu.EuTaxRateRepository;
 import com.leadsgen.accounting.tax.eu.domain.EuTaxRate;
 import com.leadsgen.accounting.tax.importtax.VariantImportTaxRepository;
@@ -1498,12 +1500,57 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
   }
 
   /**
-   * Đối soát đơn tier 6 với HAI điểm khớp (buyer_paid tính theo giá tier0):
+   * Có dùng được bằng chứng "gửi giá theo TỪNG ITEM" cho đơn này? Cần MỌI dòng bậc 6 tính được giá
+   * đều còn base ở report. Đơn refund / not-processed bị report xoá sạch base/ship/tax → không có
+   * bằng chứng nào để xét từng item → quay về luật CŨ ở cấp đơn (cả đơn gửi giá, hoặc cả đơn
+   * không), đúng như trước khi có thay đổi này.
+   */
+  private static boolean tier6EvidenceUsable(
+      List<SaleReportRecord> lines, Map<SaleReportRecord, LineCalc> calcByLine) {
+    boolean anyTier6Line = false;
+    for (SaleReportRecord r : lines) {
+      LineCalc c = calcByLine.get(r);
+      if (c == null || c.tierDiffT6T0() == null) {
+        continue;
+      }
+      anyTier6Line = true;
+      BigDecimal reportBase = baseReport(r);
+      if (reportBase == null || reportBase.signum() == 0) {
+        return false;
+      }
+    }
+    return anyTier6Line;
+  }
+
+  /**
+   * Dòng bậc 6 CÓ gửi giá bậc 6? Bằng chứng lấy từ CHÍNH report: {@code base report của dòng = base
+   * tính (theo tier0) + 3.50 × qty}. Xưởng gửi giá theo TỪNG ITEM nên phải xét từng dòng — đơn
+   * nhiều item hoàn toàn có thể một phần ăn tier0, phần còn lại ăn tier6. Chỉ gọi khi {@link
+   * #tier6EvidenceUsable} đúng.
+   */
+  private static boolean tier6PriceSent(SaleReportRecord r, LineCalc c) {
+    if (c.tierDiffT6T0() == null) {
+      return false;
+    }
+    BigDecimal reportBase = baseReport(r);
+    if (reportBase == null) {
+      return false;
+    }
+    // tierDiffT6T0 = −3.50 × qty → report − self + tierDiff = 0 khi report đúng bằng self + phụ
+    // phí.
+    return scale2(reportBase.subtract(c.baseLine).add(c.tierDiffT6T0())).signum() == 0;
+  }
+
+  /**
+   * Đối soát đơn tier 6 với HAI điểm khớp (buyer_paid tính theo giá tier0). {@code tierDiffT6T0} là
+   * cashback THỰC ÁP của đơn — tổng chênh của những item ĐÃ gửi giá bậc 6, không phải tiềm năng của
+   * mọi item (xem {@link #tier6PriceSent}):
    *
    * <ul>
-   *   <li><b>Không gửi giá</b>: thực tế trả theo giá tier0 → {@code diff ≈ 0} → KHỚP, KHÔNG note.
-   *   <li><b>Gửi giá</b>: thực tế trả theo giá tier6 → {@code diff ≈ Lệch T6-T0} (cashback) → KHỚP,
-   *       note "cashback tier 6".
+   *   <li><b>Không item nào gửi giá</b>: thực tế trả theo giá tier0 → {@code diff ≈ 0} → KHỚP,
+   *       KHÔNG note.
+   *   <li><b>Có item gửi giá</b>: {@code diff ≈ Lệch T6-T0} của đúng các item đó → KHỚP, note
+   *       "cashback tier 6". Đơn TRỘN (một phần item gửi giá) vào đúng điểm này.
    * </ul>
    *
    * Ngoài 2 điểm trên → LỆCH; mức lệch lấy khoảng cách tới điểm khớp GẦN NHẤT. Trả {@code [status,
@@ -2420,6 +2467,13 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     return location != null && location.isEu();
   }
 
+  /** TAG xưởng của dòng — dùng để tra bảng sale tax Mỹ theo xưởng ({@link UsStateSaleTax}). */
+  private static String workshopTag(
+      SaleReportRecord r, ProductVariant variant, Map<String, Location> locationsMap) {
+    Location location = workshopLocation(r, variant, locationsMap);
+    return location == null ? null : location.getTag();
+  }
+
   /** Xưởng của dòng có ở UK không (theo location_id dòng, fallback location của variant). */
   private static boolean workshopInUk(
       SaleReportRecord r, ProductVariant variant, Map<String, Location> locationsMap) {
@@ -2510,6 +2564,17 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     return out;
   }
 
+  /**
+   * Đối soát 1 order. Mặc định định giá theo {@code payment_date}, mỗi dòng tự thử {@code D_ORDER}
+   * khi lệch so report (xem vòng chọn ngày giá bên trong).
+   *
+   * <p>NGOẠI LỆ — đơn seller-paid-only mà report XOÁ TRẮNG base/ship/tax (not processed / refund):
+   * phép thử theo dòng ở trên vô dụng vì tiêu chí nghiệm thu của nó là "khớp base/ship report", mà
+   * report không còn số nào để khớp (base report = 0 thì giá tính ra 7.00 hay 7.50 đều trượt). Đơn
+   * loại này vốn chỉ so TỔNG (xem {@code applyPaymentHistory}) nên ở đây cũng chọn ngày giá bằng
+   * TỔNG: tính lại CẢ ĐƠN theo {@code D_ORDER} và chỉ nhận khi tổng tự tính khớp tổng report. Đơn
+   * not-processed/refund mà report VẪN còn base/ship thì giữ nguyên đường cũ (so theo dòng).
+   */
   private OrderReconResponse reconcileOrder(
       String orderId,
       List<SaleReportRecord> lines,
@@ -2518,12 +2583,91 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       ImportTaxCtx importTaxCtx,
       Set<String> exemptSellerIds,
       Map<String, Location> locationsMap) {
+    OrderReconResponse byPaymentDate =
+        reconcileOrderPriced(
+            orderId, lines, ctx, euTaxRates, importTaxCtx, exemptSellerIds, locationsMap, false);
+    if (!needsOrderDatePriceRetry(byPaymentDate, lines)) {
+      return byPaymentDate;
+    }
+    OrderReconResponse byOrderDate =
+        reconcileOrderPriced(
+            orderId, lines, ctx, euTaxRates, importTaxCtx, exemptSellerIds, locationsMap, true);
+    BigDecimal gap = sellerPaidOnlyGap(byOrderDate);
+    return gap != null && gap.compareTo(TOLERANCE) <= 0 ? byOrderDate : byPaymentDate;
+  }
+
+  /**
+   * Chênh giữa TỔNG tự tính và TỔNG report của đơn seller-paid-only — đúng phép so {@code
+   * diffSelfReport} ở {@code applyPaymentHistory} (report = seller_paid + scan; seller_paid đã net
+   * discount nên KHÔNG trừ discount lần nữa). null = chưa định giá được (MISSING_PRICE).
+   */
+  private static BigDecimal sellerPaidOnlyGap(OrderReconResponse o) {
+    if (o.buyerPaidSelf() == null) {
+      return null;
+    }
+    return o.buyerPaidSelf().subtract(nz(o.sellerPaidSystem()).add(nz(o.scanSelf()))).abs();
+  }
+
+  /**
+   * Có đáng tính lại cả đơn theo {@code D_ORDER} không: đơn seller-paid-only, report xoá trắng
+   * base/ship/tax ở MỌI dòng, có dòng D_ORDER khác payment_date, và tổng tự tính đang LỆCH tổng
+   * report. Đơn tier6 (đã có chênh T6→T0) đứng ngoài — điểm khớp của nó là "lệch đúng bằng
+   * cashback", không phải lệch 0, nên phép so tổng ở đây không kết luận được.
+   */
+  private static boolean needsOrderDatePriceRetry(
+      OrderReconResponse o, List<SaleReportRecord> lines) {
+    if (!o.sellerPaidOnly() || o.tierDiffT6T0() != null) {
+      return false;
+    }
+    if (!lines.stream().allMatch(RevenueReconciliationServiceImpl::reportZeroed)) {
+      return false;
+    }
+    boolean anyOrderDate =
+        lines.stream()
+            .anyMatch(
+                r ->
+                    r.getOrderDate() != null
+                        && r.getPaymentDate() != null
+                        && !r.getOrderDate().equals(r.getPaymentDate()));
+    if (!anyOrderDate) {
+      return false;
+    }
+    BigDecimal gap = sellerPaidOnlyGap(o);
+    return gap != null && gap.compareTo(TOLERANCE) > 0;
+  }
+
+  /**
+   * Bậc giá dùng khi định giá dòng theo {@code D_ORDER}: tier lấy theo lịch sử tại NGÀY ĐẶT, nhưng
+   * {@code priceTierOf} vẫn gate theo {@code payment_date} của đơn (luật riêng theo ngày thanh
+   * toán). Tier what-if đang bật ({@code forced}) thì giữ nguyên bậc đang xem.
+   */
+  private TierCode orderDateTier(
+      SaleReportRecord head, PriceCtx ctx, Integer forced, TierCode tierCode, LocalDateTime ordAt) {
+    return forced != null
+        ? tierCode
+        : priceTierOf(
+            head.getSellerId(), resolveTier(head.getSellerId(), ordAt, ctx), head.getPaymentDate());
+  }
+
+  /**
+   * @param useOrderDatePrice ép MỌI dòng định giá theo {@code D_ORDER} (lượt 2 của {@link
+   *     #reconcileOrder}); false = luồng thường theo {@code payment_date}.
+   */
+  private OrderReconResponse reconcileOrderPriced(
+      String orderId,
+      List<SaleReportRecord> lines,
+      PriceCtx ctx,
+      Map<String, BigDecimal> euTaxRates,
+      ImportTaxCtx importTaxCtx,
+      Set<String> exemptSellerIds,
+      Map<String, Location> locationsMap,
+      boolean useOrderDatePrice) {
     SaleReportRecord head = lines.get(0);
     // Tier what-if (nếu đang xem chênh lệch giá theo tier cho seller này) đè tier theo lịch sử.
     Integer forced = ctx.forcedTierFor(head.getSellerId());
     int tier =
         forced != null ? forced : resolveTier(head.getSellerId(), head.getPaymentDate(), ctx);
-    TierCode tierCode = tierCodeOf(tier);
+    TierCode tierCode = priceTierOf(head.getSellerId(), tier, head.getPaymentDate());
 
     BigDecimal base = BigDecimal.ZERO;
     BigDecimal scan = BigDecimal.ZERO;
@@ -2534,6 +2678,9 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     // Rule tier6: tổng chênh T6→T0 toàn order (Σ line tierDiff). Chỉ != 0 với seller tier6 có giá
     // tier0.
     BigDecimal tierDiffTotal = BigDecimal.ZERO;
+    // Cashback bậc 6 THỰC ÁP: chỉ tính các dòng CÓ bằng chứng gửi giá bậc 6 (xem tier6PriceSent).
+    // Khác tierDiffTotal ở chỗ tierDiffTotal là tiềm năng (mọi item), còn đây là số thật để so.
+    BigDecimal tierDiffApplied = BigDecimal.ZERO;
     boolean missing = false;
     List<LineReconResponse> lineResults = new ArrayList<>(lines.size());
 
@@ -2593,19 +2740,51 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     for (SaleReportRecord r : lines) {
       ProductVariant v = ctx.variantOf(r.getSku(), r.getFfSku(), r.getLocationId());
       LocalDateTime payAt = r.getPaymentDate();
-      LineCalc chosen = computeLine(r, v, tierCode, ctx, payAt);
+      // Phụ phí giá base theo luật riêng của seller (0 với mọi seller/short code khác). Gate theo
+      // ngày thanh toán của ĐƠN, không theo ngày giá của dòng — xem priceTierOf.
+      BigDecimal baseSurcharge =
+          SellerA27123PriceRule.perItemSurcharge(
+              head.getSellerId(),
+              tier,
+              v == null ? null : v.getProductShortcode(),
+              head.getPaymentDate());
+      LineCalc chosen = computeLine(r, v, tierCode, ctx, payAt, baseSurcharge);
       LocalDateTime chosenDate = payAt;
       BigDecimal reportBase = baseReport(r);
       BigDecimal reportShip = r.getSystemShippingFee();
       boolean payOk =
           baseMatches(chosen.baseLine(), reportBase)
               && componentMatched(shipByPaymentDate.get(r), reportShip);
-      if (chosen.priced() && payAt != null && reportBase != null && !payOk) {
+      if (useOrderDatePrice) {
+        // Lượt 2 (đơn seller-paid-only bị report xoá trắng số): ép theo D_ORDER, KHÔNG nghiệm thu
+        // theo base/ship report — người gọi so TỔNG rồi mới quyết giữ lượt nào.
+        LocalDateTime ordAt = r.getOrderDate();
+        if (ordAt != null && payAt != null && !ordAt.equals(payAt)) {
+          LineCalc cOrd =
+              computeLine(
+                  r,
+                  v,
+                  orderDateTier(head, ctx, forced, tierCode, ordAt),
+                  ctx,
+                  ordAt,
+                  baseSurcharge);
+          if (cOrd.priced()) {
+            chosen = cOrd;
+            chosenDate = ordAt;
+            anyFallback = true;
+          }
+        }
+      } else if (chosen.priced() && payAt != null && reportBase != null && !payOk) {
         LocalDateTime ordAt = r.getOrderDate();
         if (ordAt != null && !ordAt.equals(payAt)) {
-          TierCode ordTier =
-              forced != null ? tierCode : tierCodeOf(resolveTier(head.getSellerId(), ordAt, ctx));
-          LineCalc cOrd = computeLine(r, v, ordTier, ctx, ordAt);
+          LineCalc cOrd =
+              computeLine(
+                  r,
+                  v,
+                  orderDateTier(head, ctx, forced, tierCode, ordAt),
+                  ctx,
+                  ordAt,
+                  baseSurcharge);
           if (cOrd.priced()
               && baseMatches(cOrd.baseLine(), reportBase)
               && componentMatched(shipByOrderDate.get(r), reportShip)) {
@@ -2644,6 +2823,10 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     Map<SaleReportRecord, BigDecimal> lineImportTax =
         perLineImportTax(lines, importTaxCtx, isShipToEu, isShipToEu || isShipToUs, ctx);
 
+    // Bậc 6: có xét được "gửi giá theo từng item" hay không (cần report còn base ở MỌI dòng) — xem
+    // tier6EvidenceUsable. false → giữ luật cũ ở cấp đơn.
+    boolean tier6Evidence = tier6EvidenceUsable(lines, calcByLine);
+
     for (SaleReportRecord r : lines) {
       sellerPaid = sellerPaid.add(nz(r.getSellerPaid()));
       discount = discount.add(ctx.discountOf(r));
@@ -2665,6 +2848,12 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         scan = scan.add(scanFee);
         if (c.tierDiffT6T0() != null) {
           tierDiffTotal = tierDiffTotal.add(c.tierDiffT6T0());
+          // Cashback THỰC = chỉ những dòng CÓ bằng chứng gửi giá bậc 6 (xem tier6PriceSent). Xưởng
+          // gửi giá theo TỪNG ITEM, không phải cả đơn: đơn 3 item có thể 1 item ăn tier0 và 2 item
+          // ăn tier6. Không có bằng chứng (report xoá base) → cộng hết như luật cũ.
+          if (!tier6Evidence || tier6PriceSent(r, c)) {
+            tierDiffApplied = tierDiffApplied.add(c.tierDiffT6T0());
+          }
         }
         // Thuế nhập khẩu vào EU (hàng ngoài → EU, từ 1/7) — report GỘP khoản này vào cột TAX.
         taxSurcharge = lineImportTax.getOrDefault(r, BigDecimal.ZERO);
@@ -2742,16 +2931,29 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
             vatLine = scale2(taxRate.multiply(taxBase));
           }
         }
-        // Tổng tax dòng = thuế tính (VAT/IOSS/UK) + thuế nhập khẩu (đã tính theo vùng đích + calc ở
-        // lineImportTax, gán vào taxSurcharge phía trên). US không có VAT (taxRate null →
-        // vatLine=0)
-        // nên tổng tax = đúng thuế nhập khẩu US. Từ 10/7, import tax EU vừa nằm trong base VAT (đã
-        // ×rate) VỪA cộng thêm ở đây (report yêu cầu tính 2 lần).
+        // SALE TAX MỸ theo BANG — chỉ những xưởng có khai trong UsStateSaleTax (RVPrint: HI/MD/NY,
+        // CustomCat: HI) và chỉ khi đơn ship vào đúng bang đó. Nằm ở nhánh riêng vì nó KHÔNG phải
+        // VAT: không gate EU/UK/IOSS, không trừ discount, và không phụ thuộc cờ thuế của report
+        // (report để trống thuế thì đây chính là chênh lệch cần thấy). Dùng chung bảng suất với giá
+        // vốn tự tính để hai luồng không lệch nhau.
+        BigDecimal usSaleTax =
+            UsStateSaleTax.taxOf(
+                workshopTag(r, variant, locationsMap),
+                r.getCountry(),
+                r.getAddState(),
+                c.baseLine,
+                shipLine);
+        if (usSaleTax != null) {
+          vatLine = usSaleTax;
+        }
+        // Tổng tax dòng = thuế tính (VAT/IOSS/UK/sale tax US) + thuế nhập khẩu (đã tính theo vùng
+        // đích + calc ở lineImportTax, gán vào taxSurcharge phía trên). Từ 10/7, import tax EU vừa
+        // nằm trong base VAT (đã ×rate) VỪA cộng thêm ở đây (report yêu cầu tính 2 lần).
         taxLine = vatLine.add(taxSurcharge);
         tax = tax.add(taxLine);
       }
       String vid = variant == null ? null : variant.getId();
-      lineResults.add(
+      LineReconResponse lineResult =
           c.toResponse(
                   r,
                   shipLine,
@@ -2760,7 +2962,11 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
                   taxSurcharge,
                   ctx.factoryBatchOf(vid, priceDate.getOrDefault(r, r.getPaymentDate())),
                   ctx.promotionBatchOf(vid, priceDate.getOrDefault(r, r.getPaymentDate())))
-              .withDiscount(ctx.discountOf(r)));
+              .withDiscount(ctx.discountOf(r));
+      // Dòng KHÔNG gửi giá bậc 6 thì không mang chênh T6-T0 (nó ăn giá tier0, không có cashback) —
+      // nếu giữ, cột/tổng "Lệch T6-T0" phồng lên theo số dòng chứ không theo số item thật.
+      lineResults.add(
+          !tier6Evidence || tier6PriceSent(r, c) ? lineResult : lineResult.withoutTierDiffT6T0());
     }
 
     BigDecimal ship =
@@ -2863,9 +3069,14 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         // nguyên ở dòng. Phần chênh đúng bằng Lệch T6→T0 là cashback (khớp); chỉ phần dư mới là
         // lệch
         // thật. Lưu tierDiff cấp order để tổng toàn report trừ ra (xem storedResults).
-        orderTierDiff = scale2(tierDiffTotal);
-        // 2 điểm khớp: diff≈0 (không gửi giá, tier0) khớp thường; diff≈Lệch T6-T0 (gửi giá, tier6)
-        // khớp cashback. Xem tier6Match.
+        // Cashback lấy theo BẰNG CHỨNG TỪNG DÒNG (tierDiffApplied), KHÔNG phải tiềm năng cả đơn
+        // (tierDiffTotal = 3.50 × mọi item). Xưởng gửi giá theo item nên đơn TRỘN (vài item tier0,
+        // vài item tier6) là bình thường; lấy tiềm năng cả đơn thì đơn trộn luôn nằm giữa 2 điểm
+        // khớp → báo lệch oan đúng bằng phần item không gửi giá (ca A36124-CT-5881556: 3 item, 2
+        // item gửi giá, diff −7.00 mà tiềm năng −10.50 → note "lệch: 3.50" dù thực tế khớp).
+        orderTierDiff = scale2(tierDiffApplied);
+        // 2 điểm khớp: diff≈0 (không item nào gửi giá, tier0) khớp thường; diff≈Lệch T6-T0 (bằng
+        // đúng cashback của các item ĐÃ gửi giá) khớp cashback. Xem tier6Match.
         String[] r = tier6Match(diff, orderTierDiff);
         status = r[0];
         boolean cashback = TIER6_CASHBACK_NOTE.equals(r[1]);
@@ -2939,12 +3150,18 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
 
   // ----- Tính 1 line (base + print + priority + scan) -----
 
+  /**
+   * @param baseSurcharge phụ phí ĐƠN GIÁ cộng vào giá bậc theo luật riêng của seller (thường ZERO)
+   *     — xem {@link SellerA27123PriceRule}. Cộng vào {@code basePrice} nên tự nhân theo {@code
+   *     qty} và tự vào base thuế, không phải sửa nhánh tax.
+   */
   private LineCalc computeLine(
       SaleReportRecord r,
       ProductVariant variant,
       TierCode tierCode,
       PriceCtx ctx,
-      LocalDateTime accepted) {
+      LocalDateTime accepted,
+      BigDecimal baseSurcharge) {
     int qty = r.getQty() == null ? 1 : r.getQty();
     if (variant == null) {
       return LineCalc.missing("không tìm thấy variant theo SKU");
@@ -2984,7 +3201,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     // report.
     // Rule tier6: base tính theo GIÁ TIER0 (Starter) để hiện chênh base so report; chênh T6→T0 =
     // −phụ phí × qty (giá bậc 6 = tier0 + phụ phí nên hiệu luôn là hằng số, không cần bảng giá).
-    BigDecimal basePrice = tierPrice;
+    BigDecimal basePrice = tierPrice.add(nz(baseSurcharge));
     BigDecimal tierDiffT6T0 = null;
     if (tierCode == TierCode.TIER_6) {
       tierDiffT6T0 = TIER6_SURCHARGE.negate().multiply(BigDecimal.valueOf(qty));
@@ -3382,10 +3599,34 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     return afterFrom && beforeTo;
   }
 
+  /**
+   * Bậc giá dùng để tính đơn: {@link #tierCodeOf} + luật giá RIÊNG theo seller (nếu có). Cửa sổ
+   * luật riêng gate theo NGÀY THANH TOÁN của đơn — cùng mốc mà {@link #resolveTier} dùng để suy
+   * tier, nên một đơn chỉ có ĐÚNG MỘT ngày quyết định bậc giá, kể cả dòng rơi vào nhánh fallback
+   * {@code order_date}.
+   */
+  private static TierCode priceTierOf(String sellerId, int tier, LocalDateTime paymentDate) {
+    TierCode override = SellerA27123PriceRule.priceTierOrNull(sellerId, tier, paymentDate);
+    return override != null ? override : tierCodeOf(tier);
+  }
+
+  /**
+   * Bậc lưu trong {@code seller_tier_history} → bậc giá. 0..5 = STARTER→DIAMOND, 6 = TIER_6.
+   *
+   * <p>Bậc LẠ (7+) KHÔNG được clamp về TIER_6 như trước: clamp làm bậc 15 của A27123 ăn giá tier0 +
+   * mang chênh T6-T0 rác, trong khi {@link #isTier6Rule} lại đòi đúng {@code tier == 6} nên đơn
+   * không được hưởng 2 điểm khớp của luật bậc 6 → lệch hàng loạt mà không có dấu vết. Nay rơi về
+   * STARTER (đúng mặc định của {@link #resolveTier} khi seller không có lịch sử tier) kèm log WARN
+   * để kế toán rà tay. Bậc 15 của A27123 được xử lý riêng TRƯỚC khi vào đây — xem {@link
+   * SellerA27123PriceRule}.
+   */
   private static TierCode tierCodeOf(int tier) {
     TierCode[] all = TierCode.values(); // STARTER..DIAMOND (0..5), TIER_6 (6)
-    int idx = Math.max(0, Math.min(tier, all.length - 1));
-    return all[idx];
+    if (tier < 0 || tier >= all.length) {
+      log.warn("Bậc seller không có bảng giá: tier={} → tính theo STARTER, cần rà tay", tier);
+      return TierCode.STARTER;
+    }
+    return all[tier];
   }
 
   // ----- Batch load giá -----
@@ -4175,16 +4416,22 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
      * giống cách {@link #factoryBatchOf} làm. Đọc map phẳng thì variant nhiều đợt sẽ khoe file của
      * đợt nạp trước (thường là file CTKM cũ) trong khi tiền lại tính theo đợt mới, người đối soát
      * lần theo file đó sẽ không tìm ra con số.
+     *
+     * <p>KHÔNG đợt nào phủ ngày (KM hết hạn / chưa bắt đầu) → {@code null}: dòng đó ăn giá xưởng,
+     * hiện file CTKM là chỉ sai. Khác {@link #factoryBatchOf} ở chỗ đó — giá xưởng luôn có bản nền
+     * để lùi về, còn KM không áp thì không có gì để khoe. Trước đây rơi thẳng xuống map phẳng nên
+     * mọi variant TỪNG có KM đều đính kèm file CTKM, kể cả đơn tính theo giá xưởng.
      */
     UUID promotionBatchOf(String variantId, LocalDateTime paymentDate) {
       if (variantId == null) {
         return null;
       }
       FactoryPriceWindow w = resolvePromoWindow(variantId, paymentDate);
-      if (w != null && w.batchId != null) {
-        return w.batchId;
+      if (w == null) {
+        return null; // KM không áp cho mốc này (xem usePromo — cùng một phép resolve)
       }
-      return promotionBatch.get(variantId); // fallback: giá KM ghi trước khi có versioning
+      // Đợt có áp nhưng thiếu batch_id = giá KM ghi trước khi có versioning → map phẳng.
+      return w.batchId != null ? w.batchId : promotionBatch.get(variantId);
     }
 
     boolean isOrderWithLabel(String shortcode) {

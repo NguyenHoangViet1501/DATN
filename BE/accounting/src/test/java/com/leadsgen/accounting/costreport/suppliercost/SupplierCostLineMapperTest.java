@@ -101,7 +101,14 @@ class SupplierCostLineMapperTest {
             GEARMENT,
             location(GEARMENT, "Gearment", "Vini"));
     return new SupplierCostContext(
-        bySku, null, null, Map.of(), Set.of(), locations, Map.of(TSC, "TSC", GEARMENT, "Gearment"));
+        bySku,
+        null,
+        null,
+        Map.of(),
+        Set.of(),
+        locations,
+        Map.of(TSC, "TSC", GEARMENT, "Gearment"),
+        Map.of());
   }
 
   private static Location location(String id, String name, String tag) {

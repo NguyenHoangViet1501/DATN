@@ -55,8 +55,9 @@ export function visibleSupplierRows(
 
 /**
  * Dựng cột bảng giá trả sup. Base (mã sup, weight, blank price) luôn hiện. Phí mặt in / dịch vụ
- * thêm: BE trả union toàn DB nên chỉ giữ cột CÓ ít nhất 1 ô có giá trong {@code rows} (lọc 1 xưởng
- * không phải xem hàng chục cột rỗng). Cột "(thêm)" chỉ hiện khi thực sự có giá adding.
+ * thêm / shipping: BE trả union toàn DB nên chỉ giữ cột CÓ ít nhất 1 ô có giá trong {@code rows}
+ * (lọc 1 xưởng không phải xem hàng chục cột rỗng). Cột "(thêm)" chỉ hiện khi thực sự có giá
+ * adding.
  */
 export function buildSupplierColumns(
   columns: SupplierCatalogColumns,
@@ -113,18 +114,26 @@ export function buildSupplierColumns(
   columns.shipping.forEach((k) => {
     const [method, zone] = splitMethodZone(k);
     const label = `${humanize(method)} · ${zone}`;
-    cols.push({
-      key: `ship:${k}:1`,
-      group: "Shipping",
-      label: `${label} (1st)`,
-      get: (r) => pairValue(r.prices.shipping[k], "first"),
-    });
-    cols.push({
-      key: `ship:${k}:a`,
-      group: "Shipping",
-      label: `${label} (thêm)`,
-      get: (r) => pairValue(r.prices.shipping[k], "adding"),
-    });
+    // Chỉ giữ cột CÓ giá trong các dòng đang hiện — hệt phí mặt in / dịch vụ thêm ở trên. BE trả
+    // union toàn DB, nên xưởng không bán ship (Kataprint) mà không lọc cột thì bảng vẫn hiện đủ
+    // Economy → Priority Express toàn ô rỗng.
+    const pairs = rows.map((r) => r.prices.shipping[k]);
+    if (pairs.some((p) => has(p?.first))) {
+      cols.push({
+        key: `ship:${k}:1`,
+        group: "Shipping",
+        label: `${label} (1st)`,
+        get: (r) => pairValue(r.prices.shipping[k], "first"),
+      });
+    }
+    if (pairs.some((p) => has(p?.adding))) {
+      cols.push({
+        key: `ship:${k}:a`,
+        group: "Shipping",
+        label: `${label} (thêm)`,
+        get: (r) => pairValue(r.prices.shipping[k], "adding"),
+      });
+    }
   });
 
   return cols;

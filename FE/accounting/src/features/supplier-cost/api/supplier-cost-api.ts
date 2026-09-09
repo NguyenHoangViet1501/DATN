@@ -8,13 +8,17 @@ import {
 import {
   supplierCostJobPageSchema,
   supplierCostJobSchema,
+  supplierCostPriceWindowSchema,
   supplierCostRecordPageSchema,
+  supplierCostWindowRecalcSchema,
   supplierSupplementBatchSchema,
   supplierSupplementDetailPageSchema,
   workshopApplyResultSchema,
   type SupplierCostJob,
   type SupplierCostJobPage,
+  type SupplierCostPriceWindow,
   type SupplierCostRecordPage,
+  type SupplierCostWindowRecalc,
   type SupplierReconStatus,
   type SupplierSupplementBatch,
   type SupplierSupplementDetailPage,
@@ -33,6 +37,8 @@ const supplementDetailEnvelope = apiEnvelope(supplierSupplementDetailPageSchema)
 const supplementBatchEnvelope = apiEnvelope(supplierSupplementBatchSchema);
 const appendEnvelope = apiEnvelope(z.number());
 const voidEnvelope = apiEnvelope(z.unknown().nullish());
+const priceWindowListEnvelope = apiEnvelope(z.array(supplierCostPriceWindowSchema));
+const windowRecalcEnvelope = apiEnvelope(supplierCostWindowRecalcSchema);
 
 const BASE = "/api/v1/supplier-cost-recons";
 
@@ -115,8 +121,15 @@ export interface SupplierCostRecordFilters {
    * BE lọc theo giá trị đã làm tròn 2 chữ số nên gửi đúng số đang hiện trên bảng.
    */
   totalDiffs?: number[] | undefined;
-  /** Các giá trị "Ghi chú" được tick; chuỗi rỗng = dòng chưa có ghi chú. */
+  /** Các giá trị "Ghi chú" được tick — đúng giá trị BE trả trong {@code all_notes}. */
   notes?: string[] | undefined;
+  /**
+   * Các NGÀY thanh toán (yyyy-MM-dd) được tick ở dropdown lọc của cột Payment date — khác
+   * {@code from}/{@code to} (khoảng ngày), đây là từng ngày rời rạc.
+   */
+  paymentDates?: string[] | undefined;
+  /** Các XƯỞNG (cột Partner) được tick — đúng giá trị BE trả trong {@code all_partners}. */
+  partners?: string[] | undefined;
 }
 
 /**
@@ -300,6 +313,42 @@ export async function revokeSupplierCostSupplement(
   );
   if (!res.data) {
     throw new ApiError(500, "Thu hồi không có dữ liệu trả về");
+  }
+  return res.data;
+}
+
+/**
+ * GET — các ĐỢT bảng giá trả sup dùng được cho nhóm package đã tích. BE trả 422 nếu các package
+ * thuộc nhiều xưởng (bảng giá là của từng xưởng).
+ */
+export async function fetchSupplierCostPriceWindows(
+  jobId: string,
+  packageIds: string[],
+): Promise<SupplierCostPriceWindow[]> {
+  const params = new URLSearchParams();
+  for (const id of packageIds) {
+    params.append("packageIds", id);
+  }
+  const res = await apiFetch(
+    `${BASE}/${encodeURIComponent(jobId)}/price-windows?${params.toString()}`,
+    { schema: priceWindowListEnvelope },
+  );
+  return res.data ?? [];
+}
+
+/** POST — đối soát lại các package đã tích theo ĐÚNG đợt giá được chọn. */
+export async function recalcSupplierCostWindow(
+  jobId: string,
+  packageIds: string[],
+  applyFrom: string,
+): Promise<SupplierCostWindowRecalc> {
+  const res = await apiFetch(`${BASE}/${encodeURIComponent(jobId)}/recalc-window`, {
+    method: "POST",
+    body: { package_ids: packageIds, apply_from: applyFrom },
+    schema: windowRecalcEnvelope,
+  });
+  if (!res.data) {
+    throw new ApiError(500, "Đối soát lại không có dữ liệu trả về");
   }
   return res.data;
 }

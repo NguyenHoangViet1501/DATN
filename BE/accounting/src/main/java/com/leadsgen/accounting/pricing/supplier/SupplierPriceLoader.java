@@ -50,6 +50,17 @@ public class SupplierPriceLoader {
       SupplierPriceCells cells = start == null ? null : byWindow.get(start);
       return cells == null ? EMPTY_CELLS : cells;
     }
+
+    /**
+     * Giá của ĐÚNG đợt {@code applyFrom} — bỏ qua việc suy đợt theo ngày. Dùng khi kế toán chọn
+     * "đối soát lại theo bảng giá ngày …": variant không có đợt đó thì rỗng (thiếu giá), KHÔNG lặng
+     * lẽ lùi sang đợt khác.
+     */
+    public SupplierPriceCells cellsAtWindow(String variantId, LocalDateTime applyFrom) {
+      Map<LocalDateTime, SupplierPriceCells> byWindow = byVariant.get(variantId);
+      SupplierPriceCells cells = byWindow == null ? null : byWindow.get(applyFrom);
+      return cells == null ? EMPTY_CELLS : cells;
+    }
   }
 
   /** Giá theo variant + đợt giá đã chọn. Rỗng = variant chưa có giá trả sup ở mốc xem. */

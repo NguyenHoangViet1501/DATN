@@ -128,6 +128,20 @@ public class SupplierCostRecord {
   @Column(name = "accepted_date")
   private LocalDateTime acceptedDate;
 
+  /**
+   * Cờ thuế của dòng report, giữ lại để TÍNH LẠI theo đợt giá khác mà không cần file report gốc.
+   * NULL = dòng import trước khi có 2 cột này (tầng tính lại tự đoán và báo số dòng đã đoán).
+   */
+  @Column(name = "ioss_exempt")
+  private Boolean iossExempt;
+
+  @Column(name = "report_has_tax")
+  private Boolean reportHasTax;
+
+  /** Mã seller của đơn — cần cho nhánh miễn VAT khi tính lại theo đợt giá khác. */
+  @Column(name = "seller_id", length = 64)
+  private String sellerId;
+
   // ----- số TỰ TÍNH theo bảng giá trả sup -----
   @Column(name = "self_base", precision = 18, scale = 4)
   private BigDecimal selfBase;

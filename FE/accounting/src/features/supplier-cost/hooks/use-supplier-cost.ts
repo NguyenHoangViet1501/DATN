@@ -9,8 +9,10 @@ import {
   fetchSupplierCostSupplementDetails,
   fetchSupplierCostSupplements,
   fetchSupplierCostJobs,
+  fetchSupplierCostPriceWindows,
   fetchSupplierCostRecords,
   getSupplierCostJob,
+  recalcSupplierCostWindow,
   renameSupplierCostRecon,
   revokeSupplierCostSupplement,
   saveSupplierCostNote,
@@ -232,6 +234,33 @@ export function useRevokeSupplierCostSupplement(jobId: string) {
       void queryClient.invalidateQueries({ queryKey: [SUPPLEMENT_KEY, jobId] });
       void queryClient.invalidateQueries({ queryKey: [RECORDS_KEY, jobId] });
       void queryClient.invalidateQueries({ queryKey: [JOBS_KEY] });
+    },
+  });
+}
+
+/**
+ * Các ĐỢT bảng giá dùng được cho nhóm package đã tích — chỉ chạy khi hộp thoại "đối soát lại theo
+ * bảng giá" đang mở (danh sách phụ thuộc chính các package đang chọn).
+ */
+export function useSupplierCostPriceWindows(jobId: string, packageIds: string[], enabled: boolean) {
+  return useQuery({
+    queryKey: [RECORDS_KEY, jobId, "price-windows", [...packageIds].sort()],
+    queryFn: () => fetchSupplierCostPriceWindows(jobId, packageIds),
+    enabled: enabled && packageIds.length > 0,
+  });
+}
+
+/** Đối soát lại theo đợt giá đã chọn → làm mới bảng dòng + thông tin job (số đã đổi). */
+export function useRecalcSupplierCostWindow(jobId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { packageIds: string[]; applyFrom: string }) =>
+      recalcSupplierCostWindow(jobId, vars.packageIds, vars.applyFrom),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: [RECORDS_KEY] });
+      void queryClient.invalidateQueries({ queryKey: [JOBS_KEY] });
+      // Lượt đối soát lại được ghi vào tab Lịch sử → làm mới luôn danh sách đó.
+      void queryClient.invalidateQueries({ queryKey: [SUPPLEMENT_KEY, jobId] });
     },
   });
 }

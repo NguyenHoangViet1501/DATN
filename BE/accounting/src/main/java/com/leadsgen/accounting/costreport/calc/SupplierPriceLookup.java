@@ -43,4 +43,20 @@ public interface SupplierPriceLookup {
    * nhóm mà variant này có giá — xem {@code SupplierCostPriceLookup}.
    */
   String zone(String variantId, String locationId, String country, String addState);
+
+  /**
+   * Bậc giá ship TÍNH THEO CÂN của (xưởng, nước nhận, nhóm sản phẩm) ở đợt hiệu lực tại {@code at}:
+   * trần cân (gram) → giá cả kiện, sắp tăng dần. Rỗng = không có giá cho tổ hợp đó.
+   *
+   * <p>Trả cả BẢNG BẬC chứ không trả một giá: luật chọn bậc (làm tròn lên, kẹp ở bậc cuối) là
+   * NGHIỆP VỤ CỦA XƯỞNG nên để tầng calc quyết định và test được bằng {@code new} — tầng này chỉ lo
+   * dữ liệu (§1.5.1). Xem {@code RockySupplierCostCalculator}.
+   *
+   * @param workshopKey xưởng SỞ HỮU bảng giá ship, có thể khác tag của đơn: Rocky UK dùng chung
+   *     bảng của Rocky vì giá hai bên y nhau
+   * @param country tên nước của đơn (tầng dưới tự đổi sang ISO2)
+   * @param productGroup nhóm trong bảng giá: {@code ALL}, {@code POSTER}, {@code OTHER_PRODUCTS}
+   */
+  java.util.NavigableMap<Integer, BigDecimal> weightShipTiers(
+      String workshopKey, String country, String productGroup, LocalDateTime at);
 }

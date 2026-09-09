@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Calendar, History, X } from "lucide-react";
 import { ProductUpdateHistoryRow } from "@/components/product/ProductUpdateHistoryRow";
 import { Button } from "@/components/ui/Button";
 import { Pagination } from "@/components/ui/Pagination";
+import { SearchBar } from "@/components/ui/SearchBar";
 import { useProductUpdateHistory } from "@/features/product/hooks/use-product-update";
 
 const PAGE_SIZE = 10;
@@ -13,11 +14,12 @@ export default function ProductUpdateHistoryPage() {
   const [page, setPage] = useState(0);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
+  const [search, setSearch] = useState("");
 
   const history = useProductUpdateHistory(page, PAGE_SIZE, from, to);
   const data = history.data;
   const totalPages = data?.totalPages ?? 0;
-  const filtering = from !== "" || to !== "";
+  const filtering = from !== "" || to !== "" || search !== "";
 
   const onFrom = (value: string) => {
     setFrom(value);
@@ -30,8 +32,18 @@ export default function ProductUpdateHistoryPage() {
   const clearFilter = () => {
     setFrom("");
     setTo("");
+    setSearch("");
     setPage(0);
   };
+
+  const keyword = search.trim().toLowerCase();
+  const items = useMemo(() => {
+    if (!data) return [];
+    if (!keyword) return data.items;
+    return data.items.filter((job) =>
+      (job.sourceFile ?? "").toLowerCase().includes(keyword),
+    );
+  }, [data, keyword]);
 
   return (
     <div className="flex flex-col gap-5">
@@ -50,7 +62,16 @@ export default function ProductUpdateHistoryPage() {
         </p>
       </div>
 
+      {/* Bộ lọc đồng bộ 100% với các trang lịch sử khác */}
       <div className="flex flex-wrap items-center gap-3 rounded-xl border border-zinc-200/80 bg-white p-3.5 shadow-2xs">
+        <SearchBar
+          value={search}
+          onChange={setSearch}
+          placeholder="Tìm theo tên file đã update..."
+          ariaLabel="Tìm theo tên file đã update"
+          className="w-full sm:w-72"
+        />
+
         <div className="flex items-center gap-2 text-xs font-medium text-zinc-500">
           <Calendar className="h-4 w-4 text-zinc-400 shrink-0" />
           <span>Khoảng thời gian:</span>
@@ -83,7 +104,7 @@ export default function ProductUpdateHistoryPage() {
             leftIcon={<X className="h-3.5 w-3.5" />}
             onClick={clearFilter}
           >
-            Xóa lọc ngày
+            Xóa lọc
           </Button>
         ) : null}
       </div>
@@ -107,10 +128,14 @@ export default function ProductUpdateHistoryPage() {
               : "Chưa có lượt update sản phẩm nào."}
           </p>
         </div>
+      ) : items.length === 0 ? (
+        <div className="flex h-32 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-zinc-200 p-6 text-center text-sm text-zinc-500">
+          <p>Không tìm thấy file nào khớp với “{search.trim()}”.</p>
+        </div>
       ) : (
         <div className="flex flex-col gap-4">
           <div className="flex flex-col gap-2.5">
-            {data.items.map((job) => (
+            {items.map((job) => (
               <ProductUpdateHistoryRow key={job.jobId ?? job.createdAt} job={job} />
             ))}
           </div>

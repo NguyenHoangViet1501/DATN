@@ -20,4 +20,6 @@ public record SupplierCostRecordPageResponse(
     long totalElements,
     int totalPages,
     List<BigDecimal> allTotalDiffs,
-    List<String> allNotes) {}
+    List<String> allNotes,
+    List<java.time.LocalDate> allPaymentDates,
+    List<String> allPartners) {}

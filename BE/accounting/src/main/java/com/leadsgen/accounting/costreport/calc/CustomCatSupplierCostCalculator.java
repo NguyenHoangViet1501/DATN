@@ -1,5 +1,6 @@
 package com.leadsgen.accounting.costreport.calc;
 
+import com.leadsgen.accounting.shared.tax.UsStateSaleTax;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
@@ -13,8 +14,8 @@ import org.springframework.stereotype.Component;
  * <ul>
  *   <li><b>Giá label vào CỘT SHIP</b>: SKU order-with-label thì khoản label nằm ở cột ship, cột
  *       label luôn 0 — xem {@link #calculate} và {@link #labelByLine}.
- *   <li><b>KHÔNG thu VAT/IOSS</b> (xưởng US), chỉ thuế nhập khẩu của SKU có cấu hình — xem {@link
- *       #vatCollectedByWorkshop}.
+ *   <li><b>Thuế</b> = CHỈ sale tax Mỹ ở bang Hawaii (4.5%); không VAT/IOSS, không thuế nhập khẩu —
+ *       xem {@link #taxOf}.
  * </ul>
  *
  * <p><b>Ship của sản phẩm thường</b> giữ nguyên nhánh chuẩn, và không cần chặn gì cho SKU
@@ -32,6 +33,25 @@ public class CustomCatSupplierCostCalculator extends StandardSupplierCostCalcula
   @Override
   public String workshopTag() {
     return TAG;
+  }
+
+  /**
+   * Thuế của dòng = <b>CHỈ sale tax Mỹ</b> (bang Hawaii, 4.5% × {@code base + ship} — xem {@link
+   * UsStateSaleTax}); ngoài ra KHÔNG thu khoản thuế nào khác.
+   *
+   * <p>Cùng luật với RVPrint ({@link EmorySupplierCostCalculator}), chỉ khác danh sách bang — bảng
+   * suất khai theo xưởng nên dùng chung một nguồn với đối soát doanh thu.
+   *
+   * <p>KHÔNG thu VAT/IOSS (khoản đó thu hộ seller) và KHÔNG thu thuế nhập khẩu, kể cả khoản tầng
+   * điều phối đã gắn sẵn vào {@code line.tax().surcharge()}.
+   */
+  @Override
+  protected SupplierTaxAmount taxOf(
+      SupplierTaxOrderInfo taxInfo, SupplierCostLine line, BigDecimal base, BigDecimal ship) {
+    BigDecimal saleTax = UsStateSaleTax.taxOf(TAG, line.country(), line.addState(), base, ship);
+    return saleTax == null
+        ? SupplierTaxAmount.zero()
+        : new SupplierTaxAmount(saleTax, BigDecimal.ZERO, saleTax);
   }
 
   /**
@@ -74,8 +94,8 @@ public class CustomCatSupplierCostCalculator extends StandardSupplierCostCalcula
    * Xưởng ở US nên KHÔNG thu VAT/IOSS: đơn EU của xưởng ngoài EU rơi vào nhánh IOSS — khoản đó
    * người mua trả rồi nộp cho EU thay SELLER, không phải tiền trả xưởng.
    *
-   * <p>Vẫn thu THUẾ NHẬP KHẨU nếu SKU có cấu hình. Hiện bảng {@code variant_import_taxes} chưa có
-   * dòng nào cho xưởng này nên khoản đó là 0 — cấu hình thêm là tự tính.
+   * <p>Giữ lại cờ này cho rõ ý dù {@link #taxOf} đã chặn hết mọi khoản ngoài sale tax: ai bỏ
+   * override kia đi cũng không vô tình bật lại VAT/IOSS.
    */
   @Override
   protected boolean vatCollectedByWorkshop() {

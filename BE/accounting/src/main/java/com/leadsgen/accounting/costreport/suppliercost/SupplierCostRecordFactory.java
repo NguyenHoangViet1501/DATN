@@ -51,6 +51,10 @@ final class SupplierCostRecordFactory {
             .shippingGroup(row.shippingGroup())
             .paymentDate(row.paymentDate())
             .acceptedDate(row.acceptedDate())
+            // Hai cờ thuế: lưu để tính lại theo đợt giá khác vẫn ra đúng thuế như lần đầu.
+            .sellerId(row.sellerId())
+            .iossExempt(line == null ? null : line.tax().iossExempt())
+            .reportHasTax(line == null ? null : line.tax().reportHasTax())
             .sourceFile(sourceFile)
             .build();
     applyResult(record, result);
@@ -61,7 +65,7 @@ final class SupplierCostRecordFactory {
    * Kết quả tính (đã gồm số mặt in / cờ dịch vụ mà công thức dùng) — số mặt in và cờ dịch vụ lưu
    * lại để đối chiếu khi số lệch, chứ đối soát chỉ dùng các cột tiền.
    */
-  private static void applyResult(SupplierCostRecord record, SupplierCostLineResult result) {
+  static void applyResult(SupplierCostRecord record, SupplierCostLineResult result) {
     if (result == null) {
       record.setPriced(false);
       record.setMissingReason("không tính được (thiếu dữ liệu dòng)");

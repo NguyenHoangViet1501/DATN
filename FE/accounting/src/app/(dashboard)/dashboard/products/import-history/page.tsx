@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Calendar, History, X } from "lucide-react";
 import { ImportHistoryRow } from "@/components/product/ImportHistoryRow";
 import { SupplierImportHistoryPanel } from "@/components/product/SupplierImportHistoryPanel";
+import { SupplierShipHistoryPanel } from "@/components/product/SupplierShipHistoryPanel";
 import { Button } from "@/components/ui/Button";
 import { Pagination } from "@/components/ui/Pagination";
 import { SearchBar } from "@/components/ui/SearchBar";
@@ -11,10 +12,11 @@ import { useImportHistory } from "@/features/product/hooks/use-price-import";
 
 const PAGE_SIZE = 10;
 
-/** Hai nguồn lịch sử: giá bán (xưởng/KM) và giá trả sup — mỗi loại 1 bảng job riêng ở BE. */
+/** Ba nguồn lịch sử — mỗi loại một bảng job riêng ở BE. */
 const KINDS = [
   { key: "sale", label: "Giá bán / khuyến mãi" },
   { key: "supplier", label: "Giá trả sup" },
+  { key: "supplier-ship", label: "Giá ship trả sup" },
 ] as const;
 type HistoryKind = (typeof KINDS)[number]["key"];
 
@@ -90,6 +92,8 @@ export default function ImportHistoryPage() {
 
       {kind === "supplier" ? (
         <SupplierImportHistoryPanel />
+      ) : kind === "supplier-ship" ? (
+        <SupplierShipHistoryPanel />
       ) : (
         <>
 

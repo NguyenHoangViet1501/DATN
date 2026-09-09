@@ -31,7 +31,42 @@ public record SupplierCostLine(
     String addState,
     ShippingMethod shippingMethod,
     SupplierTaxLineInfo tax,
-    String productShortcode) {
+    String productShortcode,
+    String productName) {
+
+  /** Dòng có shortcode nhưng chưa cần TÊN sản phẩm (chỉ Hatta phân nhóm mug theo tên). */
+  public SupplierCostLine(
+      String lineKey,
+      String orderId,
+      String packageId,
+      String shipmentKey,
+      String variantId,
+      String locationId,
+      int qty,
+      SupplierCostSides sides,
+      SupplierCostServices services,
+      String country,
+      String addState,
+      ShippingMethod shippingMethod,
+      SupplierTaxLineInfo tax,
+      String productShortcode) {
+    this(
+        lineKey,
+        orderId,
+        packageId,
+        shipmentKey,
+        variantId,
+        locationId,
+        qty,
+        sides,
+        services,
+        country,
+        addState,
+        shippingMethod,
+        tax,
+        productShortcode,
+        null);
+  }
 
   /** Dòng của xưởng KHÔNG có luật riêng theo shortcode — khỏi phải truyền null ở mọi chỗ gọi. */
   public SupplierCostLine(
@@ -62,6 +97,7 @@ public record SupplierCostLine(
         addState,
         shippingMethod,
         tax,
+        null,
         null);
   }
 
@@ -100,8 +136,8 @@ public record SupplierCostLine(
             t.workshopInUk(),
             t.iossExempt(),
             t.reportHasTax(),
-            surcharge,
-            t.saleTaxRate()),
-        productShortcode);
+            surcharge),
+        productShortcode,
+        productName);
   }
 }

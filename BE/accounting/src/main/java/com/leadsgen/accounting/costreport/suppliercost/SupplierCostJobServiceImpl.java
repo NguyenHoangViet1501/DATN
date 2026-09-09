@@ -117,6 +117,10 @@ public class SupplierCostJobServiceImpl implements SupplierCostJobService {
                 query.totalDiffsForIn(),
                 query.noteFilterOff(),
                 query.notesForIn(),
+                query.paymentDateFilterOff(),
+                query.paymentDatesForIn(),
+                query.partnerFilterOff(),
+                query.partnersForIn(),
                 pageable)
             .map(SupplierCostRecordResponse::from);
     return new SupplierCostRecordPageResponse(
@@ -126,22 +130,100 @@ public class SupplierCostJobServiceImpl implements SupplierCostJobService {
         result.getSize(),
         result.getTotalElements(),
         result.getTotalPages(),
-        recordRepository.findDistinctTotalDiffs(
+        distinctTotalDiffs(query),
+        distinctNotes(query),
+        distinctPaymentDates(query),
+        distinctPartners(query));
+  }
+
+  /**
+   * Bốn danh sách nguồn cho dropdown lọc của cột (Chênh lệch tổng · Ghi chú · Payment date ·
+   * Partner). Mỗi danh sách áp mọi bộ lọc đang bật NGOẠI TRỪ bộ lọc của CHÍNH cột đó — lọc chéo
+   * kiểu Excel: chọn 1 xưởng thì dropdown chênh lệch chỉ còn giá trị của xưởng đó (trước đây vẫn
+   * liệt kê giá trị của xưởng đã bị lọc mất, tick vào là bảng trống), còn dropdown của chính cột
+   * đang lọc vẫn hiện đủ để bỏ tick.
+   *
+   * <p>Cột bị TẮT thì danh sách {@code …ForIn} truyền vào chỉ là chỗ giữ chỗ (mệnh đề đã bị cờ
+   * {@code off} vô hiệu) nhưng vẫn phải KHÁC RỖNG vì {@code in ()} là SQL không hợp lệ.
+   */
+  private List<BigDecimal> distinctTotalDiffs(SupplierCostRecordQuery query) {
+    return recordRepository.findDistinctTotalDiffs(
+        query.jobId(),
+        query.orderIdOrNull(),
+        query.packageIdOrNull(),
+        query.status(),
+        query.invoiceNoOrNull(),
+        query.fromAt(),
+        query.toExclusive(),
+        true, // cột của chính mình: không tự lọc
+        query.totalDiffsForIn(),
+        query.noteFilterOff(),
+        query.notesForIn(),
+        query.paymentDateFilterOff(),
+        query.paymentDatesForIn(),
+        query.partnerFilterOff(),
+        query.partnersForIn());
+  }
+
+  private List<String> distinctNotes(SupplierCostRecordQuery query) {
+    return recordRepository.findDistinctNotes(
+        query.jobId(),
+        query.orderIdOrNull(),
+        query.packageIdOrNull(),
+        query.status(),
+        query.invoiceNoOrNull(),
+        query.fromAt(),
+        query.toExclusive(),
+        query.totalDiffFilterOff(),
+        query.totalDiffsForIn(),
+        true,
+        query.notesForIn(),
+        query.paymentDateFilterOff(),
+        query.paymentDatesForIn(),
+        query.partnerFilterOff(),
+        query.partnersForIn());
+  }
+
+  private List<LocalDate> distinctPaymentDates(SupplierCostRecordQuery query) {
+    return recordRepository
+        .findDistinctPaymentDates(
             query.jobId(),
             query.orderIdOrNull(),
             query.packageIdOrNull(),
             query.status(),
             query.invoiceNoOrNull(),
             query.fromAt(),
-            query.toExclusive()),
-        recordRepository.findDistinctNotes(
-            query.jobId(),
-            query.orderIdOrNull(),
-            query.packageIdOrNull(),
-            query.status(),
-            query.invoiceNoOrNull(),
-            query.fromAt(),
-            query.toExclusive()));
+            query.toExclusive(),
+            query.totalDiffFilterOff(),
+            query.totalDiffsForIn(),
+            query.noteFilterOff(),
+            query.notesForIn(),
+            true,
+            query.paymentDatesForIn(),
+            query.partnerFilterOff(),
+            query.partnersForIn())
+        .stream()
+        .map(SupplierCostRecordRepository.PaymentDayRow::getDay)
+        .toList();
+  }
+
+  private List<String> distinctPartners(SupplierCostRecordQuery query) {
+    return recordRepository.findDistinctPartners(
+        query.jobId(),
+        query.orderIdOrNull(),
+        query.packageIdOrNull(),
+        query.status(),
+        query.invoiceNoOrNull(),
+        query.fromAt(),
+        query.toExclusive(),
+        query.totalDiffFilterOff(),
+        query.totalDiffsForIn(),
+        query.noteFilterOff(),
+        query.notesForIn(),
+        query.paymentDateFilterOff(),
+        query.paymentDatesForIn(),
+        true,
+        query.partnersForIn());
   }
 
   @Override
@@ -169,6 +251,10 @@ public class SupplierCostJobServiceImpl implements SupplierCostJobService {
                 query.totalDiffsForIn(),
                 query.noteFilterOff(),
                 query.notesForIn(),
+                query.paymentDateFilterOff(),
+                query.paymentDatesForIn(),
+                query.partnerFilterOff(),
+                query.partnersForIn(),
                 pageable)
             .getContent();
     return SupplierCostCsvWriter.write(records);
@@ -188,7 +274,11 @@ public class SupplierCostJobServiceImpl implements SupplierCostJobService {
             query.totalDiffFilterOff(),
             query.totalDiffsForIn(),
             query.noteFilterOff(),
-            query.notesForIn());
+            query.notesForIn(),
+            query.paymentDateFilterOff(),
+            query.paymentDatesForIn(),
+            query.partnerFilterOff(),
+            query.partnersForIn());
     return new SupplierCostTotals(
         sum(packages, PackageTotals::getSelfBase),
         sum(packages, PackageTotals::getSelfShip),

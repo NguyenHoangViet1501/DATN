@@ -15,8 +15,6 @@ import java.time.LocalDateTime;
  * @param reportHasTax report ghi dòng này CÓ thuế — cùng cờ mà doanh thu dùng để bật/tắt VAT
  * @param importSurcharge thuế nhập khẩu của dòng (đã tính sẵn theo vùng đích + calc_type); 0 nếu
  *     không có
- * @param saleTaxRate thuế suất SALE TAX đọc từ cột {@code S_PARTNER_TAX_SNAPSHOT} của report (dạng
- *     phân số, vd 0.0854 cho bang NY); null = dòng không có sale tax
  */
 public record SupplierTaxLineInfo(
     LocalDateTime paymentDate,
@@ -24,19 +22,7 @@ public record SupplierTaxLineInfo(
     boolean workshopInUk,
     boolean iossExempt,
     boolean reportHasTax,
-    BigDecimal importSurcharge,
-    BigDecimal saleTaxRate) {
-
-  /** Dòng không có sale tax — giữ chữ ký cũ cho gọn ở những chỗ không dùng khoản này. */
-  public SupplierTaxLineInfo(
-      LocalDateTime paymentDate,
-      boolean workshopInEu,
-      boolean workshopInUk,
-      boolean iossExempt,
-      boolean reportHasTax,
-      BigDecimal importSurcharge) {
-    this(paymentDate, workshopInEu, workshopInUk, iossExempt, reportHasTax, importSurcharge, null);
-  }
+    BigDecimal importSurcharge) {
 
   public static SupplierTaxLineInfo none() {
     return new SupplierTaxLineInfo(null, false, false, false, false, BigDecimal.ZERO);

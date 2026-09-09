@@ -7,6 +7,8 @@ import com.leadsgen.accounting.location.domain.Location;
 import com.leadsgen.accounting.pricing.CountryCodeResolver;
 import com.leadsgen.accounting.pricing.ShippingZoneResolver;
 import com.leadsgen.accounting.pricing.supplier.SupplierPriceLoader;
+import com.leadsgen.accounting.pricing.supplier.ship.SupplierShipWeightLoader;
+import com.leadsgen.accounting.product.ProductRepository;
 import com.leadsgen.accounting.product.ProductVariantRepository;
 import com.leadsgen.accounting.product.domain.ProductVariant;
 import com.leadsgen.accounting.reconciliation.FactorySupResolver;
@@ -18,6 +20,7 @@ import com.leadsgen.accounting.tax.importtax.domain.VariantImportTax;
 import com.leadsgen.accounting.tax.vat.VatExemptSellerRepository;
 import com.leadsgen.accounting.tax.vat.domain.VatExemptSeller;
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -44,6 +47,7 @@ public class SupplierCostContextLoader {
 
   private final ProductVariantRepository variantRepository;
   private final SupplierPriceLoader priceLoader;
+  private final SupplierShipWeightLoader shipWeightLoader;
   private final ShippingZoneResolver zoneResolver;
   private final CountryCodeResolver countryCodeResolver;
   private final EuTaxRateRepository euTaxRateRepository;
@@ -51,12 +55,27 @@ public class SupplierCostContextLoader {
   private final LocationRepository locationRepository;
   private final VariantImportTaxRepository importTaxRepository;
   private final FactorySupResolver factorySupResolver;
+  private final ProductRepository productRepository;
 
   /**
    * @param skus mọi SKU + FF-SKU xuất hiện trong file Sale report
    */
   @Transactional(readOnly = true)
   public SupplierCostContext load(Collection<String> skus) {
+    return load(skus, null);
+  }
+
+  /**
+   * Như {@link #load(Collection)} nhưng GHIM giá trả sup vào đúng đợt {@code pinnedWindow} (null =
+   * suy đợt theo ngày giá của từng dòng như thường).
+   *
+   * <p>Dùng cho "đối soát lại theo bảng giá ngày …": chỉ bảng GIÁ TRẢ SUP bị ghim; bậc cân ship và
+   * thuế nhập khẩu vẫn theo ngày giá vì chúng là bảng khác, có cửa sổ riêng.
+   *
+   * @param pinnedWindow {@code apply_from} của đợt giá được chọn
+   */
+  @Transactional(readOnly = true)
+  public SupplierCostContext load(Collection<String> skus, LocalDateTime pinnedWindow) {
     Map<String, ProductVariant> variantBySku = loadVariants(skus);
     List<String> variantIds =
         variantBySku.values().stream().map(ProductVariant::getId).distinct().toList();
@@ -64,9 +83,13 @@ public class SupplierCostContextLoader {
     SupplierCostPriceLookup prices =
         new SupplierCostPriceLookup(
             priceLoader.loadAllWindows(variantIds),
+            shipWeightLoader.loadAll(),
             zoneResolver,
             countryCodeResolver,
             sharedTagLocationIds(locations));
+    if (pinnedWindow != null) {
+      prices.pinWindow(pinnedWindow);
+    }
     return new SupplierCostContext(
         variantBySku,
         prices,
@@ -74,7 +97,29 @@ public class SupplierCostContextLoader {
         loadEuTaxRates(),
         loadExemptSellers(),
         locations,
-        loadPartnerNames(locations));
+        loadPartnerNames(locations),
+        loadProductNames(variantBySku));
+  }
+
+  /**
+   * shortcode → TÊN sản phẩm, cho xưởng phân nhóm giá ship theo tên (Hatta: tên có "Mug" thì ăn giá
+   * ship nhóm mug). Chỉ nạp shortcode của các variant đã resolve nên tập rất nhỏ.
+   */
+  private Map<String, String> loadProductNames(Map<String, ProductVariant> variantBySku) {
+    List<String> shortcodes =
+        variantBySku.values().stream()
+            .map(ProductVariant::getProductShortcode)
+            .filter(s -> s != null && !s.isBlank())
+            .distinct()
+            .toList();
+    if (shortcodes.isEmpty()) {
+      return Map.of();
+    }
+    Map<String, String> out = new HashMap<>();
+    productRepository
+        .findByShortcodeIn(shortcodes)
+        .forEach(p -> out.put(p.getShortcode(), p.getName()));
+    return out;
   }
 
   /**

@@ -605,11 +605,14 @@ export function ClFilterDropdown({
   selectedValues,
   onApplyFilter,
   isMoney = false,
+  formatLabel,
 }: {
   allValues: string[];
   selectedValues: Set<string> | null;
   onApplyFilter: (vals: Set<string> | null) => void;
   isMoney?: boolean;
+  /** Đổi cách HIỂN THỊ từng giá trị (giá trị gửi đi vẫn nguyên gốc) — vd ngày ISO → dd/MM/yyyy. */
+  formatLabel?: (value: string) => string;
 }) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -799,7 +802,13 @@ export function ClFilterDropdown({
                       className="rounded border-zinc-300 text-brand focus:ring-brand w-3.5 h-3.5 cursor-pointer"
                     />
                     <span className="font-mono text-zinc-800 text-[11px]">
-                      {isMoney ? fmtMoney(parseMoney(val)) : (val === "" ? "(Rỗng)" : val)}
+                      {isMoney
+                        ? fmtMoney(parseMoney(val))
+                        : formatLabel
+                          ? formatLabel(val)
+                          : val === ""
+                            ? "(Rỗng)"
+                            : val}
                     </span>
                   </label>
                 ))
