@@ -50,8 +50,6 @@ import com.leadsgen.accounting.salereport.domain.SaleReportRecord;
 import com.leadsgen.accounting.salereport.parse.PaymentHistoryParser;
 import com.leadsgen.accounting.seller.SellerTierHistoryRepository;
 import com.leadsgen.accounting.seller.domain.SellerTierHistory;
-import com.leadsgen.accounting.shared.error.ErrorCode;
-import com.leadsgen.accounting.shared.exception.BusinessException;
 import com.leadsgen.accounting.shared.tax.UsStateSaleTax;
 import com.leadsgen.accounting.tax.eu.EuTaxRateRepository;
 import com.leadsgen.accounting.tax.eu.domain.EuTaxRate;
@@ -2226,45 +2224,6 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     return out;
   }
 
-  @Override
-  @Transactional(readOnly = true)
-  public OrderReconPageResponse previewSellerTierDiff(
-      UUID jobId, String sellerId, int targetTier, String orderId, int page, int size) {
-    // Tier 6 có cột "Lệch T6−T0" riêng (rule base tính theo giá tier 0) → what-if chỉ cho 0..5.
-    if (targetTier < 0 || targetTier > 5) {
-      throw new BusinessException(
-          ErrorCode.VALIDATION_ERROR,
-          "targetTier phải trong khoảng 0..5 (Tier 6 xem ở cột Lệch T6−T0).");
-    }
-    if (sellerId == null || sellerId.isBlank()) {
-      throw new BusinessException(
-          ErrorCode.VALIDATION_ERROR, "Thiếu sellerId để xem chênh lệch tier.");
-    }
-    Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.ASC, "orderId"));
-    // Phân trang theo ORDER của RIÊNG seller (cùng query + thứ tự order_id với /records lọc theo
-    // seller + orderId) → FE ghép giá tính-lại với dòng report khớp trang.
-    Page<String> orderIdsPage =
-        recordRepository.findDistinctOrderIdsByImportJobId(
-            jobId, null, null, blankToNull(orderId), sellerId, null, null, pageable);
-    List<String> orderIds = orderIdsPage.getContent();
-    List<OrderReconResponse> items =
-        orderIds.isEmpty()
-            ? List.of()
-            : enrichWithActualPaid(
-                jobId, computeOrdersWithTierOverride(jobId, orderIds, sellerId, targetTier));
-    return new OrderReconPageResponse(
-        items,
-        orderIdsPage.getNumber(),
-        orderIdsPage.getSize(),
-        orderIdsPage.getTotalElements(),
-        orderIdsPage.getTotalPages(),
-        BigDecimal.ZERO,
-        BigDecimal.ZERO,
-        BigDecimal.ZERO,
-        BigDecimal.ZERO,
-        BigDecimal.ZERO);
-  }
-
   /**
    * Như {@link #computeOrders} nhưng ÉP {@code sellerId} về {@code targetTier} khi tính (what-if
    * xem chênh lệch giá theo tier) — dùng lại nguyên công thức {@code reconcileOrder}/{@code
@@ -2321,68 +2280,6 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
                 reconcileOrder(
                     orderId, lines, ctx, euTaxRates, importTaxCtx, exemptSellerIds, locationsMap)));
     return out;
-  }
-
-  /**
-   * Bù "Buyer Paid thực tế" (đã áp payment_history) từ snapshot vào bản what-if — số thực tế KHÔNG
-   * đổi theo tier. Tính lại {@code diff = buyerPaidSelf(tier mới) − thực tế} (giống {@code
-   * supplementPaymentHistory}); đơn chưa có thanh toán thực tế → diff null (FE hiện "—").
-   */
-  private List<OrderReconResponse> enrichWithActualPaid(
-      UUID jobId, List<OrderReconResponse> items) {
-    List<String> orderIds = items.stream().map(OrderReconResponse::orderId).toList();
-    Map<String, BigDecimal> actualByOrder =
-        resultRepository.findByJobIdAndOrderIdIn(jobId, orderIds).stream()
-            .filter(r -> r.getBuyerPaidActual() != null)
-            .collect(
-                Collectors.toMap(
-                    OrderReconciliationResult::getOrderId,
-                    OrderReconciliationResult::getBuyerPaidActual,
-                    (a, b) -> a));
-    if (actualByOrder.isEmpty()) {
-      return items;
-    }
-    List<OrderReconResponse> out = new ArrayList<>(items.size());
-    for (OrderReconResponse o : items) {
-      BigDecimal actual = actualByOrder.get(o.orderId());
-      BigDecimal diff =
-          (actual != null && o.buyerPaidSelf() != null)
-              ? scale2(o.buyerPaidSelf().subtract(actual))
-              : null;
-      out.add(withActualPaid(o, actual, diff));
-    }
-    return out;
-  }
-
-  /** Bản sao order-recon với "Buyer Paid thực tế" + diff mới (record bất biến → dựng lại). */
-  private static OrderReconResponse withActualPaid(
-      OrderReconResponse o, BigDecimal actual, BigDecimal diff) {
-    return new OrderReconResponse(
-        o.orderId(),
-        o.sellerId(),
-        o.sellerTier(),
-        o.partnerName(),
-        o.paymentDate(),
-        o.sellerPaidSystem(),
-        o.selfTotal(),
-        o.baseSelf(),
-        o.shipSelf(),
-        o.scanSelf(),
-        o.taxSelf(),
-        o.baseSystem(),
-        o.shipSystem(),
-        o.taxSystem(),
-        o.discount(),
-        o.buyerPaidSelf(),
-        actual,
-        diff,
-        o.status(),
-        o.note(),
-        o.sellerPaidOnly(),
-        o.refunded(),
-        o.tierDiffT6T0(),
-        o.tierEdited(),
-        o.lines());
   }
 
   /**

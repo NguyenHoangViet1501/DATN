@@ -38,7 +38,6 @@ import {
   useImportRefunds,
   useImportRemakes,
   useRepriceReconciliation,
-  useTierDiffPreview,
 } from "@/features/revenue/hooks/use-reconciliation";
 import { FactorySummaryTable } from "@/components/revenue/FactorySummaryTable";
 import { CheckDetailTable } from "@/components/revenue/CheckDetailTable";
@@ -109,13 +108,8 @@ export default function ImportRecordsPage() {
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [activeTab, setActiveTab] = useState<
-    "orders" | "sellers" | "seller-daily" | "factories" | "check" | "tiers"
+    "orders" | "sellers" | "seller-daily" | "factories" | "check"
   >("orders");
-  // Tab "Chênh lệch giá theo tier": chọn seller + tier đích (0..5) → tính lại giá what-if (không ghi DB).
-  const [tierSellerId, setTierSellerId] = useState("");
-  const [targetTier, setTargetTier] = useState(0);
-  const [tierOrderId, setTierOrderId] = useState("");
-  const [tierPage, setTierPage] = useState(0);
 
   const [sellerFrom, setSellerFrom] = useState("");
   const [sellerTo, setSellerTo] = useState("");
@@ -311,50 +305,6 @@ export default function ImportRecordsPage() {
     return map;
   }, [lineQuery.data]);
 
-  // Tab "Chênh lệch giá theo tier": dòng report GỐC của seller + đối soát TÍNH LẠI với tier what-if.
-  // Cùng page/size/thứ tự order_id (đều lọc theo seller) nên ghép khớp theo order/line.
-  const tierRecordsQuery = useSaleReportOrders(
-    jobId,
-    tierPage,
-    PAGE_SIZE,
-    "",
-    "",
-    tierOrderId || undefined,
-    undefined,
-    undefined,
-    tierSellerId || undefined,
-    tierSellerId !== "", // chỉ chạy khi đã chọn seller (tab tier đang ẩn → không query thừa)
-  );
-  const tierPreviewQuery = useTierDiffPreview(
-    jobId,
-    tierSellerId,
-    targetTier,
-    tierPage,
-    PAGE_SIZE,
-    tierOrderId || undefined,
-  );
-  const tierReconByOrder = useMemo(() => {
-    const map = new Map<string, OrderRecon>();
-    for (const o of tierPreviewQuery.data?.items ?? []) {
-      map.set(o.orderId, o);
-    }
-    return map;
-  }, [tierPreviewQuery.data]);
-  const tierReconByLine = useMemo(() => {
-    const map = new Map<string, LineRecon>();
-    for (const o of tierPreviewQuery.data?.items ?? []) {
-      for (const l of o.lines) {
-        map.set(`${l.orderId ?? ""}|${l.packageId ?? ""}|${l.shippingSeq ?? ""}|${l.sku ?? ""}`, l);
-      }
-    }
-    return map;
-  }, [tierPreviewQuery.data]);
-  const handleTierPageChange = (next: number) => {
-    setTierPage(next);
-    topRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-    tableScrollRef.current?.scrollTo({ top: 0 });
-  };
-
   const totals = useMemo(() => {
     if (!reconQuery.data) return undefined;
     return {
@@ -533,22 +483,6 @@ export default function ImportRecordsPage() {
           <Building2 className={"h-3.5 w-3.5 " + (activeTab === "factories" ? "text-brand" : "text-zinc-500")} />
           <span>Báo cáo doanh thu nhóm xưởng</span>
         </button>
-
-        {/* TẠM ẨN tab "Chênh lệch giá theo tier" — chức năng chưa hoàn chỉnh. Bỏ comment khối nút này
-            (và import lại icon Scale) để bật lại; logic + panel bên dưới vẫn giữ nguyên. */}
-        {/* <button
-          type="button"
-          onClick={() => setActiveTab("tiers")}
-          className={
-            "flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-all " +
-            (activeTab === "tiers"
-              ? "bg-white text-brand shadow-xs"
-              : "text-zinc-600 hover:text-zinc-900")
-          }
-        >
-          <Scale className={"h-3.5 w-3.5 " + (activeTab === "tiers" ? "text-brand" : "text-zinc-500")} />
-          <span>Chênh lệch giá theo tier</span>
-        </button> */}
       </div>
 
       {activeTab === "orders" ? (
@@ -908,62 +842,6 @@ export default function ImportRecordsPage() {
             </Button>
           </div>
         </div>
-      ) : activeTab === "tiers" ? (
-        <div className="flex flex-wrap items-end gap-3">
-          <label className="flex flex-col gap-1 text-xs font-medium text-zinc-600">
-            Seller (chọn để lọc đơn)
-            <select
-              value={tierSellerId}
-              onChange={(e) => {
-                setTierSellerId(e.target.value);
-                setTierPage(0);
-              }}
-              className="min-w-[240px] rounded-md border border-zinc-300 px-2.5 py-1.5 text-sm text-zinc-800 focus:border-brand focus:outline-none"
-            >
-              <option value="">— Chọn seller —</option>
-              {(sellerSummaryQuery.data ?? []).map((s) => (
-                <option key={s.sellerId ?? ""} value={s.sellerId ?? ""}>
-                  {s.sellerId}
-                  {s.sellerEmail ? ` · ${s.sellerEmail}` : ""}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="flex flex-col gap-1 text-xs font-medium text-zinc-600">
-            Tier muốn đổi sang
-            <select
-              value={targetTier}
-              onChange={(e) => {
-                setTargetTier(Number(e.target.value));
-                setTierPage(0);
-              }}
-              className="rounded-md border border-zinc-300 px-2.5 py-1.5 text-sm text-zinc-800 focus:border-brand focus:outline-none"
-            >
-              {[0, 1, 2, 3, 4, 5].map((t) => (
-                <option key={t} value={t}>
-                  Tier {t}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="flex flex-col gap-1 text-xs font-medium text-zinc-600">
-            Order ID
-            <input
-              type="search"
-              value={tierOrderId}
-              onChange={(e) => {
-                setTierOrderId(e.target.value);
-                setTierPage(0);
-              }}
-              placeholder="Tìm theo order id"
-              className="rounded-md border border-zinc-300 px-2.5 py-1.5 text-sm text-zinc-800 focus:border-brand focus:outline-none"
-            />
-          </label>
-          <p className="max-w-md text-xs text-zinc-500">
-            Base/Ship/Tax được tính lại như thể seller ở tier đã chọn — chỉ để xem lệch giá, KHÔNG
-            đổi dữ liệu đối soát gốc.
-          </p>
-        </div>
       ) : null}
 
       {exportMutation.isError ? (
@@ -1129,42 +1007,6 @@ export default function ImportRecordsPage() {
             from={factoryFrom || paymentDateRangeQuery.data?.min || ""}
             to={factoryTo || paymentDateRangeQuery.data?.max || ""}
           />
-        )
-      ) : activeTab === "tiers" ? (
-        tierSellerId === "" ? (
-          <div className="flex h-32 flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-zinc-200 p-6 text-center text-sm text-zinc-500">
-            Chọn một seller ở trên để xem chênh lệch giá khi đổi tier.
-          </div>
-        ) : tierRecordsQuery.isLoading || tierPreviewQuery.isLoading ? (
-          <div className="flex h-32 items-center justify-center rounded-xl border border-dashed border-zinc-200 text-sm text-zinc-500">
-            Đang tính chênh lệch giá theo tier...
-          </div>
-        ) : tierRecordsQuery.isError || tierPreviewQuery.isError ? (
-          <div className="flex flex-col items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-            <span>Không tính được chênh lệch giá theo tier. Vui lòng thử lại.</span>
-          </div>
-        ) : !tierRecordsQuery.data || tierRecordsQuery.data.items.length === 0 ? (
-          <div className="flex h-32 flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-zinc-200 p-6 text-center text-sm text-zinc-500">
-            Seller này không có đơn nào trong lần import.
-          </div>
-        ) : (
-          <>
-            <SaleReportRecordsTable
-              orders={tierRecordsQuery.data.items}
-              reconByLine={tierReconByLine}
-              reconByOrder={tierReconByOrder}
-              scrollRef={tableScrollRef}
-              hideStatusColumn
-            />
-
-            <Pagination
-              page={tierPage}
-              totalPages={tierRecordsQuery.data.totalPages}
-              totalElements={tierRecordsQuery.data.totalElements}
-              onPageChange={handleTierPageChange}
-              itemLabel={`order · Tier ${targetTier}`}
-            />
-          </>
         )
       ) : (
         <CheckDetailTable

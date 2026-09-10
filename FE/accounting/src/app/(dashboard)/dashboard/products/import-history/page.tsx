@@ -5,7 +5,6 @@ import { Calendar, History, X } from "lucide-react";
 import { AdminOnly } from "@/components/auth/AdminOnly";
 import { ImportHistoryRow } from "@/components/product/ImportHistoryRow";
 import { SupplierImportHistoryPanel } from "@/components/product/SupplierImportHistoryPanel";
-import { SupplierShipHistoryPanel } from "@/components/product/SupplierShipHistoryPanel";
 import { Button } from "@/components/ui/Button";
 import { Pagination } from "@/components/ui/Pagination";
 import { SearchBar } from "@/components/ui/SearchBar";
@@ -17,7 +16,6 @@ const PAGE_SIZE = 10;
 const KINDS = [
   { key: "sale", label: "Giá bán / khuyến mãi" },
   { key: "supplier", label: "Giá trả sup" },
-  { key: "supplier-ship", label: "Giá ship trả sup" },
 ] as const;
 type HistoryKind = (typeof KINDS)[number]["key"];
 
@@ -101,8 +99,6 @@ function ImportHistoryPageContent() {
 
       {kind === "supplier" ? (
         <SupplierImportHistoryPanel />
-      ) : kind === "supplier-ship" ? (
-        <SupplierShipHistoryPanel />
       ) : (
         <>
 

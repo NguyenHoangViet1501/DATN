@@ -177,26 +177,6 @@ public class SaleReportImportController {
     return ApiResponse.ok(recordService.partnersForJob(jobId));
   }
 
-  /**
-   * XEM CHÊNH LỆCH GIÁ THEO TIER (what-if, KHÔNG ghi DB): tính LẠI đối soát các đơn của 1 {@code
-   * sellerId} như thể seller đó ở {@code targetTier} (0..5) thay vì tier theo lịch sử — để so giá
-   * khi đổi tier. Dùng chung công thức đối soát hiện có; trả cùng shape với /reconciliation-results
-   * (order-level + line lồng trong) để FE dựng bảng giống trang chi tiết.
-   */
-  @GetMapping("/{jobId}/tier-diff-preview")
-  public ApiResponse<OrderReconPageResponse> tierDiffPreview(
-      @PathVariable UUID jobId,
-      @RequestParam String sellerId,
-      @RequestParam int targetTier,
-      @RequestParam(required = false) String orderId,
-      @RequestParam(defaultValue = "0") int page,
-      @RequestParam(defaultValue = "20") int size) {
-    int safeSize = Math.min(Math.max(size, 1), MAX_SIZE);
-    return ApiResponse.ok(
-        reconciliationService.previewSellerTierDiff(
-            jobId, sellerId, targetTier, orderId, Math.max(page, 0), safeSize));
-  }
-
   /** Đối soát doanh thu (B1) của 1 lần import: doanh thu theo ngày + đối soát từng order (LIVE). */
   @GetMapping("/{jobId}/reconciliation")
   public ApiResponse<ReconciliationResponse> reconciliation(

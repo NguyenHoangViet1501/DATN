@@ -7,7 +7,6 @@ import com.leadsgen.accounting.location.domain.Location;
 import com.leadsgen.accounting.pricing.CountryCodeResolver;
 import com.leadsgen.accounting.pricing.ShippingZoneResolver;
 import com.leadsgen.accounting.pricing.supplier.SupplierPriceLoader;
-import com.leadsgen.accounting.pricing.supplier.ship.SupplierShipWeightLoader;
 import com.leadsgen.accounting.product.ProductRepository;
 import com.leadsgen.accounting.product.ProductVariantRepository;
 import com.leadsgen.accounting.product.domain.ProductVariant;
@@ -47,7 +46,6 @@ public class SupplierCostContextLoader {
 
   private final ProductVariantRepository variantRepository;
   private final SupplierPriceLoader priceLoader;
-  private final SupplierShipWeightLoader shipWeightLoader;
   private final ShippingZoneResolver zoneResolver;
   private final CountryCodeResolver countryCodeResolver;
   private final EuTaxRateRepository euTaxRateRepository;
@@ -83,7 +81,6 @@ public class SupplierCostContextLoader {
     SupplierCostPriceLookup prices =
         new SupplierCostPriceLookup(
             priceLoader.loadAllWindows(variantIds),
-            shipWeightLoader.loadAll(),
             zoneResolver,
             countryCodeResolver,
             sharedTagLocationIds(locations));

@@ -3,7 +3,6 @@ import {
   exportReconciliationResultsCsv,
   fetchReconciliationLineResults,
   fetchReconciliationResults,
-  fetchTierDiffPreview,
   importAndReconcile,
   importLineCorrections,
   supplementPaymentHistory,
@@ -64,8 +63,6 @@ export function useImportLineCorrections(jobId: string | null) {
       void queryClient.invalidateQueries({ queryKey: ["sale-report-seller-summaries"] });
       void queryClient.invalidateQueries({ queryKey: ["sale-report-factory-summaries"] });
       void queryClient.invalidateQueries({ queryKey: ["sale-report-check-detail"] });
-      // Bản what-if chênh lệch giá theo tier bù "Buyer Paid thực tế" từ snapshot → cũng refetch.
-      void queryClient.invalidateQueries({ queryKey: ["sale-report-tier-diff-preview"] });
       void queryClient.invalidateQueries({ queryKey: ["sale-report-import-job"] });
       // Trang danh sách import hiển thị số khớp/lệch theo job → phải refetch khi đối soát tính lại.
       void queryClient.invalidateQueries({ queryKey: ["sale-report-import-history"] });
@@ -174,35 +171,6 @@ export function useReconciliationLineResults(
     queryFn: () =>
       fetchReconciliationLineResults(jobId ?? "", page, size, partner, status, orderId, from, to),
     enabled: jobId !== null,
-    placeholderData: keepPreviousData,
-  });
-}
-
-/**
- * XEM CHÊNH LỆCH GIÁ THEO TIER (what-if): tính lại đối soát các đơn của 1 seller như thể seller ở
- * {@code targetTier}. Chỉ chạy khi đã chọn seller (enabled). keepPreviousData để đổi tier không nháy
- * bảng trống.
- */
-export function useTierDiffPreview(
-  jobId: string | null,
-  sellerId: string,
-  targetTier: number,
-  page: number,
-  size: number,
-  orderId?: string,
-) {
-  return useQuery({
-    queryKey: [
-      "sale-report-tier-diff-preview",
-      jobId,
-      sellerId,
-      targetTier,
-      page,
-      size,
-      orderId ?? "",
-    ],
-    queryFn: () => fetchTierDiffPreview(jobId ?? "", sellerId, targetTier, page, size, orderId),
-    enabled: jobId !== null && sellerId !== "",
     placeholderData: keepPreviousData,
   });
 }
@@ -339,7 +307,6 @@ export function useImportRemakes(jobId: string | null) {
       void queryClient.invalidateQueries({ queryKey: ["sale-report-seller-summaries"] });
       void queryClient.invalidateQueries({ queryKey: ["sale-report-factory-summaries"] });
       void queryClient.invalidateQueries({ queryKey: ["sale-report-check-detail"] });
-      void queryClient.invalidateQueries({ queryKey: ["sale-report-tier-diff-preview"] });
       void queryClient.invalidateQueries({ queryKey: ["sale-report-import-job"] });
       // Trang danh sách import hiển thị số khớp/lệch theo job → phải refetch khi remake tính lại.
       void queryClient.invalidateQueries({ queryKey: ["sale-report-import-history"] });
@@ -363,7 +330,6 @@ export function useRepriceReconciliation(jobId: string | null) {
       void queryClient.invalidateQueries({ queryKey: ["sale-report-seller-daily-summaries"] });
       void queryClient.invalidateQueries({ queryKey: ["sale-report-factory-summaries"] });
       void queryClient.invalidateQueries({ queryKey: ["sale-report-check-detail"] });
-      void queryClient.invalidateQueries({ queryKey: ["sale-report-tier-diff-preview"] });
       void queryClient.invalidateQueries({ queryKey: ["sale-report-import-job"] });
       // Trang danh sách import hiển thị số khớp/lệch theo job → phải refetch khi tính lại giá.
       void queryClient.invalidateQueries({ queryKey: ["sale-report-import-history"] });

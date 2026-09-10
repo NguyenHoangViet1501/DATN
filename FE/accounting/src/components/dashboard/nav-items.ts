@@ -87,7 +87,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   {
     label: "Đối soát doanh thu",
     icon: DollarSign,
-    children: [{ label: "Import report", href: "/dashboard/revenue/import-report" }],
+    children: [{ label: "Tự tính theo bảng giá", href: "/dashboard/revenue/import-report" }],
   },
   {
     label: "Đối soát giá vốn",

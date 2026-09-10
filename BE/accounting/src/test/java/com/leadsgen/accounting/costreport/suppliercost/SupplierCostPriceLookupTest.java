@@ -14,7 +14,6 @@ import com.leadsgen.accounting.pricing.domain.CountryAlias;
 import com.leadsgen.accounting.pricing.domain.PriceSource;
 import com.leadsgen.accounting.pricing.supplier.SupplierPriceLoader.SupplierPriceWindows;
 import com.leadsgen.accounting.pricing.supplier.dto.SupplierPriceCells;
-import com.leadsgen.accounting.pricing.supplier.ship.SupplierShipWeightLoader.ShipWeightWindows;
 import com.leadsgen.accounting.product.dto.AmountPair;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -80,44 +79,31 @@ class SupplierCostPriceLookupTest {
    * Bậc ship theo cân: tra bằng TÊN NƯỚC của đơn, tầng này tự đổi sang ISO2 và chọn đợt theo ngày
    * thanh toán — công thức chỉ việc nhận bảng bậc.
    */
+  /**
+   * Phân hệ "Giá ship trả sup" đã bị bỏ hẳn (V119 drop 2 bảng, quyết định 2026-09-10): đối soát
+   * giá vốn chỉ dùng bảng giá trả sup. Bảng bậc cân LUÔN rỗng để 3 calculator Breva/Hatta/Rocky đi
+   * nhánh "không có giá ship" → phí ship = 0.
+   */
   @Test
-  void bậcShipTheoCân_đổiTênNướcSangIso2VàChọnĐợtTheoNgày() {
-    java.util.Map<java.time.LocalDateTime, java.time.LocalDateTime> windows =
-        new java.util.HashMap<>();
-    windows.put(WINDOW, null);
-    java.util.NavigableMap<Integer, BigDecimal> tiers = new java.util.TreeMap<>();
-    tiers.put(249, new BigDecimal("4.38"));
-    tiers.put(499, new BigDecimal("4.53"));
-    ShipWeightWindows ship =
-        new ShipWeightWindows(
-            Map.of("Rocky", windows), Map.of("Rocky|" + WINDOW + "|PL|ALL", tiers));
+  void bậcShipTheoCân_luônRỗng_vìĐãBỏPhânHệGiáShipTrảSup() {
     SupplierCostPriceLookup lookup =
         new SupplierCostPriceLookup(
-            SupplierPriceWindows.empty(), ship, zoneResolver, countryResolver(), Set.of());
+            SupplierPriceWindows.empty(), zoneResolver, countryResolver(), Set.of());
 
-    assertThat(lookup.weightShipTiers("Rocky", "Poland", "ALL", WINDOW.plusDays(5)))
-        .containsEntry(249, new BigDecimal("4.38"))
-        .containsEntry(499, new BigDecimal("4.53"));
-    // Nhóm/nước/xưởng không có giá → rỗng, để công thức tự quyết fallback.
-    assertThat(lookup.weightShipTiers("Rocky", "Poland", "POSTER", WINDOW)).isEmpty();
-    assertThat(lookup.weightShipTiers("Rocky", "Norway", "ALL", WINDOW)).isEmpty();
-    assertThat(lookup.weightShipTiers("Rocky UK", "Poland", "ALL", WINDOW)).isEmpty();
+    assertThat(lookup.weightShipTiers("Rocky", "Poland", "ALL", WINDOW)).isEmpty();
+    assertThat(lookup.weightShipTiers("Hatta", "Poland", "ALL", WINDOW)).isEmpty();
+    assertThat(lookup.weightShipTiers("Breva", "Poland", "ALL", WINDOW)).isEmpty();
   }
 
   /** Location thuộc tag DÙNG CHUNG nhiều xưởng (China) → được đi nhánh suy zone. */
   private SupplierCostPriceLookup lookup(SupplierPriceWindows prices) {
     return new SupplierCostPriceLookup(
-        prices,
-        ShipWeightWindows.empty(),
-        zoneResolver,
-        countryResolver(),
-        Set.of("loc-champy", "loc-xufa"));
+        prices, zoneResolver, countryResolver(), Set.of("loc-champy", "loc-xufa"));
   }
 
   /** Location thuộc tag của RIÊNG một xưởng → KHÔNG được suy, giữ nguyên kết quả bản đồ. */
   private SupplierCostPriceLookup lookupSoloTag(SupplierPriceWindows prices) {
-    return new SupplierCostPriceLookup(
-        prices, ShipWeightWindows.empty(), zoneResolver, countryResolver(), Set.of());
+    return new SupplierCostPriceLookup(prices, zoneResolver, countryResolver(), Set.of());
   }
 
   /** Bản đồ zone theo tag không có nước đó → resolver trả WW. */

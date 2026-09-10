@@ -52,7 +52,7 @@ export default function ImportReportPage() {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-bold tracking-tight text-brand-navy">Đối soát doanh thu · Import report</h1>
+            <h1 className="text-2xl font-bold tracking-tight text-brand-navy">Đối soát doanh thu · Tự tính theo bảng giá</h1>
             {data ? (
               <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700 border border-slate-200">
                 <FileText className="h-3.5 w-3.5 text-slate-500" />

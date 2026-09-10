@@ -63,16 +63,6 @@ public interface RevenueReconciliationService {
       LocalDate to);
 
   /**
-   * XEM CHÊNH LỆCH GIÁ THEO TIER (what-if, KHÔNG ghi DB): tính LẠI đối soát các đơn của 1 {@code
-   * sellerId} như thể seller đó ở {@code targetTier} (0..5) thay vì tier theo lịch sử. Dùng chung
-   * công thức đối soát hiện có; trả order-level kèm line lồng trong (cùng shape {@link
-   * #storedResults}) để FE dựng bảng như trang chi tiết. Lọc thêm theo {@code orderId} (chứa) khi
-   * != null. Ném VALIDATION_ERROR khi targetTier ngoài 0..5 hoặc thiếu sellerId.
-   */
-  OrderReconPageResponse previewSellerTierDiff(
-      UUID jobId, String sellerId, int targetTier, String orderId, int page, int size);
-
-  /**
    * Đọc snapshot đối soát theo TỪNG DÒNG đã lưu, cho các order ở trang (page,size) — FE ghép theo
    * (order, package, seq, sku) để hiện base/ship/tổng tự tính per-line. Lọc theo partner_name khi
    * {@code partner} != null và trạng thái khi {@code status} != null.

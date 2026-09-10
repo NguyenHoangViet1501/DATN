@@ -8,10 +8,10 @@ import com.leadsgen.accounting.pricing.domain.ShippingMethod;
 import com.leadsgen.accounting.pricing.domain.ShippingZones;
 import com.leadsgen.accounting.pricing.supplier.SupplierPriceLoader.SupplierPriceWindows;
 import com.leadsgen.accounting.pricing.supplier.dto.SupplierPriceCells;
-import com.leadsgen.accounting.pricing.supplier.ship.SupplierShipWeightLoader.ShipWeightWindows;
 import com.leadsgen.accounting.product.dto.AmountPair;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.Locale;
@@ -36,7 +36,6 @@ public class SupplierCostPriceLookup implements SupplierPriceLookup {
   private static final Logger log = LoggerFactory.getLogger(SupplierCostPriceLookup.class);
 
   private final SupplierPriceWindows prices;
-  private final ShipWeightWindows shipWeights;
   private final ShippingZoneResolver zoneResolver;
   private final CountryCodeResolver countryCodeResolver;
   private final Set<String> sharedTagLocationIds;
@@ -59,21 +58,27 @@ public class SupplierCostPriceLookup implements SupplierPriceLookup {
    */
   public SupplierCostPriceLookup(
       SupplierPriceWindows prices,
-      ShipWeightWindows shipWeights,
       ShippingZoneResolver zoneResolver,
       CountryCodeResolver countryCodeResolver,
       Set<String> sharedTagLocationIds) {
     this.prices = prices;
-    this.shipWeights = shipWeights;
     this.zoneResolver = zoneResolver;
     this.countryCodeResolver = countryCodeResolver;
     this.sharedTagLocationIds = sharedTagLocationIds;
   }
 
+  /**
+   * LUÔN trả về rỗng — phân hệ "Giá ship trả sup" đã bị bỏ hẳn (V119 drop 2 bảng, quyết định
+   * 2026-09-10): đối soát giá vốn chỉ dùng bảng giá trả sup, không tính riêng phí ship xưởng nữa.
+   *
+   * <p>Ba calculator Breva/Hatta/Rocky đều có sẵn nhánh "bảng bậc cân rỗng thì bỏ qua phần ship",
+   * nên phí ship về 0 mà KHÔNG phải sửa logic tính giá vốn — đó là lý do giữ nguyên method này thay
+   * vì gỡ nó khỏi interface và sửa cả 3 calculator (rủi ro cao hơn nhiều cho một kết quả như nhau).
+   */
   @Override
   public NavigableMap<Integer, BigDecimal> weightShipTiers(
       String workshopKey, String country, String productGroup, LocalDateTime at) {
-    return shipWeights.tiersAt(workshopKey, countryCodeResolver.toIso2(country), productGroup, at);
+    return Collections.emptyNavigableMap();
   }
 
   /** Ghim mọi dòng vào đúng một đợt giá trả sup — xem {@link #pinnedWindow}. */

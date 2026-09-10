@@ -263,7 +263,6 @@ export function SaleReportRecordsTable({
   reconByOrder,
   scrollRef,
   totals,
-  hideStatusColumn = false,
 }: {
   orders: readonly SaleReportOrder[];
   reconByLine?: ReadonlyMap<string, LineRecon>;
@@ -278,7 +277,6 @@ export function SaleReportRecordsTable({
         tierDiffT6T0Total: number | null;
       }
     | undefined;
-  hideStatusColumn?: boolean;
 }) {
   const rows = orders.flatMap((order, orderIndex) =>
     order.lineItems.map((line, lineIndex) => ({ order, line, orderIndex, lineIndex })),
@@ -410,11 +408,9 @@ export function SaleReportRecordsTable({
                 <th style={{ position: "sticky", top: 0, zIndex: 20 }} className={HEADER_TH_DIFF}>
                   Chênh lệch tự tính - thực tế
                 </th>
-                {hideStatusColumn ? null : (
-                  <th style={{ position: "sticky", top: 0, zIndex: 20 }} className={HEADER_TH_CALC}>
-                    Đối soát
-                  </th>
-                )}
+                <th style={{ position: "sticky", top: 0, zIndex: 20 }} className={HEADER_TH_CALC}>
+                  Đối soát
+                </th>
                 <th style={{ position: "sticky", top: 0, zIndex: 20 }} className={HEADER_TH_CALC}>
                   Ghi chú
                 </th>
@@ -504,14 +500,12 @@ export function SaleReportRecordsTable({
               >
                 {diffCell(finalTotals.diffTotal)}
               </td>
-              {hideStatusColumn ? null : (
-                <td
-                  style={{ position: "sticky", top: 38, zIndex: 20 }}
-                  className={cellCls("bg-amber-100 font-bold text-slate-900")}
-                >
-                  {""}
-                </td>
-              )}
+              <td
+                style={{ position: "sticky", top: 38, zIndex: 20 }}
+                className={cellCls("bg-amber-100 font-bold text-slate-900")}
+              >
+                {""}
+              </td>
               <td
                 style={{ position: "sticky", top: 38, zIndex: 20 }}
                 className={cellCls("bg-amber-100 font-bold text-slate-900")}
@@ -586,19 +580,17 @@ export function SaleReportRecordsTable({
                     <td className={cellCls("bg-red-50/80 font-mono font-bold")}>
                       {firstLine ? diffCell(orderRecon?.diff ?? null) : ""}
                     </td>
-                    {hideStatusColumn ? null : (
-                      <td className={cellCls(scrollBg) + " bg-amber-50/40"}>
-                        {firstLine ? (
-                          orderRecon ? (
-                            <StatusBadge status={displayStatus(orderRecon)} />
-                          ) : (
-                            "—"
-                          )
+                    <td className={cellCls(scrollBg) + " bg-amber-50/40"}>
+                      {firstLine ? (
+                        orderRecon ? (
+                          <StatusBadge status={displayStatus(orderRecon)} />
                         ) : (
-                          ""
-                        )}
-                      </td>
-                    )}
+                          "—"
+                        )
+                      ) : (
+                        ""
+                      )}
+                    </td>
                     <td className={cellCls(scrollBg) + " bg-amber-50/40 text-xs text-zinc-600"}>
                       {firstLine ? (orderRecon?.note ?? "—") : ""}
                     </td>
