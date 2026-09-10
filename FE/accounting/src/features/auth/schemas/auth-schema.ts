@@ -16,34 +16,26 @@ export const PASSWORD_RULES = [
   { label: "Có ít nhất 1 ký tự đặc biệt", test: (p: string) => /[^A-Za-z0-9]/.test(p) },
 ] as const;
 
-export const registerSchema = z
-  .object({
-    displayName: z.string().min(1, "Bạn chưa nhập tên hiển thị").max(255),
-    email: z.string().min(1, "Bạn chưa nhập email").pipe(z.email("Email không hợp lệ").max(255)),
-    password: z
-      .string()
-      .min(8, "Mật khẩu phải có ít nhất 8 ký tự")
-      .max(72, "Mật khẩu tối đa 72 ký tự")
-      .regex(/[A-Z]/, "Mật khẩu phải có ít nhất 1 chữ in hoa")
-      .regex(/[^A-Za-z0-9]/, "Mật khẩu phải có ít nhất 1 ký tự đặc biệt"),
-    confirmPassword: z.string().min(1, "Bạn chưa xác nhận mật khẩu"),
-  })
-  .refine((d) => d.password === d.confirmPassword, {
-    message: "Mật khẩu xác nhận không khớp",
-    path: ["confirmPassword"],
-  });
-export type RegisterInput = z.infer<typeof registerSchema>;
+/**
+ * Ô mật khẩu dùng chung cho MỌI form đặt mật khẩu (đổi mật khẩu, quản trị viên tạo/đặt lại mật
+ * khẩu cho người khác).
+ *
+ * Gom về một chỗ vì các luật này phải KHỚP validation của BE (`@Pattern` trong ChangePasswordRequest
+ * / CreateUserRequest / ResetPasswordRequest). Mỗi form tự khai một bản sao thì sớm muộn sẽ có bản
+ * lệch, và người dùng nhận lỗi 400 khó hiểu từ server thay vì lỗi ngay tại ô nhập.
+ */
+export const passwordField = z
+  .string()
+  .min(8, "Mật khẩu phải có ít nhất 8 ký tự")
+  .max(72, "Mật khẩu tối đa 72 ký tự")
+  .regex(/[A-Z]/, "Mật khẩu phải có ít nhất 1 chữ in hoa")
+  .regex(/[^A-Za-z0-9]/, "Mật khẩu phải có ít nhất 1 ký tự đặc biệt");
 
 /** Đổi mật khẩu: mật khẩu hiện tại + mật khẩu mới (cùng quy tắc PASSWORD_RULES) + xác nhận. */
 export const changePasswordSchema = z
   .object({
     oldPassword: z.string().min(1, "Bạn chưa nhập mật khẩu hiện tại"),
-    newPassword: z
-      .string()
-      .min(8, "Mật khẩu phải có ít nhất 8 ký tự")
-      .max(72, "Mật khẩu tối đa 72 ký tự")
-      .regex(/[A-Z]/, "Mật khẩu phải có ít nhất 1 chữ in hoa")
-      .regex(/[^A-Za-z0-9]/, "Mật khẩu phải có ít nhất 1 ký tự đặc biệt"),
+    newPassword: passwordField,
     confirmNewPassword: z.string().min(1, "Bạn chưa xác nhận mật khẩu mới"),
   })
   .refine((d) => d.newPassword === d.confirmNewPassword, {

@@ -16,6 +16,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -42,6 +43,7 @@ public class SupplierPriceImportController {
   private final SupplierPriceImportJobService jobService;
 
   /** POST /api/v1/supplier-prices/imports — nạp file; applyFrom bắt buộc, applyTo tuỳ chọn. */
+  @PreAuthorize("hasRole('ADMIN')")
   @PostMapping(value = "/imports", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
   public ResponseEntity<ApiResponse<SupplierImportJobResponse>> submit(
       @RequestParam("file") MultipartFile file,
@@ -69,6 +71,7 @@ public class SupplierPriceImportController {
   }
 
   /** GET /api/v1/supplier-prices/imports — lịch sử import (mới nhất trước), lọc ngày + tên file. */
+  @PreAuthorize("hasRole('ADMIN')")
   @GetMapping("/imports")
   public ApiResponse<SupplierImportJobPageResponse> list(
       @RequestParam(defaultValue = "0") int page,
@@ -80,6 +83,7 @@ public class SupplierPriceImportController {
     return ApiResponse.ok(jobService.listJobs(Math.max(page, 0), safeSize, from, to, q));
   }
 
+  @PreAuthorize("hasRole('ADMIN')")
   @GetMapping("/imports/{jobId}")
   public ApiResponse<SupplierImportJobResponse> status(@PathVariable UUID jobId) {
     return ApiResponse.ok(
@@ -87,6 +91,7 @@ public class SupplierPriceImportController {
   }
 
   /** POST /api/v1/supplier-prices/imports/{jobId}/revoke — thu hồi toàn bộ giá của lần import. */
+  @PreAuthorize("hasRole('ADMIN')")
   @PostMapping("/imports/{jobId}/revoke")
   public ApiResponse<SupplierImportJobResponse> revoke(@PathVariable UUID jobId) {
     return ApiResponse.ok(jobService.revoke(jobId));

@@ -11,6 +11,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -37,6 +38,7 @@ public class MergedPriceImportController {
    * POST /api/v1/merged-prices/import — nhận file + date_version (yyyy-MM-dd) → tạo job, xử lý nền,
    * trả 202 + job PENDING ngay. SKU đã có giá MERGED với ngày mới hơn sẽ KHÔNG bị ghi đè.
    */
+  @PreAuthorize("hasRole('ADMIN')")
   @PostMapping(value = "/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
   @ResponseStatus(HttpStatus.ACCEPTED)
   public ApiResponse<MergedImportJobResponse> importMerged(
@@ -57,6 +59,7 @@ public class MergedPriceImportController {
   /**
    * GET /api/v1/merged-prices/import/{jobId} — trạng thái job (PENDING/RUNNING/SUCCEEDED/FAILED).
    */
+  @PreAuthorize("hasRole('ADMIN')")
   @GetMapping("/import/{jobId}")
   public ApiResponse<MergedImportJobResponse> status(@PathVariable UUID jobId) {
     MergedImportJobResponse job = tracker.get(jobId);

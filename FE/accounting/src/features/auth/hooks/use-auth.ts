@@ -4,7 +4,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useAuthStore } from "@/stores/auth-store";
 import { useToastStore } from "@/stores/toast-store";
-import { changePassword, login, logout as logoutApi, register } from "../api/auth-api";
+import { changePassword, login, logout as logoutApi } from "../api/auth-api";
 import type { AuthSession } from "../schemas/auth-schema";
 
 /** §2.8: gọi API qua TanStack Query mutation; thành công → lưu phiên + toast + sang dashboard. */
@@ -18,19 +18,6 @@ export function useLogin() {
       // Toast sống sót qua điều hướng → hiện ở /dashboard.
       useToastStore.getState().show("Đăng nhập thành công", "success");
       router.replace("/dashboard");
-    },
-  });
-}
-
-/**
- * Tạo tài khoản. Theo use_case_spec đây là use case của Admin (tạo cho người khác) nên KHÔNG tự
- * đăng nhập bằng tài khoản vừa tạo — phiên của quản trị viên phải được giữ nguyên.
- */
-export function useRegister() {
-  return useMutation({
-    mutationFn: register,
-    onSuccess: () => {
-      useToastStore.getState().show("Tạo tài khoản thành công.", "success");
     },
   });
 }

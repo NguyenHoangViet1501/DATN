@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Flame, Upload } from "lucide-react";
+import { useIsAdmin } from "@/stores/auth-store";
 import { ImportPriceSheetDialog } from "@/components/product/ImportPriceSheetDialog";
 import { ProductCatalogTable } from "@/components/product/ProductCatalogTable";
 import { ProductFilterBar } from "@/components/product/ProductFilterBar";
@@ -19,6 +20,9 @@ const PAGE_SIZE = 20;
 
 export default function PromotionProductsPage() {
   const [page, setPage] = useState(0);
+  // Import / cập nhật giá chỉ dành cho quản trị viên — BE chặn bằng @PreAuthorize.
+  // Xem danh mục, lọc, tìm kiếm thì cả hai vai trò dùng chung.
+  const isAdmin = useIsAdmin();
   const [expanded, setExpanded] = useState<VariantRowKey | null>(null);
   const [search, setSearch] = useState("");
   const [appliedQ, setAppliedQ] = useState("");
@@ -89,13 +93,15 @@ export default function PromotionProductsPage() {
             Danh sách các sản phẩm đang áp dụng chương trình giá khuyến mãi (Source = PROMOTION).
           </p>
         </div>
-        <Button
-          variant="primary"
-          leftIcon={<Upload className="h-4 w-4" />}
-          onClick={() => setImportOpen(true)}
-        >
-          Import giá khuyến mãi
-        </Button>
+        {isAdmin ? (
+          <Button
+            variant="primary"
+            leftIcon={<Upload className="h-4 w-4" />}
+            onClick={() => setImportOpen(true)}
+          >
+            Import giá khuyến mãi
+          </Button>
+        ) : null}
       </div>
 
       <ProductTabs />

@@ -11,12 +11,16 @@ import {
   useSoftDeleteVatExemptSeller,
   useVatExemptSellers,
 } from "@/features/tax/hooks/use-tax-rates";
+import { useIsAdmin } from "@/stores/auth-store";
 
 export default function VatExemptSellersPage() {
   const query = useVatExemptSellers();
   const softDelete = useSoftDeleteVatExemptSeller();
   const [addOpen, setAddOpen] = useState(false);
   const [syncOpen, setSyncOpen] = useState(false);
+  // Thêm / đồng bộ Oracle / xoá seller miễn VAT chỉ dành cho quản trị viên — BE chặn bằng
+  // @PreAuthorize. Xem danh sách và tìm kiếm thì cả hai vai trò dùng chung.
+  const isAdmin = useIsAdmin();
   const [search, setSearch] = useState("");
 
   const sellers = query.data ?? [];
@@ -59,22 +63,24 @@ export default function VatExemptSellersPage() {
           </p>
         </div>
 
-        <div className="flex flex-wrap shrink-0 items-center gap-2">
-          <Button
-            variant="outline"
-            leftIcon={<Sparkles className="h-4 w-4 text-brand" />}
-            onClick={() => setSyncOpen(true)}
-          >
-            Tự động cập nhật (Oracle)
-          </Button>
-          <Button
-            variant="primary"
-            leftIcon={<Plus className="h-4 w-4" />}
-            onClick={() => setAddOpen(true)}
-          >
-            Thêm seller
-          </Button>
-        </div>
+        {isAdmin ? (
+          <div className="flex flex-wrap shrink-0 items-center gap-2">
+            <Button
+              variant="outline"
+              leftIcon={<Sparkles className="h-4 w-4 text-brand" />}
+              onClick={() => setSyncOpen(true)}
+            >
+              Tự động cập nhật (Oracle)
+            </Button>
+            <Button
+              variant="primary"
+              leftIcon={<Plus className="h-4 w-4" />}
+              onClick={() => setAddOpen(true)}
+            >
+              Thêm seller
+            </Button>
+          </div>
+        ) : null}
       </div>
 
       <AddVatExemptSellerDialog open={addOpen} onClose={() => setAddOpen(false)} />
@@ -127,7 +133,8 @@ export default function VatExemptSellersPage() {
                   <th className="px-4 py-3">Quốc gia</th>
                   <th className="px-4 py-3">Trạng thái</th>
                   <th className="px-4 py-3">Ngày tạo</th>
-                  <th className="px-4 py-3 text-right">Thao tác</th>
+                  {/* Ẩn cả cột thay vì để trống — một cột rỗng trông như lỗi giao diện. */}
+                  {isAdmin ? <th className="px-4 py-3 text-right">Thao tác</th> : null}
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-100">
@@ -153,18 +160,20 @@ export default function VatExemptSellersPage() {
                     <td className="whitespace-nowrap px-4 py-3 text-xs text-zinc-500">
                       {s.sourceCreated ?? "—"}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-right">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        leftIcon={<Trash2 className="h-3.5 w-3.5 text-red-500" />}
-                        onClick={() => handleDelete(s.id, s.company)}
-                        disabled={softDelete.isPending}
-                        className="hover:bg-red-50 hover:text-red-700"
-                      >
-                        Xóa
-                      </Button>
-                    </td>
+                    {isAdmin ? (
+                      <td className="whitespace-nowrap px-4 py-3 text-right">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          leftIcon={<Trash2 className="h-3.5 w-3.5 text-red-500" />}
+                          onClick={() => handleDelete(s.id, s.company)}
+                          disabled={softDelete.isPending}
+                          className="hover:bg-red-50 hover:text-red-700"
+                        >
+                          Xóa
+                        </Button>
+                      </td>
+                    ) : null}
                   </tr>
                 ))}
               </tbody>

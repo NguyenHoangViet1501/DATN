@@ -6,6 +6,7 @@ import { ImportImportTaxDialog } from "@/components/tax/ImportImportTaxDialog";
 import { ImportTaxCatalogTable } from "@/components/tax/ImportTaxCatalogTable";
 import { ImportTaxFilterBar } from "@/components/tax/ImportTaxFilterBar";
 import { ImportTaxTabs } from "@/components/tax/ImportTaxTabs";
+import { useIsAdmin } from "@/stores/auth-store";
 import { TaxImportHistorySection } from "@/components/tax/TaxImportHistorySection";
 import { Button } from "@/components/ui/Button";
 import { Pagination } from "@/components/ui/Pagination";
@@ -27,6 +28,9 @@ export default function ImportTaxPage() {
   const [appliedQ, setAppliedQ] = useState("");
   const [tag, setTag] = useState("");
   const [importOpen, setImportOpen] = useState(false);
+  // Import / xem lịch sử / thu hồi / xoá cấu hình thuế chỉ dành cho quản trị viên — BE chặn bằng
+  // @PreAuthorize. Xem danh mục thuế, lọc, tìm kiếm thì cả hai vai trò dùng chung.
+  const isAdmin = useIsAdmin();
   // Thuế nhập khẩu có hiệu lực theo ngày → bảng xem tại 1 mốc; rỗng = hôm nay (BE tự lấy).
   const [viewAt, setViewAt] = useState("");
 
@@ -103,15 +107,17 @@ export default function ImportTaxPage() {
             Cấu hình thuế nhập khẩu US/WW/EU cho từng dòng sản phẩm phân giải từ file CSV.
           </p>
         </div>
-        <div className="flex shrink-0 gap-2">
-          <Button
-            variant="primary"
-            leftIcon={<Upload className="h-4 w-4" />}
-            onClick={() => setImportOpen(true)}
-          >
-            Import Thuế Nhập Khẩu
-          </Button>
-        </div>
+        {isAdmin ? (
+          <div className="flex shrink-0 gap-2">
+            <Button
+              variant="primary"
+              leftIcon={<Upload className="h-4 w-4" />}
+              onClick={() => setImportOpen(true)}
+            >
+              Import Thuế Nhập Khẩu
+            </Button>
+          </div>
+        ) : null}
       </div>
 
       <ImportImportTaxDialog open={importOpen} onClose={() => setImportOpen(false)} />
@@ -127,9 +133,10 @@ export default function ImportTaxPage() {
           setExpandedRowKey(null);
         }}
         onSelectHistory={() => setView("history")}
+        canViewHistory={isAdmin}
       />
 
-      {view === "history" ? (
+      {view === "history" && isAdmin ? (
         <TaxImportHistorySection />
       ) : (
         <>
@@ -171,6 +178,7 @@ export default function ImportTaxPage() {
                 variants={variantsQuery.data}
                 variantsLoading={variantsQuery.isFetching}
                 onDelete={handleDelete}
+                canDelete={isAdmin}
                 deletingId={deleteMutation.isPending ? (deleteMutation.variables as number) : null}
                 calcType={calcType}
               />

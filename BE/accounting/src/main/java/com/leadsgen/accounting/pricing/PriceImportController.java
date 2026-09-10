@@ -17,6 +17,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -44,6 +45,7 @@ public class PriceImportController {
    * GET /api/v1/price-imports?page=0&size=10&from=2026-06-01&to=2026-06-06 — lịch sử import phân
    * trang (mới nhất trước), lọc theo ngày (created_at, múi giờ VN). Item KHÔNG kèm details.
    */
+  @PreAuthorize("hasRole('ADMIN')")
   @GetMapping
   public ApiResponse<PriceImportJobPageResponse> list(
       @RequestParam(defaultValue = "0") int page,
@@ -55,6 +57,7 @@ public class PriceImportController {
     return ApiResponse.ok(jobService.listJobs(Math.max(page, 0), safeSize, from, to, q));
   }
 
+  @PreAuthorize("hasRole('ADMIN')")
   @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
   public ResponseEntity<ApiResponse<PriceImportJobResponse>> submit(
       @RequestParam("file") MultipartFile file,
@@ -98,6 +101,7 @@ public class PriceImportController {
         .body(ApiResponse.ok(PriceImportJobResponse.from(job)));
   }
 
+  @PreAuthorize("hasRole('ADMIN')")
   @GetMapping("/{jobId}")
   public ApiResponse<PriceImportJobResponse> status(@PathVariable UUID jobId) {
     return ApiResponse.ok(
@@ -109,6 +113,7 @@ public class PriceImportController {
    * (active=0) toàn bộ giá của batch, đối soát tự bỏ qua + fallback window khác. Chỉ áp dụng job
    * FACTORY.
    */
+  @PreAuthorize("hasRole('ADMIN')")
   @PostMapping("/{jobId}/revoke")
   public ApiResponse<PriceImportJobResponse> revoke(@PathVariable UUID jobId) {
     return ApiResponse.ok(jobService.revoke(jobId));
@@ -119,6 +124,7 @@ public class PriceImportController {
    * upsert bậc TIER_6 (nguồn FACTORY) theo SKU, trả thống kê ngay. Không động tới giá các tier
    * khác.
    */
+  @PreAuthorize("hasRole('ADMIN')")
   @PostMapping(value = "/tier6", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
   public ApiResponse<Tier6ImportResultResponse> importTier6(
       @RequestParam("file") MultipartFile file) throws IOException {

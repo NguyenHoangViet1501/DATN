@@ -47,6 +47,27 @@ import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
  * Import file giá vốn theo cơ chế ASYNC (§1.21, mirror Sale report): POST nhận file → trả 202 +
  * job_id, import chạy nền. Client poll GET /{jobId} để xem tiến độ/kết quả. File import là Sale
  * report nhưng chỉ lưu 6 cột giá vốn.
+ *
+ * <h2>⚠️ TOÀN BỘ CONTROLLER NÀY HIỆN KHÔNG ĐƯỢC SỬ DỤNG</h2>
+ *
+ * <p>Từ 2026-09-10, tab <b>"Import report"</b> của phân hệ Đối soát giá vốn đã bị ẨN khỏi menu
+ * frontend cho MỌI vai trò (kể cả quản trị viên) — chức năng này nằm ngoài phạm vi đồ án. Xem
+ * {@code FE/accounting/src/components/dashboard/nav-items.ts}.
+ *
+ * <p>Code phía backend được GIỮ NGUYÊN, không sửa gì: logic ở đây phức tạp (import async, bổ sung
+ * file xưởng, đối chiếu hoá đơn tháng, xoá mềm...) nên đụng vào rủi ro cao hơn là để yên.
+ *
+ * <p>Hệ quả cần biết:
+ *
+ * <ul>
+ *   <li>Các endpoint vẫn <b>sống và gọi được</b> — chỉ mất đường vào từ giao diện. Trang
+ *       {@code /dashboard/cost/import-report} vẫn còn, gõ thẳng URL vẫn mở được.
+ *   <li>Chưa gắn {@code @PreAuthorize}, nên bất kỳ ai đã đăng nhập vẫn gọi được. Nếu sau này quyết
+ *       định bỏ hẳn chức năng, nên xoá cả controller + service + trang FE thay vì chỉ ẩn menu.
+ *   <li>Phân hệ Đối soát giá vốn còn tab <b>"Tự tính theo bảng giá"</b> vẫn dùng bình thường —
+ *       tab đó chạy trên {@code SupplierCostReconController} (/api/v1/supplier-cost-recons),
+ *       KHÔNG liên quan tới controller này.
+ * </ul>
  */
 @RestController
 @RequestMapping("/api/v1/cost-report-imports")
@@ -62,6 +83,7 @@ public class CostReportImportController {
   private final CostInvoiceFillService invoiceFillService;
   private final CostInvoiceSummaryService invoiceSummaryService;
 
+  // [KHÔNG DÙNG] Tab "Import report" đã ẩn ở FE — xem javadoc đầu class.
   @GetMapping
   public ApiResponse<CostImportJobPageResponse> list(
       @RequestParam(defaultValue = "0") int page,
@@ -92,6 +114,7 @@ public class CostReportImportController {
   }
 
   /** PUT /{jobId}/complete — đánh dấu đối soát ĐÃ hoàn thành. */
+  // [KHÔNG DÙNG] Tab "Import report" đã ẩn ở FE — xem javadoc đầu class.
   @PutMapping("/{jobId}/complete")
   public ApiResponse<Void> completeReconciliation(@PathVariable UUID jobId) {
     jobService.setCompleted(jobId, true);
@@ -99,6 +122,7 @@ public class CostReportImportController {
   }
 
   /** PUT /{jobId}/reopen — đưa đối soát VỀ chưa hoàn thành. */
+  // [KHÔNG DÙNG] Tab "Import report" đã ẩn ở FE — xem javadoc đầu class.
   @PutMapping("/{jobId}/reopen")
   public ApiResponse<Void> reopenReconciliation(@PathVariable UUID jobId) {
     jobService.setCompleted(jobId, false);
@@ -109,12 +133,14 @@ public class CostReportImportController {
    * DELETE /{jobId} — xoá MỀM 1 lần đối soát (ẩn khỏi danh sách, giữ dữ liệu đã import). Đối soát
    * ĐÃ HOÀN THÀNH trả 422.
    */
+  // [KHÔNG DÙNG] Tab "Import report" đã ẩn ở FE — xem javadoc đầu class.
   @DeleteMapping("/{jobId}")
   public ApiResponse<Void> softDelete(@PathVariable UUID jobId) {
     jobService.softDelete(jobId);
     return ApiResponse.ok(null);
   }
 
+  // [KHÔNG DÙNG] Tab "Import report" đã ẩn ở FE — xem javadoc đầu class.
   @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
   public ResponseEntity<ApiResponse<CostImportJobResponse>> submit(
       @RequestParam("file") MultipartFile file,
@@ -135,6 +161,7 @@ public class CostReportImportController {
    * POST /monthly-invoice — import INVOICE THEO THÁNG: cùng file report, chỉ giữ đơn có ngày duyệt
    * (D_ACCEPTED) trong {@code month} (dạng {@code yyyy-MM}). Cũng chạy nền như import thường.
    */
+  // [KHÔNG DÙNG] Tab "Import report" đã ẩn ở FE — xem javadoc đầu class.
   @PostMapping(path = "/monthly-invoice", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
   public ResponseEntity<ApiResponse<CostImportJobResponse>> submitMonthlyInvoice(
       @RequestParam("file") MultipartFile file, @RequestParam("month") String month)
@@ -161,6 +188,7 @@ public class CostReportImportController {
         .body(ApiResponse.ok(CostImportJobResponse.from(job)));
   }
 
+  // [KHÔNG DÙNG] Tab "Import report" đã ẩn ở FE — xem javadoc đầu class.
   @GetMapping("/{jobId}")
   public ApiResponse<CostImportJobResponse> status(@PathVariable UUID jobId) {
     return ApiResponse.ok(jobService.getJobResponse(jobId));
@@ -170,6 +198,7 @@ public class CostReportImportController {
    * Bổ sung dữ liệu XƯỞNG (file template) cho 1 job đã import: khớp theo PackageID → cập nhật giá
    * xưởng + chênh lệch. Trả số dòng được cập nhật.
    */
+  // [KHÔNG DÙNG] Tab "Import report" đã ẩn ở FE — xem javadoc đầu class.
   @PostMapping(path = "/{jobId}/workshop-costs", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
   public ApiResponse<WorkshopApplyResult> supplementWorkshopCosts(
       @PathVariable UUID jobId, @RequestParam("file") MultipartFile file) throws IOException {
@@ -182,6 +211,7 @@ public class CostReportImportController {
    * burger, sup, seq) — dòng chưa có thì thêm, đã có thì cập nhật số mới; rồi tính lại tổng
    * CMS/chênh lệch theo package. Trả thống kê dòng bổ sung.
    */
+  // [KHÔNG DÙNG] Tab "Import report" đã ẩn ở FE — xem javadoc đầu class.
   @PostMapping(path = "/{jobId}/append-report", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
   public ApiResponse<CostImportSummary> appendReport(
       @PathVariable UUID jobId, @RequestParam("file") MultipartFile file) throws IOException {
@@ -199,12 +229,14 @@ public class CostReportImportController {
   }
 
   /** Tab "Lịch sử bổ sung": các lần import bổ sung của kỳ, mới nhất trước. */
+  // [KHÔNG DÙNG] Tab "Import report" đã ẩn ở FE — xem javadoc đầu class.
   @GetMapping("/{jobId}/supplements")
   public ApiResponse<List<CostSupplementBatchResponse>> supplements(@PathVariable UUID jobId) {
     return ApiResponse.ok(supplementHistoryService.listBatches(jobId));
   }
 
   /** Dropdown 1 lần bổ sung: các dòng ĐỔI GIÁ kèm giá cũ/mới (phân trang). */
+  // [KHÔNG DÙNG] Tab "Import report" đã ẩn ở FE — xem javadoc đầu class.
   @GetMapping("/{jobId}/supplements/{batchId}/details")
   public ApiResponse<CostSupplementDetailPageResponse> supplementDetails(
       @PathVariable UUID jobId,
@@ -217,6 +249,7 @@ public class CostReportImportController {
   }
 
   /** Thu hồi 1 lần bổ sung nhập nhầm: trả giá về như trước lần đó rồi đối soát lại. */
+  // [KHÔNG DÙNG] Tab "Import report" đã ẩn ở FE — xem javadoc đầu class.
   @PostMapping("/{jobId}/supplements/{batchId}/revoke")
   public ApiResponse<CostSupplementBatchResponse> revokeSupplement(
       @PathVariable UUID jobId, @PathVariable UUID batchId) {
@@ -224,6 +257,7 @@ public class CostReportImportController {
   }
 
   /** PUT /{jobId}/name — đổi tên hiển thị của job (mặc định lấy theo tên file import). */
+  // [KHÔNG DÙNG] Tab "Import report" đã ẩn ở FE — xem javadoc đầu class.
   @PutMapping("/{jobId}/name")
   public ApiResponse<Void> rename(
       @PathVariable UUID jobId, @Valid @RequestBody CostJobRenameRequest request) {
@@ -235,6 +269,7 @@ public class CostReportImportController {
    * Dữ liệu giá vốn đã lưu của 1 lần import (phân trang phẳng theo line-item). Lọc theo order id,
    * trạng thái đối soát (MATCHED/MISMATCH/NO_INFO), và khoảng payment_date [from, to].
    */
+  // [KHÔNG DÙNG] Tab "Import report" đã ẩn ở FE — xem javadoc đầu class.
   @GetMapping("/{jobId}/records")
   public ApiResponse<CostRecordPageResponse> records(
       @PathVariable UUID jobId,
@@ -267,6 +302,7 @@ public class CostReportImportController {
    * xưởng từ các lần đối soát giá vốn ĐÃ HOÀN THÀNH (payment date trong tháng của kỳ), khớp theo
    * cặp (order, package) của chính kỳ này, rồi đối soát lại.
    */
+  // [KHÔNG DÙNG] Tab "Import report" đã ẩn ở FE — xem javadoc đầu class.
   @PostMapping("/{jobId}/fill-invoices")
   public ApiResponse<CostInvoiceFillResult> fillInvoices(@PathVariable UUID jobId) {
     return ApiResponse.ok(invoiceFillService.fillInvoices(jobId));
@@ -284,6 +320,7 @@ public class CostReportImportController {
   /**
    * GET /{jobId}/records/invoices — danh sách invoice_no distinct của job (dropdown lọc hóa đơn).
    */
+  // [KHÔNG DÙNG] Tab "Import report" đã ẩn ở FE — xem javadoc đầu class.
   @GetMapping("/{jobId}/records/invoices")
   public ApiResponse<java.util.List<String>> invoiceNos(@PathVariable UUID jobId) {
     return ApiResponse.ok(recordService.invoiceNos(jobId));
@@ -293,12 +330,14 @@ public class CostReportImportController {
    * GET /{jobId}/records/invoice-summary — tab "Tổng hợp invoice": mỗi số hoá đơn của kỳ là 1 thẻ
    * tổng tiền theo xưởng (item/ship/label/tax → order charges, trừ refund → amount due).
    */
+  // [KHÔNG DÙNG] Tab "Import report" đã ẩn ở FE — xem javadoc đầu class.
   @GetMapping("/{jobId}/records/invoice-summary")
   public ApiResponse<List<CostInvoiceSummaryResponse>> invoiceSummary(@PathVariable UUID jobId) {
     return ApiResponse.ok(invoiceSummaryService.invoiceSummaries(jobId));
   }
 
   /** PUT /{jobId}/records/note — lưu ghi chú kế toán cho 1 package (order + package). */
+  // [KHÔNG DÙNG] Tab "Import report" đã ẩn ở FE — xem javadoc đầu class.
   @PutMapping("/{jobId}/records/note")
   public ApiResponse<Void> saveNote(
       @PathVariable UUID jobId, @Valid @RequestBody CostNoteRequest request) {
@@ -311,6 +350,7 @@ public class CostReportImportController {
    * Xuất CSV dữ liệu giá vốn (1 dòng/package) theo cùng bộ lọc bảng. status=MISMATCH → chỉ package
    * lệch.
    */
+  // [KHÔNG DÙNG] Tab "Import report" đã ẩn ở FE — xem javadoc đầu class.
   @GetMapping("/{jobId}/records/export")
   public ResponseEntity<byte[]> exportRecords(
       @PathVariable UUID jobId,

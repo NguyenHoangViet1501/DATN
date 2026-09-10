@@ -1,5 +1,6 @@
 import type { ComponentType } from "react";
 import type { LucideProps } from "lucide-react";
+import { hasRole, type Role } from "@/features/auth/schemas/auth-schema";
 import {
   UserCog,
   Building2,
@@ -9,19 +10,26 @@ import {
   TrendingUp,
   DollarSign,
   Calculator,
-  Truck,
 } from "lucide-react";
 
-/** Mục điều hướng sidebar. Có thể là link đơn (href) hoặc nhóm có dropdown (children). */
+/**
+ * Mục điều hướng sidebar. Có thể là link đơn (href) hoặc nhóm có dropdown (children).
+ *
+ * {@link NavLeaf.requiresRole} chỉ ẩn mục khỏi menu cho gọn mắt — KHÔNG phải lớp bảo mật. Người
+ * dùng vẫn gõ thẳng URL được, nên trang đích phải tự kiểm tra quyền, và BE mới là nơi quyết định
+ * (SecurityConfig chặn /api/v1/users cho ADMIN).
+ */
 export interface NavLeaf {
   readonly label: string;
   readonly href: string;
+  readonly requiresRole?: Role;
 }
 
 export interface NavItem {
   readonly label: string;
   readonly icon?: ComponentType<LucideProps>;
   readonly href?: string;
+  readonly requiresRole?: Role;
   readonly children?: readonly NavLeaf[];
 }
 
@@ -31,7 +39,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
     icon: UserCog,
     children: [
       { label: "Tài khoản", href: "/dashboard/accounts" },
-      { label: "Danh sách tài khoản", href: "/dashboard/accounts/users" },
+      { label: "Danh sách tài khoản", href: "/dashboard/accounts/users", requiresRole: "ADMIN" },
       { label: "Đổi mật khẩu", href: "/dashboard/accounts/change-password" },
     ],
   },
@@ -50,8 +58,16 @@ export const NAV_ITEMS: readonly NavItem[] = [
     icon: Package,
     children: [
       { label: "Danh sách sản phẩm", href: "/dashboard/products" },
-      { label: "Lịch sử import", href: "/dashboard/products/import-history" },
-      { label: "Lịch sử update sản phẩm", href: "/dashboard/products/update-history" },
+      {
+        label: "Lịch sử import",
+        href: "/dashboard/products/import-history",
+        requiresRole: "ADMIN",
+      },
+      {
+        label: "Lịch sử update sản phẩm",
+        href: "/dashboard/products/update-history",
+        requiresRole: "ADMIN",
+      },
     ],
   },
   {
@@ -77,13 +93,32 @@ export const NAV_ITEMS: readonly NavItem[] = [
     label: "Đối soát giá vốn",
     icon: Calculator,
     children: [
-      { label: "Import report", href: "/dashboard/cost/import-report" },
+      // "Import report" (/dashboard/cost/import-report) ĐÃ ẨN khỏi menu cho MỌI vai trò theo yêu
+      // cầu 2026-09-10 — nằm ngoài phạm vi đồ án. Trang và API phía BE vẫn còn nguyên, chỉ không
+      // còn đường vào từ giao diện.
       { label: "Tự tính theo bảng giá", href: "/dashboard/cost/self-recon" },
     ],
   },
-  {
-    label: "Đối soát giá ship (Gori)",
-    icon: Truck,
-    href: "/dashboard/shipping",
-  },
 ];
+
+/**
+ * Lọc menu theo vai trò của người đang đăng nhập.
+ *
+ * Nhóm mà mọi mục con đều bị ẩn thì ẩn luôn cả nhóm — để lại một nhóm bấm vào không có gì bên trong
+ * còn khó hiểu hơn là không hiện.
+ */
+export function visibleNavItems(user: { roles: string[] } | null): NavItem[] {
+  const canSee = (item: { requiresRole?: Role }) =>
+    item.requiresRole === undefined || hasRole(user, item.requiresRole);
+
+  return NAV_ITEMS.flatMap((item) => {
+    if (!item.children) {
+      return canSee(item) ? [item] : [];
+    }
+    const children = item.children.filter(canSee);
+    if (children.length === 0) {
+      return [];
+    }
+    return [{ ...item, children }];
+  });
+}

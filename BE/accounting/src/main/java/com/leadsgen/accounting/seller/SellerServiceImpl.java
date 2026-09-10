@@ -111,6 +111,26 @@ public class SellerServiceImpl implements SellerService {
 
     List<SellerTierRow> rows = new ArrayList<>(uniqueRows.values());
     int total = parsed.rows().size() + parsed.skipped();
+
+    // KHÔNG có dòng hợp lệ nào ⇒ DỪNG, không đụng vào dữ liệu.
+    //
+    // Trước đây nhánh này rơi xuống closeAllActiveTiers/resetAllNewActiveTiers, tức "không seller
+    // nào còn tier" → đóng sạch mọi kỳ tier đang hiệu lực và vẫn trả HTTP 200. Chọn nhầm file (hoặc
+    // Oracle lỗi trả về rỗng) là mất dữ liệu mà không có một cảnh báo nào.
+    //
+    // Xoá toàn bộ tier là việc quá nghiêm trọng để suy ra từ một file rỗng; nếu thật sự cần thì
+    // phải là một thao tác riêng, có xác nhận rõ ràng.
+    if (rows.isEmpty()) {
+      throw new BusinessException(
+          ErrorCode.SELLER_IMPORT_EMPTY,
+          isOracle
+              ? "Oracle không trả về dòng tier nào. Không thay đổi dữ liệu — kiểm tra lại kết nối"
+                  + " hoặc điều kiện truy vấn."
+              : "File không có dòng tier hợp lệ nào (đọc được " + total + " dòng, bỏ qua "
+                  + parsed.skipped() + "). Không thay đổi dữ liệu — kiểm tra lại đúng file và"
+                  + " đúng định dạng cột chưa.");
+    }
+
     int updated = 0;
     int inserted = 0;
     int skipped =
@@ -141,15 +161,11 @@ public class SellerServiceImpl implements SellerService {
 
     LocalDateTime closeDate = minEffectiveFrom.minusDays(1).toLocalDate().atStartOfDay();
 
+    // importedSellerIds chắc chắn không rỗng (đã chặn ở trên), nên không còn nhánh "đóng tất cả".
     tx.executeWithoutResult(
         status -> {
-          if (importedSellerIds.isEmpty()) {
-            repository.closeAllActiveTiers(closeDate, minEffectiveFrom);
-            repository.resetAllNewActiveTiers(minEffectiveFrom);
-          } else {
-            repository.closeActiveTiersForSellersNotIn(importedSellerIds, closeDate, minEffectiveFrom);
-            repository.resetNewActiveTiersForSellersNotIn(importedSellerIds, minEffectiveFrom);
-          }
+          repository.closeActiveTiersForSellersNotIn(importedSellerIds, closeDate, minEffectiveFrom);
+          repository.resetNewActiveTiersForSellersNotIn(importedSellerIds, minEffectiveFrom);
         });
 
     return new SellerImportResultResponse(total, skipped, updated, inserted);

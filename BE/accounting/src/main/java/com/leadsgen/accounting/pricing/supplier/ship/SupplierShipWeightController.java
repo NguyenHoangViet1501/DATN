@@ -17,6 +17,7 @@ import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.MediaType;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -54,6 +55,7 @@ public class SupplierShipWeightController {
   }
 
   /** POST /api/v1/supplier-ship-prices/imports — nạp file; applyFrom bắt buộc, applyTo tuỳ chọn. */
+  @PreAuthorize("hasRole('ADMIN')")
   @PostMapping(value = "/imports", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
   public ApiResponse<ShipWeightImportResponse> importSheet(
       @RequestParam("file") MultipartFile file,
@@ -77,6 +79,7 @@ public class SupplierShipWeightController {
   }
 
   /** GET /api/v1/supplier-ship-prices/imports?page=&size=&from=&to=&q= — lịch sử import. */
+  @PreAuthorize("hasRole('ADMIN')")
   @GetMapping("/imports")
   public ApiResponse<ShipImportJobPageResponse> history(
       @RequestParam(defaultValue = "0") int page,
@@ -89,6 +92,7 @@ public class SupplierShipWeightController {
   }
 
   /** POST /api/v1/supplier-ship-prices/imports/{id}/revoke — thu hồi 1 lần import. */
+  @PreAuthorize("hasRole('ADMIN')")
   @PostMapping("/imports/{id}/revoke")
   public ApiResponse<ShipImportJobResponse> revoke(@PathVariable UUID id) {
     return ApiResponse.ok(service.revoke(id));

@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import type { AuthSession, AuthUser } from "@/features/auth/schemas/auth-schema";
+import { hasRole, type AuthSession, type AuthUser } from "@/features/auth/schemas/auth-schema";
 
 /**
  * §2.8: global client state (phiên đăng nhập) → Zustand, persist localStorage để giữ phiên qua
@@ -33,6 +33,16 @@ interface AuthState {
  */
 export function useIsSignedIn(): boolean {
   return useAuthStore((s) => Boolean(s.user && s.accessToken));
+}
+
+/**
+ * Người đang đăng nhập có phải quản trị viên không.
+ *
+ * Dùng để ẩn/vô hiệu hoá các nút chỉ ADMIN mới bấm được. CHỈ là lớp trải nghiệm — quyền thật do BE
+ * quyết định (`@PreAuthorize` trên từng endpoint). Ẩn nút mà quên chặn ở BE thì vẫn hở.
+ */
+export function useIsAdmin(): boolean {
+  return useAuthStore((s) => hasRole(s.user, "ADMIN"));
 }
 
 export const useAuthStore = create<AuthState>()(

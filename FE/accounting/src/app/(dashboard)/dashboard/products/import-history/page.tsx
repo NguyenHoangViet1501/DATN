@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Calendar, History, X } from "lucide-react";
+import { AdminOnly } from "@/components/auth/AdminOnly";
 import { ImportHistoryRow } from "@/components/product/ImportHistoryRow";
 import { SupplierImportHistoryPanel } from "@/components/product/SupplierImportHistoryPanel";
 import { SupplierShipHistoryPanel } from "@/components/product/SupplierShipHistoryPanel";
@@ -21,6 +22,14 @@ const KINDS = [
 type HistoryKind = (typeof KINDS)[number]["key"];
 
 export default function ImportHistoryPage() {
+  return (
+    <AdminOnly>
+      <ImportHistoryPageContent />
+    </AdminOnly>
+  );
+}
+
+function ImportHistoryPageContent() {
   const [kind, setKind] = useState<HistoryKind>("sale");
   const [page, setPage] = useState(0);
   const [from, setFrom] = useState("");

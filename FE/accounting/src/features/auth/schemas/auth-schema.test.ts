@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { changePasswordSchema, loginSchema, registerSchema, userSchema } from "./auth-schema";
+import { changePasswordSchema, loginSchema, userSchema } from "./auth-schema";
 
 describe("loginSchema", () => {
   it("chấp nhận khi nhập đủ (không bắt định dạng email)", () => {
@@ -12,48 +12,6 @@ describe("loginSchema", () => {
 
   it("từ chối khi mật khẩu rỗng", () => {
     expect(loginSchema.safeParse({ email: "a@x.com", password: "" }).success).toBe(false);
-  });
-});
-
-describe("registerSchema", () => {
-  const base = {
-    displayName: "A",
-    email: "a@x.com",
-    password: "Secret@12",
-    confirmPassword: "Secret@12",
-  };
-
-  it("chấp nhận khi đủ trường + mật khẩu khớp", () => {
-    expect(registerSchema.safeParse(base).success).toBe(true);
-  });
-
-  it("từ chối khi xác nhận mật khẩu không khớp", () => {
-    const res = registerSchema.safeParse({ ...base, confirmPassword: "different" });
-    expect(res.success).toBe(false);
-    if (!res.success) {
-      expect(res.error.issues.some((i) => i.path.includes("confirmPassword"))).toBe(true);
-    }
-  });
-
-  it("từ chối mật khẩu ngắn hơn 8 ký tự", () => {
-    expect(registerSchema.safeParse({ ...base, password: "short", confirmPassword: "short" }).success).toBe(
-      false,
-    );
-  });
-
-  it("từ chối mật khẩu thiếu chữ hoa hoặc ký tự đặc biệt", () => {
-    expect(
-      registerSchema.safeParse({ ...base, password: "lowercase12", confirmPassword: "lowercase12" })
-        .success,
-    ).toBe(false);
-  });
-
-  it("từ chối email sai định dạng", () => {
-    expect(registerSchema.safeParse({ ...base, email: "abc" }).success).toBe(false);
-  });
-
-  it("từ chối khi bỏ trống tên hiển thị", () => {
-    expect(registerSchema.safeParse({ ...base, displayName: "" }).success).toBe(false);
   });
 });
 

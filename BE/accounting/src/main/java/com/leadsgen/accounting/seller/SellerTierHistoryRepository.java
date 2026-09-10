@@ -74,22 +74,4 @@ public interface SellerTierHistoryRepository extends JpaRepository<SellerTierHis
       @Param("sellerIds") Collection<String> sellerIds,
       @Param("newEffectiveFrom") LocalDateTime newEffectiveFrom);
 
-  /**
-   * Đóng các kỳ tier đang active của tất cả seller (khi danh sách import trống).
-   */
-  @Modifying
-  @Query("update SellerTierHistory s set s.effectiveTo = :closeDate "
-      + "where (s.effectiveTo is null or s.effectiveTo >= :newEffectiveFrom) "
-      + "and s.effectiveFrom < :newEffectiveFrom")
-  int closeAllActiveTiers(
-      @Param("closeDate") LocalDateTime closeDate,
-      @Param("newEffectiveFrom") LocalDateTime newEffectiveFrom);
-
-  /**
-   * Cập nhật tier về 0 cho các kỳ tier bắt đầu từ mốc newEffectiveFrom trở đi của tất cả seller.
-   */
-  @Modifying
-  @Query("update SellerTierHistory s set s.tier = 0 "
-      + "where s.effectiveFrom >= :newEffectiveFrom")
-  int resetAllNewActiveTiers(@Param("newEffectiveFrom") LocalDateTime newEffectiveFrom);
 }

@@ -1,15 +1,7 @@
 import { z } from "zod";
-import { apiEnvelope, userSchema } from "@/features/auth/schemas/auth-schema";
+import { apiEnvelope, passwordField, userSchema } from "@/features/auth/schemas/auth-schema";
 
 /** §2.13: form validate bằng Zod. §1.8: wire snake_case → code camelCase. */
-
-/** Quy tắc mật khẩu — khớp validation BE (≥8, ≥1 hoa, ≥1 ký tự đặc biệt). */
-const passwordField = z
-  .string()
-  .min(8, "Mật khẩu phải có ít nhất 8 ký tự")
-  .max(72, "Mật khẩu tối đa 72 ký tự")
-  .regex(/[A-Z]/, "Mật khẩu phải có ít nhất 1 chữ in hoa")
-  .regex(/[^A-Za-z0-9]/, "Mật khẩu phải có ít nhất 1 ký tự đặc biệt");
 
 /** Vai trò gán được khi tạo tài khoản. BE luôn kèm USER nên ADMIN thực chất là "USER + quản trị". */
 export const ASSIGNABLE_ROLES = [

@@ -5,14 +5,19 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { ChevronRight, PanelLeftOpen } from "lucide-react";
+import { useAuthStore } from "@/stores/auth-store";
 import { useUiStore } from "@/stores/ui-store";
-import { NAV_ITEMS, type NavItem, type NavLeaf } from "./nav-items";
+import { visibleNavItems, type NavItem, type NavLeaf } from "./nav-items";
 
 /** Sidebar trái hỗ trợ 2 chế độ: Mở rộng (w-64) và Thu gọn dạng mini-bar chỉ hiện icon (w-16). Bấm vào bất kỳ đâu trên mini sidebar sẽ tự động mở rộng. */
 export function Sidebar() {
   const pathname = usePathname();
   const sidebarOpen = useUiStore((s) => s.sidebarOpen);
   const setSidebarOpen = useUiStore((s) => s.setSidebarOpen);
+  // Ẩn các mục người dùng không có quyền vào. Layout dashboard chỉ render sau khi store đã
+  // rehydrate nên không có cảnh menu hiện rồi biến mất.
+  const user = useAuthStore((s) => s.user);
+  const navItems = visibleNavItems(user);
 
   return (
     <>
@@ -68,7 +73,7 @@ export function Sidebar() {
 
         {/* Navigation Items */}
         <nav className="flex flex-1 flex-col gap-1.5 overflow-y-auto p-2 sm:p-3">
-          {NAV_ITEMS.map((item) =>
+          {navItems.map((item) =>
             item.children ? (
               <NavGroup
                 key={item.label}

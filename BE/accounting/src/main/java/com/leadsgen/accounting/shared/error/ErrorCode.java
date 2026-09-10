@@ -50,6 +50,8 @@ public enum ErrorCode {
 
   // Seller tier
   SELLER_TIER_NOT_FOUND(HttpStatus.NOT_FOUND, "Không tìm thấy kỳ tier seller"),
+  SELLER_IMPORT_EMPTY(
+      HttpStatus.UNPROCESSABLE_ENTITY, "File không có dòng tier hợp lệ nào — không import gì cả"),
 
   // Seller miễn VAT
   VAT_EXEMPT_SELLER_NOT_FOUND(HttpStatus.NOT_FOUND, "Không tìm thấy seller miễn VAT"),

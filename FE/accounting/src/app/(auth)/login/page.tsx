@@ -71,8 +71,8 @@ export default function LoginPage() {
         </Button>
       </form>
 
-      {/* Không mời tự đăng ký: theo use_case_spec §3.1, tạo tài khoản là use case của Admin
-          (BE cũng chỉ cho ADMIN gọi POST /auth/register). */}
+      {/* Không mời tự đăng ký: tài khoản do quản trị viên tạo ở màn hình Danh sách tài khoản
+          (POST /api/v1/users). BE không còn endpoint tự đăng ký nào. */}
       <p className="text-center text-sm text-zinc-600">
         Chưa có tài khoản? Liên hệ quản trị viên để được cấp.
       </p>

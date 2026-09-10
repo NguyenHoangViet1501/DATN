@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { Calendar, History, X } from "lucide-react";
+import { AdminOnly } from "@/components/auth/AdminOnly";
 import { ProductUpdateHistoryRow } from "@/components/product/ProductUpdateHistoryRow";
 import { Button } from "@/components/ui/Button";
 import { Pagination } from "@/components/ui/Pagination";
@@ -11,6 +12,14 @@ import { useProductUpdateHistory } from "@/features/product/hooks/use-product-up
 const PAGE_SIZE = 10;
 
 export default function ProductUpdateHistoryPage() {
+  return (
+    <AdminOnly>
+      <ProductUpdateHistoryPageContent />
+    </AdminOnly>
+  );
+}
+
+function ProductUpdateHistoryPageContent() {
   const [page, setPage] = useState(0);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");

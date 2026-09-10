@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useDeleteSellerTier, useSellers } from "@/features/seller/hooks/use-sellers";
 import type { SellerTier } from "@/features/seller/schemas/seller-schema";
+import { useIsAdmin } from "@/stores/auth-store";
 import { useToastStore } from "@/stores/toast-store";
 
 const PAGE_SIZE = 20;
@@ -47,6 +48,10 @@ export default function SellersPage() {
   const [deleteTarget, setDeleteTarget] = useState<SellerTier | null>(null);
   const del = useDeleteSellerTier();
   const showToast = useToastStore((s) => s.show);
+  // Nhập liệu tier (import CSV / đồng bộ Oracle) và XOÁ kỳ tier chỉ dành cho quản trị viên — BE
+  // chặn bằng @PreAuthorize trên SellerController. Xem danh sách, lọc, tìm kiếm thì cả hai vai trò
+  // dùng chung.
+  const isAdmin = useIsAdmin();
 
   const confirmDelete = () => {
     if (!deleteTarget) {
@@ -91,30 +96,35 @@ export default function SellersPage() {
           </p>
         </div>
 
-        <div className="flex flex-wrap shrink-0 items-center gap-2">
-          <Button
-            variant="ghost"
-            leftIcon={<Download className="h-4 w-4 text-zinc-500" />}
-            onClick={downloadTierTemplate}
-            title="Tải file CSV mẫu để import tier seller"
-          >
-            Tải mẫu CSV
-          </Button>
-          <Button
-            variant="outline"
-            leftIcon={<Sparkles className="h-4 w-4 text-brand" />}
-            onClick={() => setAutoOpen(true)}
-          >
-            Tự động cập nhật (Oracle)
-          </Button>
-          <Button
-            variant="primary"
-            leftIcon={<Plus className="h-4 w-4" />}
-            onClick={() => setImportOpen(true)}
-          >
-            Import File Tier
-          </Button>
-        </div>
+        {/* Cả 3 nút đều phục vụ việc nhập liệu tier → chỉ quản trị viên.
+            Riêng "Tải mẫu CSV" sinh file ngay trong trình duyệt, KHÔNG gọi API nào, nên chỉ ẩn
+            được ở đây chứ không có endpoint để chặn phía BE. */}
+        {isAdmin ? (
+          <div className="flex flex-wrap shrink-0 items-center gap-2">
+            <Button
+              variant="ghost"
+              leftIcon={<Download className="h-4 w-4 text-zinc-500" />}
+              onClick={downloadTierTemplate}
+              title="Tải file CSV mẫu để import tier seller"
+            >
+              Tải mẫu CSV
+            </Button>
+            <Button
+              variant="outline"
+              leftIcon={<Sparkles className="h-4 w-4 text-brand" />}
+              onClick={() => setAutoOpen(true)}
+            >
+              Tự động cập nhật (Oracle)
+            </Button>
+            <Button
+              variant="primary"
+              leftIcon={<Plus className="h-4 w-4" />}
+              onClick={() => setImportOpen(true)}
+            >
+              Import File Tier
+            </Button>
+          </div>
+        ) : null}
       </div>
 
       <ImportSellerTierDialog open={importOpen} onClose={() => setImportOpen(false)} />
@@ -177,6 +187,7 @@ export default function SellersPage() {
           totalElements={data.totalElements}
           onPageChange={setPage}
           onDelete={setDeleteTarget}
+          canDelete={isAdmin}
         />
       )}
     </div>

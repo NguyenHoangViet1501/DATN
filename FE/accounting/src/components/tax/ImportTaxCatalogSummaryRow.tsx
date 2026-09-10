@@ -12,6 +12,7 @@ interface ImportTaxCatalogSummaryRowProps {
   onToggle: () => void;
   onDelete: (id: number) => void;
   deletingId: number | null;
+  canDelete: boolean;
   calcType: "quantity" | "package";
 }
 
@@ -26,6 +27,7 @@ export function ImportTaxCatalogSummaryRow({
   onDelete,
   deletingId,
   calcType,
+  canDelete,
 }: ImportTaxCatalogSummaryRowProps) {
   const expandable = row.locationId != null && row.locationId !== "";
 
@@ -106,13 +108,15 @@ export function ImportTaxCatalogSummaryRow({
         <td className="border-b border-r border-zinc-200 px-3 py-2 text-right font-mono text-xs font-semibold text-zinc-900 whitespace-nowrap">
           {row.taxWw != null ? `$${row.taxWw.toFixed(2)}` : "—"}
         </td>
-        <td className="border-b border-zinc-200 px-2 py-2 text-center whitespace-nowrap">
-          {row.id != null ? (
-            <DeleteBtn id={row.id} onClick={handleDeleteClick} disabled={deletingId === row.id} />
-          ) : (
-            "—"
-          )}
-        </td>
+        {canDelete ? (
+          <td className="border-b border-zinc-200 px-2 py-2 text-center whitespace-nowrap">
+            {row.id != null ? (
+              <DeleteBtn id={row.id} onClick={handleDeleteClick} disabled={deletingId === row.id} />
+            ) : (
+              "—"
+            )}
+          </td>
+        ) : null}
       </tr>
 
       {isOpen && variantsLoading ? (
@@ -153,13 +157,15 @@ export function ImportTaxCatalogSummaryRow({
               <td className="border-b border-r border-zinc-200 bg-amber-50 px-3 py-2 text-right font-mono text-xs text-amber-950 whitespace-nowrap">
                 {v.taxWw != null ? `$${v.taxWw.toFixed(2)}` : "—"}
               </td>
-              <td className="border-b border-zinc-200 bg-amber-50 px-2 py-2 text-center whitespace-nowrap">
-                {v.id != null ? (
-                  <DeleteBtn id={v.id} onClick={handleDeleteClick} disabled={deletingId === v.id} />
-                ) : (
-                  "—"
-                )}
-              </td>
+              {canDelete ? (
+                <td className="border-b border-zinc-200 bg-amber-50 px-2 py-2 text-center whitespace-nowrap">
+                  {v.id != null ? (
+                    <DeleteBtn id={v.id} onClick={handleDeleteClick} disabled={deletingId === v.id} />
+                  ) : (
+                    "—"
+                  )}
+                </td>
+              ) : null}
             </tr>
           ))
         : null}

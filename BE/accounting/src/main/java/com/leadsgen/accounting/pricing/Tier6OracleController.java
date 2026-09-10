@@ -9,6 +9,7 @@ import jakarta.validation.Valid;
 import java.net.URI;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -35,6 +36,7 @@ public class Tier6OracleController {
   private final Tier6OracleJobService jobService;
 
   /** POST /preview — query Oracle + đối chiếu giá đang lưu, trả số đếm 4 nhóm + dòng chênh lệch. */
+  @PreAuthorize("hasRole('ADMIN')")
   @PostMapping("/preview")
   public ApiResponse<Tier6DiffPreviewResponse> preview(
       @Valid @RequestBody Tier6OracleUpdateRequest request) {
@@ -43,6 +45,7 @@ public class Tier6OracleController {
   }
 
   /** POST / — xác nhận: tạo job async, worker query lại Oracle rồi upsert bậc TIER_6. */
+  @PreAuthorize("hasRole('ADMIN')")
   @PostMapping
   public ResponseEntity<ApiResponse<PriceImportJobResponse>> submit(
       @Valid @RequestBody Tier6OracleUpdateRequest request) {

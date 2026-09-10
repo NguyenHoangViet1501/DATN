@@ -11,6 +11,11 @@ interface SellerTableProps {
   totalElements: number;
   onPageChange: (newPage: number) => void;
   onDelete: (seller: SellerTier) => void;
+  /**
+   * Có hiện cột thao tác (nút Xoá) hay không — chỉ quản trị viên. Nhận qua prop thay vì tự đọc
+   * auth store để bảng vẫn là component thuần trình bày, render đúng thứ được truyền vào.
+   */
+  canDelete: boolean;
 }
 
 export function SellerTable({
@@ -20,6 +25,7 @@ export function SellerTable({
   totalElements,
   onPageChange,
   onDelete,
+  canDelete,
 }: SellerTableProps) {
   return (
     <div className="flex flex-col gap-4">
@@ -34,7 +40,8 @@ export function SellerTable({
                 <th className="px-4 py-3">Bậc Tier</th>
                 <th className="px-4 py-3">Hiệu lực từ</th>
                 <th className="px-4 py-3">Đến ngày</th>
-                <th className="px-4 py-3 text-right">Thao tác</th>
+                {/* Ẩn luôn cả cột thay vì để trống — một cột rỗng trông như lỗi giao diện. */}
+                {canDelete ? <th className="px-4 py-3 text-right">Thao tác</th> : null}
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-100">
@@ -58,18 +65,20 @@ export function SellerTable({
                   <td className="whitespace-nowrap px-4 py-3 text-xs text-zinc-600">
                     {fmtDate(s.effectiveTo)}
                   </td>
-                  <td className="whitespace-nowrap px-4 py-3 text-right">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      leftIcon={<Trash2 className="h-3.5 w-3.5 text-red-500" />}
-                      onClick={() => onDelete(s)}
-                      title="Xóa kỳ tier seller này"
-                      className="hover:bg-red-50 hover:text-red-700"
-                    >
-                      Xóa
-                    </Button>
-                  </td>
+                  {canDelete ? (
+                    <td className="whitespace-nowrap px-4 py-3 text-right">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        leftIcon={<Trash2 className="h-3.5 w-3.5 text-red-500" />}
+                        onClick={() => onDelete(s)}
+                        title="Xóa kỳ tier seller này"
+                        className="hover:bg-red-50 hover:text-red-700"
+                      >
+                        Xóa
+                      </Button>
+                    </td>
+                  ) : null}
                 </tr>
               ))}
             </tbody>

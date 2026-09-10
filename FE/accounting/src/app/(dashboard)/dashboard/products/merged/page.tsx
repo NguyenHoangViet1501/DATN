@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { useIsAdmin } from "@/stores/auth-store";
 import { ImportMergedDialog } from "@/components/product/ImportMergedDialog";
 import { ProductCatalogTable } from "@/components/product/ProductCatalogTable";
 import { ProductTabs } from "@/components/product/ProductTabs";
@@ -17,6 +18,9 @@ const PAGE_SIZE = 20;
 /** Tab "Giá merge": bảng y hệt danh sách sản phẩm nhưng chỉ SP có giá đầy đủ đã gộp (source=MERGED). */
 export default function MergedProductsPage() {
   const [page, setPage] = useState(0);
+  // Import / cập nhật giá chỉ dành cho quản trị viên — BE chặn bằng @PreAuthorize.
+  // Xem danh mục, lọc, tìm kiếm thì cả hai vai trò dùng chung.
+  const isAdmin = useIsAdmin();
   const [expanded, setExpanded] = useState<VariantRowKey | null>(null);
   const [search, setSearch] = useState("");
   const [appliedQ, setAppliedQ] = useState("");
@@ -77,13 +81,15 @@ export default function MergedProductsPage() {
             giá này.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setImportOpen(true)}
-          className="shrink-0 rounded-md bg-brand px-3 py-2 text-sm font-medium text-white hover:bg-brand/90"
-        >
-          + Import giá đầy đủ
-        </button>
+        {isAdmin ? (
+          <button
+            type="button"
+            onClick={() => setImportOpen(true)}
+            className="shrink-0 rounded-md bg-brand px-3 py-2 text-sm font-medium text-white hover:bg-brand/90"
+          >
+            + Import giá đầy đủ
+          </button>
+        ) : null}
       </div>
 
       <ProductTabs />

@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Package, Sparkles, Upload } from "lucide-react";
+import { useIsAdmin } from "@/stores/auth-store";
 import { AutoProductUpdateDialog } from "@/components/product/AutoProductUpdateDialog";
 import { AutoTier6UpdateDialog } from "@/components/product/AutoTier6UpdateDialog";
 import { ImportPriceSheetDialog } from "@/components/product/ImportPriceSheetDialog";
@@ -21,6 +22,9 @@ const PAGE_SIZE = 20;
 
 export default function ProductsPage() {
   const [page, setPage] = useState(0);
+  // Import / cập nhật giá chỉ dành cho quản trị viên — BE chặn bằng @PreAuthorize.
+  // Xem danh mục, lọc, tìm kiếm thì cả hai vai trò dùng chung.
+  const isAdmin = useIsAdmin();
   const [expanded, setExpanded] = useState<VariantRowKey | null>(null);
   const [search, setSearch] = useState("");
   const [appliedQ, setAppliedQ] = useState("");
@@ -93,7 +97,8 @@ export default function ProductsPage() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        {isAdmin ? (
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
           <Button
             variant="secondary"
             leftIcon={<Sparkles className="h-4 w-4 text-yellow-400" />}
@@ -115,7 +120,8 @@ export default function ProductsPage() {
           >
             Import bảng giá
           </Button>
-        </div>
+          </div>
+        ) : null}
       </div>
 
       <ProductTabs />

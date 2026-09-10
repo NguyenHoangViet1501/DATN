@@ -7,7 +7,6 @@ import {
   type AuthSession,
   type AuthUser,
   type LoginInput,
-  type RegisterInput,
 } from "../schemas/auth-schema";
 
 const userEnvelope = apiEnvelope(userSchema);
@@ -29,19 +28,6 @@ export async function login(input: LoginInput): Promise<AuthSession> {
     schema: tokenEnvelope,
   });
   return require(res.data, "phiên đăng nhập");
-}
-
-/**
- * POST /api/v1/auth/register — theo use_case_spec đây là use case của Admin (tạo tài khoản cho
- * người khác), nên gọi được chỉ khi đang đăng nhập bằng tài khoản ADMIN.
- */
-export async function register(input: RegisterInput): Promise<AuthUser> {
-  const res = await apiFetch("/api/v1/auth/register", {
-    method: "POST",
-    body: { email: input.email, password: input.password, display_name: input.displayName },
-    schema: userEnvelope,
-  });
-  return require(res.data, "user");
 }
 
 /** POST /api/v1/auth/refresh — đổi refresh token lấy cặp token mới (token cũ bị thu hồi ngay). */

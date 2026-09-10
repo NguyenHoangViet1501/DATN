@@ -1,12 +1,17 @@
 package com.leadsgen.accounting.seller;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.leadsgen.accounting.seller.domain.SellerTierHistory;
+import com.leadsgen.accounting.shared.error.ErrorCode;
+import com.leadsgen.accounting.shared.exception.BusinessException;
 import com.leadsgen.accounting.seller.dto.SellerImportResultResponse;
 import com.leadsgen.accounting.seller.dto.SellerTierRow;
 import com.leadsgen.accounting.seller.parse.SellerTierParser;
@@ -34,9 +39,44 @@ class SellerServiceImplTest {
 
   @BeforeEach
   void setUp() {
-    // Stub transaction manager behavior to allow TransactionTemplate to execute synchronously
+    // Stub transaction manager behavior to allow TransactionTemplate to execute synchronously.
+    // lenient(): các test "file rỗng" ném lỗi TRƯỚC khi mở transaction nên không dùng tới stub này
+    // — đó là hành vi đúng, không phải stub thừa.
     TransactionStatus status = mock(TransactionStatus.class);
-    when(transactionManager.getTransaction(any())).thenReturn(status);
+    lenient().when(transactionManager.getTransaction(any())).thenReturn(status);
+  }
+
+  /**
+   * File không có dòng hợp lệ nào (chọn nhầm file, sai cột) TỪNG bị coi là "không seller nào còn
+   * tier" → đóng sạch mọi kỳ tier đang hiệu lực mà vẫn trả HTTP 200. Test này khoá lại: phải báo
+   * lỗi và KHÔNG đụng vào dữ liệu.
+   */
+  @Test
+  void importSellers_fileKhongCoDongHopLe_baoLoiVaKhongDungDuLieu() {
+    byte[] content = "cot,sai,hoan,toan".getBytes();
+    when(parser.parse(content)).thenReturn(new ParsedSellerSheet(List.of(), 3));
+
+    assertThatThrownBy(() -> service.importSellers(content))
+        .isInstanceOf(BusinessException.class)
+        .extracting(e -> ((BusinessException) e).getErrorCode())
+        .isEqualTo(ErrorCode.SELLER_IMPORT_EMPTY);
+
+    verify(repository, never()).saveAll(any());
+    verify(repository, never()).closeActiveTiersForSellersNotIn(any(), any(), any());
+    verify(repository, never()).resetNewActiveTiersForSellersNotIn(any(), any());
+    // Dừng trước cả khi mở transaction — không có cơ hội chạm vào dữ liệu.
+    verify(transactionManager, never()).getTransaction(any());
+  }
+
+  /** Thông báo phải nói rõ đã đọc được bao nhiêu dòng, để người dùng biết mình chọn nhầm file. */
+  @Test
+  void importSellers_fileRong_thongBaoNoiRoSoDongDaDoc() {
+    byte[] content = "rong".getBytes();
+    when(parser.parse(content)).thenReturn(new ParsedSellerSheet(List.of(), 7));
+
+    assertThatThrownBy(() -> service.importSellers(content))
+        .hasMessageContaining("bỏ qua 7")
+        .hasMessageContaining("Không thay đổi dữ liệu");
   }
 
   @Test

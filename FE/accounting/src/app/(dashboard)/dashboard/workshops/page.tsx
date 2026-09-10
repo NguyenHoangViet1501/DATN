@@ -11,6 +11,7 @@ import {
   useUpdateLocationFlags,
 } from "@/features/location/hooks/use-locations";
 import type { Location } from "@/features/location/schemas/location-schema";
+import { useIsAdmin } from "@/stores/auth-store";
 
 /** Gom location theo tag. Tag thuộc EU/US/UK khi mọi xưởng trong tag thuộc khu vực đó. */
 function groupByTag(locations: Location[]): TagGroup[] {
@@ -72,6 +73,9 @@ export default function WorkshopsPage() {
   }, [data, query, filterType]);
 
   const isEditing = draft !== null;
+  // Sửa cờ khu vực chỉ dành cho quản trị viên (BE chặn PATCH /locations/flags bằng @PreAuthorize).
+  // Ẩn nút để kế toán viên không bấm vào rồi nhận 403 — xem/lọc/tìm thì vẫn dùng bình thường.
+  const isAdmin = useIsAdmin();
 
   /** 3 khu vực loại trừ nhau: bật 1 cờ thì 2 cờ còn lại tự tắt (BE cũng validate lại). */
   const handleToggleRegion = (
@@ -132,6 +136,7 @@ export default function WorkshopsPage() {
         </div>
         <div className="flex shrink-0 items-center gap-2.5">
           {hasData &&
+            isAdmin &&
             (isEditing ? (
               <>
                 <Button

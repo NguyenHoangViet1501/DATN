@@ -17,6 +17,8 @@ interface Props {
   onDelete: (id: number) => void;
   deletingId: number | null;
   calcType: "quantity" | "package";
+  /** Có cột "Hành động" (nút Xoá) hay không — chỉ quản trị viên. */
+  canDelete: boolean;
 }
 
 /** Component Bảng Thuế nhập khẩu fill 100% chiều rộng khung hình, không cuộn ngang. */
@@ -29,8 +31,11 @@ export function ImportTaxCatalogTable({
   onDelete,
   deletingId,
   calcType,
+  canDelete,
 }: Props) {
-  const totalCols = 9;
+  // Bỏ cột "Hành động" khi không phải admin → colSpan của các dòng thông báo phải giảm theo,
+  // nếu không bảng sẽ bị lệch một ô.
+  const totalCols = canDelete ? 9 : 8;
 
   return (
     <div className="max-h-[72vh] overflow-y-auto rounded-xl border border-zinc-200/80 bg-white shadow-xs">
@@ -44,9 +49,9 @@ export function ImportTaxCatalogTable({
           <col style={{ width: "12%" }} />
           <col style={{ width: "10%" }} />
           <col style={{ width: "10%" }} />
-          <col style={{ width: "8%" }} />
+          {canDelete ? <col style={{ width: "8%" }} /> : null}
         </colgroup>
-        <ImportTaxCatalogHeader calcType={calcType} />
+        <ImportTaxCatalogHeader calcType={calcType} canDelete={canDelete} />
         <tbody className="divide-y divide-zinc-100">
           {groups.flatMap((group) => {
             const rows = group.rows.length > 0 ? group.rows : [emptyRow()];
@@ -69,6 +74,7 @@ export function ImportTaxCatalogTable({
                   onDelete={onDelete}
                   deletingId={deletingId}
                   calcType={calcType}
+                  canDelete={canDelete}
                 />
               );
             });

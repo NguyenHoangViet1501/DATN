@@ -16,6 +16,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -47,6 +48,7 @@ public class ProductUpdateController {
   private final ProductUpdateJobService jobService;
   private final OracleProductSource oracleProductSource;
 
+  @PreAuthorize("hasRole('ADMIN')")
   @GetMapping
   public ApiResponse<ProductUpdateJobPageResponse> list(
       @RequestParam(defaultValue = "0") int page,
@@ -57,6 +59,7 @@ public class ProductUpdateController {
     return ApiResponse.ok(jobService.listJobs(Math.max(page, 0), safeSize, from, to));
   }
 
+  @PreAuthorize("hasRole('ADMIN')")
   @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
   public ResponseEntity<ApiResponse<ProductUpdateJobResponse>> submit(
       @RequestParam("file") MultipartFile file) throws IOException {
@@ -71,6 +74,7 @@ public class ProductUpdateController {
         .body(ApiResponse.ok(ProductUpdateJobResponse.from(job)));
   }
 
+  @PreAuthorize("hasRole('ADMIN')")
   @GetMapping("/{jobId}")
   public ApiResponse<ProductUpdateJobResponse> status(@PathVariable UUID jobId) {
     return ApiResponse.ok(
@@ -78,12 +82,14 @@ public class ProductUpdateController {
   }
 
   /** GET /oracle/tags — danh sách tag (xưởng) distinct từ Oracle cho dropdown chọn xưởng. */
+  @PreAuthorize("hasRole('ADMIN')")
   @GetMapping("/oracle/tags")
   public ApiResponse<List<String>> oracleTags() {
     return ApiResponse.ok(oracleProductSource.queryTags());
   }
 
   /** POST /oracle/preview — query Oracle theo tag (+ shortcode tùy chọn), xem trước (đồng bộ). */
+  @PreAuthorize("hasRole('ADMIN')")
   @PostMapping("/oracle/preview")
   public ApiResponse<OracleProductPreviewResponse> previewOracle(
       @Valid @RequestBody OracleUpdateRequest request) {
@@ -96,6 +102,7 @@ public class ProductUpdateController {
    * POST /oracle — xác nhận: tạo job async, worker query lại Oracle rồi đối chiếu (như nút thủ
    * công).
    */
+  @PreAuthorize("hasRole('ADMIN')")
   @PostMapping("/oracle")
   public ResponseEntity<ApiResponse<ProductUpdateJobResponse>> submitOracle(
       @Valid @RequestBody OracleUpdateRequest request) {
