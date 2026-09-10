@@ -1,0 +1,27 @@
+# Giữ build context nhỏ + KHÔNG để secret lọt vào image (§0.3).
+# Dockerfile chỉ COPY pom.xml + src, nhưng context vẫn được gửi hết sang daemon nếu không loại.
+
+target/
+logs/
+.git
+.gitignore
+.gitattributes
+
+# Secret: container nhận config qua env var của compose, không qua .env
+.env
+.env.*
+!.env.example
+
+# IDE / OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Không cần cho việc đóng jar (quality gate chạy ở CI, không chạy trong image build)
+config/
+README.md
+HELP.md
+Dockerfile
+.dockerignore

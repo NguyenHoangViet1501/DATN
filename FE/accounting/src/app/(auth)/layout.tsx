@@ -3,18 +3,23 @@
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
-import { useAuthStore } from "@/stores/auth-store";
+import { useIsSignedIn } from "@/stores/auth-store";
 
-/** Layout 2 cột cho đăng nhập/đăng ký: trái banner, phải logo + form. Đã đăng nhập → /dashboard. */
+/**
+ * Layout 2 cột cho đăng nhập/đăng ký: trái banner, phải logo + form. Đã đăng nhập → /dashboard.
+ *
+ * Điều kiện "đã đăng nhập" PHẢI lấy từ useIsSignedIn — giống hệt guard của (dashboard). Hai guard
+ * dùng hai điều kiện khác nhau sẽ đẩy người dùng qua lại giữa /login và /dashboard không dừng.
+ */
 export default function AuthLayout({ children }: { children: ReactNode }) {
   const router = useRouter();
-  const user = useAuthStore((s) => s.user);
+  const signedIn = useIsSignedIn();
 
   useEffect(() => {
-    if (user) {
+    if (signedIn) {
       router.replace("/dashboard");
     }
-  }, [user, router]);
+  }, [signedIn, router]);
 
   return (
     <div className="flex min-h-screen">

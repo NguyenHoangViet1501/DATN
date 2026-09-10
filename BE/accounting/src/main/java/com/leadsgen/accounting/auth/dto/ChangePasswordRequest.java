@@ -1,13 +1,14 @@
 package com.leadsgen.accounting.auth.dto;
 
-import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
-/** Đổi mật khẩu: xác định user qua email + mật khẩu cũ (chưa có session/JWT), đặt mật khẩu mới. */
+/**
+ * Đổi mật khẩu. KHÔNG có trường email: người đổi được lấy từ access token, vì để client tự khai
+ * mình là ai thì mọi luật phân quyền ở endpoint này đều vô nghĩa.
+ */
 public record ChangePasswordRequest(
-    @NotBlank @Email String email,
     @NotBlank String oldPassword,
     @NotBlank
         @Size(min = 8, max = 72, message = "Mật khẩu phải có ít nhất 8 ký tự")

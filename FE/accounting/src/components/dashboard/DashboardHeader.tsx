@@ -1,25 +1,25 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { LogOut, PanelLeftClose, PanelLeftOpen, User } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { useLogout } from "@/features/auth/hooks/use-auth";
 import { useAuthStore } from "@/stores/auth-store";
 import { useUiStore } from "@/stores/ui-store";
 
 /** Header dashboard: nút toggle sidebar (icon) + Welcome user + Pill User click vào /dashboard/accounts + Nút Đăng xuất ở navbar. */
 export function DashboardHeader() {
-  const router = useRouter();
   const user = useAuthStore((s) => s.user);
-  const logout = useAuthStore((s) => s.logout);
+  // useLogout (không phải store.logout) để refresh token được THU HỒI ở server — xoá mỗi phía
+  // client thì token vẫn sống tới 7 ngày, ai copy được nó vẫn đăng nhập lại được.
+  const logout = useLogout();
   const sidebarOpen = useUiStore((s) => s.sidebarOpen);
   const toggleSidebar = useUiStore((s) => s.toggleSidebar);
 
   const name = user?.displayName ?? user?.email ?? "Người dùng";
 
   function handleLogout() {
-    logout();
-    router.replace("/login");
+    logout.mutate();
   }
 
   return (

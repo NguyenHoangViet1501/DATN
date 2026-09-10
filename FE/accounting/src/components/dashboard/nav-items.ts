@@ -31,6 +31,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
     icon: UserCog,
     children: [
       { label: "Tài khoản", href: "/dashboard/accounts" },
+      { label: "Danh sách tài khoản", href: "/dashboard/accounts/users" },
       { label: "Đổi mật khẩu", href: "/dashboard/accounts/change-password" },
     ],
   },

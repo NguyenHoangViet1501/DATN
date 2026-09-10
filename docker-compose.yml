@@ -1,0 +1,149 @@
+# CostMatch — chạy toàn bộ stack (MySQL + BE + FE) bằng Docker.
+#
+# MỘT file compose dùng cho CẢ local lẫn server: khác biệt giữa 2 môi trường nằm hết ở file
+# .env cạnh file này (copy từ .env.docker.example). Không có compose.override để không phải
+# nhớ "lần này mình đang chạy file nào".
+#
+# Dùng qua ./deploy.sh (up / rebuild / logs / import-db / down) — xem README.md §Docker.
+#
+# Redis giữ danh sách refresh token còn hiệu lực (SYSTEM_DESIGN §17) — đây là thứ khiến "Đăng
+# xuất" thu hồi được phiên thật, vì JWT tự nó không thu hồi được. BE KHÔNG chạy nổi nếu thiếu.
+
+name: costmatch
+
+services:
+  mysql:
+    build:
+      context: ./docker/mysql
+    image: costmatch-mysql:8.0.41
+    container_name: costmatch-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?can't be empty - copy .env.docker.example sang .env}
+      # Dump tự CREATE DATABASE `accounting`; khai báo ở đây để DB có sẵn ngay cả khi chưa import.
+      MYSQL_DATABASE: ${DB_NAME:-accounting}
+      # User riêng cho BE (có full quyền trên đúng schema accounting). Import dump vẫn dùng root
+      # vì dump chứa lệnh CREATE DATABASE.
+      MYSQL_USER: ${DB_USER:-accounting}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?can't be empty - copy .env.docker.example sang .env}
+      TZ: UTC
+    ports:
+      # Mặc định 13306 (KHÔNG phải 3306) để không tranh port với MySQL cài native trên máy dev —
+      # BE/accounting/.env vẫn trỏ localhost:3306 khi chạy `./mvnw spring-boot:run`.
+      # Bind 127.0.0.1: trên server, DB không được lộ ra internet; BE nối qua network nội bộ.
+      - "${MYSQL_BIND:-127.0.0.1}:${MYSQL_PORT:-13306}:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+      # Dump để import, read-only. Thư mục doc/ bị .gitignore nên trên server phải scp file
+      # accounting_data.sql vào ./doc trước khi chạy `./deploy.sh import-db`.
+      # KHÔNG mount vào /docker-entrypoint-initdb.d: file 2.7 GB sẽ làm lần khởi động đầu treo
+      # im lặng hàng chục phút, fail giữa đường thì phải xoá volume làm lại từ đầu.
+      - ./doc:/dump:ro
+    healthcheck:
+      # $$ để compose không nội suy, biến được shell trong container giãn ra.
+      test:
+        [
+          "CMD-SHELL",
+          'mysqladmin ping -h 127.0.0.1 -u root --password="$$MYSQL_ROOT_PASSWORD" --silent',
+        ]
+      interval: 10s
+      timeout: 5s
+      start_period: 60s
+      retries: 12
+    mem_limit: ${MYSQL_MEM_LIMIT:-2g}
+
+  redis:
+    image: redis:7-alpine
+    container_name: costmatch-redis
+    restart: unless-stopped
+    # appendonly: refresh token sống tới 7 ngày, mất khi restart đồng nghĩa đá tất cả người dùng
+    # ra ngoài. maxmemory-policy noeviction: KHÔNG cho Redis tự xoá token khi đầy bộ nhớ — thà
+    # báo lỗi ghi còn hơn âm thầm vô hiệu hoá phiên đăng nhập của ai đó.
+    command: >-
+      redis-server --appendonly yes --maxmemory ${REDIS_MAXMEMORY:-256mb}
+      --maxmemory-policy noeviction
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      start_period: 10s
+      retries: 5
+    mem_limit: ${REDIS_MEM_LIMIT:-512m}
+
+  be:
+    build:
+      context: ./BE/accounting
+    image: costmatch-be:latest
+    container_name: costmatch-be
+    restart: unless-stopped
+    environment:
+      # application.yml đọc các placeholder này; file .env của BE không tồn tại trong image
+      # (spring.config.import khai báo optional) nên container lấy hết từ env var.
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_NAME: ${DB_NAME:-accounting}
+      DB_USER: ${DB_USER:-accounting}
+      DB_PASSWORD: ${DB_PASSWORD:?can't be empty - copy .env.docker.example sang .env}
+      # Oracle read-only (nút "Tự động cập nhật"). Tắt mặc định; bật ở .env khi server có
+      # đường mạng tới Oracle.
+      ORACLE_ENABLED: ${ORACLE_ENABLED:-false}
+      ORACLE_URL: ${ORACLE_URL:-}
+      ORACLE_USER: ${ORACLE_USER:-}
+      ORACLE_PASSWORD: ${ORACLE_PASSWORD:-}
+      ORACLE_QUERY_TIMEOUT: ${ORACLE_QUERY_TIMEOUT:-8}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      # Khoá ký JWT. KHÔNG có mặc định — thiếu là BE không khởi động (cố ý, §0.3).
+      JWT_SECRET: ${JWT_SECRET:?can't be empty - sinh khoa ngau nhien >= 32 ky tu roi dat vao .env}
+      JWT_ACCESS_TTL: ${JWT_ACCESS_TTL:-15m}
+      JWT_REFRESH_TTL: ${JWT_REFRESH_TTL:-7d}
+      # Tài khoản quản trị duy nhất — tạo lúc khởi động nếu chưa có (AdminAccountInitializer).
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      ADMIN_DISPLAY_NAME: ${ADMIN_DISPLAY_NAME:-Quan tri vien}
+      ADMIN_ENFORCE_SINGLE: ${ADMIN_ENFORCE_SINGLE:-true}
+      TZ: UTC
+    ports:
+      # Bind 127.0.0.1: FE gọi BE qua network nội bộ, port này chỉ để gọi API trực tiếp khi debug.
+      - "${BE_BIND:-127.0.0.1}:${BE_PORT:-8080}:8080"
+    volumes:
+      # logback ghi logs/accounting.log — giữ lại ngoài container để đọc khi cần.
+      - be-logs:/app/logs
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    mem_limit: ${BE_MEM_LIMIT:-2g}
+
+  fe:
+    build:
+      context: ./FE/accounting
+      args:
+        # 2 biến này bị nướng vào bundle lúc build (xem comment trong FE/accounting/Dockerfile).
+        # Rỗng = trình duyệt gọi same-origin /api/... rồi Next rewrite sang BE → không cần CORS.
+        NEXT_PUBLIC_API_URL: ""
+        BACKEND_URL: "http://be:8080"
+    image: costmatch-fe:latest
+    container_name: costmatch-fe
+    restart: unless-stopped
+    environment:
+      TZ: UTC
+    ports:
+      # Cửa duy nhất mở ra ngoài. Trên server đặt FE_BIND=0.0.0.0 (mặc định) và đứng sau
+      # nginx/ALB nếu cần HTTPS.
+      - "${FE_BIND:-0.0.0.0}:${FE_PORT:-3000}:3000"
+    depends_on:
+      # service_started, KHÔNG phải service_healthy: BE cần tới ~1 phút để Flyway validate 116
+      # migration trên DB đã có data. Chờ healthy sẽ làm FE lên rất muộn; FE vẫn render được,
+      # chỉ các lời gọi API lỗi cho tới khi BE sẵn sàng.
+      be:
+        condition: service_started
+    mem_limit: ${FE_MEM_LIMIT:-1g}
+
+volumes:
+  mysql-data:
+  redis-data:
+  be-logs:

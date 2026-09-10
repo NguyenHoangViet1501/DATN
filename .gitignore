@@ -13,3 +13,8 @@ Thumbs.db
 .claude
 CLAUDE.md
 coding_requirement
+
+# Env cho docker-compose (§0.3: không commit secret) — chỉ commit .env.docker.example
+.env
+.env.local
+!.env.docker.example

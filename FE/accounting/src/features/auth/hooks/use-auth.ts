@@ -4,17 +4,17 @@ import { useMutation } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useAuthStore } from "@/stores/auth-store";
 import { useToastStore } from "@/stores/toast-store";
-import { changePassword, login, register } from "../api/auth-api";
-import type { AuthUser } from "../schemas/auth-schema";
+import { changePassword, login, logout as logoutApi, register } from "../api/auth-api";
+import type { AuthSession } from "../schemas/auth-schema";
 
-/** §2.8: gọi API qua TanStack Query mutation; thành công → lưu user + toast + sang dashboard. */
+/** §2.8: gọi API qua TanStack Query mutation; thành công → lưu phiên + toast + sang dashboard. */
 export function useLogin() {
   const router = useRouter();
-  const setUser = useAuthStore((s) => s.setUser);
+  const setSession = useAuthStore((s) => s.setSession);
   return useMutation({
     mutationFn: login,
-    onSuccess: (user: AuthUser) => {
-      setUser(user);
+    onSuccess: (session: AuthSession) => {
+      setSession(session);
       // Toast sống sót qua điều hướng → hiện ở /dashboard.
       useToastStore.getState().show("Đăng nhập thành công", "success");
       router.replace("/dashboard");
@@ -23,21 +23,45 @@ export function useLogin() {
 }
 
 /**
- * Đăng ký thành công KHÔNG tự đăng nhập — chuyển sang /login để người dùng đăng nhập trước rồi mới
- * vào dashboard (guard ở dashboard layout). Không setUser. Toast hiện ở /login sau điều hướng.
+ * Tạo tài khoản. Theo use_case_spec đây là use case của Admin (tạo cho người khác) nên KHÔNG tự
+ * đăng nhập bằng tài khoản vừa tạo — phiên của quản trị viên phải được giữ nguyên.
  */
 export function useRegister() {
-  const router = useRouter();
   return useMutation({
     mutationFn: register,
     onSuccess: () => {
-      useToastStore.getState().show("Đăng ký thành công. Vui lòng đăng nhập để tiếp tục.", "success");
+      useToastStore.getState().show("Tạo tài khoản thành công.", "success");
+    },
+  });
+}
+
+/**
+ * Đăng xuất: thu hồi refresh token ở server rồi mới xoá phiên ở client.
+ *
+ * Server lỗi/mất mạng vẫn xoá phiên phía client — người dùng bấm đăng xuất thì phải được đăng xuất,
+ * không thể kẹt lại trong ứng dụng vì một lời gọi mạng hỏng.
+ */
+export function useLogout() {
+  const router = useRouter();
+  return useMutation({
+    mutationFn: async () => {
+      const { refreshToken } = useAuthStore.getState();
+      if (refreshToken) {
+        try {
+          await logoutApi(refreshToken);
+        } catch {
+          // Bỏ qua có chủ đích: xem javadoc ở trên.
+        }
+      }
+    },
+    onSettled: () => {
+      useAuthStore.getState().logout();
       router.replace("/login");
     },
   });
 }
 
-/** Đổi mật khẩu (gọi BE). Component truyền {email, oldPassword, newPassword}. */
+/** Đổi mật khẩu. User được xác định từ access token nên chỉ cần {oldPassword, newPassword}. */
 export function useChangePassword() {
   return useMutation({ mutationFn: changePassword });
 }

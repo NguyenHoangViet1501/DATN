@@ -13,14 +13,6 @@ spring:
       max-file-size: 25MB
       max-request-size: 25MB
 
-  # Redis CHƯA dùng (§1.14 để sau). Dependency redis vẫn trong classpath nên Spring tự
-  # autoconfig + actuator ping health → WARN "Unable to connect to Redis". Tắt autoconfig
-  # để app khỏi cố kết nối. KHI DÙNG REDIS: xoá 2 dòng exclude này + bỏ comment spring.data.redis.
-  autoconfigure:
-    exclude:
-      - org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration
-      - org.springframework.boot.autoconfigure.data.redis.RedisReactiveAutoConfiguration
-
   # Handbook §1.13.5: virtual threads cho task I/O-bound (không cần hạ tầng gì thêm)
   threads:
     virtual:
@@ -72,13 +64,13 @@ spring:
     baseline-on-migrate: true
     locations: classpath:db/migration
 
-  # ===== CHƯA DÙNG ở task import — bật lại khi cần =====
-  # Cache Redis distributed (§1.14) — dùng khi cần cache / Redis Streams worker
-  # data:
-  #   redis:
-  #     host: ${REDIS_HOST:localhost}
-  #     port: ${REDIS_PORT:6379}
-  #     timeout: 2000ms
+  # Redis: lưu danh sách refresh token còn hiệu lực (SYSTEM_DESIGN §17). BẮT BUỘC phải chạy —
+  # không có Redis thì đăng nhập/refresh sẽ lỗi. Xem service `redis` trong docker-compose.yml.
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      timeout: 2000ms
 
   # Cache in-memory Caffeine (§1.14) — bật khi có @Cacheable
   # cache:
@@ -100,6 +92,28 @@ spring:
 #     health:
 #       probes:
 #         enabled: true
+
+# ===== Auth: JWT + refresh token (SYSTEM_DESIGN §17) =====
+# secret KHÔNG để trong yml (§0.3) — bắt buộc truyền qua env JWT_SECRET, tối thiểu 32 ký tự.
+# Không có giá trị mặc định: thà app không khởi động còn hơn chạy production với khoá ai cũng đoán được.
+security:
+  jwt:
+    secret: ${JWT_SECRET}
+    # Access token ngắn vì stateless, không thu hồi được trước hạn.
+    access-ttl: ${JWT_ACCESS_TTL:15m}
+    # Refresh token dài nhưng thu hồi được (bản ghi trong Redis) → đăng xuất có hiệu lực thật.
+    refresh-ttl: ${JWT_REFRESH_TTL:7d}
+    issuer: costmatch-accounting
+
+  # Tài khoản quản trị duy nhất, tạo/kiểm tra lúc khởi động (AdminAccountInitializer).
+  # Mật khẩu KHÔNG để trong yml (§0.3) — truyền qua env ADMIN_PASSWORD, và chỉ dùng lúc TẠO MỚI.
+  # Bỏ trống ADMIN_EMAIL = tắt hẳn cơ chế này (test không cần).
+  admin:
+    email: ${ADMIN_EMAIL:}
+    password: ${ADMIN_PASSWORD:}
+    display-name: ${ADMIN_DISPLAY_NAME:Quản trị viên}
+    # true: mọi tài khoản ADMIN khác bị hạ xuống ACCOUNTANT ở mỗi lần khởi động.
+    enforce-single: ${ADMIN_ENFORCE_SINGLE:true}
 
 # ===== Oracle read-only (query data master sản phẩm trực tiếp, thay export CSV thủ công) =====
 # Datasource THỨ HAI, chỉ đọc. Tắt mặc định (oracle.enabled=false) → app/test vẫn boot khi chưa

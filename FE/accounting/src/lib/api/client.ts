@@ -38,12 +38,69 @@ export function setAuthTokenProvider(provider: () => string | null): void {
   authTokenProvider = provider;
 }
 
+/**
+ * Hàm làm mới access token. Trả true nếu đã có token mới, false nếu phiên hết hạn hẳn.
+ *
+ * Đăng ký từ ngoài (AuthBridge) thay vì import thẳng auth-api ở đây: client.ts là tầng thấp nhất,
+ * để nó import ngược lên feature sẽ tạo vòng phụ thuộc client → auth-api → client.
+ */
+let authRefreshHandler: (() => Promise<boolean>) | null = null;
+
+export function setAuthRefreshHandler(handler: (() => Promise<boolean>) | null): void {
+  authRefreshHandler = handler;
+}
+
+/**
+ * Một lần refresh dùng chung cho mọi request đang chờ.
+ *
+ * Trang dashboard bắn nhiều request song song; access token hết hạn thì TẤT CẢ cùng nhận 401. Không
+ * gộp lại thì mỗi request gọi refresh một lần, mà refresh token xoay vòng (dùng một lần) nên request
+ * đầu đổi token xong sẽ làm mọi lời gọi sau thất bại và đá người dùng ra ngoài oan.
+ */
+let refreshInFlight: Promise<boolean> | null = null;
+
+function refreshOnce(): Promise<boolean> {
+  if (!authRefreshHandler) {
+    return Promise.resolve(false);
+  }
+  refreshInFlight ??= authRefreshHandler().finally(() => {
+    refreshInFlight = null;
+  });
+  return refreshInFlight;
+}
+
+/** Các endpoint KHÔNG được thử refresh: 401 ở đây nghĩa là sai mật khẩu / phiên đã chết thật. */
+function isAuthEndpoint(path: string): boolean {
+  return (
+    path.startsWith("/api/v1/auth/login") ||
+    path.startsWith("/api/v1/auth/refresh") ||
+    path.startsWith("/api/v1/auth/logout")
+  );
+}
+
 export async function apiFetch<T>(path: string, options: RequestOptions<T> = {}): Promise<T> {
-  const { schema, body, timeoutMs = DEFAULT_TIMEOUT_MS, headers, ...rest } = options;
+  // `schema` là tuỳ chọn của riêng apiFetch (không phải của fetch) → tách ra ngay tại đây, phần
+  // còn lại truyền thẳng cho fetch.
+  const { schema, ...init } = options;
+
+  const res = await sendRequest(path, init);
+
+  if (res.status === 401 && !isAuthEndpoint(path) && (await refreshOnce())) {
+    // Thử lại đúng MỘT lần với token mới. 401 lần nữa là phiên hỏng thật, để lỗi nổi lên trên.
+    return readResponse(path, await sendRequest(path, init), schema);
+  }
+
+  return readResponse(path, res, schema);
+}
+
+type FetchOptions = Omit<RequestOptions<unknown>, "schema">;
+
+async function sendRequest(path: string, options: FetchOptions): Promise<Response> {
+  const { body, timeoutMs = DEFAULT_TIMEOUT_MS, headers, ...rest } = options;
 
   const token = authTokenProvider();
   const isFormData = body instanceof FormData;
-  const res = await fetch(`${BASE_URL}${path}`, {
+  return fetch(`${BASE_URL}${path}`, {
     ...rest,
     headers: {
       // FormData: để browser tự set Content-Type kèm boundary
@@ -55,7 +112,13 @@ export async function apiFetch<T>(path: string, options: RequestOptions<T> = {})
     ...(body === undefined ? {} : { body: isFormData ? (body as FormData) : JSON.stringify(body) }),
     signal: AbortSignal.timeout(timeoutMs),
   });
+}
 
+async function readResponse<T>(
+  path: string,
+  res: Response,
+  schema: Parser<T> | undefined,
+): Promise<T> {
   if (!res.ok) {
     let errBody: unknown;
     try {

@@ -3,6 +3,7 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { Toaster } from "@/components/ui/Toaster";
+import { AuthBridge } from "@/features/auth/AuthBridge";
 import { makeQueryClient } from "@/lib/api/query-client";
 
 /**
@@ -14,6 +15,8 @@ export function Providers({ children }: { children: ReactNode }) {
 
   return (
     <QueryClientProvider client={queryClient}>
+      {/* Nối auth store vào API client (gắn Bearer token + tự refresh khi 401). */}
+      <AuthBridge />
       {children}
       <Toaster />
     </QueryClientProvider>

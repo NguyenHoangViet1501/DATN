@@ -1,7 +1,6 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import Link from "next/link";
 import { Controller, useForm } from "react-hook-form";
 import { Button } from "@/components/ui/Button";
 import { PasswordField } from "@/components/ui/PasswordField";
@@ -72,11 +71,10 @@ export default function LoginPage() {
         </Button>
       </form>
 
+      {/* Không mời tự đăng ký: theo use_case_spec §3.1, tạo tài khoản là use case của Admin
+          (BE cũng chỉ cho ADMIN gọi POST /auth/register). */}
       <p className="text-center text-sm text-zinc-600">
-        Chưa có tài khoản?{" "}
-        <Link href="/register" className="font-medium text-brand hover:underline">
-          Đăng ký
-        </Link>
+        Chưa có tài khoản? Liên hệ quản trị viên để được cấp.
       </p>
     </div>
   );

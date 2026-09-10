@@ -52,6 +52,15 @@ export const changePasswordSchema = z
   });
 export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
 
+/**
+ * Vai trò — khớp bảng `roles` ở BE (V118 đã gộp ACCOUNTANT cũ vào USER).
+ *
+ * USER = nhân viên nghiệp vụ (kế toán): dùng được toàn bộ chức năng đối soát.
+ * ADMIN = USER + quyền quản lý tài khoản người dùng.
+ */
+export const ROLES = ["USER", "ADMIN"] as const;
+export type Role = (typeof ROLES)[number];
+
 /** User trả về từ BE (snake_case) → camelCase dùng trong code. */
 export const userSchema = z
   .object({
@@ -59,7 +68,8 @@ export const userSchema = z
     email: z.string(),
     display_name: z.string().nullish(),
     status: z.string(),
-    role: z.string(),
+    // Một người có thể có nhiều vai trò (bảng nối user_roles), không còn 1 cột role.
+    roles: z.array(z.string()).nullish(),
     email_verified: z.boolean(),
     created_at: z.string().nullish(),
   })
@@ -68,11 +78,45 @@ export const userSchema = z
     email: u.email,
     displayName: u.display_name ?? null,
     status: u.status,
-    role: u.role,
+    roles: u.roles ?? [],
     emailVerified: u.email_verified,
     createdAt: u.created_at ?? null,
   }));
 export type AuthUser = z.infer<typeof userSchema>;
+
+/**
+ * Cặp token từ BE. KHÔNG transform sang camelCase một cách máy móc cho phần token: tên
+ * access_token/refresh_token giữ nguyên ý nghĩa chuẩn OAuth2, chỉ đổi ở biên vào code.
+ */
+export const tokenSchema = z
+  .object({
+    access_token: z.string(),
+    refresh_token: z.string(),
+    token_type: z.string(),
+    expires_in: z.number(),
+    user: userSchema,
+  })
+  .transform((t) => ({
+    accessToken: t.access_token,
+    refreshToken: t.refresh_token,
+    tokenType: t.token_type,
+    expiresIn: t.expires_in,
+    user: t.user,
+  }));
+export type AuthSession = z.infer<typeof tokenSchema>;
+
+/** Dùng để ẩn/hiện nút trên UI. Quyền THẬT do BE quyết định — đây chỉ là lớp trải nghiệm. */
+export function hasRole(user: { roles: string[] } | null, ...allowed: Role[]): boolean {
+  if (!user) {
+    return false;
+  }
+  return user.roles.some((r) => allowed.includes(r as Role));
+}
+
+/** Được phép quản lý tài khoản người dùng: chỉ ADMIN. */
+export function canManageUsers(user: { roles: string[] } | null): boolean {
+  return hasRole(user, "ADMIN");
+}
 
 /** Envelope ApiResponse<T> chung của BE (§1.16). */
 export function apiEnvelope<T>(dataSchema: z.ZodType<T>) {

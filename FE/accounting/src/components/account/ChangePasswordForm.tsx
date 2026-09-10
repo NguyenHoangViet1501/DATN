@@ -11,11 +11,14 @@ import {
   changePasswordSchema,
   type ChangePasswordInput,
 } from "@/features/auth/schemas/auth-schema";
-import { useAuthStore } from "@/stores/auth-store";
 
-/** Form đổi mật khẩu — gọi BE POST /api/v1/auth/change-password (email lấy từ user đang đăng nhập). */
+/**
+ * Form đổi mật khẩu — POST /api/v1/auth/change-password.
+ *
+ * KHÔNG gửi email lên: server lấy người đổi từ access token. Client tự khai mình là ai thì
+ * endpoint này trở thành đường đổi mật khẩu của người khác.
+ */
 export function ChangePasswordForm() {
-  const email = useAuthStore((s) => s.user?.email);
   const {
     control,
     handleSubmit,
@@ -29,13 +32,9 @@ export function ChangePasswordForm() {
   const mutation = useChangePassword();
   const newPassword = useWatch({ control, name: "newPassword" });
 
-  if (!email) {
-    return null;
-  }
-
   function onSubmit(values: ChangePasswordInput) {
     mutation.mutate(
-      { email: email as string, oldPassword: values.oldPassword, newPassword: values.newPassword },
+      { oldPassword: values.oldPassword, newPassword: values.newPassword },
       { onSuccess: () => reset() },
     );
   }

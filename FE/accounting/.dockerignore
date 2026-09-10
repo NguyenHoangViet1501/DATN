@@ -1,0 +1,32 @@
+# Giữ build context nhỏ + KHÔNG để secret/artifact local lọt vào image (§0.3, §2.15).
+
+node_modules
+.next
+out
+build
+coverage
+playwright-report
+test-results
+
+.git
+.gitignore
+.husky
+
+# Secret: NEXT_PUBLIC_API_URL / BACKEND_URL truyền qua build arg trong Dockerfile,
+# không lấy từ .env local (tránh giá trị máy dev bị nướng vào image production).
+.env
+.env.*
+!.env.example
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+*.tsbuildinfo
+
+Dockerfile
+.dockerignore
+README.md
+AGENTS.md
+CLAUDE.md

@@ -13,6 +13,15 @@ public enum ErrorCode {
   RESOURCE_NOT_FOUND(HttpStatus.NOT_FOUND, "Không tìm thấy tài nguyên"),
   INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "Lỗi hệ thống"),
 
+  // Lỗi do request sai (§1.16) — client fault, KHÔNG phải lỗi hệ thống nên không được trả 500.
+  // GlobalExceptionHandler map các exception chuẩn của Spring MVC sang đây.
+  ENDPOINT_NOT_FOUND(HttpStatus.NOT_FOUND, "Đường dẫn API không tồn tại"),
+  METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "Phương thức HTTP không được hỗ trợ"),
+  NOT_ACCEPTABLE(HttpStatus.NOT_ACCEPTABLE, "Server không trả được định dạng client yêu cầu"),
+  UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Định dạng dữ liệu không được hỗ trợ"),
+  FILE_TOO_LARGE(HttpStatus.PAYLOAD_TOO_LARGE, "File vượt quá giới hạn cho phép"),
+  SERVICE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "Dịch vụ tạm thời không khả dụng"),
+
   // Pricing / import giá bán
   PRICE_IMPORT_FAILED(HttpStatus.UNPROCESSABLE_ENTITY, "Import giá bán thất bại"),
   PRICE_IMPORT_JOB_NOT_FOUND(HttpStatus.NOT_FOUND, "Không tìm thấy job import"),
@@ -50,7 +59,14 @@ public enum ErrorCode {
   // Auth
   EMAIL_ALREADY_EXISTS(HttpStatus.CONFLICT, "Email đã được đăng ký"),
   INVALID_CREDENTIALS(HttpStatus.UNAUTHORIZED, "Email hoặc mật khẩu không đúng"),
-  USER_NOT_FOUND(HttpStatus.NOT_FOUND, "Không tìm thấy người dùng");
+  USER_NOT_FOUND(HttpStatus.NOT_FOUND, "Không tìm thấy người dùng"),
+
+  // JWT / phân quyền (SYSTEM_DESIGN §17)
+  UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "Bạn cần đăng nhập để thực hiện thao tác này"),
+  FORBIDDEN(HttpStatus.FORBIDDEN, "Bạn không có quyền thực hiện thao tác này"),
+  REFRESH_TOKEN_INVALID(HttpStatus.UNAUTHORIZED, "Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại"),
+  ACCOUNT_NOT_ACTIVE(HttpStatus.FORBIDDEN, "Tài khoản đang bị khoá hoặc vô hiệu hoá"),
+  ROLE_NOT_FOUND(HttpStatus.NOT_FOUND, "Không tìm thấy vai trò");
 
   private final HttpStatus httpStatus;
   private final String defaultMessage;
