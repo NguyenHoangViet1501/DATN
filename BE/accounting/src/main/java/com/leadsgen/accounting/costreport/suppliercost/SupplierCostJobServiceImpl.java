@@ -387,9 +387,8 @@ public class SupplierCostJobServiceImpl implements SupplierCostJobService {
   }
 
   /**
-   * Ghép nhãn hệ thống ("refund" / "đã trả và refund") vào TRƯỚC ghi chú kế toán vừa nhập — giống
-   * đối soát giá vốn cũ ({@code CostRecordServiceImpl#withAutoLabel}), nên kế toán KHÔNG xoá được
-   * nhãn: gõ thêm thì nhãn đứng trước, xoá trắng thì nhãn quay lại.
+   * Ghép nhãn hệ thống ("refund" / "đã trả và refund") vào TRƯỚC ghi chú kế toán vừa nhập, nên kế
+   * toán KHÔNG xoá được nhãn: gõ thêm thì nhãn đứng trước, xoá trắng thì nhãn quay lại.
    *
    * <p>Nhãn suy từ DỮ LIỆU ({@code refund_total_amount} + {@code paid_and_refunded}) chứ không từ
    * chữ trong ghi chú cũ. Nhờ vậy đơn file xưởng đã định nghĩa là refund thì xoá trắng vẫn về đúng

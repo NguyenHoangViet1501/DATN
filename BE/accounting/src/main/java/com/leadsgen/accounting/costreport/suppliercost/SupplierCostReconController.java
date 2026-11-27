@@ -43,8 +43,7 @@ import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 /**
- * ĐỐI SOÁT GIÁ VỐN TỰ TÍNH — endpoint RIÊNG, không dùng chung với đối soát giá vốn cũ ({@code
- * /api/v1/cost-report-imports}).
+ * ĐỐI SOÁT GIÁ VỐN TỰ TÍNH theo bảng giá trả sup.
  *
  * <p>Hai bước: (1) POST Sale report → 202 + job_id, tính nền theo bảng giá trả sup; (2) POST file
  * invoice xưởng vào job đó để ra chênh lệch theo package.

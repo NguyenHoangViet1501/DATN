@@ -439,7 +439,7 @@ export function SupplierCostReconDetail({ jobId }: { jobId: string }) {
         </p>
       ) : null}
 
-      {/* Tabs: Chi tiết đối soát | Tổng hợp invoice — cùng bố cục với trang Import report. */}
+      {/* Tabs: Chi tiết đối soát | Tổng hợp invoice | Lịch sử. */}
       <div className="flex flex-wrap items-center gap-2 border-b border-zinc-200 pb-3">
         <button
           type="button"

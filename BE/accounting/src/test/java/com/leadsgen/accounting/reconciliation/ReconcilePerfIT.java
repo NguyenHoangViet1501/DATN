@@ -2,7 +2,6 @@ package com.leadsgen.accounting.reconciliation;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.leadsgen.accounting.costreport.CostReportImportService;
 import com.leadsgen.accounting.pricing.PriceImportService;
 import com.leadsgen.accounting.pricing.PricingFixtures;
 import com.leadsgen.accounting.pricing.VariantShippingPriceRepository;
@@ -32,8 +31,8 @@ import org.springframework.context.annotation.Import;
 
 /**
  * Benchmark thời gian thực (MySQL Testcontainers) cho các luồng import nặng: đối soát doanh thu
- * (~6000 dòng), import giá vốn (~6000 dòng), import bảng giá (~800 dòng). In số ms qua log. Cần
- * Docker. Không phải test khớp/sai — chỉ đo thời gian + đảm bảo có ghi dữ liệu.
+ * (~6000 dòng), import bảng giá (~800 dòng). In số ms qua log. Cần Docker. Không phải test
+ * khớp/sai — chỉ đo thời gian + đảm bảo có ghi dữ liệu.
  */
 @org.junit.jupiter.api.Disabled(
     "Benchmark đo thời gian thủ công (cần Docker, ~1-2 phút/test). Xoá @Disabled để chạy tay khi đo.")
@@ -45,7 +44,6 @@ class ReconcilePerfIT {
 
   private static final int VARIANTS = 800;
   private static final int RECON_ROWS = 6000;
-  private static final int COST_ROWS = 6000;
   private static final int PRICE_ROWS = 800;
   private static final LocalDateTime PAY = LocalDateTime.of(2026, 6, 5, 0, 0, 0);
   // Cửa sổ giá xưởng phải mở TRƯỚC payment_date (resolveFactoryWindow: payment_date > apply_from).
@@ -57,7 +55,6 @@ class ReconcilePerfIT {
   @Autowired private VariantShippingPriceRepository shippingRepository;
   @Autowired private RevenueReconciliationService reconciliationService;
   @Autowired private OrderReconciliationResultRepository resultRepository;
-  @Autowired private CostReportImportService costReportImportService;
   @Autowired private PriceImportService priceImportService;
 
   @Test
@@ -116,21 +113,6 @@ class ReconcilePerfIT {
 
   private static BigDecimal nz(BigDecimal v) {
     return v == null ? BigDecimal.ZERO : v;
-  }
-
-  @Test
-  void bench_costReportImport_6000rows() {
-    UUID jobId = UUID.randomUUID();
-    byte[] csv = costCsv(COST_ROWS).getBytes(java.nio.charset.StandardCharsets.UTF_8);
-    long t0 = System.currentTimeMillis();
-    var summary = costReportImportService.importCostReport(csv, "bench-cost.csv", jobId);
-    long ms = System.currentTimeMillis() - t0;
-    log.info(
-        "BENCH RESULT costReportImport: {} rows -> {} ms (imported {})",
-        COST_ROWS,
-        ms,
-        summary.rowsImported());
-    assertThat(summary.rowsImported()).isGreaterThan(0);
   }
 
   @Test
@@ -219,22 +201,5 @@ class ReconcilePerfIT {
         .paymentDate(PAY)
         .sellerPaid(new BigDecimal("9.99"))
         .build();
-  }
-
-  private static String costCsv(int rows) {
-    StringBuilder sb = new StringBuilder();
-    sb.append("S_ORDER_ID,PACKAGE_ID,BURGER_SKU,SUP_SKU,SUP_COST,SUP_SHIPPING_FEE,PAYMENT_DATE\n");
-    for (int i = 0; i < rows; i++) {
-      sb.append("ORD")
-          .append(i)
-          .append(",PK")
-          .append(i)
-          .append(",BSKU")
-          .append(i)
-          .append(",SUP")
-          .append(i)
-          .append(",5.00,4.35,23-06-2026 00:00:10\n");
-    }
-    return sb.toString();
   }
 }

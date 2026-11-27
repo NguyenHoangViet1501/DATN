@@ -295,8 +295,7 @@ public interface SupplierCostRecordRepository extends JpaRepository<SupplierCost
    * max} trước, không thì package nhiều line-item bị cộng trùng bấy nhiêu lần.
    *
    * <p>Loại đơn (phải trả / hoàn / đã trả và hoàn) suy từ {@code refundTotalAmount} + {@code
-   * paidAndRefunded}, KHÔNG đọc ghi chú — ghi chú là ô kế toán sửa được. Cùng quy ước với {@code
-   * CostRecordRepository#findInvoicePackages} của luồng Import report.
+   * paidAndRefunded}, KHÔNG đọc ghi chú — ghi chú là ô kế toán sửa được.
    *
    * <p>{@code paidAndRefunded} phải bọc {@code case when} vì HQL không cho {@code max()} trên kiểu
    * boolean; giá trị lặp trên mọi dòng của package nên {@code max} chính là cờ đó.

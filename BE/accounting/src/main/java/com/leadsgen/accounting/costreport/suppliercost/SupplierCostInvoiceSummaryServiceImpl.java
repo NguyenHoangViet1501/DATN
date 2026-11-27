@@ -17,12 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
  * invoice xưởng) của lần đó theo từng {@code invoice_no}.
  *
  * <p>Số hiển thị là SỐ XƯỞNG chứ không phải số tự tính — thẻ này trả lời "hoá đơn này xưởng đòi bao
- * nhiêu", giống hệt tab cùng tên của luồng Import report. Phần so số tự tính vẫn nằm ở bảng chi
- * tiết.
- *
- * <p>Cách tính soi gương {@code CostInvoiceSummaryServiceImpl} (Import report) để hai tab ra cùng
- * một con số cho cùng một hoá đơn. Cố ý VIẾT RIÊNG chứ không dùng chung: hai luồng đọc hai bảng
- * record khác nhau, và §1.5.2 chấp nhận bản sao thứ 2 — gom chung chỉ khi có luồng thứ 3.
+ * nhiêu". Phần so số tự tính vẫn nằm ở bảng chi tiết.
  *
  * <p>Repository đã gom sẵn theo PACKAGE (số xưởng lặp trên mọi dòng của package nên phải {@code
  * max} trước, xem {@link SupplierCostRecordRepository#findInvoicePackages}), ở đây chỉ cộng dồn

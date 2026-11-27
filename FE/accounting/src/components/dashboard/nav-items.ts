@@ -92,12 +92,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   {
     label: "Đối soát giá vốn",
     icon: Calculator,
-    children: [
-      // "Import report" (/dashboard/cost/import-report) ĐÃ ẨN khỏi menu cho MỌI vai trò theo yêu
-      // cầu 2026-09-10 — nằm ngoài phạm vi đồ án. Trang và API phía BE vẫn còn nguyên, chỉ không
-      // còn đường vào từ giao diện.
-      { label: "Tự tính theo bảng giá", href: "/dashboard/cost/self-recon" },
-    ],
+    children: [{ label: "Tự tính theo bảng giá", href: "/dashboard/cost/self-recon" }],
   },
 ];
 

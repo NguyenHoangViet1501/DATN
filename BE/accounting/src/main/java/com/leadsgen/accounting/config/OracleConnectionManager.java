@@ -44,6 +44,10 @@ public class OracleConnectionManager implements DisposableBean {
     config.setMinimumIdle(0);
     config.setConnectionTimeout(connectionTimeoutMs);
     config.setPoolName("oracle-ro");
+    // Không thử kết nối lúc khởi tạo pool: mặc định Hikari (initializationFailTimeout=1) mở 1
+    // connection ngay trong constructor → Oracle không reachable (server ngoài mạng công ty) là
+    // cả BE không boot. Oracle chỉ phục vụ vài tính năng phụ → lỗi kết nối để lộ ra lúc gọi.
+    config.setInitializationFailTimeout(-1);
     // App chạy trên virtual threads (spring.threads.virtual.enabled=true). ojdbc mặc định dùng
     // socket NIO có thể ngắt (TimeoutSocketChannel): khi virtual thread bị interrupt giữa lúc đọc
     // (vd query nặng bị hủy/timeout), JDK ĐÓNG channel → ORA-17002 (AsynchronousCloseException) làm

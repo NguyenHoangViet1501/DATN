@@ -90,7 +90,7 @@ function fitWidth(
   return Math.min(MAX_KEY_W, Math.max(MIN_KEY_W, Math.round(longest * CHAR_PX + CELL_PAD)));
 }
 
-/** Width vừa đủ hiển thị 1–2 dòng cho SKU (font nhỏ) — cùng công thức bảng Import report. */
+/** Width vừa đủ hiển thị 1–2 dòng cho SKU (font nhỏ). */
 function fitWidthSku(
   header: string,
   items: readonly SupplierCostRecord[],
@@ -108,8 +108,7 @@ function fitWidthSku(
 }
 
 /**
- * Width cố định (px) — ĐÚNG bộ cột của bảng "Chi tiết đối soát" bên Import report, chỉ bỏ cột
- * "Ship trả bởi" (giá vốn tự tính không dùng cột này). 4 cột khoá tính động theo nội dung.
+ * Width cố định (px) của bảng "Chi tiết đối soát". 4 cột khoá tính động theo nội dung.
  */
 const W_FIXED = {
   /** Cột tích chọn package (chỉ hiện khi lọc đơn lệch). */
@@ -306,7 +305,7 @@ export function SupplierCostRecordsTable({
     onSelectedPackagesChange(next);
   };
 
-  // Offset ghim = width cộng dồn của các cột trái đứng trước (giống bảng Import report).
+  // Offset ghim = width cộng dồn của các cột trái đứng trước.
   // Cột tích chọn chỉ tồn tại khi đang lọc đơn lệch → không bật thì mọi offset lùi về như cũ.
   const wCheck = selectable ? W_FIXED.check : 0;
   const lPayment = wCheck;

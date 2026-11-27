@@ -1,7 +1,7 @@
 "use client";
 
 import { RotateCcw } from "lucide-react";
-import { InvoiceCard } from "@/components/cost/CostInvoiceSummaryTab";
+import { InvoiceCard } from "@/components/cost/InvoiceCard";
 import { Button } from "@/components/ui/Button";
 import { useSupplierCostInvoiceSummaries } from "@/features/supplier-cost/hooks/use-supplier-cost";
 
@@ -9,9 +9,6 @@ import { useSupplierCostInvoiceSummaries } from "@/features/supplier-cost/hooks/
  * Tab "Tổng hợp invoice" của lần đối soát giá vốn TỰ TÍNH: mỗi số hoá đơn là 1 thẻ tổng tiền THEO
  * XƯỞNG — 4 dòng phí (base / ship / label / tax) cộng thành Order charges, trừ tiền hoàn ra Total
  * amount.
- *
- * <p>Dùng lại {@link InvoiceCard} của tab cùng tên bên Import report: cùng là số xưởng nên phải
- * nhìn giống hệt nhau, sửa cách trình bày một chỗ là cả hai đổi theo.
  *
  * <p>Số do BE gom theo package rồi theo hoá đơn; FE chỉ hiển thị, không tự cộng lại. Phần so với số
  * TỰ TÍNH vẫn nằm ở tab chi tiết đối soát.

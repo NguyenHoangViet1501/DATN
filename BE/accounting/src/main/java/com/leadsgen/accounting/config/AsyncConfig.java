@@ -30,11 +30,6 @@ public class AsyncConfig {
     return importExecutor("product-update-");
   }
 
-  @Bean(name = "costReportImportExecutor")
-  public Executor costReportImportExecutor() {
-    return importExecutor("cost-report-import-");
-  }
-
   /**
    * Pool nền cho query Sale report từ Oracle. Cố ý dùng PLATFORM thread (ThreadPoolTaskExecutor)
    * chứ KHÔNG virtual thread: query Oracle nặng + ojdbc giữ synchronized (§1.13 tránh pinning) và

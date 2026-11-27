@@ -2,10 +2,7 @@ import { z } from "zod";
 import { ApiError, apiDownload, apiFetch, type DownloadResult } from "@/lib/api/client";
 import { apiEnvelope } from "@/lib/api/envelope";
 import {
-  costInvoiceSummarySchema,
-  type CostInvoiceSummary,
-} from "@/features/cost/schemas/cost-import-schema";
-import {
+  supplierCostInvoiceSummarySchema,
   supplierCostJobPageSchema,
   supplierCostJobSchema,
   supplierCostPriceWindowSchema,
@@ -14,6 +11,7 @@ import {
   supplierSupplementBatchSchema,
   supplierSupplementDetailPageSchema,
   workshopApplyResultSchema,
+  type SupplierCostInvoiceSummary,
   type SupplierCostJob,
   type SupplierCostJobPage,
   type SupplierCostPriceWindow,
@@ -30,8 +28,7 @@ const jobPageEnvelope = apiEnvelope(supplierCostJobPageSchema);
 const recordPageEnvelope = apiEnvelope(supplierCostRecordPageSchema);
 const workshopEnvelope = apiEnvelope(workshopApplyResultSchema);
 const invoiceListEnvelope = apiEnvelope(z.array(z.string()));
-// Cùng shape với tab tổng hợp của Import report (BE trả cùng DTO) → dùng lại đúng schema đó.
-const invoiceSummaryEnvelope = apiEnvelope(z.array(costInvoiceSummarySchema));
+const invoiceSummaryEnvelope = apiEnvelope(z.array(supplierCostInvoiceSummarySchema));
 const supplementListEnvelope = apiEnvelope(z.array(supplierSupplementBatchSchema));
 const supplementDetailEnvelope = apiEnvelope(supplierSupplementDetailPageSchema);
 const supplementBatchEnvelope = apiEnvelope(supplierSupplementBatchSchema);
@@ -267,7 +264,7 @@ export async function applySupplierCostWorkshopFile(
 /** GET — thẻ "Tổng hợp invoice" của lần đối soát: mỗi số hoá đơn 1 thẻ tổng tiền THEO XƯỞNG. */
 export async function fetchSupplierCostInvoiceSummaries(
   jobId: string,
-): Promise<CostInvoiceSummary[]> {
+): Promise<SupplierCostInvoiceSummary[]> {
   const res = await apiFetch(`${BASE}/${encodeURIComponent(jobId)}/invoice-summaries`, {
     schema: invoiceSummaryEnvelope,
   });

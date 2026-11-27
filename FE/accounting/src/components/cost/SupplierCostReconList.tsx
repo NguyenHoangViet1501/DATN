@@ -20,12 +20,12 @@ import { useSupplierCostJobs } from "@/features/supplier-cost/hooks/use-supplier
 const PAGE_SIZE = 10;
 
 /**
- * Lịch sử đối soát giá vốn TỰ TÍNH — bố cục giống hệt trang "Import report" của đối soát giá vốn
- * (header + nút import xanh, thanh lọc ngày/tên, danh sách dòng, phân trang) để 2 tab nhìn như một.
+ * Lịch sử đối soát giá vốn TỰ TÍNH: header + nút import xanh, thanh lọc ngày/tên, danh sách dòng,
+ * phân trang.
  */
 export function SupplierCostReconList() {
   const [importOpen, setImportOpen] = useState(false);
-  // Tab: đối soát chưa hoàn thành (mặc định) / đã hoàn thành — như trang Import report.
+  // Tab: đối soát chưa hoàn thành (mặc định) / đã hoàn thành.
   const [tab, setTab] = useState<"pending" | "completed">("pending");
   const [page, setPage] = useState(0);
   const [from, setFrom] = useState("");
@@ -93,7 +93,7 @@ export function SupplierCostReconList() {
 
       <SupplierCostReconDialog open={importOpen} onClose={() => setImportOpen(false)} />
 
-      {/* Sub-tabs trạng thái hoàn thành — cùng kiểu với trang Import report. */}
+      {/* Sub-tabs trạng thái hoàn thành. */}
       <div className="flex flex-wrap items-center gap-2 border-b border-zinc-200 pb-3">
         <button
           type="button"
@@ -130,7 +130,7 @@ export function SupplierCostReconList() {
         </button>
       </div>
 
-      {/* Filter Bar — cùng bố cục với trang Import report. */}
+      {/* Filter Bar. */}
       <div className="flex flex-wrap items-center gap-3 rounded-xl border border-zinc-200/80 bg-white p-3.5 shadow-2xs">
         <div className="flex items-center gap-2 text-xs font-medium text-zinc-500">
           <CalendarDays className="h-4 w-4 shrink-0 text-zinc-400" />

@@ -209,8 +209,7 @@ public final class SupplierCostPackageRecalculator {
    *
    * <p>Không chép thì: cột Invoice no. / tiền xưởng của dòng mới trống, và nếu dòng mới lọt lên đầu
    * nhóm thì {@code hasWorkshop} bên dưới đọc trúng dòng rỗng → cả package tụt về {@link
-   * SupplierReconStatus#NO_INFO} dù file xưởng đã áp. Đối soát giá vốn cũ xử lý ca này bằng {@code
-   * CostReportImportServiceImpl#carryWorkshopValues}; đây là bản cho luồng tự tính.
+   * SupplierReconStatus#NO_INFO} dù file xưởng đã áp.
    *
    * <p>Chép theo TỪNG TRƯỜNG (chỉ khi đích đang null) nên gọi lại nhiều lần không đổi kết quả, và
    * cột xưởng không khai (vd shipping fee) vẫn giữ null đúng như file.

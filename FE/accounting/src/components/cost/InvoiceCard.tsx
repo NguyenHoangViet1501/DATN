@@ -1,9 +1,4 @@
-"use client";
-
-import { RotateCcw } from "lucide-react";
-import { Button } from "@/components/ui/Button";
-import { useCostInvoiceSummaries } from "@/features/cost/hooks/use-cost-import";
-import type { CostInvoiceSummary } from "@/features/cost/schemas/cost-import-schema";
+import type { SupplierCostInvoiceSummary } from "@/features/supplier-cost/schemas/supplier-cost-schema";
 
 /** Tiền USD như ảnh mẫu: `$1,595.13`, số âm ra `-$38.04`. */
 function fmtUsd(value: number): string {
@@ -45,11 +40,8 @@ function SummaryRow({
   );
 }
 
-/**
- * Một thẻ "Invoice summary" của 1 số hoá đơn. Export để tab tổng hợp của luồng giá vốn TỰ
- * TÍNH dùng lại y hệt cách trình bày — hai tab phải nhìn giống nhau vì cùng là số xưởng.
- */
-export function InvoiceCard({ summary }: { summary: CostInvoiceSummary }) {
+/** Một thẻ "Invoice summary" của 1 số hoá đơn: tiền THEO XƯỞNG, không phải số tự tính. */
+export function InvoiceCard({ summary }: { summary: SupplierCostInvoiceSummary }) {
   const noInvoice = summary.invoiceNo === "";
   return (
     <section className="flex flex-col rounded-xl border border-zinc-200/80 bg-white p-5 shadow-2xs">
@@ -93,56 +85,5 @@ export function InvoiceCard({ summary }: { summary: CostInvoiceSummary }) {
         <p className="mt-1 text-xs italic text-zinc-400">(Order charges - Refunds & adjustments)</p>
       </div>
     </section>
-  );
-}
-
-/**
- * Tab "Tổng hợp invoice": mỗi số hoá đơn của kỳ là 1 thẻ tổng tiền THEO XƯỞNG — 4 dòng phí (base /
- * ship / label / tax) cộng thành Order charges, trừ tiền hoàn của các đơn refund ra Total amount.
- *
- * <p>Số do BE gom theo package rồi theo hoá đơn (đơn refund chỉ tính TỔNG tiền hoàn, không tách theo
- * base/ship/label/tax); FE chỉ hiển thị, không tự cộng lại.
- */
-export function CostInvoiceSummaryTab({ jobId }: { jobId: string }) {
-  const query = useCostInvoiceSummaries(jobId);
-
-  if (query.isLoading) {
-    return (
-      <div className="flex h-32 items-center justify-center rounded-xl border border-dashed border-zinc-200 text-sm text-zinc-500">
-        Đang tải tổng hợp invoice...
-      </div>
-    );
-  }
-  if (query.isError) {
-    return (
-      <div className="flex flex-col items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-        <span>Không tải được tổng hợp invoice.</span>
-        <Button
-          variant="outline"
-          size="sm"
-          leftIcon={<RotateCcw className="h-3.5 w-3.5" />}
-          onClick={() => void query.refetch()}
-        >
-          Thử lại
-        </Button>
-      </div>
-    );
-  }
-
-  const summaries = query.data ?? [];
-  if (summaries.length === 0) {
-    return (
-      <div className="flex h-32 flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-zinc-200 p-6 text-center text-sm text-zinc-500">
-        <p>Kỳ này chưa có dữ liệu để tổng hợp.</p>
-      </div>
-    );
-  }
-
-  return (
-    <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
-      {summaries.map((summary) => (
-        <InvoiceCard key={summary.invoiceNo} summary={summary} />
-      ))}
-    </div>
   );
 }

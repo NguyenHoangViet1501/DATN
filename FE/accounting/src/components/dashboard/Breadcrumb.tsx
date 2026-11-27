@@ -1,31 +1,27 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { useCostReportImportJob } from "@/features/cost/hooks/use-cost-import";
 import { useSaleReportImportJob } from "@/features/revenue/hooks/use-sale-report-import";
 import { useSupplierCostJob } from "@/features/supplier-cost/hooks/use-supplier-cost";
 import { NAV_ITEMS } from "./nav-items";
 
-const COST_IMPORT_ROOT = "/dashboard/cost/import-report";
 const SALE_IMPORT_ROOT = "/dashboard/revenue/import-report";
 const SELF_RECON_ROOT = "/dashboard/cost/self-recon";
 
 /**
  * Đường dẫn nhỏ trên nội dung trang, vd: "Quản lý tài khoản › Tài khoản". Suy từ NAV_ITEMS.
  *
- * <p>Riêng trang chi tiết 1 kỳ đối soát (giá vốn: Import report + Tự tính theo bảng giá; doanh
- * thu: Import report) nối thêm TÊN FILE đang xem, vì NAV_ITEMS chỉ biết tới route tĩnh nên
- * breadcrumb dừng ở tên thẻ — mở nhiều kỳ cùng lúc thì không biết đang xem kỳ nào.
+ * <p>Riêng trang chi tiết 1 kỳ đối soát (giá vốn: Tự tính theo bảng giá; doanh thu: Import report)
+ * nối thêm TÊN FILE đang xem, vì NAV_ITEMS chỉ biết tới route tĩnh nên breadcrumb dừng ở tên thẻ —
+ * mở nhiều kỳ cùng lúc thì không biết đang xem kỳ nào.
  */
 export function Breadcrumb() {
   const pathname = usePathname();
   // Dùng ĐÚNG hook mà trang chi tiết đang dùng → chung cache TanStack Query: không thêm request, và
   // đổi tên kỳ xong breadcrumb tự cập nhật (mutation đổi tên đã invalidate query này).
-  const costJob = useCostReportImportJob(jobIdFrom(pathname, COST_IMPORT_ROOT));
   const saleJob = useSaleReportImportJob(jobIdFrom(pathname, SALE_IMPORT_ROOT));
   const selfReconJob = useSupplierCostJob(jobIdFrom(pathname, SELF_RECON_ROOT));
-  const sourceFile =
-    costJob.data?.sourceFile ?? saleJob.data?.sourceFile ?? selfReconJob.data?.sourceFile ?? null;
+  const sourceFile = saleJob.data?.sourceFile ?? selfReconJob.data?.sourceFile ?? null;
 
   const trail = buildTrail(pathname);
   if (trail.length === 0) {
@@ -53,7 +49,7 @@ export function Breadcrumb() {
 }
 
 /**
- * {@code "/dashboard/cost/import-report/{jobId}"} → jobId. Trả null khi không phải trang chi tiết
+ * {@code "/dashboard/cost/self-recon/{jobId}"} → jobId. Trả null khi không phải trang chi tiết
  * (danh sách, hoặc route con sâu hơn) để hook không chạy query.
  */
 function jobIdFrom(pathname: string, root: string): string | null {
