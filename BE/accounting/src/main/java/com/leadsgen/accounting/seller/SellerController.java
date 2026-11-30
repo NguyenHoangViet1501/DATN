@@ -2,7 +2,6 @@ package com.leadsgen.accounting.seller;
 
 import com.leadsgen.accounting.seller.dto.SellerImportResultResponse;
 import com.leadsgen.accounting.seller.dto.SellerTierPageResponse;
-import com.leadsgen.accounting.seller.dto.SellerTierPreviewResponse;
 import com.leadsgen.accounting.shared.web.ApiResponse;
 import java.io.IOException;
 import lombok.RequiredArgsConstructor;
@@ -51,28 +50,6 @@ public class SellerController {
   public ApiResponse<SellerImportResultResponse> importSellers(
       @RequestParam("file") MultipartFile file) throws IOException {
     return ApiResponse.ok(sellerService.importSellers(file.getBytes()));
-  }
-
-  /**
-   * POST /oracle/preview — query Oracle tier seller để xem trước (không đổi dữ liệu). CHỈ ADMIN.
-   *
-   * <p>Bước xem trước tuy không ghi gì nhưng vẫn chặn: nó là bước ĐẦU của nút "Tự động cập nhật
-   * (Oracle)", mở cho kế toán viên thì họ bấm được nút rồi mới nhận 403 ở bước áp dụng.
-   */
-  @PreAuthorize("hasRole('ADMIN')")
-  @PostMapping("/oracle/preview")
-  public ApiResponse<SellerTierPreviewResponse> previewOracle() {
-    return ApiResponse.ok(sellerService.previewOracleTiers());
-  }
-
-  /**
-   * POST /oracle — cập nhật tier seller lấy trực tiếp từ Oracle (đồng bộ, logic như import CSV).
-   * CHỈ ADMIN — bước áp dụng của nút "Tự động cập nhật (Oracle)".
-   */
-  @PreAuthorize("hasRole('ADMIN')")
-  @PostMapping("/oracle")
-  public ApiResponse<SellerImportResultResponse> importOracle() {
-    return ApiResponse.ok(sellerService.importSellersFromOracle());
   }
 
   /**

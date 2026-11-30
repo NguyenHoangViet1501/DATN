@@ -86,13 +86,6 @@ services:
       DB_NAME: ${DB_NAME:-accounting}
       DB_USER: ${DB_USER:-accounting}
       DB_PASSWORD: ${DB_PASSWORD:?can't be empty - copy .env.docker.example sang .env}
-      # Oracle read-only (nút "Tự động cập nhật"). Tắt mặc định; bật ở .env khi server có
-      # đường mạng tới Oracle.
-      ORACLE_ENABLED: ${ORACLE_ENABLED:-false}
-      ORACLE_URL: ${ORACLE_URL:-}
-      ORACLE_USER: ${ORACLE_USER:-}
-      ORACLE_PASSWORD: ${ORACLE_PASSWORD:-}
-      ORACLE_QUERY_TIMEOUT: ${ORACLE_QUERY_TIMEOUT:-8}
       REDIS_HOST: redis
       REDIS_PORT: 6379
       # Khoá ký JWT. KHÔNG có mặc định — thiếu là BE không khởi động (cố ý, §0.3).

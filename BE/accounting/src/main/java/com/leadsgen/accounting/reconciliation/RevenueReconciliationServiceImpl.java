@@ -139,7 +139,7 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
 
   /**
    * Phụ phí bậc 6 trên MỖI ITEM: xưởng thu {@code giá tier0 của đợt đang dùng + 3.50}. Đối soát
-   * KHÔNG đọc bảng giá bậc 6 nữa — bảng đó nạp rời (file/Oracle) nên mỗi lần giá tier0 hoặc KM đổi
+   * KHÔNG đọc bảng giá bậc 6 nữa — bảng đó nạp rời (file) nên mỗi lần giá tier0 hoặc KM đổi
    * là nó lệch nhịp, và vì nó không có cửa sổ ngày, sửa nó một lần là MỌI kỳ đã chốt đổi số theo.
    *
    * <p>Đo trên report thật (job 24-31.08, đơn tier 6 một dòng không phí in): 328/333 đơn report thu

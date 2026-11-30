@@ -53,26 +53,24 @@ function fmtText(s: string | null): string {
   return s == null || s === "" ? "—" : s;
 }
 
-const KIND_BADGE: Record<
-  SupplierSupplementKind,
-  { label: string; cls: string; icon: ReactNode }
-> = {
-  REPORT: {
-    label: "Sale report",
-    cls: "bg-sky-50 text-sky-700 border-sky-200/70",
-    icon: <FileSpreadsheet className="h-3 w-3" />,
-  },
-  WORKSHOP: {
-    label: "File xưởng",
-    cls: "bg-emerald-50 text-emerald-700 border-emerald-200/70",
-    icon: <Building2 className="h-3 w-3" />,
-  },
-  PRICE_WINDOW: {
-    label: "Đối soát lại theo bảng giá",
-    cls: "bg-violet-50 text-violet-700 border-violet-200/70",
-    icon: <RefreshCw className="h-3 w-3" />,
-  },
-};
+const KIND_BADGE: Record<SupplierSupplementKind, { label: string; cls: string; icon: ReactNode }> =
+  {
+    REPORT: {
+      label: "Sale report",
+      cls: "bg-sky-50 text-sky-700 border-sky-200/70",
+      icon: <FileSpreadsheet className="h-3 w-3" />,
+    },
+    WORKSHOP: {
+      label: "File xưởng",
+      cls: "bg-emerald-50 text-emerald-700 border-emerald-200/70",
+      icon: <Building2 className="h-3 w-3" />,
+    },
+    PRICE_WINDOW: {
+      label: "Đối soát lại theo bảng giá",
+      cls: "bg-violet-50 text-violet-700 border-violet-200/70",
+      icon: <RefreshCw className="h-3 w-3" />,
+    },
+  };
 
 const STATUS_BADGE: Record<string, { label: string; cls: string }> = {
   MATCHED: { label: "Khớp", cls: "border-emerald-200 bg-emerald-50 text-emerald-700" },
@@ -115,9 +113,11 @@ export function SupplierCostSupplementHistoryTab({ jobId }: { jobId: string }) {
   if (batches.length === 0) {
     return (
       <div className="flex h-36 flex-col items-center justify-center gap-1.5 rounded-2xl border border-dashed border-zinc-200 bg-white p-6 text-center text-sm text-zinc-500 shadow-2xs">
-        <p className="font-semibold text-zinc-700">Chưa có thao tác bổ sung nào trong lần đối soát này</p>
+        <p className="font-semibold text-zinc-700">
+          Chưa có thao tác bổ sung nào trong lần đối soát này
+        </p>
         <p className="text-xs text-zinc-400">
-          Lần nạp đầu tiên không nằm ở đây — kể cả file xưởng nạp kèm lúc import.
+          Lần nạp đầu tiên không nằm ở đây — kể cả file xưởng nạp kèm lúc nhập.
         </p>
       </div>
     );
@@ -132,13 +132,7 @@ export function SupplierCostSupplementHistoryTab({ jobId }: { jobId: string }) {
 }
 
 /** 1 lần bổ sung: thẻ tóm tắt hiện đại + dropdown bảng chi tiết (lazy — chỉ fetch khi mở). */
-function SupplementBatchRow({
-  jobId,
-  batch,
-}: {
-  jobId: string;
-  batch: SupplierSupplementBatch;
-}) {
+function SupplementBatchRow({ jobId, batch }: { jobId: string; batch: SupplierSupplementBatch }) {
   const [open, setOpen] = useState(false);
   const [page, setPage] = useState(0);
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -231,27 +225,41 @@ function SupplementBatchRow({
               <span className="text-zinc-300">·</span>
               {isReport ? (
                 <span>
-                  <strong className="font-semibold text-emerald-700">+{batch.rowsAdded.toLocaleString()}</strong> dòng thêm mới
+                  <strong className="font-semibold text-emerald-700">
+                    +{batch.rowsAdded.toLocaleString()}
+                  </strong>{" "}
+                  dòng thêm mới
                 </span>
               ) : isPriceWindow ? (
                 <span>
-                  <strong className="font-semibold text-violet-700">{batch.rowsUpdated.toLocaleString()}</strong> dòng đổi số tự tính
+                  <strong className="font-semibold text-violet-700">
+                    {batch.rowsUpdated.toLocaleString()}
+                  </strong>{" "}
+                  dòng đổi số tự tính
                 </span>
               ) : (
                 <>
                   <span>
-                    <strong className="font-semibold text-blue-700">{batch.rowsUpdated.toLocaleString()}</strong> package đổi số
+                    <strong className="font-semibold text-blue-700">
+                      {batch.rowsUpdated.toLocaleString()}
+                    </strong>{" "}
+                    package đổi số
                   </span>
                   <span className="text-zinc-300">·</span>
                   <span>
-                    <strong className="font-semibold text-emerald-700">+{batch.rowsAdded.toLocaleString()}</strong> package mới có số xưởng
+                    <strong className="font-semibold text-emerald-700">
+                      +{batch.rowsAdded.toLocaleString()}
+                    </strong>{" "}
+                    package mới có số xưởng
                   </span>
                 </>
               )}
               {revoked ? (
                 <>
                   <span className="text-zinc-300">·</span>
-                  <span className="text-zinc-400">Thu hồi lúc {formatDateTime(batch.revokedAt)}</span>
+                  <span className="text-zinc-400">
+                    Thu hồi lúc {formatDateTime(batch.revokedAt)}
+                  </span>
                 </>
               ) : null}
             </div>
@@ -276,7 +284,8 @@ function SupplementBatchRow({
       {/* Thông báo lỗi thu hồi */}
       {revoke.isError ? (
         <div className="border-t border-red-100 bg-red-50 px-4 py-2 text-xs text-red-700">
-          Không thu hồi được. Chỉ thu hồi được lần bổ sung mới nhất — hãy thu hồi các lần sau nó trước.
+          Không thu hồi được. Chỉ thu hồi được lần bổ sung mới nhất — hãy thu hồi các lần sau nó
+          trước.
         </div>
       ) : null}
 
@@ -302,7 +311,8 @@ function SupplementBatchRow({
                 </li>
               ) : (
                 <li>
-                  {batch.rowsUpdated + batch.rowsAdded} package sẽ được trả về số xưởng TRƯỚC lần bổ sung này.
+                  {batch.rowsUpdated + batch.rowsAdded} package sẽ được trả về số xưởng TRƯỚC lần bổ
+                  sung này.
                 </li>
               )}
               <li>Chênh lệch và trạng thái của cả lần đối soát được tính lại.</li>
@@ -348,7 +358,8 @@ function SupplementBatchRow({
                 <div className="flex items-center gap-1.5">
                   <TableProperties className="h-3.5 w-3.5 text-zinc-400" />
                   <span>
-                    Chi tiết các dòng bị ảnh hưởng · Tổng số: <b>{details.data?.totalElements ?? 0}</b> dòng
+                    Chi tiết các dòng bị ảnh hưởng · Tổng số:{" "}
+                    <b>{details.data?.totalElements ?? 0}</b> dòng
                   </span>
                 </div>
               </div>
@@ -370,7 +381,8 @@ function SupplementBatchRow({
   );
 }
 
-const TH = "border-b border-zinc-200 bg-slate-100 px-3 py-2 text-left font-bold text-zinc-700 whitespace-nowrap";
+const TH =
+  "border-b border-zinc-200 bg-slate-100 px-3 py-2 text-left font-bold text-zinc-700 whitespace-nowrap";
 const TD = "border-b border-zinc-100 px-3 py-2 align-middle whitespace-nowrap text-zinc-800";
 const TD_NUM = TD + " text-right font-mono";
 
@@ -400,9 +412,7 @@ function SupplementDetailTable({
     let prevKey: string | null = null;
     for (const [i, r] of items.entries()) {
       const key =
-        (r.packageId && r.packageId.trim()) ||
-        (r.orderId && r.orderId.trim()) ||
-        `row-${i}`;
+        (r.packageId && r.packageId.trim()) || (r.orderId && r.orderId.trim()) || `row-${i}`;
       const first = key !== prevKey;
       if (first) {
         colorIdx += 1;
@@ -440,7 +450,7 @@ function SupplementDetailTable({
                 <PairHead label="Tổng" />
               </>
             ) : null}
-            <th className={TH}>Trạng thái sau update</th>
+            <th className={TH}>Trạng thái sau cập nhật</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-zinc-100">
@@ -472,10 +482,14 @@ function SupplementDetailTable({
                   </code>
                 </td>
                 {byLine ? (
-                  <td className={TD + " font-mono text-[11px] text-zinc-600"}>{fmtText(d.burgerSku)}</td>
+                  <td className={TD + " font-mono text-[11px] text-zinc-600"}>
+                    {fmtText(d.burgerSku)}
+                  </td>
                 ) : null}
                 {byLine ? (
-                  <td className={TD + " font-mono text-[11px] text-zinc-600"}>{fmtText(d.supSku)}</td>
+                  <td className={TD + " font-mono text-[11px] text-zinc-600"}>
+                    {fmtText(d.supSku)}
+                  </td>
                 ) : null}
                 <td className={TD}>
                   {d.changeType === "ADDED" ? (

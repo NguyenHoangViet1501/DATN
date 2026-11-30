@@ -75,8 +75,8 @@ export function SupplierCostReconList() {
             ) : null}
           </div>
           <p className="mt-1 max-w-2xl text-sm text-zinc-500">
-            Import <strong>Sale report (CSV)</strong> + <strong>file invoice xưởng</strong>. Tiền
-            phải trả xưởng do hệ thống <strong>tự tính từ bảng giá trả sup</strong> (base + phí in +
+            Nhập <strong>Sale report (CSV)</strong> + <strong>file invoice xưởng</strong>. Tiền phải
+            trả xưởng do hệ thống <strong>tự tính từ bảng giá trả sup</strong> (base + phí in +
             priority · ship · label · thuế) theo giá hiệu lực ở payment date của từng đơn, rồi so
             tổng theo package với số xưởng báo. Bấm <strong>một dòng</strong> để xem chi tiết.
           </p>
@@ -87,7 +87,7 @@ export function SupplierCostReconList() {
           onClick={() => setImportOpen(true)}
           className="shrink-0 border-0 bg-blue-600! whitespace-nowrap text-white hover:bg-blue-700! focus-visible:ring-blue-500"
         >
-          Đối soát mới(.CSV)
+          Đối soát mới
         </Button>
       </div>
 

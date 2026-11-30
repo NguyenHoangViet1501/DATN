@@ -14,7 +14,6 @@ import {
   RotateCcw,
   Upload,
   User,
-  X,
 } from "lucide-react";
 import { SaleReportRecordsTable } from "@/components/revenue/SaleReportRecordsTable";
 import { SellerSummaryTable } from "@/components/revenue/SellerSummaryTable";
@@ -50,16 +49,47 @@ import {
 } from "@/features/revenue/hooks/use-sale-report-import";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Button } from "@/components/ui/Button";
+import { DropdownButton } from "@/components/ui/DropdownButton";
+import { FilterSelect, type FilterSelectOption } from "@/components/ui/FilterSelect";
+import {
+  ClearFilterButton,
+  DateRangeChip,
+  FilterCard,
+  FilterLabel,
+  FilterRow,
+  ToolbarSearch,
+  TotalCount,
+} from "@/components/filter-bar/FilterBarParts";
 import { useToastStore } from "@/stores/toast-store";
 import type { LineRecon, OrderRecon } from "@/features/revenue/schemas/reconciliation-schema";
 import { ApiError } from "@/lib/api/client";
 
 const PAGE_SIZE = 20;
 
+/** Trạng thái đối soát cho chip lọc ("Tất cả" do FilterSelect tự thêm qua allLabel). */
+const RECON_STATUS_OPTIONS: readonly FilterSelectOption[] = [
+  { value: "MATCHED", label: "Khớp", colorDot: "bg-emerald-500" },
+  { value: "MISMATCH", label: "Lệch", colorDot: "bg-red-500" },
+  { value: "MISSING_PRICE", label: "Thiếu giá", colorDot: "bg-zinc-400" },
+  { value: "NO_PAYMENT", label: "Chưa TT", colorDot: "bg-amber-500" },
+];
+
 const RECON_COUNT_META: { key: string; label: string; cls: string }[] = [
-  { key: "MATCHED", label: "khớp", cls: "bg-emerald-50 text-emerald-700 border border-emerald-200" },
-  { key: "MISMATCH", label: "lệch", cls: "bg-red-50 text-red-700 font-semibold border border-red-200" },
-  { key: "MISSING_PRICE", label: "thiếu giá", cls: "bg-zinc-100 text-zinc-600 border border-zinc-200" },
+  {
+    key: "MATCHED",
+    label: "khớp",
+    cls: "bg-emerald-50 text-emerald-700 border border-emerald-200",
+  },
+  {
+    key: "MISMATCH",
+    label: "lệch",
+    cls: "bg-red-50 text-red-700 font-semibold border border-red-200",
+  },
+  {
+    key: "MISSING_PRICE",
+    label: "thiếu giá",
+    cls: "bg-zinc-100 text-zinc-600 border border-zinc-200",
+  },
   { key: "NO_PAYMENT", label: "chưa TT", cls: "bg-zinc-100 text-zinc-600 border border-zinc-200" },
 ];
 
@@ -252,16 +282,32 @@ export default function ImportRecordsPage() {
   const checkSellerIdsArr = moneyFilters.sellerId ? Array.from(moneyFilters.sellerId) : undefined;
   const checkNotesArr = moneyFilters.note ? Array.from(moneyFilters.note) : undefined;
   const checkSupsArr = moneyFilters.sup ? Array.from(moneyFilters.sup) : undefined;
-  const checkPaymentDatesArr = moneyFilters.paymentDate ? Array.from(moneyFilters.paymentDate) : undefined;
-  const checkBuyerPaidSelfsArr = moneyFilters.buyerPaidSelf ? Array.from(moneyFilters.buyerPaidSelf) : undefined;
-  const checkBuyerPaidActualsArr = moneyFilters.buyerPaidActual ? Array.from(moneyFilters.buyerPaidActual) : undefined;
+  const checkPaymentDatesArr = moneyFilters.paymentDate
+    ? Array.from(moneyFilters.paymentDate)
+    : undefined;
+  const checkBuyerPaidSelfsArr = moneyFilters.buyerPaidSelf
+    ? Array.from(moneyFilters.buyerPaidSelf)
+    : undefined;
+  const checkBuyerPaidActualsArr = moneyFilters.buyerPaidActual
+    ? Array.from(moneyFilters.buyerPaidActual)
+    : undefined;
   const checkClsArr = moneyFilters.cl ? Array.from(moneyFilters.cl) : undefined;
-  const checkTotalSelfWithFeesArr = moneyFilters.totalSelfWithFee ? Array.from(moneyFilters.totalSelfWithFee) : undefined;
-  const checkBuyerPaidCmssArr = moneyFilters.buyerPaidCms ? Array.from(moneyFilters.buyerPaidCms) : undefined;
-  const checkDiffSelfCmssArr = moneyFilters.diffSelfCms ? Array.from(moneyFilters.diffSelfCms) : undefined;
-  const checkScanlabelsArr = moneyFilters.scanlabel ? Array.from(moneyFilters.scanlabel) : undefined;
+  const checkTotalSelfWithFeesArr = moneyFilters.totalSelfWithFee
+    ? Array.from(moneyFilters.totalSelfWithFee)
+    : undefined;
+  const checkBuyerPaidCmssArr = moneyFilters.buyerPaidCms
+    ? Array.from(moneyFilters.buyerPaidCms)
+    : undefined;
+  const checkDiffSelfCmssArr = moneyFilters.diffSelfCms
+    ? Array.from(moneyFilters.diffSelfCms)
+    : undefined;
+  const checkScanlabelsArr = moneyFilters.scanlabel
+    ? Array.from(moneyFilters.scanlabel)
+    : undefined;
   const checkDiscountsArr = moneyFilters.discount ? Array.from(moneyFilters.discount) : undefined;
-  const checkSellerPaidReportsArr = moneyFilters.sellerPaidReport ? Array.from(moneyFilters.sellerPaidReport) : undefined;
+  const checkSellerPaidReportsArr = moneyFilters.sellerPaidReport
+    ? Array.from(moneyFilters.sellerPaidReport)
+    : undefined;
 
   const checkDetailQuery = useCheckDetail(
     jobId,
@@ -324,10 +370,14 @@ export default function ImportRecordsPage() {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-2xl font-bold tracking-tight text-brand-navy">Dữ liệu Sale report đã import</h1>
+            <h1 className="text-2xl font-bold tracking-tight text-brand-navy">
+              Dữ liệu Sale report đã nhập
+            </h1>
             <span
               className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                completed ? "bg-emerald-100 text-emerald-800 border border-emerald-200" : "bg-amber-100 text-amber-800 border border-amber-200"
+                completed
+                  ? "bg-emerald-100 text-emerald-800 border border-emerald-200"
+                  : "bg-amber-100 text-amber-800 border border-amber-200"
               }`}
             >
               {completed ? "● Đã hoàn thành" : "○ Chưa hoàn thành"}
@@ -335,15 +385,22 @@ export default function ImportRecordsPage() {
             {RECON_COUNT_META.filter((m) => (statusCounts[m.key] ?? 0) > 0).map((m) => (
               <span
                 key={m.key}
-                className={"inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium " + m.cls}
+                className={
+                  "inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium " + m.cls
+                }
               >
                 {statusCounts[m.key]} {m.label}
               </span>
             ))}
           </div>
           <p className="mt-1 text-sm text-zinc-500">
-            Dữ liệu chi tiết từng line-item đã lưu từ file import.
-            {data ? <> · Total <strong>{data.totalElements}</strong> orders</> : null}
+            Dữ liệu chi tiết từng line-item đã lưu từ file đã nhập.
+            {data ? (
+              <>
+                {" "}
+                · Total <strong>{data.totalElements}</strong> orders
+              </>
+            ) : null}
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
@@ -424,7 +481,9 @@ export default function ImportRecordsPage() {
               : "text-zinc-600 hover:text-zinc-900")
           }
         >
-          <FileText className={"h-3.5 w-3.5 " + (activeTab === "orders" ? "text-brand" : "text-zinc-500")} />
+          <FileText
+            className={"h-3.5 w-3.5 " + (activeTab === "orders" ? "text-brand" : "text-zinc-500")}
+          />
           <span>Chi tiết đối soát</span>
         </button>
 
@@ -438,7 +497,9 @@ export default function ImportRecordsPage() {
               : "text-zinc-600 hover:text-zinc-900")
           }
         >
-          <CheckCircle2 className={"h-3.5 w-3.5 " + (activeTab === "check" ? "text-brand" : "text-zinc-500")} />
+          <CheckCircle2
+            className={"h-3.5 w-3.5 " + (activeTab === "check" ? "text-brand" : "text-zinc-500")}
+          />
           <span>Check detail</span>
         </button>
 
@@ -452,7 +513,9 @@ export default function ImportRecordsPage() {
               : "text-zinc-600 hover:text-zinc-900")
           }
         >
-          <User className={"h-3.5 w-3.5 " + (activeTab === "sellers" ? "text-brand" : "text-zinc-500")} />
+          <User
+            className={"h-3.5 w-3.5 " + (activeTab === "sellers" ? "text-brand" : "text-zinc-500")}
+          />
           <span>Báo cáo theo Seller</span>
         </button>
 
@@ -466,7 +529,11 @@ export default function ImportRecordsPage() {
               : "text-zinc-600 hover:text-zinc-900")
           }
         >
-          <CalendarDays className={"h-3.5 w-3.5 " + (activeTab === "seller-daily" ? "text-brand" : "text-zinc-500")} />
+          <CalendarDays
+            className={
+              "h-3.5 w-3.5 " + (activeTab === "seller-daily" ? "text-brand" : "text-zinc-500")
+            }
+          />
           <span>Báo cáo Seller theo ngày</span>
         </button>
 
@@ -480,333 +547,263 @@ export default function ImportRecordsPage() {
               : "text-zinc-600 hover:text-zinc-900")
           }
         >
-          <Building2 className={"h-3.5 w-3.5 " + (activeTab === "factories" ? "text-brand" : "text-zinc-500")} />
+          <Building2
+            className={
+              "h-3.5 w-3.5 " + (activeTab === "factories" ? "text-brand" : "text-zinc-500")
+            }
+          />
           <span>Báo cáo doanh thu nhóm xưởng</span>
         </button>
       </div>
 
       {activeTab === "orders" ? (
-        <div className="flex flex-col gap-3 rounded-xl border border-zinc-200/80 bg-white p-4 shadow-2xs">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="flex items-center gap-2 text-xs font-medium text-zinc-600">
-                <span>Partner:</span>
-                <select
-                  id="partner-filter"
-                  aria-label="Lọc theo partner"
+        <FilterCard
+          toolbar={
+            <>
+              <ToolbarSearch
+                id="order-search"
+                value={orderId}
+                onChange={handleOrderIdChange}
+                placeholder="Tìm kiếm Order ID..."
+                ariaLabel="Tìm Order ID"
+              />
+              <div className="flex flex-wrap items-center gap-2">
+                {/* Kỳ đã hoàn thành = số đã chốt → ẩn nút tính lại (BE cũng chặn). */}
+                {completed ? null : (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    leftIcon={<RefreshCw className="h-3.5 w-3.5 text-indigo-600" />}
+                    onClick={() => setRepriceOpen(true)}
+                    disabled={repriceMutation.isPending}
+                    loading={repriceMutation.isPending}
+                  >
+                    Đối soát lại theo bảng giá
+                  </Button>
+                )}
+                <DropdownButton
+                  label="Xuất đối soát"
+                  leftIcon={<Download className="h-3.5 w-3.5 text-zinc-600" />}
+                  loading={exportMutation.isPending}
+                  items={[
+                    {
+                      key: "export-all",
+                      label: "Xuất toàn bộ đối soát",
+                      description: "Toàn bộ dữ liệu đối soát theo bộ lọc",
+                      icon: <Download className="h-3.5 w-3.5 text-zinc-500" />,
+                      onClick: () => handleExport(false),
+                    },
+                    {
+                      key: "export-mismatch",
+                      label: "Xuất đơn chưa khớp",
+                      description: "Chỉ đơn lệch, thiếu giá hoặc chưa thanh toán",
+                      icon: <Download className="h-3.5 w-3.5 text-amber-600" />,
+                      onClick: () => handleExport(true),
+                    },
+                  ]}
+                />
+                <input
+                  ref={paymentInputRef}
+                  type="file"
+                  accept=".csv"
+                  className="hidden"
+                  onChange={handlePaymentSelected}
+                />
+                <input
+                  ref={correctionInputRef}
+                  type="file"
+                  accept=".csv"
+                  className="hidden"
+                  onChange={handleCorrectionSelected}
+                />
+                <input
+                  ref={remakeInputRef}
+                  type="file"
+                  accept=".csv"
+                  className="hidden"
+                  onChange={handleRemakeSelected}
+                />
+                <DropdownButton
+                  label="Bổ sung"
+                  leftIcon={<Upload className="h-3.5 w-3.5 text-emerald-600" />}
+                  loading={
+                    supplementMutation.isPending ||
+                    correctionMutation.isPending ||
+                    remakeMutation.isPending
+                  }
+                  items={[
+                    {
+                      key: "supplement-payment",
+                      label: "Bổ sung payment_history",
+                      description: "Cập nhật số tiền buyer đã thanh toán thực tế",
+                      icon: <Upload className="h-3.5 w-3.5 text-emerald-600" />,
+                      onClick: () => paymentInputRef.current?.click(),
+                    },
+                    {
+                      key: "import-correction",
+                      label: "Nhập file sửa đối soát",
+                      description: "Cập nhật số tiền chốt tay theo file CSV",
+                      icon: <Upload className="h-3.5 w-3.5 text-sky-600" />,
+                      onClick: () => correctionInputRef.current?.click(),
+                    },
+                    {
+                      key: "import-remake",
+                      label: "Nhập file remake",
+                      description: "Loại các package sản xuất lại khỏi đối soát",
+                      icon: <Upload className="h-3.5 w-3.5 text-purple-600" />,
+                      onClick: () => remakeInputRef.current?.click(),
+                    },
+                  ]}
+                />
+              </div>
+            </>
+          }
+          filters={
+            <>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <FilterLabel />
+                <FilterSelect
                   value={partner}
-                  onChange={(e) => handlePartnerChange(e.target.value)}
-                  className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs text-zinc-800 shadow-2xs hover:border-zinc-300 focus:border-brand focus:outline-none"
-                >
-                  <option value="">Tất cả partner</option>
-                  {(partnersQuery.data ?? []).map((p) => (
-                    <option key={p} value={p}>
-                      {p}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="flex items-center gap-2 text-xs font-medium text-zinc-600">
-                <span>Trạng thái:</span>
-                <select
-                  id="status-filter"
-                  aria-label="Lọc theo trạng thái đối soát"
+                  onChange={handlePartnerChange}
+                  labelPrefix="Partner:"
+                  icon={<Building2 className="h-3.5 w-3.5" />}
+                  allLabel="Tất cả partner"
+                  searchable
+                  searchPlaceholder="Tìm kiếm partner..."
+                  options={partnersQuery.data ?? []}
+                />
+                <FilterSelect
                   value={status}
-                  onChange={(e) => handleStatusChange(e.target.value)}
-                  className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs text-zinc-800 shadow-2xs hover:border-zinc-300 focus:border-brand focus:outline-none"
-                >
-                  <option value="">Tất cả</option>
-                  <option value="MATCHED">Khớp</option>
-                  <option value="MISMATCH">Lệch</option>
-                  <option value="MISSING_PRICE">Thiếu giá</option>
-                  <option value="NO_PAYMENT">Chưa TT</option>
-                </select>
-              </div>
-
-              <div className="flex items-center gap-2 text-xs font-medium text-zinc-600">
-                <span>Order ID:</span>
-                <input
-                  id="order-search"
-                  type="search"
-                  value={orderId}
-                  onChange={(e) => handleOrderIdChange(e.target.value)}
-                  placeholder="Tìm Order ID..."
-                  className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs text-zinc-800 shadow-2xs hover:border-zinc-300 focus:border-brand focus:outline-none"
+                  onChange={handleStatusChange}
+                  labelPrefix="Trạng thái:"
+                  icon={<CheckCircle2 className="h-3.5 w-3.5" />}
+                  allLabel="Tất cả"
+                  options={RECON_STATUS_OPTIONS}
                 />
-              </div>
-
-              <div className="flex items-center gap-2 text-xs font-medium text-zinc-600">
-                <span>Payment date:</span>
-                <input
-                  id="date-from"
-                  type="date"
-                  aria-label="Từ ngày payment"
-                  value={dateFrom}
-                  max={dateTo || undefined}
-                  onChange={(e) => handleDateFromChange(e.target.value)}
-                  className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs text-zinc-800 shadow-2xs hover:border-zinc-300 focus:border-brand focus:outline-none"
+                <DateRangeChip
+                  idPrefix="orders"
+                  from={dateFrom}
+                  to={dateTo}
+                  onFromChange={handleDateFromChange}
+                  onToChange={handleDateToChange}
                 />
-                <span>→</span>
-                <input
-                  id="date-to"
-                  type="date"
-                  aria-label="Đến ngày payment"
-                  value={dateTo}
-                  min={dateFrom || undefined}
-                  onChange={(e) => handleDateToChange(e.target.value)}
-                  className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs text-zinc-800 shadow-2xs hover:border-zinc-300 focus:border-brand focus:outline-none"
-                />
+                {partner || status || orderId || dateFrom || dateTo ? (
+                  <ClearFilterButton
+                    onClick={() => {
+                      setPartner("");
+                      setStatus("");
+                      setOrderId("");
+                      setDateFrom("");
+                      setDateTo("");
+                      setPage(0);
+                    }}
+                  />
+                ) : null}
               </div>
-
-              {dateFrom || dateTo ? (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  leftIcon={<X className="h-3.5 w-3.5" />}
-                  onClick={() => {
-                    setDateFrom("");
-                    setDateTo("");
-                    setPage(0);
-                  }}
-                >
-                  Xoá lọc ngày
-                </Button>
-              ) : null}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              {/* Kỳ đã hoàn thành = số đã chốt → ẩn nút tính lại (BE cũng chặn). */}
-              {completed ? null : (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  leftIcon={<RefreshCw className="h-3.5 w-3.5 text-indigo-600" />}
-                  onClick={() => setRepriceOpen(true)}
-                  disabled={repriceMutation.isPending}
-                  loading={repriceMutation.isPending}
-                >
-                  Đối soát lại theo bảng giá
-                </Button>
-              )}
-              <Button
-                variant="outline"
-                size="sm"
-                leftIcon={<Download className="h-3.5 w-3.5" />}
-                onClick={() => handleExport(false)}
-                disabled={exportMutation.isPending}
-              >
-                Xuất toàn bộ đối soát
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                leftIcon={<Download className="h-3.5 w-3.5 text-amber-600" />}
-                onClick={() => handleExport(true)}
-                disabled={exportMutation.isPending}
-              >
-                Xuất đơn chưa khớp
-              </Button>
-              <input
-                ref={paymentInputRef}
-                type="file"
-                accept=".csv"
-                className="hidden"
-                onChange={handlePaymentSelected}
-              />
-              <Button
-                variant="outline"
-                size="sm"
-                leftIcon={<Upload className="h-3.5 w-3.5 text-emerald-600" />}
-                onClick={() => paymentInputRef.current?.click()}
-                disabled={supplementMutation.isPending}
-                loading={supplementMutation.isPending}
-              >
-                Bổ sung payment_history
-              </Button>
-              <input
-                ref={correctionInputRef}
-                type="file"
-                accept=".csv"
-                className="hidden"
-                onChange={handleCorrectionSelected}
-              />
-              <Button
-                variant="outline"
-                size="sm"
-                leftIcon={<Upload className="h-3.5 w-3.5 text-sky-600" />}
-                onClick={() => correctionInputRef.current?.click()}
-                disabled={correctionMutation.isPending}
-                loading={correctionMutation.isPending}
-              >
-                Import sửa đối soát
-              </Button>
-              <input
-                ref={remakeInputRef}
-                type="file"
-                accept=".csv"
-                className="hidden"
-                onChange={handleRemakeSelected}
-              />
-              <Button
-                variant="outline"
-                size="sm"
-                leftIcon={<Upload className="h-3.5 w-3.5 text-purple-600" />}
-                onClick={() => remakeInputRef.current?.click()}
-                disabled={remakeMutation.isPending}
-                loading={remakeMutation.isPending}
-              >
-                Import remake
-              </Button>
-            </div>
-          </div>
-        </div>
+              <TotalCount value={data?.totalElements ?? 0} unit="đơn" />
+            </>
+          }
+        />
       ) : activeTab === "sellers" ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-200/80 bg-white p-4 shadow-2xs">
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-2 text-xs font-medium text-zinc-600">
-              <span>Payment date:</span>
-              <input
-                type="date"
-                aria-label="Từ ngày payment seller"
-                value={sellerFrom}
-                max={sellerTo || undefined}
-                onChange={(e) => setSellerFrom(e.target.value)}
-                className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs text-zinc-800 shadow-2xs hover:border-zinc-300 focus:border-brand focus:outline-none"
-              />
-              <span>→</span>
-              <input
-                type="date"
-                aria-label="Đến ngày payment seller"
-                value={sellerTo}
-                min={sellerFrom || undefined}
-                onChange={(e) => setSellerTo(e.target.value)}
-                className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs text-zinc-800 shadow-2xs hover:border-zinc-300 focus:border-brand focus:outline-none"
-              />
-            </div>
+        <FilterRow>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <DateRangeChip
+              idPrefix="seller"
+              muted
+              from={sellerFrom}
+              to={sellerTo}
+              onFromChange={setSellerFrom}
+              onToChange={setSellerTo}
+            />
             {sellerFrom || sellerTo ? (
-              <Button
-                variant="ghost"
-                size="sm"
-                leftIcon={<X className="h-3.5 w-3.5" />}
+              <ClearFilterButton
+                label="Xoá lọc ngày"
                 onClick={() => {
                   setSellerFrom("");
                   setSellerTo("");
                 }}
-              >
-                Xoá lọc ngày
-              </Button>
+              />
             ) : null}
           </div>
-          <Button
-            variant="outline"
-            size="sm"
-            leftIcon={<Download className="h-3.5 w-3.5 text-red-600" />}
-            onClick={() => exportSellerMutation.mutate(sellerRange)}
-            disabled={exportSellerMutation.isPending}
-            loading={exportSellerMutation.isPending}
-          >
-            Xuất báo cáo Seller (CSV)
-          </Button>
-        </div>
+          <div className="flex items-center gap-3">
+            <TotalCount value={(sellerSummaryQuery.data ?? []).length} unit="seller" />
+            <Button
+              variant="outline"
+              size="sm"
+              leftIcon={<Download className="h-3.5 w-3.5 text-red-600" />}
+              onClick={() => exportSellerMutation.mutate(sellerRange)}
+              disabled={exportSellerMutation.isPending}
+              loading={exportSellerMutation.isPending}
+            >
+              Xuất báo cáo Seller (CSV)
+            </Button>
+          </div>
+        </FilterRow>
       ) : activeTab === "seller-daily" ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-200/80 bg-white p-4 shadow-2xs">
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-2 text-xs font-medium text-zinc-600">
-              <span>Payment date:</span>
-              <input
-                type="date"
-                aria-label="Từ ngày payment seller daily"
-                value={sellerFrom}
-                max={sellerTo || undefined}
-                onChange={(e) => setSellerFrom(e.target.value)}
-                className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs text-zinc-800 shadow-2xs hover:border-zinc-300 focus:border-brand focus:outline-none"
-              />
-              <span>→</span>
-              <input
-                type="date"
-                aria-label="Đến ngày payment seller daily"
-                value={sellerTo}
-                min={sellerFrom || undefined}
-                onChange={(e) => setSellerTo(e.target.value)}
-                className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs text-zinc-800 shadow-2xs hover:border-zinc-300 focus:border-brand focus:outline-none"
-              />
-            </div>
+        <FilterRow>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <ToolbarSearch
+              id="seller-daily-search"
+              value={sellerDailySearch}
+              onChange={setSellerDailySearch}
+              placeholder="Tìm kiếm Seller ID..."
+              ariaLabel="Tìm Seller ID"
+            />
+            <DateRangeChip
+              idPrefix="seller-daily"
+              muted
+              from={sellerFrom}
+              to={sellerTo}
+              onFromChange={setSellerFrom}
+              onToChange={setSellerTo}
+            />
             {sellerFrom || sellerTo ? (
-              <Button
-                variant="ghost"
-                size="sm"
-                leftIcon={<X className="h-3.5 w-3.5" />}
+              <ClearFilterButton
+                label="Xoá lọc ngày"
                 onClick={() => {
                   setSellerFrom("");
                   setSellerTo("");
                 }}
-              >
-                Xoá lọc ngày
-              </Button>
+              />
             ) : null}
-
-            <div className="flex items-center gap-2 text-xs font-medium text-zinc-600">
-              <span>Seller ID:</span>
-              <input
-                type="search"
-                value={sellerDailySearch}
-                onChange={(e) => setSellerDailySearch(e.target.value)}
-                placeholder="Tìm Seller ID..."
-                className="w-36 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs text-zinc-800 shadow-2xs hover:border-zinc-300 focus:border-brand focus:outline-none"
-              />
-            </div>
           </div>
-          <Button
-            variant="outline"
-            size="sm"
-            leftIcon={<Download className="h-3.5 w-3.5 text-red-600" />}
-            onClick={() => exportSellerDailyMutation.mutate(sellerRange)}
-            disabled={exportSellerDailyMutation.isPending}
-            loading={exportSellerDailyMutation.isPending}
-          >
-            Xuất báo cáo Seller theo ngày (Excel)
-          </Button>
-        </div>
+          <div className="flex items-center gap-3">
+            <TotalCount value={(sellerDailySummaryQuery.data ?? []).length} unit="bản ghi" />
+            <Button
+              variant="outline"
+              size="sm"
+              leftIcon={<Download className="h-3.5 w-3.5 text-red-600" />}
+              onClick={() => exportSellerDailyMutation.mutate(sellerRange)}
+              disabled={exportSellerDailyMutation.isPending}
+              loading={exportSellerDailyMutation.isPending}
+            >
+              Xuất báo cáo Seller theo ngày (Excel)
+            </Button>
+          </div>
+        </FilterRow>
       ) : activeTab === "factories" ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-200/80 bg-white p-4 shadow-2xs">
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-2 text-xs font-medium text-zinc-600">
-              <span>Payment date:</span>
-              <input
-                type="date"
-                aria-label="Từ ngày payment factory"
-                value={factoryFrom}
-                max={factoryTo || undefined}
-                onChange={(e) => setFactoryFrom(e.target.value)}
-                className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs text-zinc-800 shadow-2xs hover:border-zinc-300 focus:border-brand focus:outline-none"
-              />
-              <span>→</span>
-              <input
-                type="date"
-                aria-label="Đến ngày payment factory"
-                value={factoryTo}
-                min={factoryFrom || undefined}
-                onChange={(e) => setFactoryTo(e.target.value)}
-                className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs text-zinc-800 shadow-2xs hover:border-zinc-300 focus:border-brand focus:outline-none"
-              />
-            </div>
+        <FilterRow>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <DateRangeChip
+              idPrefix="factory"
+              muted
+              from={factoryFrom}
+              to={factoryTo}
+              onFromChange={setFactoryFrom}
+              onToChange={setFactoryTo}
+            />
             {factoryFrom || factoryTo ? (
-              <Button
-                variant="ghost"
-                size="sm"
-                leftIcon={<X className="h-3.5 w-3.5" />}
+              <ClearFilterButton
+                label="Xoá lọc ngày"
                 onClick={() => {
                   setFactoryFrom("");
                   setFactoryTo("");
                 }}
-              >
-                Xoá lọc ngày
-              </Button>
+              />
             ) : null}
           </div>
-
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-3">
+            <TotalCount value={(factorySummaryQuery.data ?? []).length} unit="xưởng" />
             {importRefundMutation.isSuccess ? (
               <span className="text-xs font-medium text-emerald-700">
                 Đã nhập {importRefundMutation.data} dòng refund.
@@ -814,7 +811,10 @@ export default function ImportRecordsPage() {
             ) : null}
             {importRefundMutation.isError ? (
               <span className="text-xs font-medium text-red-600">
-                {apiErrorMessage(importRefundMutation.error, "Import refund lỗi (kiểm tra file).")}
+                {apiErrorMessage(
+                  importRefundMutation.error,
+                  "Nhập file refund lỗi (kiểm tra file).",
+                )}
               </span>
             ) : null}
             <input
@@ -838,14 +838,16 @@ export default function ImportRecordsPage() {
               disabled={importRefundMutation.isPending}
               loading={importRefundMutation.isPending}
             >
-              Import file refund
+              Nhập file refund
             </Button>
           </div>
-        </div>
+        </FilterRow>
       ) : null}
 
       {exportMutation.isError ? (
-        <p className="text-xs font-medium text-red-600">Không xuất được file CSV. Vui lòng thử lại.</p>
+        <p className="text-xs font-medium text-red-600">
+          Không xuất được file CSV. Vui lòng thử lại.
+        </p>
       ) : null}
       {exportMutation.isSuccess && exportMutation.data?.exported === false ? (
         <p className="text-xs font-medium text-amber-700">
@@ -863,7 +865,7 @@ export default function ImportRecordsPage() {
         <p className="text-xs font-medium text-red-600">
           {apiErrorMessage(
             supplementMutation.error,
-            "Không bổ sung được payment_history. Vui lòng thử lại."
+            "Không bổ sung được payment_history. Vui lòng thử lại.",
           )}
         </p>
       ) : null}
@@ -878,7 +880,7 @@ export default function ImportRecordsPage() {
         <p className="text-xs font-medium text-red-600">
           {apiErrorMessage(
             correctionMutation.error,
-            "Không import được file sửa đối soát (kiểm tra đúng file xuất từ \"Xuất đơn chưa khớp\")."
+            'Không nhập được file sửa đối soát (kiểm tra đúng file xuất từ "Xuất đơn chưa khớp").',
           )}
         </p>
       ) : null}
@@ -925,7 +927,7 @@ export default function ImportRecordsPage() {
         <p className="text-xs font-medium text-red-600">
           {apiErrorMessage(
             remakeMutation.error,
-            "Không import được file remake (cần cột Order ID + Old FF ID, đúng kỳ đối soát).",
+            "Không nhập được file remake (cần cột Order ID + Old FF ID, đúng kỳ đối soát).",
           )}
         </p>
       ) : null}
@@ -937,14 +939,14 @@ export default function ImportRecordsPage() {
           </div>
         ) : query.isError ? (
           <div className="flex flex-col items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-            <span>Không tải được dữ liệu import.</span>
+            <span>Không tải được dữ liệu đã nhập.</span>
             <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
               Thử lại
             </Button>
           </div>
         ) : !data || data.items.length === 0 ? (
           <div className="flex h-32 flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-zinc-200 p-6 text-center text-sm text-zinc-500">
-            <p>Không có dữ liệu cho lần import này.</p>
+            <p>Không có dữ liệu cho lần nhập này.</p>
           </div>
         ) : (
           <>
@@ -990,7 +992,10 @@ export default function ImportRecordsPage() {
             <span>Không tải được báo cáo Seller theo ngày. Vui lòng thử lại.</span>
           </div>
         ) : (
-          <SellerDailySummaryTable items={sellerDailySummaryQuery.data ?? []} sellerSearch={sellerDailySearch} />
+          <SellerDailySummaryTable
+            items={sellerDailySummaryQuery.data ?? []}
+            sellerSearch={sellerDailySearch}
+          />
         )
       ) : activeTab === "factories" ? (
         factorySummaryQuery.isLoading ? (
@@ -1015,8 +1020,14 @@ export default function ImportRecordsPage() {
           error={checkDetailQuery.isError}
           from={checkFrom}
           to={checkTo}
-          onFromChange={(v) => { setCheckFrom(v); setCheckPage(0); }}
-          onToChange={(v) => { setCheckTo(v); setCheckPage(0); }}
+          onFromChange={(v) => {
+            setCheckFrom(v);
+            setCheckPage(0);
+          }}
+          onToChange={(v) => {
+            setCheckTo(v);
+            setCheckPage(0);
+          }}
           onExport={() => exportCheckMutation.mutate(checkRange)}
           exporting={exportCheckMutation.isPending}
           onSaveNote={(orderId, note) => saveCheckNoteMutation.mutate({ orderId, note })}
@@ -1025,7 +1036,10 @@ export default function ImportRecordsPage() {
           totalElements={checkDetailQuery.data?.totalElements ?? 0}
           grandTotals={checkDetailQuery.data?.grandTotals}
           search={checkSearch}
-          onSearchChange={(v) => { setCheckSearch(v); setCheckPage(0); }}
+          onSearchChange={(v) => {
+            setCheckSearch(v);
+            setCheckPage(0);
+          }}
           selectedFilters={moneyFilters}
           onFilterChange={(key, vals) => {
             setMoneyFilters((prev) => ({ ...prev, [key]: vals }));

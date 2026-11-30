@@ -1,16 +1,7 @@
 import type { ComponentType } from "react";
 import type { LucideProps } from "lucide-react";
 import { hasRole, type Role } from "@/features/auth/schemas/auth-schema";
-import {
-  UserCog,
-  Building2,
-  Users,
-  Package,
-  Percent,
-  TrendingUp,
-  DollarSign,
-  Calculator,
-} from "lucide-react";
+import { UserCog, Building2, Users, Package, Percent, DollarSign, Calculator } from "lucide-react";
 
 /**
  * Mục điều hướng sidebar. Có thể là link đơn (href) hoặc nhóm có dropdown (children).
@@ -59,30 +50,26 @@ export const NAV_ITEMS: readonly NavItem[] = [
     children: [
       { label: "Danh sách sản phẩm", href: "/dashboard/products" },
       {
-        label: "Lịch sử import",
+        label: "Lịch sử nhập giá",
         href: "/dashboard/products/import-history",
         requiresRole: "ADMIN",
       },
       {
-        label: "Lịch sử update sản phẩm",
+        // Đã nằm trong nhóm "Quản lý sản phẩm" → bỏ chữ "sản phẩm" để vừa 1 dòng trên sidebar.
+        label: "Lịch sử cập nhật",
         href: "/dashboard/products/update-history",
         requiresRole: "ADMIN",
       },
     ],
   },
   {
-    label: "Quản lý tax",
+    label: "Quản lý thuế",
     icon: Percent,
     children: [
       { label: "Thuế EU (IOSS)", href: "/dashboard/tax/eu" },
       { label: "Danh sách seller miễn VAT", href: "/dashboard/tax/vat-exempt" },
       { label: "Quản lý thuế nhập khẩu", href: "/dashboard/tax/import-tax" },
     ],
-  },
-  {
-    label: "Sale report",
-    icon: TrendingUp,
-    children: [{ label: "Xem theo ngày", href: "/dashboard/sale-report" }],
   },
   {
     label: "Đối soát doanh thu",

@@ -12,7 +12,7 @@ public interface VatExemptSellerRepository extends JpaRepository<VatExemptSeller
   /** Seller miễn VAT theo trạng thái, sắp theo tên công ty (FE chỉ hiển thị 'approved'). */
   List<VatExemptSeller> findByStateOrderByCompanyAsc(String state);
 
-  /** Seller miễn VAT theo trạng thái (dùng để đối chiếu khi đồng bộ Oracle). */
+  /** Seller miễn VAT theo trạng thái (đối soát doanh thu / giá vốn lấy tập approved). */
   List<VatExemptSeller> findByState(String state);
 
   /** Kiểm tra đã có seller cùng user_id ở trạng thái này chưa (chặn thêm trùng khi approved). */

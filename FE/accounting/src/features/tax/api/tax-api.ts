@@ -3,23 +3,17 @@ import { apiEnvelope } from "@/lib/api/envelope";
 import {
   euTaxRateListSchema,
   usTaxRateListSchema,
-  vatExemptPreviewSchema,
   vatExemptSellerListSchema,
   vatExemptSellerSchema,
-  vatExemptSyncResultSchema,
   type CreateVatExemptSellerInput,
   type EuTaxRate,
   type UsTaxRate,
-  type VatExemptPreview,
   type VatExemptSeller,
-  type VatExemptSyncResult,
 } from "../schemas/tax-schema";
 
 const euEnvelope = apiEnvelope(euTaxRateListSchema);
 const usEnvelope = apiEnvelope(usTaxRateListSchema);
 const vatExemptEnvelope = apiEnvelope(vatExemptSellerListSchema);
-const vatExemptSyncEnvelope = apiEnvelope(vatExemptSyncResultSchema);
-const vatExemptPreviewEnvelope = apiEnvelope(vatExemptPreviewSchema);
 const vatExemptSellerEnvelope = apiEnvelope(vatExemptSellerSchema);
 
 const VAT_EXEMPT_BASE = "/api/v1/tax/vat-exempt-sellers";
@@ -47,33 +41,6 @@ export async function fetchVatExemptSellers(): Promise<VatExemptSeller[]> {
   const res = await apiFetch(VAT_EXEMPT_BASE, { schema: vatExemptEnvelope });
   if (!res.data) {
     throw new ApiError(500, "Không lấy được danh sách seller miễn VAT");
-  }
-  return res.data;
-}
-
-/** POST /oracle/preview — xem trước đồng bộ Oracle (không đổi dữ liệu). */
-export async function previewVatExemptOracle(): Promise<VatExemptPreview> {
-  const res = await apiFetch(`${VAT_EXEMPT_BASE}/oracle/preview`, {
-    method: "POST",
-    schema: vatExemptPreviewEnvelope,
-    // Query Oracle read-only → nới timeout hơn mặc định 10s.
-    timeoutMs: 20_000,
-  });
-  if (!res.data) {
-    throw new ApiError(500, "Không xem trước được dữ liệu Oracle");
-  }
-  return res.data;
-}
-
-/** POST /oracle — xác nhận đồng bộ từ Oracle (reconcile approved/deleted), trả thống kê. */
-export async function syncVatExemptSellersFromOracle(): Promise<VatExemptSyncResult> {
-  const res = await apiFetch(`${VAT_EXEMPT_BASE}/oracle`, {
-    method: "POST",
-    schema: vatExemptSyncEnvelope,
-    timeoutMs: 20_000,
-  });
-  if (!res.data) {
-    throw new ApiError(500, "Không đồng bộ được seller miễn VAT từ Oracle");
   }
   return res.data;
 }
@@ -194,7 +161,7 @@ export async function importImportTaxCsv(
     schema: importTaxSummaryEnvelope,
   });
   if (!res.data) {
-    throw new ApiError(500, "Không import được file thuế nhập khẩu");
+    throw new ApiError(500, "Không nhập được file thuế nhập khẩu");
   }
   return res.data;
 }
@@ -226,7 +193,7 @@ export async function fetchImportTaxHistory(
     schema: importTaxJobPageEnvelope,
   });
   if (!res.data) {
-    throw new ApiError(500, "Không lấy được lịch sử import thuế");
+    throw new ApiError(500, "Không lấy được lịch sử nhập thuế");
   }
   return res.data;
 }
@@ -237,7 +204,7 @@ export async function getImportTaxJob(jobId: string): Promise<ImportTaxJob> {
     schema: importTaxJobEnvelope,
   });
   if (!res.data) {
-    throw new ApiError(500, "Không lấy được chi tiết job import thuế");
+    throw new ApiError(500, "Không lấy được chi tiết lần nhập thuế");
   }
   return res.data;
 }
@@ -252,7 +219,7 @@ export async function revokeImportTaxJob(jobId: string): Promise<ImportTaxJob> {
     schema: importTaxJobEnvelope,
   });
   if (!res.data) {
-    throw new ApiError(500, "Thu hồi import thuế không có dữ liệu job");
+    throw new ApiError(500, "Thu hồi lần nhập thuế không có dữ liệu");
   }
   return res.data;
 }

@@ -49,25 +49,26 @@ function ProductUpdateHistoryPageContent() {
   const items = useMemo(() => {
     if (!data) return [];
     if (!keyword) return data.items;
-    return data.items.filter((job) =>
-      (job.sourceFile ?? "").toLowerCase().includes(keyword),
-    );
+    return data.items.filter((job) => (job.sourceFile ?? "").toLowerCase().includes(keyword));
   }, [data, keyword]);
 
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-col gap-1">
         <div className="flex items-center gap-2">
-          <h1 className="text-2xl font-bold tracking-tight text-brand-navy">Lịch sử update sản phẩm</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-brand-navy">
+            Lịch sử cập nhật sản phẩm
+          </h1>
           {data ? (
             <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700 border border-slate-200">
               <History className="h-3 w-3" />
-              {data.totalElements} lượt update
+              {data.totalElements} lượt cập nhật
             </span>
           ) : null}
         </div>
         <p className="text-sm text-zinc-500">
-          Nhật ký lưu vết mỗi lần import file master sản phẩm. Bấm từng dòng để xem chi tiết các thay đổi (đổi SKU, tạo/xoá variant, đổi location).
+          Nhật ký lưu vết mỗi lần nhập file master sản phẩm. Bấm từng dòng để xem chi tiết các thay
+          đổi (đổi SKU, tạo/xoá variant, đổi location).
         </p>
       </div>
 
@@ -76,8 +77,8 @@ function ProductUpdateHistoryPageContent() {
         <SearchBar
           value={search}
           onChange={setSearch}
-          placeholder="Tìm theo tên file đã update..."
-          ariaLabel="Tìm theo tên file đã update"
+          placeholder="Tìm theo tên file đã cập nhật..."
+          ariaLabel="Tìm theo tên file đã cập nhật"
           className="w-full sm:w-72"
         />
 
@@ -93,7 +94,7 @@ function ProductUpdateHistoryPageContent() {
             max={to || undefined}
             onChange={(e) => onFrom(e.target.value)}
             aria-label="Lọc từ ngày"
-            className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-sm text-zinc-800 shadow-2xs hover:border-zinc-300 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 cursor-pointer"
+            className="h-9 rounded-lg border border-zinc-200 bg-white px-3 text-sm text-zinc-800 shadow-2xs hover:border-zinc-300 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 cursor-pointer"
           />
           <span className="text-xs text-zinc-400">đến</span>
           <input
@@ -102,7 +103,7 @@ function ProductUpdateHistoryPageContent() {
             min={from || undefined}
             onChange={(e) => onTo(e.target.value)}
             aria-label="Lọc đến ngày"
-            className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-sm text-zinc-800 shadow-2xs hover:border-zinc-300 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 cursor-pointer"
+            className="h-9 rounded-lg border border-zinc-200 bg-white px-3 text-sm text-zinc-800 shadow-2xs hover:border-zinc-300 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 cursor-pointer"
           />
         </div>
 
@@ -120,11 +121,11 @@ function ProductUpdateHistoryPageContent() {
 
       {history.isLoading ? (
         <div className="flex h-32 items-center justify-center rounded-xl border border-dashed border-zinc-200 text-sm text-zinc-500">
-          Đang tải lịch sử update sản phẩm...
+          Đang tải lịch sử cập nhật sản phẩm...
         </div>
       ) : history.isError ? (
         <div className="flex flex-col items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-          <span>Không tải được lịch sử update sản phẩm.</span>
+          <span>Không tải được lịch sử cập nhật sản phẩm.</span>
           <Button variant="outline" size="sm" onClick={() => void history.refetch()}>
             Thử lại
           </Button>
@@ -134,7 +135,7 @@ function ProductUpdateHistoryPageContent() {
           <p>
             {filtering
               ? "Không có bản ghi nào trong khoảng ngày đã chọn."
-              : "Chưa có lượt update sản phẩm nào."}
+              : "Chưa có lượt cập nhật sản phẩm nào."}
           </p>
         </div>
       ) : items.length === 0 ? (
@@ -154,7 +155,7 @@ function ProductUpdateHistoryPageContent() {
             totalPages={totalPages}
             totalElements={data.totalElements}
             onPageChange={setPage}
-            itemLabel="lượt update"
+            itemLabel="lượt cập nhật"
           />
         </div>
       )}

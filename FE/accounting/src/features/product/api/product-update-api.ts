@@ -46,7 +46,7 @@ export async function fetchProductUpdateHistory(
     schema: historyEnvelope,
   });
   if (!res.data) {
-    throw new ApiError(500, "Không lấy được lịch sử update sản phẩm");
+    throw new ApiError(500, "Không lấy được lịch sử cập nhật sản phẩm");
   }
   return res.data;
 }

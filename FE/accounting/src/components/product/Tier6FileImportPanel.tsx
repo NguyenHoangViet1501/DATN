@@ -1,10 +1,18 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { SecondaryButton } from "@/components/product/Tier6UpdateJobResult";
+import { RefreshCw } from "lucide-react";
+import { FileDropzone } from "@/components/import/FileDropzone";
+import {
+  ImportActions,
+  ImportBanner,
+  ImportIntro,
+  ImportStatGrid,
+} from "@/components/import/ImportFeedback";
 import { Button } from "@/components/ui/Button";
 import { authErrorMessage } from "@/features/auth/api/auth-api";
 import { useSubmitTier6Import } from "@/features/product/hooks/use-price-import";
+import { downloadTier6ImportTemplate } from "@/features/product/lib/tier6-import-template";
 
 interface Props {
   onClose: () => void;
@@ -12,9 +20,11 @@ interface Props {
   onRunningChange: (running: boolean) => void;
 }
 
+const REQUIRED_COLUMNS = ["S_SKU", "TIER_6_PRICE"] as const;
+
 /**
- * Nạp giá Tier 6 từ file CSV (cột S_SKU + TIER_6_PRICE) — cách thủ công, giữ lại cho trường hợp
- * bảng giá đến từ file chứ không phải Oracle. ĐỒNG BỘ: trả thống kê ngay, không tạo job nền.
+ * Nạp giá Tier 6 từ file CSV (cột S_SKU + TIER_6_PRICE). ĐỒNG BỘ: trả thống kê ngay, không tạo job
+ * nền. Chỉ upsert bậc Tier 6 theo SKU, không xoá gì.
  */
 export function Tier6FileImportPanel({ onClose, onRunningChange }: Props) {
   const [file, setFile] = useState<File | null>(null);
@@ -37,55 +47,50 @@ export function Tier6FileImportPanel({ onClose, onRunningChange }: Props) {
 
   if (result) {
     return (
-      <div className="flex flex-col gap-3">
-        <div className="rounded-md bg-green-50 p-3 text-sm text-green-700">
-          Đã nạp giá Tier 6 từ file xong.
-        </div>
-        <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
-          <Stat label="Dòng đọc được" value={result.rowsTotal} />
-          <Stat label="Variant gán giá" value={result.variantsPriced} />
-          <Stat label="Dòng bỏ qua (thiếu SKU/giá)" value={result.rowsSkipped} />
-          <Stat label="SKU không khớp variant" value={result.skuNotFound} />
-        </dl>
-        <div className="flex justify-end gap-2">
-          <SecondaryButton onClick={reset}>Import file khác</SecondaryButton>
+      <div className="flex flex-col gap-4">
+        <ImportBanner tone="success">Đã nạp giá Tier 6 từ file xong.</ImportBanner>
+        <ImportStatGrid
+          stats={[
+            { label: "Dòng đọc được", value: result.rowsTotal },
+            { label: "Variant gán giá", value: result.variantsPriced, tone: "positive" },
+            { label: "Dòng bỏ qua (thiếu SKU/giá)", value: result.rowsSkipped, tone: "warning" },
+            { label: "SKU không khớp variant", value: result.skuNotFound, tone: "warning" },
+          ]}
+        />
+        <ImportActions>
+          <Button variant="outline" leftIcon={<RefreshCw className="h-4 w-4" />} onClick={reset}>
+            Nhập file khác
+          </Button>
           <Button onClick={onClose}>Xong</Button>
-        </div>
+        </ImportActions>
       </div>
     );
   }
 
   return (
     <div className="flex flex-col gap-4">
-      <p className="text-sm text-zinc-500">
-        Chọn file CSV có cột <b>S_SKU</b> và <b>TIER_6_PRICE</b>. Chỉ nạp bậc Tier 6 (nguồn giá
-        xưởng), không đụng các tier khác.
-      </p>
-      <input
-        type="file"
-        accept=".csv,text/csv"
-        aria-label="File CSV giá Tier 6"
-        onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-        className="block w-full text-sm file:mr-3 file:rounded-md file:border-0 file:bg-brand/10 file:px-3 file:py-2 file:text-brand"
+      <ImportIntro
+        description={
+          <>
+            Nạp giá <b>Tier 6</b> (nguồn giá xưởng) theo SKU. Chỉ ghi đè bậc Tier 6, không đụng các
+            tier khác. SKU có ở nhiều location sẽ được gán cùng một giá.
+          </>
+        }
+        columns={REQUIRED_COLUMNS}
+        onDownloadTemplate={downloadTier6ImportTemplate}
       />
+      <FileDropzone file={file} onChange={setFile} disabled={submit.isPending} />
       {submit.isError ? (
-        <p className="text-sm text-red-600">{authErrorMessage(submit.error)}</p>
+        <ImportBanner tone="error">{authErrorMessage(submit.error)}</ImportBanner>
       ) : null}
-      <div className="flex justify-end gap-2">
-        <SecondaryButton onClick={onClose}>Huỷ</SecondaryButton>
+      <ImportActions>
+        <Button variant="outline" onClick={onClose}>
+          Huỷ
+        </Button>
         <Button onClick={start} loading={submit.isPending} disabled={!file}>
           Tải lên &amp; nạp giá
         </Button>
-      </div>
+      </ImportActions>
     </div>
-  );
-}
-
-function Stat({ label, value }: { label: string; value: number }) {
-  return (
-    <>
-      <dt className="text-zinc-500">{label}</dt>
-      <dd className="text-right font-medium text-brand-navy">{value.toLocaleString("vi-VN")}</dd>
-    </>
   );
 }

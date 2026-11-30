@@ -5,7 +5,7 @@ interface ImportTaxTabsProps {
   view: "config" | "history";
   onSelectConfig: (calcType: "quantity" | "package") => void;
   onSelectHistory: () => void;
-  /** Có hiện tab "Lịch sử import" hay không — chỉ quản trị viên (BE chặn cả GET /imports). */
+  /** Có hiện tab "Lịch sử nhập file" hay không — chỉ quản trị viên (BE chặn cả GET /imports). */
   canViewHistory: boolean;
 }
 
@@ -59,7 +59,7 @@ export function ImportTaxTabs({
           }
         >
           <History className="h-3.5 w-3.5" />
-          <span>Lịch sử import</span>
+          <span>Lịch sử nhập file</span>
         </button>
       ) : null}
     </div>

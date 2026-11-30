@@ -1,8 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Download, Plus, Sparkles, Users } from "lucide-react";
-import { AutoSellerTierUpdateDialog } from "@/components/seller/AutoSellerTierUpdateDialog";
+import { Upload, Users } from "lucide-react";
 import { ImportSellerTierDialog } from "@/components/seller/ImportSellerTierDialog";
 import { SellerFilterBar } from "@/components/seller/SellerFilterBar";
 import { SellerTable } from "@/components/seller/SellerTable";
@@ -14,22 +13,6 @@ import { useIsAdmin } from "@/stores/auth-store";
 import { useToastStore } from "@/stores/toast-store";
 
 const PAGE_SIZE = 20;
-
-function downloadTierTemplate() {
-  const header = "S_USER_ID,S_NAME,S_EMAIL,N_TIER,D_CREATE,D_EXPIRE";
-  const rows = [
-    "A36124,Nguyen Van A,sellera@example.com,3,2026-07-01 00:00:00,2026-12-31 23:59:59",
-    "A36125,Tran Thi B,sellerb@example.com,5,2026-07-01 00:00:00,",
-  ];
-  const csv = "﻿" + [header, ...rows].join("\r\n") + "\r\n";
-  const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = "mau_import_tier_seller.csv";
-  a.click();
-  URL.revokeObjectURL(url);
-}
 
 export default function SellersPage() {
   const [page, setPage] = useState(0);
@@ -44,11 +27,10 @@ export default function SellersPage() {
   });
 
   const [importOpen, setImportOpen] = useState(false);
-  const [autoOpen, setAutoOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<SellerTier | null>(null);
   const del = useDeleteSellerTier();
   const showToast = useToastStore((s) => s.show);
-  // Nhập liệu tier (import CSV / đồng bộ Oracle) và XOÁ kỳ tier chỉ dành cho quản trị viên — BE
+  // Nhập liệu tier (import CSV) và XOÁ kỳ tier chỉ dành cho quản trị viên — BE
   // chặn bằng @PreAuthorize trên SellerController. Xem danh sách, lọc, tìm kiếm thì cả hai vai trò
   // dùng chung.
   const isAdmin = useIsAdmin();
@@ -92,43 +74,26 @@ export default function SellersPage() {
             ) : null}
           </div>
           <p className="mt-1 text-sm text-zinc-500">
-            Quản lý bậc (Tier) của seller theo từng kỳ hiệu lực dùng cho việc tính giá base khi đối soát.
+            Quản lý bậc (Tier) của seller theo từng kỳ hiệu lực dùng cho việc tính giá base khi đối
+            soát.
           </p>
         </div>
 
-        {/* Cả 3 nút đều phục vụ việc nhập liệu tier → chỉ quản trị viên.
-            Riêng "Tải mẫu CSV" sinh file ngay trong trình duyệt, KHÔNG gọi API nào, nên chỉ ẩn
-            được ở đây chứ không có endpoint để chặn phía BE. */}
+        {/* Nhập liệu tier → chỉ quản trị viên. Nút tải file mẫu nằm trong dialog (sinh file ngay
+            trong trình duyệt, không gọi API). */}
         {isAdmin ? (
-          <div className="flex flex-wrap shrink-0 items-center gap-2">
-            <Button
-              variant="ghost"
-              leftIcon={<Download className="h-4 w-4 text-zinc-500" />}
-              onClick={downloadTierTemplate}
-              title="Tải file CSV mẫu để import tier seller"
-            >
-              Tải mẫu CSV
-            </Button>
-            <Button
-              variant="outline"
-              leftIcon={<Sparkles className="h-4 w-4 text-brand" />}
-              onClick={() => setAutoOpen(true)}
-            >
-              Tự động cập nhật (Oracle)
-            </Button>
-            <Button
-              variant="primary"
-              leftIcon={<Plus className="h-4 w-4" />}
-              onClick={() => setImportOpen(true)}
-            >
-              Import File Tier
-            </Button>
-          </div>
+          <Button
+            variant="primary"
+            className="shrink-0"
+            leftIcon={<Upload className="h-4 w-4" />}
+            onClick={() => setImportOpen(true)}
+          >
+            Nhập tier seller
+          </Button>
         ) : null}
       </div>
 
       <ImportSellerTierDialog open={importOpen} onClose={() => setImportOpen(false)} />
-      <AutoSellerTierUpdateDialog open={autoOpen} onClose={() => setAutoOpen(false)} />
 
       <ConfirmDialog
         open={deleteTarget != null}

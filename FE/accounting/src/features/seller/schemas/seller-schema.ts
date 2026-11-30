@@ -44,42 +44,6 @@ export const sellerTierPageSchema = z
   }));
 export type SellerTierPage = z.infer<typeof sellerTierPageSchema>;
 
-/** 1 dòng tier query từ Oracle để xem trước (khớp SellerTierPreviewResponse.Row ở BE). */
-export const oracleSellerTierRowSchema = z
-  .object({
-    seller_id: z.string().nullish(),
-    seller_name: z.string().nullish(),
-    seller_email: z.string().nullish(),
-    tier: z.number().nullish(),
-    effective_from: z.string().nullish(),
-    effective_to: z.string().nullish(),
-  })
-  .transform((r) => ({
-    sellerId: r.seller_id ?? null,
-    sellerName: r.seller_name ?? null,
-    sellerEmail: r.seller_email ?? null,
-    tier: r.tier ?? null,
-    effectiveFrom: r.effective_from ?? null,
-    effectiveTo: r.effective_to ?? null,
-  }));
-export type OracleSellerTierRow = z.infer<typeof oracleSellerTierRowSchema>;
-
-/** Kết quả xem trước query Oracle tier seller. */
-export const oracleSellerTierPreviewSchema = z
-  .object({
-    total: z.number(),
-    skipped: z.number(),
-    truncated: z.boolean(),
-    rows: z.array(oracleSellerTierRowSchema),
-  })
-  .transform((p) => ({
-    total: p.total,
-    skipped: p.skipped,
-    truncated: p.truncated,
-    rows: p.rows,
-  }));
-export type OracleSellerTierPreview = z.infer<typeof oracleSellerTierPreviewSchema>;
-
 /** Kết quả import tier seller. */
 export const sellerImportResultSchema = z
   .object({

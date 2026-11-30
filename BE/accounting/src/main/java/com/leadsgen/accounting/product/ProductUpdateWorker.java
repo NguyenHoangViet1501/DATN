@@ -1,7 +1,6 @@
 package com.leadsgen.accounting.product;
 
 import com.leadsgen.accounting.product.dto.ProductUpdateSummary;
-import com.leadsgen.accounting.product.parse.ParsedProductSheet;
 import com.leadsgen.accounting.shared.error.ErrorCode;
 import com.leadsgen.accounting.shared.exception.BusinessException;
 import java.util.UUID;
@@ -25,7 +24,6 @@ public class ProductUpdateWorker {
 
   private final ProductUpdateService updateService;
   private final ProductUpdateJobService jobService;
-  private final OracleProductSource oracleProductSource;
 
   @Async("productUpdateExecutor")
   @EventListener
@@ -36,25 +34,13 @@ public class ProductUpdateWorker {
             updateService.importProductUpdate(event.content(), event.sourceFile(), event.jobId()));
   }
 
-  /** Nguồn Oracle: query master theo shortcode+tag rồi đối chiếu (cùng luồng với nguồn CSV). */
-  @Async("productUpdateExecutor")
-  @EventListener
-  public void onOracleSubmitted(ProductUpdateOracleSubmittedEvent event) {
-    runJob(
-        event.jobId(),
-        () -> {
-          ParsedProductSheet sheet = oracleProductSource.query(event.shortcode(), event.tag());
-          return updateService.importParsedSheet(sheet, event.sourceFile(), event.jobId());
-        });
-  }
-
   /** Khung chạy job chung: markRunning → việc chính → markSucceeded/markFailed (§1.21 #6). */
   private void runJob(UUID jobId, Supplier<ProductUpdateSummary> work) {
     jobService.markRunning(jobId);
     try {
       jobService.markSucceeded(jobId, work.get());
     } catch (BusinessException e) {
-      // Lỗi nghiệp vụ (file sai định dạng, Oracle chưa cấu hình...) → message thân thiện cho user.
+      // Lỗi nghiệp vụ (file sai định dạng...) → message thân thiện cho user.
       log.warn("Cập nhật sản phẩm lỗi nghiệp vụ cho job {}: {}", jobId, e.getMessage());
       jobService.markFailed(jobId, e.getMessage());
     } catch (RuntimeException e) {

@@ -4,17 +4,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.leadsgen.accounting.shared.exception.BusinessException;
 import com.leadsgen.accounting.tax.vat.domain.VatExemptSeller;
 import com.leadsgen.accounting.tax.vat.dto.CreateVatExemptSellerRequest;
-import com.leadsgen.accounting.tax.vat.dto.VatExemptPreviewResponse;
 import com.leadsgen.accounting.tax.vat.dto.VatExemptSellerResponse;
-import com.leadsgen.accounting.tax.vat.dto.VatExemptSellerRow;
-import com.leadsgen.accounting.tax.vat.dto.VatExemptSyncResultResponse;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
@@ -30,7 +26,6 @@ class VatExemptSellerServiceImplTest {
   private static final String APPROVED = "approved";
 
   @Mock private VatExemptSellerRepository repository;
-  @Mock private OracleVatExemptSource oracleVatExemptSource;
   @InjectMocks private VatExemptSellerServiceImpl service;
 
   @Test
@@ -45,51 +40,6 @@ class VatExemptSellerServiceImplTest {
     assertThat(r.id()).isEqualTo("Srl4deadJ0aEkOPj");
     assertThat(r.userId()).isEqualTo("A27428");
     assertThat(r.state()).isEqualTo(APPROVED);
-  }
-
-  @Test
-  void syncFromOracle_upsertApprovedVaXoaMemSellerCu() {
-    VatExemptSellerRow rowNew = row("newId", "A1");
-    VatExemptSellerRow rowExisting = row("oldId", "A2");
-    when(oracleVatExemptSource.query()).thenReturn(List.of(rowNew, rowExisting));
-    // oldId đã có (approved) → update; newId chưa có → insert.
-    when(repository.findAllById(java.util.Set.of("newId", "oldId")))
-        .thenReturn(List.of(seller("oldId", "A2", "AT1", "AT", "Cty cũ")));
-    // Approved hiện tại: oldId (còn trong Oracle) + goneId (không còn → deleted).
-    when(repository.findByState(APPROVED))
-        .thenReturn(
-            List.of(
-                seller("oldId", "A2", "AT1", "AT", "Cty cũ"),
-                seller("goneId", "A9", "X", "PL", "Cty biến mất")));
-
-    VatExemptSyncResultResponse result = service.syncFromOracle();
-
-    assertThat(result.total()).isEqualTo(2);
-    assertThat(result.inserted()).isEqualTo(1);
-    assertThat(result.updated()).isEqualTo(1);
-    assertThat(result.deleted()).isEqualTo(1);
-    verify(repository, times(3)).save(any(VatExemptSeller.class)); // 2 upsert + 1 xoá mềm
-  }
-
-  @Test
-  void previewOracleSync_demSoThemCapNhatXoaKhongGhi() {
-    when(oracleVatExemptSource.query()).thenReturn(List.of(row("newId", "A1"), row("oldId", "A2")));
-    when(repository.findAllById(java.util.Set.of("newId", "oldId")))
-        .thenReturn(List.of(seller("oldId", "A2", "AT1", "AT", "Cty cũ")));
-    when(repository.findByState(APPROVED))
-        .thenReturn(
-            List.of(
-                seller("oldId", "A2", "AT1", "AT", "Cty cũ"),
-                seller("goneId", "A9", "X", "PL", "Cty biến mất")));
-
-    VatExemptPreviewResponse preview = service.previewOracleSync();
-
-    assertThat(preview.total()).isEqualTo(2);
-    assertThat(preview.willInsert()).isEqualTo(1);
-    assertThat(preview.willUpdate()).isEqualTo(1);
-    assertThat(preview.willDelete()).isEqualTo(1);
-    assertThat(preview.rows()).hasSize(2);
-    verify(repository, never()).save(any());
   }
 
   @Test
@@ -130,12 +80,6 @@ class VatExemptSellerServiceImplTest {
             () -> service.addManual(new CreateVatExemptSellerRequest("A1", null, null, null)))
         .isInstanceOf(BusinessException.class);
     verify(repository, never()).save(any());
-  }
-
-  private static VatExemptSellerRow row(String id, String userId) {
-    return new VatExemptSellerRow(
-        id, userId, "VAT" + id, "PL", "Cty " + id, true, APPROVED,
-        LocalDate.of(2025, 8, 11), null);
   }
 
   private static VatExemptSeller seller(

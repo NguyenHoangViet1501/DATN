@@ -36,7 +36,7 @@ export type UsTaxRate = z.infer<typeof usTaxRateSchema>;
 export const usTaxRateListSchema = z.array(usTaxRateSchema);
 
 /**
- * 1 seller được miễn thuế VAT (nguồn Oracle TB_USER_VAT_NUMBERS). Wire snake_case → camelCase.
+ * 1 seller được miễn thuế VAT. Wire snake_case → camelCase.
  * {@code sourceCreated}/{@code sourceUpdated} là ngày ISO (yyyy-MM-dd) hoặc null.
  */
 export const vatExemptSellerSchema = z
@@ -67,35 +67,6 @@ export const vatExemptSellerSchema = z
 export type VatExemptSeller = z.infer<typeof vatExemptSellerSchema>;
 
 export const vatExemptSellerListSchema = z.array(vatExemptSellerSchema);
-
-/** Kết quả đồng bộ seller miễn VAT từ Oracle (total dòng; thêm/cập nhật approved; xoá mềm cũ). */
-export const vatExemptSyncResultSchema = z.object({
-  total: z.number(),
-  inserted: z.number(),
-  updated: z.number(),
-  deleted: z.number(),
-});
-export type VatExemptSyncResult = z.infer<typeof vatExemptSyncResultSchema>;
-
-/** Xem trước đồng bộ Oracle: số sẽ thêm/cập nhật/xoá + danh sách dòng Oracle (cùng shape seller). */
-export const vatExemptPreviewSchema = z
-  .object({
-    total: z.number(),
-    will_insert: z.number(),
-    will_update: z.number(),
-    will_delete: z.number(),
-    truncated: z.boolean(),
-    rows: vatExemptSellerListSchema,
-  })
-  .transform((p) => ({
-    total: p.total,
-    willInsert: p.will_insert,
-    willUpdate: p.will_update,
-    willDelete: p.will_delete,
-    truncated: p.truncated,
-    rows: p.rows,
-  }));
-export type VatExemptPreview = z.infer<typeof vatExemptPreviewSchema>;
 
 /** Form thêm seller thủ công (§2.13). Chỉ user_id bắt buộc; field khác tuỳ chọn. */
 export const createVatExemptSellerSchema = z.object({

@@ -3,8 +3,16 @@
 import { type ReactNode, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { DateTime24Field } from "@/components/ui/DateTime24Field";
+import { Select, type SelectOption } from "@/components/ui/Select";
 import { authErrorMessage } from "@/features/auth/api/auth-api";
 import { useImportImportTaxCsv } from "@/features/tax/hooks/use-tax-rates";
+
+type CalcType = "quantity" | "package";
+
+const CALC_TYPE_OPTIONS: readonly SelectOption<CalcType>[] = [
+  { value: "quantity", label: "Tính theo Quantity (US, WW)" },
+  { value: "package", label: "Tính theo Package (EU, WW)" },
+];
 
 interface Props {
   open: boolean;
@@ -13,7 +21,7 @@ interface Props {
 
 export function ImportImportTaxDialog({ open, onClose }: Props) {
   const [file, setFile] = useState<File | null>(null);
-  const [calcType, setCalcType] = useState<"quantity" | "package">("quantity");
+  const [calcType, setCalcType] = useState<CalcType>("quantity");
   // Cửa sổ hiệu lực thuế (ISO yyyy-MM-ddTHH:mm, giờ 24h) — nhập giống hệt import bảng giá xưởng:
   // chọn ngày mà không đụng giờ = 00:00 ngày đó.
   const [applyFrom, setApplyFrom] = useState("");
@@ -58,7 +66,7 @@ export function ImportImportTaxDialog({ open, onClose }: Props) {
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
       <div className="w-full max-w-lg rounded-lg bg-white p-6 shadow-xl max-h-[90vh] flex flex-col">
         <div className="mb-4 flex items-center justify-between shrink-0">
-          <h2 className="text-lg font-bold text-brand-navy">Import Thuế Nhập Khẩu</h2>
+          <h2 className="text-lg font-bold text-brand-navy">Nhập file thuế nhập khẩu</h2>
           <button
             id="btn-close-import-tax-dialog"
             type="button"
@@ -87,36 +95,43 @@ export function ImportImportTaxDialog({ open, onClose }: Props) {
               <div className="flex-1 overflow-auto border border-zinc-200 rounded-md p-2 bg-zinc-50 text-xs text-zinc-600 flex flex-col gap-1 max-h-[30vh]">
                 <div className="font-semibold text-zinc-700 mb-1">Chi tiết cảnh báo:</div>
                 {result.details.map((d, i) => (
-                  <div key={i} className="font-mono">{d}</div>
+                  <div key={i} className="font-mono">
+                    {d}
+                  </div>
                 ))}
               </div>
             ) : null}
 
             <div className="flex justify-end gap-2 shrink-0 pt-2 border-t border-zinc-100">
-              <SecondaryButton id="btn-reset-import-tax" onClick={reset}>Import file khác</SecondaryButton>
-              <Button id="btn-finish-import-tax" onClick={close}>Xong</Button>
+              <SecondaryButton id="btn-reset-import-tax" onClick={reset}>
+                Nhập file khác
+              </SecondaryButton>
+              <Button id="btn-finish-import-tax" onClick={close}>
+                Xong
+              </Button>
             </div>
           </div>
         ) : (
           <div className="flex flex-col gap-4">
             <p className="text-sm text-zinc-500">
-              Chọn file CSV cấu hình thuế nhập khẩu (ví dụ <b>Tax nhập khẩu Giá bán Fansipan.csv</b>).
-              Hệ thống sẽ dựa vào Shortcode, Location tag, Size, Color để tìm Variant tương ứng và gán thuế.
+              Chọn file CSV cấu hình thuế nhập khẩu (ví dụ <b>Tax nhập khẩu Giá bán Fansipan.csv</b>
+              ). Hệ thống sẽ dựa vào Shortcode, Location tag, Size, Color để tìm Variant tương ứng
+              và gán thuế.
             </p>
 
             <div className="flex flex-col gap-1">
-              <label htmlFor="select-import-tax-type" className="text-sm font-semibold text-zinc-700">
-                Loại tính thuế khi import:
+              <label
+                htmlFor="select-import-tax-type"
+                className="text-sm font-semibold text-zinc-700"
+              >
+                Loại tính thuế khi nhập:
               </label>
-              <select
+              <Select
                 id="select-import-tax-type"
                 value={calcType}
-                onChange={(e) => setCalcType(e.target.value as "quantity" | "package")}
-                className="w-full rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
-              >
-                <option value="quantity">Tính theo Quantity (US, WW)</option>
-                <option value="package">Tính theo Package (EU, WW)</option>
-              </select>
+                onChange={setCalcType}
+                options={CALC_TYPE_OPTIONS}
+              />
             </div>
 
             <div className="flex flex-col gap-3 rounded-md border border-zinc-200 bg-zinc-50/60 p-3">
@@ -152,7 +167,9 @@ export function ImportImportTaxDialog({ open, onClose }: Props) {
               <p className="text-sm text-red-600">{authErrorMessage(importMutation.error)}</p>
             ) : null}
             <div className="flex justify-end gap-2 pt-2">
-              <SecondaryButton id="btn-cancel-import-tax" onClick={close}>Huỷ</SecondaryButton>
+              <SecondaryButton id="btn-cancel-import-tax" onClick={close}>
+                Huỷ
+              </SecondaryButton>
               <Button
                 id="btn-submit-import-tax"
                 onClick={start}

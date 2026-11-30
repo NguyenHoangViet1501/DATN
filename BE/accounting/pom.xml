@@ -181,17 +181,6 @@
 			<scope>runtime</scope>
 		</dependency>
 
-		<!--
-			Oracle JDBC driver (read-only) — query data master sản phẩm trực tiếp từ Oracle thay vì
-			export CSV thủ công. Version do Spring Boot BOM quản lý. Chỉ dùng qua JdbcTemplate ở runtime
-			(không tham chiếu class Oracle trong code) → scope runtime.
-		-->
-		<dependency>
-			<groupId>com.oracle.database.jdbc</groupId>
-			<artifactId>ojdbc11</artifactId>
-			<scope>runtime</scope>
-		</dependency>
-
 		<!-- DevTools -->
 		<dependency>
 			<groupId>org.springframework.boot</groupId>

@@ -77,7 +77,7 @@ export function SupplierCostWindowRecalcDialog({
             parts.push(`${r.stillMissingPrice} dòng bảng giá này không có giá`);
           }
           if (r.guessedTaxFlagLines > 0) {
-            parts.push(`${r.guessedTaxFlagLines} dòng phải suy lại cờ thuế (import từ trước)`);
+            parts.push(`${r.guessedTaxFlagLines} dòng phải suy lại cờ thuế (nhập từ trước)`);
           }
           onDone(`${parts.join(" · ")}.`);
         },

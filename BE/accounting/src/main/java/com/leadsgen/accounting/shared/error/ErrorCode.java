@@ -44,10 +44,6 @@ public enum ErrorCode {
   PRODUCT_UPDATE_FAILED(HttpStatus.UNPROCESSABLE_ENTITY, "Cập nhật sản phẩm thất bại"),
   PRODUCT_UPDATE_JOB_NOT_FOUND(HttpStatus.NOT_FOUND, "Không tìm thấy job cập nhật sản phẩm"),
 
-  // Truy vấn Oracle (nguồn data master read-only)
-  ORACLE_NOT_CONFIGURED(HttpStatus.SERVICE_UNAVAILABLE, "Kết nối Oracle chưa được cấu hình"),
-  ORACLE_QUERY_FAILED(HttpStatus.SERVICE_UNAVAILABLE, "Truy vấn Oracle thất bại"),
-
   // Seller tier
   SELLER_TIER_NOT_FOUND(HttpStatus.NOT_FOUND, "Không tìm thấy kỳ tier seller"),
   SELLER_IMPORT_EMPTY(

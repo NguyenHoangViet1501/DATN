@@ -162,20 +162,29 @@ export function SupplierImportHistoryRow({ job }: { job: SupplierImportJob }) {
               </span>
               <span className="text-zinc-300">·</span>
               <span>
-                <strong className="font-semibold text-zinc-800">{job.rowsTotal.toLocaleString()}</strong> dòng
+                <strong className="font-semibold text-zinc-800">
+                  {job.rowsTotal.toLocaleString()}
+                </strong>{" "}
+                dòng
               </span>
               <span className="text-zinc-300">·</span>
               <span>
-                <strong className="font-semibold text-zinc-800">{job.variantsPriced.toLocaleString()}</strong> variant gán giá
+                <strong className="font-semibold text-zinc-800">
+                  {job.variantsPriced.toLocaleString()}
+                </strong>{" "}
+                variant gán giá
               </span>
               <span className="text-zinc-300">·</span>
               <span>
-                <strong className="font-semibold text-zinc-800">{job.variantsCreated}</strong> variant tạo mới
+                <strong className="font-semibold text-zinc-800">{job.variantsCreated}</strong>{" "}
+                variant tạo mới
               </span>
               <span className="text-zinc-300">·</span>
               <span>
                 {job.rowsSkipped > 0 ? (
-                  <span className="font-semibold text-amber-600">{job.rowsSkipped} dòng bỏ qua</span>
+                  <span className="font-semibold text-amber-600">
+                    {job.rowsSkipped} dòng bỏ qua
+                  </span>
                 ) : (
                   <span>0 dòng bỏ qua</span>
                 )}
@@ -205,7 +214,7 @@ export function SupplierImportHistoryRow({ job }: { job: SupplierImportJob }) {
             type="button"
             onClick={() => setConfirmOpen(true)}
             disabled={revoke.isPending}
-            title="Tắt (active=0) toàn bộ giá trả sup của lần import này; giữ lịch sử."
+            title="Tắt (active=0) toàn bộ giá trả sup của lần nhập này; giữ lịch sử."
             className="shrink-0 inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-600 shadow-2xs hover:bg-red-50 hover:border-red-300 hover:text-red-700 transition-all cursor-pointer disabled:opacity-40"
           >
             <RotateCcw className="h-3.5 w-3.5 shrink-0" />
@@ -220,7 +229,7 @@ export function SupplierImportHistoryRow({ job }: { job: SupplierImportJob }) {
         title="Thu hồi giá trả sup"
         message={
           <>
-            Thu hồi lần import <b>{job.sourceFile ?? "(không tên)"}</b>? Toàn bộ giá trả sup của lần
+            Thu hồi lần nhập <b>{job.sourceFile ?? "(không tên)"}</b>? Toàn bộ giá trả sup của lần
             này sẽ bị tắt (giữ lịch sử); các đợt giá khác không bị ảnh hưởng.
           </>
         }
@@ -253,7 +262,9 @@ export function SupplierImportHistoryRow({ job }: { job: SupplierImportJob }) {
               </button>
             </div>
           ) : skipped.length === 0 ? (
-            <p className="py-1 text-xs text-zinc-500">Không có dòng nào bị bỏ qua. Toàn bộ dữ liệu hợp lệ.</p>
+            <p className="py-1 text-xs text-zinc-500">
+              Không có dòng nào bị bỏ qua. Toàn bộ dữ liệu hợp lệ.
+            </p>
           ) : (
             <div>
               <h4 className="mb-1.5 text-xs font-bold uppercase tracking-wider text-zinc-700">

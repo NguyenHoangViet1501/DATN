@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-/** Trạng thái job "Update sản phẩm" (khớp ProductUpdateStatus ở BE). */
+/** Trạng thái job "Cập nhật sản phẩm" (khớp ProductUpdateStatus ở BE). */
 export type ProductUpdateStatus = "PENDING" | "RUNNING" | "SUCCEEDED" | "FAILED";
 
 /** Loại thay đổi 1 dòng lịch sử (khớp ProductUpdateAction ở BE). */

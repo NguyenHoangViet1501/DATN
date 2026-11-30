@@ -62,7 +62,7 @@ export async function importLineCorrections(
     { method: "POST", body: formData, schema: correctionEnvelope, timeoutMs: 60_000 },
   );
   if (!res.data) {
-    throw new ApiError(500, "Phản hồi import sửa đối soát không có dữ liệu");
+    throw new ApiError(500, "Phản hồi nhập file sửa đối soát không có dữ liệu");
   }
   return res.data;
 }
@@ -428,7 +428,7 @@ export async function fetchCheckDetail(
     params.set("discounts", discounts.join(","));
   }
   if (sellerPaidReports && sellerPaidReports.length > 0) {
-     params.set("sellerPaidReports", sellerPaidReports.join(","));
+    params.set("sellerPaidReports", sellerPaidReports.join(","));
   }
   const res = await apiFetch(
     `/api/v1/sale-report-imports/${encodeURIComponent(jobId)}/check-detail?${params.toString()}`,

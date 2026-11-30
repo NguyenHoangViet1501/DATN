@@ -68,8 +68,7 @@ public class ProductUpdateServiceImpl implements ProductUpdateService {
     return importParsedSheet(parser.parse(content), sourceFile, jobId);
   }
 
-  @Override
-  public ProductUpdateSummary importParsedSheet(
+  private ProductUpdateSummary importParsedSheet(
       ParsedProductSheet sheet, String sourceFile, UUID jobId) {
     List<ParsedProductRow> rows = sheet.rows();
     log.info(

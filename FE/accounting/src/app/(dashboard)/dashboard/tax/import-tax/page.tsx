@@ -102,7 +102,9 @@ export default function ImportTaxPage() {
     <div className="flex flex-col gap-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-brand-navy">Quản lý Thuế nhập khẩu</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-brand-navy">
+            Quản lý Thuế nhập khẩu
+          </h1>
           <p className="mt-1 text-sm text-zinc-500">
             Cấu hình thuế nhập khẩu US/WW/EU cho từng dòng sản phẩm phân giải từ file CSV.
           </p>
@@ -114,7 +116,7 @@ export default function ImportTaxPage() {
               leftIcon={<Upload className="h-4 w-4" />}
               onClick={() => setImportOpen(true)}
             >
-              Import Thuế Nhập Khẩu
+              Nhập file thuế nhập khẩu
             </Button>
           </div>
         ) : null}

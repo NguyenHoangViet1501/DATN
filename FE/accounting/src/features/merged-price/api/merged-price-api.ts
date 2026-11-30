@@ -21,7 +21,7 @@ export async function submitMergedImport(
     schema: jobEnvelope,
   });
   if (!res.data) {
-    throw new ApiError(500, "Không tạo được job import giá đầy đủ");
+    throw new ApiError(500, "Không tạo được lượt nhập giá đầy đủ");
   }
   return res.data;
 }
@@ -32,7 +32,7 @@ export async function fetchMergedImportJob(jobId: string): Promise<MergedImportJ
     schema: jobEnvelope,
   });
   if (!res.data) {
-    throw new ApiError(500, "Không lấy được trạng thái job import");
+    throw new ApiError(500, "Không lấy được trạng thái lượt nhập");
   }
   return res.data;
 }

@@ -97,7 +97,7 @@ export function SupplierPriceCatalogPanel() {
           <p>
             {filtering
               ? "Không tìm thấy sản phẩm khớp bộ lọc (hoặc đợt giá của ngày đang xem không có dữ liệu)."
-              : "Chưa có bảng giá trả sup nào. Dùng nút “Import bảng giá” ở tab Danh sách sản phẩm, chọn loại giá “Giá trả sup”."}
+              : "Chưa có bảng giá trả sup nào. Dùng nút “Cập nhật sản phẩm & giá” ở trang Danh sách sản phẩm, chọn loại giá “Giá trả sup”."}
           </p>
         </div>
       ) : (

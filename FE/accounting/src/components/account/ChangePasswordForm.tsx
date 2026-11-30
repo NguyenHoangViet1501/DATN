@@ -2,12 +2,13 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Controller, useForm, useWatch } from "react-hook-form";
+import { CircleAlert, CircleCheck } from "lucide-react";
+import { PasswordRuleList } from "@/components/account/PasswordRuleList";
 import { Button } from "@/components/ui/Button";
 import { PasswordField } from "@/components/ui/PasswordField";
 import { authErrorMessage } from "@/features/auth/api/auth-api";
 import { useChangePassword } from "@/features/auth/hooks/use-auth";
 import {
-  PASSWORD_RULES,
   changePasswordSchema,
   type ChangePasswordInput,
 } from "@/features/auth/schemas/auth-schema";
@@ -17,6 +18,9 @@ import {
  *
  * KHÔNG gửi email lên: server lấy người đổi từ access token. Client tự khai mình là ai thì
  * endpoint này trở thành đường đổi mật khẩu của người khác.
+ *
+ * mode "onChange": chỉ báo lỗi khi người dùng đã gõ vào ô — chạm rồi rời ô trống không bị đỏ ngay
+ * (nút gửi vẫn khoá tới khi form hợp lệ).
  */
 export function ChangePasswordForm() {
   const {
@@ -26,7 +30,7 @@ export function ChangePasswordForm() {
     formState: { isValid },
   } = useForm<ChangePasswordInput>({
     resolver: zodResolver(changePasswordSchema),
-    mode: "onTouched",
+    mode: "onChange",
     defaultValues: { oldPassword: "", newPassword: "", confirmNewPassword: "" },
   });
   const mutation = useChangePassword();
@@ -40,7 +44,7 @@ export function ChangePasswordForm() {
   }
 
   return (
-    <form className="flex max-w-sm flex-col gap-4" onSubmit={handleSubmit(onSubmit)} noValidate>
+    <form className="flex flex-col gap-4" onSubmit={handleSubmit(onSubmit)} noValidate>
       <Controller
         control={control}
         name="oldPassword"
@@ -49,40 +53,29 @@ export function ChangePasswordForm() {
             label="Mật khẩu hiện tại"
             id="oldPassword"
             autoComplete="current-password"
+            placeholder="Nhập mật khẩu đang dùng"
             error={fieldState.error?.message}
             {...field}
           />
         )}
       />
 
-      <div className="flex flex-col gap-2">
-        <Controller
-          control={control}
-          name="newPassword"
-          render={({ field }) => (
-            <PasswordField
-              label="Mật khẩu mới"
-              id="newPassword"
-              autoComplete="new-password"
-              {...field}
-            />
-          )}
-        />
-        <ul className="flex flex-col gap-1">
-          {PASSWORD_RULES.map((rule) => {
-            const ok = rule.test(newPassword);
-            return (
-              <li
-                key={rule.label}
-                className={"flex items-center gap-2 text-xs " + (ok ? "text-green-600" : "text-zinc-500")}
-              >
-                <span aria-hidden>{ok ? "✓" : "○"}</span>
-                {rule.label}
-              </li>
-            );
-          })}
-        </ul>
-      </div>
+      <div className="border-t border-zinc-100" />
+
+      <Controller
+        control={control}
+        name="newPassword"
+        render={({ field }) => (
+          <PasswordField
+            label="Mật khẩu mới"
+            id="newPassword"
+            autoComplete="new-password"
+            placeholder="Nhập mật khẩu mới"
+            {...field}
+          />
+        )}
+      />
+      <PasswordRuleList password={newPassword} />
 
       <Controller
         control={control}
@@ -92,6 +85,7 @@ export function ChangePasswordForm() {
             label="Xác nhận mật khẩu mới"
             id="confirmNewPassword"
             autoComplete="new-password"
+            placeholder="Nhập lại mật khẩu mới"
             error={fieldState.error?.message}
             {...field}
           />
@@ -99,13 +93,29 @@ export function ChangePasswordForm() {
       />
 
       {mutation.isError ? (
-        <p className="text-sm text-red-600">{authErrorMessage(mutation.error)}</p>
+        <p
+          role="alert"
+          className="flex items-center gap-2 rounded-lg bg-red-50 px-3 py-2.5 text-sm text-red-700"
+        >
+          <CircleAlert className="h-4 w-4 shrink-0" />
+          {authErrorMessage(mutation.error)}
+        </p>
       ) : null}
-      {mutation.isSuccess ? <p className="text-sm text-green-600">Đổi mật khẩu thành công.</p> : null}
+      {mutation.isSuccess ? (
+        <p
+          role="status"
+          className="flex items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2.5 text-sm text-emerald-700"
+        >
+          <CircleCheck className="h-4 w-4 shrink-0" />
+          Đổi mật khẩu thành công.
+        </p>
+      ) : null}
 
-      <Button type="submit" loading={mutation.isPending} disabled={!isValid}>
-        Đổi mật khẩu
-      </Button>
+      <div className="flex justify-end pt-1">
+        <Button type="submit" loading={mutation.isPending} disabled={!isValid}>
+          Đổi mật khẩu
+        </Button>
+      </div>
     </form>
   );
 }

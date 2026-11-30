@@ -115,20 +115,6 @@ security:
     # true: mọi tài khoản ADMIN khác bị hạ xuống ACCOUNTANT ở mỗi lần khởi động.
     enforce-single: ${ADMIN_ENFORCE_SINGLE:true}
 
-# ===== Oracle read-only (query data master sản phẩm trực tiếp, thay export CSV thủ công) =====
-# Datasource THỨ HAI, chỉ đọc. Tắt mặc định (oracle.enabled=false) → app/test vẫn boot khi chưa
-# cấu hình. Bật ở môi trường có quyền nối Oracle: ORACLE_ENABLED=true + ORACLE_URL/USER/PASSWORD.
-# Credentials chỉ ở .env / env var thật (§0.3) — KHÔNG để trong yml.
-oracle:
-  enabled: ${ORACLE_ENABLED:false}
-  datasource:
-    url: ${ORACLE_URL:}
-    username: ${ORACLE_USER:}
-    password: ${ORACLE_PASSWORD:}
-  # §1.11: query Report ≤ 8s. Query đọc master join vài bảng → cắt nếu Oracle treo.
-  query-timeout-seconds: ${ORACLE_QUERY_TIMEOUT:8}
-  connection-timeout-ms: ${ORACLE_CONNECTION_TIMEOUT_MS:10000}
-
 # Handbook §1.18: log level guide
 logging:
   level:

@@ -3,15 +3,12 @@ import { apiEnvelope } from "@/lib/api/envelope";
 import {
   sellerTierPageSchema,
   sellerImportResultSchema,
-  oracleSellerTierPreviewSchema,
   type SellerTierPage,
   type SellerImportResult,
-  type OracleSellerTierPreview,
 } from "../schemas/seller-schema";
 
 const envelope = apiEnvelope(sellerTierPageSchema);
 const importEnvelope = apiEnvelope(sellerImportResultSchema);
-const oraclePreviewEnvelope = apiEnvelope(oracleSellerTierPreviewSchema);
 
 /**
  * GET /api/v1/sellers — danh sách kỳ tier seller phân trang, lọc theo seller_id/tên/email +
@@ -53,21 +50,7 @@ export async function submitSellerTierImport(file: File): Promise<SellerImportRe
     schema: importEnvelope,
   });
   if (!res.data) {
-    throw new ApiError(500, "Phản hồi import không có dữ liệu kết quả");
-  }
-  return res.data;
-}
-
-/** POST /api/v1/sellers/oracle/preview — query Oracle tier seller để xem trước (đồng bộ). */
-export async function previewOracleSellerTiers(): Promise<OracleSellerTierPreview> {
-  const res = await apiFetch("/api/v1/sellers/oracle/preview", {
-    method: "POST",
-    schema: oraclePreviewEnvelope,
-    // Query Oracle join 2 bảng, nhiều dòng → nới timeout hơn mặc định 10s.
-    timeoutMs: 20_000,
-  });
-  if (!res.data) {
-    throw new ApiError(500, "Không xem trước được dữ liệu tier từ Oracle");
+    throw new ApiError(500, "Phản hồi nhập file không có dữ liệu kết quả");
   }
   return res.data;
 }
@@ -76,17 +59,3 @@ export async function previewOracleSellerTiers(): Promise<OracleSellerTierPrevie
 export async function deleteSellerTier(id: number): Promise<void> {
   await apiFetch(`/api/v1/sellers/${id}`, { method: "DELETE" });
 }
-
-/** POST /api/v1/sellers/oracle — cập nhật tier seller lấy trực tiếp từ Oracle (đồng bộ). */
-export async function importOracleSellerTiers(): Promise<SellerImportResult> {
-  const res = await apiFetch("/api/v1/sellers/oracle", {
-    method: "POST",
-    schema: importEnvelope,
-    timeoutMs: 30_000,
-  });
-  if (!res.data) {
-    throw new ApiError(500, "Phản hồi cập nhật tier từ Oracle không có dữ liệu");
-  }
-  return res.data;
-}
-

@@ -32,7 +32,10 @@ function formatDate(iso: string | null): string {
 }
 
 const STATUS_BADGE: Record<SaleReportImportStatus, { label: string; cls: string }> = {
-  SUCCEEDED: { label: "Thành công", cls: "bg-emerald-50 text-emerald-700 border border-emerald-200" },
+  SUCCEEDED: {
+    label: "Thành công",
+    cls: "bg-emerald-50 text-emerald-700 border border-emerald-200",
+  },
   FAILED: { label: "Thất bại", cls: "bg-red-50 text-red-700 border border-red-200" },
   RUNNING: { label: "Đang chạy", cls: "bg-amber-50 text-amber-700 border border-amber-200" },
   PENDING: { label: "Chờ xử lý", cls: "bg-zinc-100 text-zinc-600 border border-zinc-200" },
@@ -40,9 +43,21 @@ const STATUS_BADGE: Record<SaleReportImportStatus, { label: string; cls: string 
 
 // Số ĐƠN theo trạng thái đối soát (thứ tự cố định, chỉ hiện loại có count > 0).
 const RECON_COUNT_META: readonly ReconCountMeta[] = [
-  { key: "MATCHED", label: "khớp", cls: "bg-emerald-50 text-emerald-700 border border-emerald-200" },
-  { key: "MISMATCH", label: "lệch", cls: "bg-red-50 text-red-700 font-semibold border border-red-200" },
-  { key: "MISSING_PRICE", label: "thiếu giá", cls: "bg-zinc-100 text-zinc-600 border border-zinc-200" },
+  {
+    key: "MATCHED",
+    label: "khớp",
+    cls: "bg-emerald-50 text-emerald-700 border border-emerald-200",
+  },
+  {
+    key: "MISMATCH",
+    label: "lệch",
+    cls: "bg-red-50 text-red-700 font-semibold border border-red-200",
+  },
+  {
+    key: "MISSING_PRICE",
+    label: "thiếu giá",
+    cls: "bg-zinc-100 text-zinc-600 border border-zinc-200",
+  },
   { key: "NO_PAYMENT", label: "chưa TT", cls: "bg-zinc-100 text-zinc-600 border border-zinc-200" },
 ];
 
@@ -123,7 +138,7 @@ export function SaleReportImportRow({ job }: { job: SaleReportImportJob }) {
           icon: <CheckCircle2 className="h-4 w-4 text-emerald-600" />,
           onSelect: () => setConfirmOpen(true),
           disabled: busy || !canView,
-          ...(canView ? {} : { title: "Chỉ hoàn thành được job import thành công" }),
+          ...(canView ? {} : { title: "Chỉ hoàn thành được lượt nhập thành công" }),
         },
         {
           key: "delete",
@@ -153,7 +168,9 @@ export function SaleReportImportRow({ job }: { job: SaleReportImportJob }) {
               canView={canView}
               onOpenDetail={openDetail}
             />
-            <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold ${badge.cls}`}>
+            <span
+              className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold ${badge.cls}`}
+            >
               {badge.label}
             </span>
           </div>
@@ -181,9 +198,10 @@ export function SaleReportImportRow({ job }: { job: SaleReportImportJob }) {
         title="Xoá lần đối soát"
         message={
           <>
-            Xoá lần đối soát <span className="font-semibold">{job.sourceFile ?? "(không tên)"}</span>{" "}
-            khỏi danh sách? Bản ghi vẫn được lưu ở hệ thống, chỉ ẩn khỏi danh sách và không thể hoàn
-            tác trên giao diện.
+            Xoá lần đối soát{" "}
+            <span className="font-semibold">{job.sourceFile ?? "(không tên)"}</span> khỏi danh sách?
+            Bản ghi vẫn được lưu ở hệ thống, chỉ ẩn khỏi danh sách và không thể hoàn tác trên giao
+            diện.
           </>
         }
         confirmLabel="Xoá"

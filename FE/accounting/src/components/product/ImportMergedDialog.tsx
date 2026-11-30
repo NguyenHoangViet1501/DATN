@@ -55,7 +55,7 @@ export function ImportMergedDialog({ open, onClose }: Props) {
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
       <div className="w-full max-w-lg rounded-lg bg-white p-6 shadow-xl">
         <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-lg font-bold text-brand-navy">Import giá đầy đủ (MERGED)</h2>
+          <h2 className="text-lg font-bold text-brand-navy">Nhập giá đầy đủ (MERGED)</h2>
           <button
             type="button"
             aria-label="Đóng"
@@ -79,15 +79,15 @@ export function ImportMergedDialog({ open, onClose }: Props) {
               <Stat label="Dòng bỏ qua (thiếu SKU)" value={job.rowsSkipped} />
             </dl>
             <div className="flex justify-end gap-2">
-              <SecondaryButton onClick={reset}>Import file khác</SecondaryButton>
+              <SecondaryButton onClick={reset}>Nhập file khác</SecondaryButton>
               <Button onClick={close}>Xong</Button>
             </div>
           </div>
         ) : processing ? (
           <div className="flex flex-col gap-3">
             <div className="rounded-md bg-blue-50 p-3 text-sm text-blue-700">
-              Đang xử lý nền… File lớn có thể mất vài phút. Bạn có thể đóng cửa sổ này — import vẫn
-              chạy; bảng sẽ tự cập nhật khi xong.
+              Đang xử lý nền… File lớn có thể mất vài phút. Bạn có thể đóng cửa sổ này — việc nhập
+              vẫn chạy; bảng sẽ tự cập nhật khi xong.
             </div>
             <div className="flex justify-end">
               <SecondaryButton onClick={close}>Đóng</SecondaryButton>
@@ -115,7 +115,7 @@ export function ImportMergedDialog({ open, onClose }: Props) {
               className="block w-full text-sm file:mr-3 file:rounded-md file:border-0 file:bg-brand/10 file:px-3 file:py-2 file:text-brand"
             />
             {failed && job ? (
-              <p className="text-sm text-red-600">Import thất bại: {job.errorMessage}</p>
+              <p className="text-sm text-red-600">Nhập thất bại: {job.errorMessage}</p>
             ) : null}
             {submit.isError ? (
               <p className="text-sm text-red-600">{authErrorMessage(submit.error)}</p>

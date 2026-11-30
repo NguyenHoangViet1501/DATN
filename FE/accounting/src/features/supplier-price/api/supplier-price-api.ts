@@ -37,7 +37,7 @@ export async function submitSupplierPriceImport(
   }
   const res = await apiFetch(BASE, { method: "POST", body: formData, schema: jobEnvelope });
   if (!res.data) {
-    throw new ApiError(500, "Phản hồi import không có dữ liệu job");
+    throw new ApiError(500, "Phản hồi nhập file không có dữ liệu");
   }
   return res.data;
 }
@@ -62,7 +62,7 @@ export async function fetchSupplierImportHistory(
   }
   const res = await apiFetch(`${BASE}?${params.toString()}`, { schema: historyEnvelope });
   if (!res.data) {
-    throw new ApiError(500, "Không lấy được lịch sử import giá trả sup");
+    throw new ApiError(500, "Không lấy được lịch sử nhập giá trả sup");
   }
   return res.data;
 }
@@ -86,7 +86,7 @@ export async function revokeSupplierImportJob(jobId: string): Promise<SupplierIm
     schema: jobEnvelope,
   });
   if (!res.data) {
-    throw new ApiError(500, "Thu hồi import không có dữ liệu job");
+    throw new ApiError(500, "Thu hồi lượt nhập không có dữ liệu");
   }
   return res.data;
 }

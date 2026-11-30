@@ -1,7 +1,9 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Controller, useForm } from "react-hook-form";
+import { Controller, useForm, useWatch } from "react-hook-form";
+import { KeyRound } from "lucide-react";
+import { PasswordRuleList } from "@/components/account/PasswordRuleList";
 import { PasswordField } from "@/components/ui/PasswordField";
 import { authErrorMessage } from "@/features/auth/api/auth-api";
 import type { AuthUser } from "@/features/auth/schemas/auth-schema";
@@ -31,9 +33,12 @@ export function ResetPasswordDialog({
     formState: { isValid },
   } = useForm<ResetPasswordInput>({
     resolver: zodResolver(resetPasswordSchema),
-    mode: "onTouched",
+    // Chỉ báo lỗi khi đã gõ vào ô (chạm rồi rời ô trống không bị đỏ ngay).
+    mode: "onChange",
     defaultValues: { newPassword: "", confirmNewPassword: "" },
   });
+
+  const newPassword = useWatch({ control, name: "newPassword" });
 
   const close = () => {
     reset();
@@ -52,6 +57,7 @@ export function ResetPasswordDialog({
     <UserFormDialog
       open={user !== null}
       title="Đổi mật khẩu"
+      icon={<KeyRound className="h-4 w-4" />}
       description={
         user
           ? `Đặt mật khẩu mới cho ${user.displayName ?? user.email}. Người này sẽ bị đăng xuất khỏi mọi thiết bị.`
@@ -67,16 +73,17 @@ export function ResetPasswordDialog({
       <Controller
         control={control}
         name="newPassword"
-        render={({ field, fieldState }) => (
+        render={({ field }) => (
           <PasswordField
             id="reset-password-new"
             label="Mật khẩu mới"
             autoComplete="new-password"
-            error={fieldState.error?.message}
+            placeholder="Nhập mật khẩu mới"
             {...field}
           />
         )}
       />
+      <PasswordRuleList password={newPassword} />
       <Controller
         control={control}
         name="confirmNewPassword"
@@ -85,6 +92,7 @@ export function ResetPasswordDialog({
             id="reset-password-confirm"
             label="Nhập lại mật khẩu mới"
             autoComplete="new-password"
+            placeholder="Nhập lại mật khẩu mới"
             error={fieldState.error?.message}
             {...field}
           />

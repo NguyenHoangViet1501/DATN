@@ -33,7 +33,7 @@ RUN --mount=type=cache,target=/root/.m2 \
  && cp target/*.jar /build/app.jar
 
 # ---------- Stage 2: runtime ----------
-# Temurin JRE trên Debian (jammy) thay vì Alpine: POI (xlsx) + Oracle JDBC driver chạy trên
+# Temurin JRE trên Debian (jammy) thay vì Alpine: POI (xlsx) chạy trên
 # glibc là đường đã được test kỹ, tiết kiệm vài chục MB không đáng để đổi lấy rủi ro musl.
 FROM eclipse-temurin:21-jre-jammy AS runtime
 

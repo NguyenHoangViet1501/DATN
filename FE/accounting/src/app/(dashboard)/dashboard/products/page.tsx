@@ -1,11 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Package, Sparkles, Upload } from "lucide-react";
+import { Package, RefreshCw } from "lucide-react";
 import { useIsAdmin } from "@/stores/auth-store";
-import { AutoProductUpdateDialog } from "@/components/product/AutoProductUpdateDialog";
-import { AutoTier6UpdateDialog } from "@/components/product/AutoTier6UpdateDialog";
-import { ImportPriceSheetDialog } from "@/components/product/ImportPriceSheetDialog";
+import { ProductDataUpdateDialog } from "@/components/product/ProductDataUpdateDialog";
 import { ProductCatalogTable } from "@/components/product/ProductCatalogTable";
 import { ProductFilterBar } from "@/components/product/ProductFilterBar";
 import { ProductTabs } from "@/components/product/ProductTabs";
@@ -31,9 +29,7 @@ export default function ProductsPage() {
   const [tag, setTag] = useState("");
   const [date, setDate] = useState("");
 
-  const [importOpen, setImportOpen] = useState(false);
-  const [autoUpdateOpen, setAutoUpdateOpen] = useState(false);
-  const [autoTier6Open, setAutoTier6Open] = useState(false);
+  const [updateOpen, setUpdateOpen] = useState(false);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -84,7 +80,9 @@ export default function ProductsPage() {
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div>
           <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-bold tracking-tight text-brand-navy">Danh sách sản phẩm</h1>
+            <h1 className="text-2xl font-bold tracking-tight text-brand-navy">
+              Danh sách sản phẩm
+            </h1>
             {data ? (
               <span className="inline-flex items-center gap-1 rounded-full bg-orange-50 px-2.5 py-0.5 text-xs font-semibold text-brand border border-orange-200">
                 <Package className="h-3 w-3" />
@@ -93,42 +91,26 @@ export default function ProductsPage() {
             ) : null}
           </div>
           <p className="mt-1 text-sm text-zinc-500">
-            Quản lý bảng giá &amp; phí shipping theo bảng giá xưởng đã import. Bấm 1 dòng để xem chi tiết SKU.
+            Quản lý bảng giá &amp; phí shipping theo bảng giá xưởng đã nhập. Bấm 1 dòng để xem chi
+            tiết SKU.
           </p>
         </div>
 
         {isAdmin ? (
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <Button
-            variant="secondary"
-            leftIcon={<Sparkles className="h-4 w-4 text-yellow-400" />}
-            onClick={() => setAutoTier6Open(true)}
-          >
-            Cập nhật giá Tier 6
-          </Button>
-          <Button
-            variant="secondary"
-            leftIcon={<Sparkles className="h-4 w-4 text-yellow-400" />}
-            onClick={() => setAutoUpdateOpen(true)}
-          >
-            Tự động cập nhật
-          </Button>
           <Button
             variant="primary"
-            leftIcon={<Upload className="h-4 w-4" />}
-            onClick={() => setImportOpen(true)}
+            className="shrink-0"
+            leftIcon={<RefreshCw className="h-4 w-4" />}
+            onClick={() => setUpdateOpen(true)}
           >
-            Import bảng giá
+            Cập nhật sản phẩm &amp; giá
           </Button>
-          </div>
         ) : null}
       </div>
 
       <ProductTabs />
 
-      <ImportPriceSheetDialog open={importOpen} onClose={() => setImportOpen(false)} />
-      <AutoProductUpdateDialog open={autoUpdateOpen} onClose={() => setAutoUpdateOpen(false)} />
-      <AutoTier6UpdateDialog open={autoTier6Open} onClose={() => setAutoTier6Open(false)} />
+      <ProductDataUpdateDialog open={updateOpen} onClose={() => setUpdateOpen(false)} />
 
       <ProductFilterBar
         search={search}

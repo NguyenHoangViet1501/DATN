@@ -13,12 +13,6 @@ public interface ProductUpdateJobService {
 
   ProductUpdateJob submit(byte[] content, String sourceFile);
 
-  /**
-   * Tạo job "Tự động cập nhật" từ nguồn Oracle: lưu job PENDING rồi phát event để worker query
-   * Oracle theo shortcode + tag và đối chiếu nền (không cần file CSV).
-   */
-  ProductUpdateJob submitOracle(String shortcode, String tag);
-
   ProductUpdateJob get(UUID id);
 
   /** Lịch sử chi tiết từng thay đổi của 1 job (drill-down). */

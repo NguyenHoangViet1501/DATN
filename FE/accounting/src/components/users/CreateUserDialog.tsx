@@ -1,8 +1,11 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Controller, useForm } from "react-hook-form";
+import { Controller, useForm, useWatch } from "react-hook-form";
+import { Mail, UserPlus, UserRound } from "lucide-react";
+import { PasswordRuleList } from "@/components/account/PasswordRuleList";
 import { PasswordField } from "@/components/ui/PasswordField";
+import { Select } from "@/components/ui/Select";
 import { TextField } from "@/components/ui/TextField";
 import { authErrorMessage } from "@/features/auth/api/auth-api";
 import { useCreateUser } from "@/features/users/hooks/use-users";
@@ -28,7 +31,8 @@ export function CreateUserDialog({ open, onClose }: { open: boolean; onClose: ()
     formState: { isValid },
   } = useForm<CreateUserInput>({
     resolver: zodResolver(createUserSchema),
-    mode: "onTouched",
+    // Chỉ báo lỗi khi đã gõ vào ô (chạm rồi rời ô trống không bị đỏ ngay).
+    mode: "onChange",
     defaultValues: {
       displayName: "",
       email: "",
@@ -37,6 +41,8 @@ export function CreateUserDialog({ open, onClose }: { open: boolean; onClose: ()
       confirmPassword: "",
     },
   });
+
+  const password = useWatch({ control, name: "password" });
 
   const close = () => {
     reset();
@@ -61,6 +67,7 @@ export function CreateUserDialog({ open, onClose }: { open: boolean; onClose: ()
       open={open}
       title="Tạo tài khoản"
       description="Tài khoản mới đăng nhập được ngay bằng mật khẩu bạn đặt ở đây."
+      icon={<UserPlus className="h-4 w-4" />}
       submitLabel="Tạo tài khoản"
       loading={mutation.isPending}
       canSubmit={isValid}
@@ -76,6 +83,8 @@ export function CreateUserDialog({ open, onClose }: { open: boolean; onClose: ()
             id="create-user-name"
             label="Tên hiển thị"
             autoComplete="off"
+            placeholder="Vd: Nguyễn Văn A"
+            icon={<UserRound />}
             error={fieldState.error?.message}
             {...field}
           />
@@ -90,6 +99,8 @@ export function CreateUserDialog({ open, onClose }: { open: boolean; onClose: ()
             label="Email"
             type="email"
             autoComplete="off"
+            placeholder="ten@congty.com"
+            icon={<Mail />}
             error={fieldState.error?.message}
             {...field}
           />
@@ -100,52 +111,52 @@ export function CreateUserDialog({ open, onClose }: { open: boolean; onClose: ()
         name="role"
         render={({ field }) => (
           <div className="flex flex-col gap-1.5">
-            <label htmlFor="create-user-role" className="text-sm font-medium text-brand-navy">
+            <label htmlFor="create-user-role" className="text-sm font-medium text-zinc-700">
               Vai trò
             </label>
-            <select
+            <Select
               id="create-user-role"
-              className="rounded-lg border border-zinc-300 px-3 py-2 text-sm text-brand-navy focus:border-brand focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/30"
-              {...field}
-            >
-              {ASSIGNABLE_ROLES.map((r) => (
-                <option key={r.value} value={r.value}>
-                  {r.label}
-                </option>
-              ))}
-            </select>
+              variant="form"
+              value={field.value}
+              onChange={field.onChange}
+              options={ASSIGNABLE_ROLES}
+            />
             <p className="text-xs text-zinc-500">
               {ASSIGNABLE_ROLES.find((r) => r.value === field.value)?.hint}
             </p>
           </div>
         )}
       />
-      <Controller
-        control={control}
-        name="password"
-        render={({ field, fieldState }) => (
-          <PasswordField
-            id="create-user-password"
-            label="Mật khẩu"
-            autoComplete="new-password"
-            error={fieldState.error?.message}
-            {...field}
-          />
-        )}
-      />
-      <Controller
-        control={control}
-        name="confirmPassword"
-        render={({ field, fieldState }) => (
-          <PasswordField
-            id="create-user-confirm"
-            label="Nhập lại mật khẩu"
-            autoComplete="new-password"
-            error={fieldState.error?.message}
-            {...field}
-          />
-        )}
-      />
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Controller
+          control={control}
+          name="password"
+          render={({ field }) => (
+            <PasswordField
+              id="create-user-password"
+              label="Mật khẩu"
+              autoComplete="new-password"
+              placeholder="Mật khẩu mới"
+              {...field}
+            />
+          )}
+        />
+        <Controller
+          control={control}
+          name="confirmPassword"
+          render={({ field, fieldState }) => (
+            <PasswordField
+              id="create-user-confirm"
+              label="Nhập lại mật khẩu"
+              autoComplete="new-password"
+              placeholder="Nhập lại"
+              error={fieldState.error?.message}
+              {...field}
+            />
+          )}
+        />
+      </div>
+      <PasswordRuleList password={password} />
     </UserFormDialog>
   );
 }

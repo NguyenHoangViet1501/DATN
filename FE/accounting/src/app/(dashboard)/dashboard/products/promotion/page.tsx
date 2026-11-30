@@ -81,7 +81,9 @@ export default function PromotionProductsPage() {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-bold tracking-tight text-brand-navy">Sản phẩm khuyến mãi</h1>
+            <h1 className="text-2xl font-bold tracking-tight text-brand-navy">
+              Sản phẩm khuyến mãi
+            </h1>
             {data ? (
               <span className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2.5 py-0.5 text-xs font-semibold text-red-600 border border-red-200">
                 <Flame className="h-3.5 w-3.5 text-red-500" />
@@ -99,7 +101,7 @@ export default function PromotionProductsPage() {
             leftIcon={<Upload className="h-4 w-4" />}
             onClick={() => setImportOpen(true)}
           >
-            Import giá khuyến mãi
+            Nhập giá khuyến mãi
           </Button>
         ) : null}
       </div>
@@ -142,7 +144,7 @@ export default function PromotionProductsPage() {
           <p>
             {filtering
               ? "Không tìm thấy sản phẩm khớp bộ lọc."
-              : "Chưa có sản phẩm khuyến mãi nào. Hãy import file CTKM."}
+              : "Chưa có sản phẩm khuyến mãi nào. Hãy nhập file CTKM."}
           </p>
         </div>
       ) : (

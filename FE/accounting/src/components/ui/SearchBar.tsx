@@ -30,7 +30,7 @@ export function SearchBar({
         onChange={handleChange}
         placeholder={placeholder}
         aria-label={ariaLabel}
-        className="w-full truncate rounded-lg border border-zinc-200 bg-white py-2 pl-9 pr-8 text-sm text-zinc-800 placeholder:text-zinc-400 placeholder:truncate transition-colors shadow-2xs hover:border-zinc-300 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
+        className="w-full truncate h-9 rounded-lg border border-zinc-200 bg-white py-0 pl-9 pr-8 text-sm text-zinc-800 placeholder:text-zinc-400 placeholder:truncate transition-colors shadow-2xs hover:border-zinc-300 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
       />
       {value ? (
         <button

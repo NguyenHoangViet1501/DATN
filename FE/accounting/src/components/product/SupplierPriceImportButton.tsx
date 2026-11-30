@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/Button";
  * nghiệp vụ (handbook §2.7). Dialog vẫn cho đổi loại giá nếu chọn nhầm tab.
  */
 export function SupplierPriceImportButton() {
-  // Import giá trả sup chỉ dành cho quản trị viên — BE chặn bằng @PreAuthorize. Kiểm tra ngay
+  // Nhập giá trả sup chỉ dành cho quản trị viên — BE chặn bằng @PreAuthorize. Kiểm tra ngay
   // trong component nút (thay vì ở trang) vì hai trang bao ngoài là server component, không dùng
   // được hook.
   const isAdmin = useIsAdmin();
@@ -32,7 +32,7 @@ export function SupplierPriceImportButton() {
         leftIcon={<Upload className="h-4 w-4" />}
         onClick={() => setOpen(true)}
       >
-        Import giá trả sup
+        Nhập giá trả sup
       </Button>
 
       <ImportPriceSheetDialog open={open} onClose={() => setOpen(false)} defaultSource="SUPPLIER" />

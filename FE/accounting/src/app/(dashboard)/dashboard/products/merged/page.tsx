@@ -6,6 +6,8 @@ import { ImportMergedDialog } from "@/components/product/ImportMergedDialog";
 import { ProductCatalogTable } from "@/components/product/ProductCatalogTable";
 import { ProductTabs } from "@/components/product/ProductTabs";
 import { Pagination } from "@/components/ui/Pagination";
+import { SearchBar } from "@/components/ui/SearchBar";
+import { Select } from "@/components/ui/Select";
 import {
   useProductCatalog,
   useProductVariants,
@@ -87,7 +89,7 @@ export default function MergedProductsPage() {
             onClick={() => setImportOpen(true)}
             className="shrink-0 rounded-md bg-brand px-3 py-2 text-sm font-medium text-white hover:bg-brand/90"
           >
-            + Import giá đầy đủ
+            + Nhập giá đầy đủ
           </button>
         ) : null}
       </div>
@@ -97,27 +99,23 @@ export default function MergedProductsPage() {
       <ImportMergedDialog open={importOpen} onClose={() => setImportOpen(false)} />
 
       <div className="flex flex-wrap items-center gap-3">
-        <input
-          type="search"
+        <SearchBar
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          onChange={setSearch}
           placeholder="Tìm theo tên, shortcode hoặc SKU..."
-          aria-label="Tìm theo tên sản phẩm, shortcode hoặc SKU"
-          className="w-full max-w-sm rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
+          ariaLabel="Tìm theo tên sản phẩm, shortcode hoặc SKU"
+          className="w-full max-w-sm"
         />
-        <select
+        <Select
           value={tag}
-          onChange={(e) => onTagChange(e.target.value)}
-          aria-label="Lọc theo tag (location)"
-          className="rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
-        >
-          <option value="">Tất cả tag</option>
-          {tags.map((t) => (
-            <option key={t} value={t}>
-              {t}
-            </option>
-          ))}
-        </select>
+          onChange={onTagChange}
+          options={[
+            { value: "", label: "Tất cả tag" },
+            ...tags.map((t) => ({ value: t, label: t })),
+          ]}
+          ariaLabel="Lọc theo tag (location)"
+          className="w-48"
+        />
       </div>
 
       {catalog.isLoading ? (
@@ -137,7 +135,7 @@ export default function MergedProductsPage() {
         <p className="text-sm text-zinc-500">
           {filtering
             ? "Không tìm thấy sản phẩm khớp bộ lọc."
-            : "Chưa có giá merge. Import file giá đầy đủ (nhập date_version)."}
+            : "Chưa có giá merge. Hãy nhập file giá đầy đủ (có date_version)."}
         </p>
       ) : (
         <>

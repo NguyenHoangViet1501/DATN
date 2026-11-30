@@ -10,7 +10,7 @@ import { useImportTaxHistory } from "@/features/tax/hooks/use-tax-rates";
 
 const PAGE_SIZE = 10;
 
-/** Tab "Lịch sử import" thuế: lọc khoảng ngày + danh sách job (expand xem cảnh báo) + thu hồi. */
+/** Tab "Lịch sử nhập file" thuế: lọc khoảng ngày + danh sách job (expand xem cảnh báo) + thu hồi. */
 export function TaxImportHistorySection() {
   const [page, setPage] = useState(0);
   const [from, setFrom] = useState("");
@@ -54,8 +54,8 @@ export function TaxImportHistorySection() {
         <SearchBar
           value={search}
           onChange={setSearch}
-          placeholder="Tìm theo tên file đã import..."
-          ariaLabel="Tìm theo tên file đã import"
+          placeholder="Tìm theo tên file đã nhập..."
+          ariaLabel="Tìm theo tên file đã nhập"
           className="w-full sm:w-72"
         />
 
@@ -71,7 +71,7 @@ export function TaxImportHistorySection() {
             max={to || undefined}
             onChange={(e) => onFrom(e.target.value)}
             aria-label="Lọc từ ngày"
-            className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-sm text-zinc-800 shadow-2xs hover:border-zinc-300 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 cursor-pointer"
+            className="h-9 rounded-lg border border-zinc-200 bg-white px-3 text-sm text-zinc-800 shadow-2xs hover:border-zinc-300 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 cursor-pointer"
           />
           <span className="text-xs text-zinc-400">đến</span>
           <input
@@ -80,7 +80,7 @@ export function TaxImportHistorySection() {
             min={from || undefined}
             onChange={(e) => onTo(e.target.value)}
             aria-label="Lọc đến ngày"
-            className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-sm text-zinc-800 shadow-2xs hover:border-zinc-300 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 cursor-pointer"
+            className="h-9 rounded-lg border border-zinc-200 bg-white px-3 text-sm text-zinc-800 shadow-2xs hover:border-zinc-300 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 cursor-pointer"
           />
         </div>
 
@@ -98,11 +98,11 @@ export function TaxImportHistorySection() {
 
       {history.isLoading ? (
         <div className="flex h-32 items-center justify-center rounded-xl border border-dashed border-zinc-200 text-sm text-zinc-500">
-          Đang tải lịch sử import thuế...
+          Đang tải lịch sử nhập thuế...
         </div>
       ) : history.isError ? (
         <div className="flex flex-col items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-          <span>Không tải được lịch sử import thuế.</span>
+          <span>Không tải được lịch sử nhập thuế.</span>
           <Button variant="outline" size="sm" onClick={() => void history.refetch()}>
             Thử lại
           </Button>
@@ -112,7 +112,7 @@ export function TaxImportHistorySection() {
           <p>
             {filtering
               ? "Không có bản ghi nào trong khoảng ngày đã chọn."
-              : "Chưa có lần import thuế nào."}
+              : "Chưa có lần nhập thuế nào."}
           </p>
         </div>
       ) : (
@@ -128,7 +128,7 @@ export function TaxImportHistorySection() {
             totalPages={totalPages}
             totalElements={data.totalElements}
             onPageChange={setPage}
-            itemLabel="lần import"
+            itemLabel="lần nhập"
           />
         </div>
       )}

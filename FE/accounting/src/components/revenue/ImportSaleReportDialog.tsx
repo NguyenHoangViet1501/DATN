@@ -1,19 +1,32 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
+import { FileUp, RefreshCw } from "lucide-react";
+import { FileField } from "@/components/import/FileField";
+import {
+  ImportActions,
+  ImportBanner,
+  ImportIntro,
+  ImportRunning,
+  ImportStatGrid,
+} from "@/components/import/ImportFeedback";
 import { Button } from "@/components/ui/Button";
+import { Modal } from "@/components/ui/Modal";
+import { authErrorMessage } from "@/features/auth/api/auth-api";
 import {
   useSaleReportImportJob,
   useSubmitSaleReportImport,
 } from "@/features/revenue/hooks/use-sale-report-import";
-import { authErrorMessage } from "@/features/auth/api/auth-api";
 
 interface Props {
   open: boolean;
   onClose: () => void;
 }
 
+type SaleReportJob = NonNullable<ReturnType<typeof useSaleReportImportJob>["data"]>;
+
+/** Nhập file Sale report (+ payment_history tuỳ chọn) cho đối soát doanh thu: upload → job nền → kết quả. */
 export function ImportSaleReportDialog({ open, onClose }: Props) {
   const queryClient = useQueryClient();
   const [file, setFile] = useState<File | null>(null);
@@ -21,21 +34,15 @@ export function ImportSaleReportDialog({ open, onClose }: Props) {
   const [jobId, setJobId] = useState<string | null>(null);
 
   const submit = useSubmitSaleReportImport();
-  const jobQuery = useSaleReportImportJob(jobId);
-  const job = jobQuery.data;
-  const running =
-    job?.status === "PENDING" || job?.status === "RUNNING" || submit.isPending;
+  const job = useSaleReportImportJob(jobId).data;
+  const running = job?.status === "PENDING" || job?.status === "RUNNING" || submit.isPending;
 
-  // Import xong → refresh danh sách lịch sử import.
+  // Nhập xong → làm mới danh sách lịch sử nhập.
   useEffect(() => {
     if (job?.status === "SUCCEEDED") {
       void queryClient.invalidateQueries({ queryKey: ["sale-report-import-history"] });
     }
   }, [job?.status, queryClient]);
-
-  if (!open) {
-    return null;
-  }
 
   const reset = () => {
     setFile(null);
@@ -51,72 +58,75 @@ export function ImportSaleReportDialog({ open, onClose }: Props) {
     onClose();
   };
   const start = () => {
-    if (!file) {
-      return;
+    if (file) {
+      submit.mutate({ file, paymentFile }, { onSuccess: (j) => setJobId(j.jobId) });
     }
-    submit.mutate({ file, paymentFile }, { onSuccess: (j) => setJobId(j.jobId) });
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="w-full max-w-lg rounded-lg bg-white p-6 shadow-xl">
-        <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-lg font-bold text-brand-navy">Import Sale report</h2>
-          <button
-            type="button"
-            aria-label="Đóng"
-            onClick={close}
-            disabled={running}
-            className="rounded p-1 text-zinc-500 hover:bg-zinc-100 disabled:opacity-40"
-          >
-            ✕
-          </button>
+    <Modal
+      open={open}
+      onClose={close}
+      closeDisabled={running}
+      title="Nhập Sale report"
+      description="Nạp dữ liệu bán hàng để đối soát doanh thu."
+      icon={<FileUp className="h-4 w-4" />}
+    >
+      {!jobId ? (
+        <div className="flex flex-col gap-4">
+          <ImportIntro
+            description={
+              <>
+                Hệ thống nạp nền theo từng line-item, doanh thu tính theo <b>payment_date</b>. Kèm
+                file <b>payment_history</b> (cột Order ID, Amount, State) thì đối chiếu thêm số tiền
+                buyer đã thanh toán thực tế của từng đơn.
+              </>
+            }
+          />
+          <FileField
+            label="Tệp Sale report"
+            required
+            file={file}
+            onChange={setFile}
+            disabled={submit.isPending}
+          />
+          <FileField
+            label="Tệp payment_history"
+            hint="Tùy chọn"
+            file={paymentFile}
+            onChange={setPaymentFile}
+            disabled={submit.isPending}
+          />
+          {submit.isError ? (
+            <ImportBanner tone="error">{authErrorMessage(submit.error)}</ImportBanner>
+          ) : null}
+          <ImportActions>
+            <Button variant="outline" onClick={close}>
+              Huỷ
+            </Button>
+            <Button onClick={start} loading={submit.isPending} disabled={!file}>
+              Tải lên &amp; nhập
+            </Button>
+          </ImportActions>
         </div>
-
-        {!jobId ? (
-          <div className="flex flex-col gap-4">
-            <p className="text-sm text-zinc-500">
-              Chọn file CSV Sale report. Hệ thống nạp nền theo line-item (đối soát doanh thu).
-            </p>
-            <FileField
-              id="sale-report-file"
-              label="Tệp Sale report"
-              required
-              onChange={setFile}
-            />
-            <FileField
-              id="payment-history-file"
-              label="Tệp payment_history"
-              hint="Tùy chọn"
-              onChange={setPaymentFile}
-            />
-            {submit.isError ? (
-              <p className="text-sm text-red-600">{authErrorMessage(submit.error)}</p>
-            ) : null}
-            <div className="flex justify-end gap-2">
-              <SecondaryButton onClick={close}>Huỷ</SecondaryButton>
-              <Button onClick={start} loading={submit.isPending} disabled={!file}>
-                Tải lên &amp; import
-              </Button>
-            </div>
-          </div>
-        ) : running || !job ? (
-          <p className="text-sm text-zinc-600">Đang xử lý import... (tự cập nhật)</p>
-        ) : job.status === "FAILED" ? (
-          <div className="flex flex-col gap-3">
-            <div className="rounded-md bg-red-50 p-3 text-sm text-red-700">
-              Import thất bại: {job.errorMessage ?? "Lỗi không rõ"}
-            </div>
-            <div className="flex justify-end gap-2">
-              <SecondaryButton onClick={reset}>Thử file khác</SecondaryButton>
-              <Button onClick={close}>Đóng</Button>
-            </div>
-          </div>
-        ) : (
-          <ResultSummary job={job} onAgain={reset} onClose={close} />
-        )}
-      </div>
-    </div>
+      ) : running || !job ? (
+        <ImportRunning message="Đang nạp Sale report..." />
+      ) : job.status === "FAILED" ? (
+        <div className="flex flex-col gap-4">
+          <ImportBanner tone="error">
+            Nhập thất bại: {job.errorMessage ?? "Lỗi không rõ"}
+          </ImportBanner>
+          <ImportActions>
+            <Button variant="outline" onClick={reset}>
+              Thử file khác
+            </Button>
+            <Button onClick={close}>Đóng</Button>
+          </ImportActions>
+        </div>
+      ) : (
+        <ResultSummary job={job} onAgain={reset} onClose={close} />
+      )}
+    </Modal>
   );
 }
 
@@ -125,90 +135,38 @@ function ResultSummary({
   onAgain,
   onClose,
 }: {
-  job: NonNullable<ReturnType<typeof useSaleReportImportJob>["data"]>;
+  job: SaleReportJob;
   onAgain: () => void;
   onClose: () => void;
 }) {
   return (
-    <div className="flex flex-col gap-3">
-      <div className="rounded-md bg-green-50 p-3 text-sm text-green-700">
-        Import thành công file <b>{job.sourceFile}</b>.
-      </div>
-      <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
-        <Stat label="Dòng xử lý" value={job.rowsTotal} />
-        <Stat label="Dòng đã lưu" value={job.rowsImported} />
-        <Stat label="Dòng bỏ qua" value={job.rowsSkipped} />
-      </dl>
+    <div className="flex flex-col gap-4">
+      <ImportBanner tone="success">
+        Nhập thành công file <b>{job.sourceFile}</b>.
+      </ImportBanner>
+      <ImportStatGrid
+        stats={[
+          { label: "Dòng xử lý", value: job.rowsTotal },
+          { label: "Dòng đã lưu", value: job.rowsImported, tone: "positive" },
+          { label: "Dòng bỏ qua", value: job.rowsSkipped, tone: "warning" },
+        ]}
+      />
       {job.skippedReasons ? (
-        <details className="rounded-md border border-zinc-200 text-xs">
-          <summary className="cursor-pointer px-3 py-2 text-zinc-600">Chi tiết dòng bỏ qua</summary>
+        <details className="rounded-lg border border-zinc-200 text-xs">
+          <summary className="cursor-pointer px-3 py-2 font-medium text-zinc-600">
+            Lý do các dòng bị bỏ qua
+          </summary>
           <pre className="max-h-40 overflow-y-auto whitespace-pre-wrap px-3 pb-2 text-zinc-500">
             {job.skippedReasons}
           </pre>
         </details>
       ) : null}
-      <div className="flex justify-end gap-2">
-        <SecondaryButton onClick={onAgain}>Import file khác</SecondaryButton>
+      <ImportActions>
+        <Button variant="outline" leftIcon={<RefreshCw className="h-4 w-4" />} onClick={onAgain}>
+          Nhập file khác
+        </Button>
         <Button onClick={onClose}>Xong</Button>
-      </div>
+      </ImportActions>
     </div>
-  );
-}
-
-function Stat({ label, value }: { label: string; value: number }) {
-  return (
-    <>
-      <dt className="text-zinc-500">{label}</dt>
-      <dd className="text-right font-medium text-brand-navy">{value}</dd>
-    </>
-  );
-}
-
-function FileField({
-  id,
-  label,
-  hint,
-  required,
-  onChange,
-}: {
-  id: string;
-  label: string;
-  hint?: string;
-  required?: boolean;
-  onChange: (file: File | null) => void;
-}) {
-  return (
-    <div className="flex flex-col gap-1.5">
-      <label htmlFor={id} className="text-sm font-medium text-brand-navy">
-        {label}
-        {required ? <span className="text-red-600"> *</span> : null}
-        {hint ? <span className="ml-2 font-normal text-zinc-500">({hint})</span> : null}
-      </label>
-      <input
-        id={id}
-        type="file"
-        accept=".csv,text/csv"
-        onChange={(e) => onChange(e.target.files?.[0] ?? null)}
-        className="block w-full text-sm file:mr-3 file:rounded-md file:border-0 file:bg-brand/10 file:px-3 file:py-2 file:text-brand"
-      />
-    </div>
-  );
-}
-
-function SecondaryButton({
-  children,
-  onClick,
-}: {
-  children: ReactNode;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="rounded-md border border-zinc-300 px-3 py-1.5 text-sm font-medium text-zinc-700 hover:bg-zinc-100"
-    >
-      {children}
-    </button>
   );
 }

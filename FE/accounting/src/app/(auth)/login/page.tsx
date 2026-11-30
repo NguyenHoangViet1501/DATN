@@ -2,6 +2,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Controller, useForm } from "react-hook-form";
+import { Mail } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { PasswordField } from "@/components/ui/PasswordField";
 import { TextField } from "@/components/ui/TextField";
@@ -43,6 +44,7 @@ export default function LoginPage() {
               type="email"
               autoComplete="email"
               placeholder="you@example.com"
+              icon={<Mail />}
               error={fieldState.error?.message}
               {...field}
             />

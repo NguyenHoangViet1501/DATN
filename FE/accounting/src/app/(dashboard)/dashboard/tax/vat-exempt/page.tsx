@@ -1,9 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Plus, ShieldCheck, Sparkles, Trash2, Users } from "lucide-react";
+import { Plus, ShieldCheck, Trash2, Users } from "lucide-react";
 import { AddVatExemptSellerDialog } from "@/components/tax/AddVatExemptSellerDialog";
-import { VatExemptOracleSyncDialog } from "@/components/tax/VatExemptOracleSyncDialog";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { SearchBar } from "@/components/ui/SearchBar";
@@ -17,8 +16,7 @@ export default function VatExemptSellersPage() {
   const query = useVatExemptSellers();
   const softDelete = useSoftDeleteVatExemptSeller();
   const [addOpen, setAddOpen] = useState(false);
-  const [syncOpen, setSyncOpen] = useState(false);
-  // Thêm / đồng bộ Oracle / xoá seller miễn VAT chỉ dành cho quản trị viên — BE chặn bằng
+  // Thêm / xoá seller miễn VAT chỉ dành cho quản trị viên — BE chặn bằng
   // @PreAuthorize. Xem danh sách và tìm kiếm thì cả hai vai trò dùng chung.
   const isAdmin = useIsAdmin();
   const [search, setSearch] = useState("");
@@ -59,32 +57,23 @@ export default function VatExemptSellersPage() {
             ) : null}
           </div>
           <p className="mt-1 text-sm text-zinc-500">
-            Danh sách các seller được miễn thuế VAT (Đồng bộ nguồn Oracle từ bảng psp.TB_USER_VAT_NUMBERS).
+            Danh sách các seller được miễn thuế VAT, dùng khi tính thuế lúc đối soát.
           </p>
         </div>
 
         {isAdmin ? (
-          <div className="flex flex-wrap shrink-0 items-center gap-2">
-            <Button
-              variant="outline"
-              leftIcon={<Sparkles className="h-4 w-4 text-brand" />}
-              onClick={() => setSyncOpen(true)}
-            >
-              Tự động cập nhật (Oracle)
-            </Button>
-            <Button
-              variant="primary"
-              leftIcon={<Plus className="h-4 w-4" />}
-              onClick={() => setAddOpen(true)}
-            >
-              Thêm seller
-            </Button>
-          </div>
+          <Button
+            variant="primary"
+            className="shrink-0"
+            leftIcon={<Plus className="h-4 w-4" />}
+            onClick={() => setAddOpen(true)}
+          >
+            Thêm seller
+          </Button>
         ) : null}
       </div>
 
       <AddVatExemptSellerDialog open={addOpen} onClose={() => setAddOpen(false)} />
-      <VatExemptOracleSyncDialog open={syncOpen} onClose={() => setSyncOpen(false)} />
 
       {softDelete.isError ? (
         <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">

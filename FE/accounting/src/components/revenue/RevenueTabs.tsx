@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { FileText, Zap } from "lucide-react";
 
 const TABS = [
-  { href: "/dashboard/revenue/import-report", label: "Import report", icon: FileText },
+  { href: "/dashboard/revenue/import-report", label: "Nhập report", icon: FileText },
   { href: "/dashboard/revenue/reconcile", label: "Đối soát nhanh", icon: Zap },
 ];
 
@@ -24,9 +24,7 @@ export function RevenueTabs() {
             href={t.href}
             className={
               "flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-all " +
-              (active
-                ? "bg-white text-brand shadow-xs"
-                : "text-zinc-600 hover:text-zinc-900")
+              (active ? "bg-white text-brand shadow-xs" : "text-zinc-600 hover:text-zinc-900")
             }
           >
             <IconComponent className={"h-3.5 w-3.5 " + (active ? "text-brand" : "text-zinc-500")} />

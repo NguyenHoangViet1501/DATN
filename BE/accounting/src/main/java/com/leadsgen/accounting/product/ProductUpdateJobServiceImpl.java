@@ -54,21 +54,6 @@ public class ProductUpdateJobServiceImpl implements ProductUpdateJobService {
   }
 
   @Override
-  public ProductUpdateJob submitOracle(String shortcode, String tag) {
-    String sourceFile =
-        "oracle:" + (shortcode == null || shortcode.isBlank() ? "(all)" : shortcode) + "@" + tag;
-    ProductUpdateJob job =
-        jobRepository.save(
-            ProductUpdateJob.builder()
-                .sourceFile(sourceFile)
-                .status(ProductUpdateStatus.PENDING)
-                .build());
-    eventPublisher.publishEvent(
-        new ProductUpdateOracleSubmittedEvent(job.getId(), shortcode, tag, sourceFile));
-    return job;
-  }
-
-  @Override
   @Transactional(readOnly = true)
   public ProductUpdateJob get(UUID id) {
     return jobRepository

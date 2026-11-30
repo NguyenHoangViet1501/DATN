@@ -46,7 +46,7 @@ const PINNED: PinnedCol[] = [
       }
       const text = `Tier ${r.sellerTier}`;
       return r.tierEdited ? (
-        <span title="Đã sửa tier tay (import file sửa đối soát)" className="font-medium text-sky-700">
+        <span title="Đã sửa tier tay (nhập file sửa đối soát)" className="font-medium text-sky-700">
           ✎ {text}
         </span>
       ) : (
@@ -139,7 +139,12 @@ const PAIR_COLUMNS: PairCol[] = [
     diff: true,
     get: (l, r) => diffCell(compDiff(r?.shipSelf, l.systemShippingFee)),
   },
-  { key: "tax_vat_sf", label: "Tax VAT/IOSS (tính)", report: false, get: (_l, r) => fmtNum(vatSelf(r)) },
+  {
+    key: "tax_vat_sf",
+    label: "Tax VAT/IOSS (tính)",
+    report: false,
+    get: (_l, r) => fmtNum(vatSelf(r)),
+  },
   {
     key: "tax_surcharge_sf",
     label: "Tax nhập khẩu (tính)",
@@ -341,7 +346,10 @@ export function SaleReportRecordsTable({
   }, [totals, orders, reconByOrder, reconByLine]);
 
   return (
-    <div ref={scrollRef} className="max-h-[72vh] overflow-auto rounded-xl border border-zinc-200/80 bg-white shadow-xs">
+    <div
+      ref={scrollRef}
+      className="max-h-[72vh] overflow-auto rounded-xl border border-zinc-200/80 bg-white shadow-xs"
+    >
       <table className="w-max border-separate border-spacing-0 text-xs">
         <colgroup>
           {PINNED.map((c) => (
@@ -356,9 +364,7 @@ export function SaleReportRecordsTable({
                 <th
                   key={c.key}
                   style={pinnedHeadStyle(i)}
-                  className={
-                    HEADER_TH + (isLastPinned ? " border-r-2 border-r-slate-300" : "")
-                  }
+                  className={HEADER_TH + (isLastPinned ? " border-r-2 border-r-slate-300" : "")}
                 >
                   {c.label}
                 </th>
@@ -559,7 +565,10 @@ export function SaleReportRecordsTable({
                             ? cellCls("bg-red-50/80 font-mono")
                             : c.blue
                               ? cellCls("bg-sky-50/80 font-mono")
-                              : cellCls(scrollBg) + (c.report ? " bg-emerald-50/40 font-mono" : " bg-amber-50/40 font-mono"))
+                              : cellCls(scrollBg) +
+                                (c.report
+                                  ? " bg-emerald-50/40 font-mono"
+                                  : " bg-amber-50/40 font-mono"))
                         }
                       >
                         {c.get(r.line, lineRecon, orderRecon, firstLine)}
@@ -658,7 +667,7 @@ function editedCell(value: number | null | undefined, edited: boolean | undefine
     return fmtNum(value);
   }
   return (
-    <span title="Đã sửa tay (import file sửa đối soát)" className="font-semibold text-sky-700">
+    <span title="Đã sửa tay (nhập file sửa đối soát)" className="font-semibold text-sky-700">
       ✎ {fmtNum(value)}
     </span>
   );

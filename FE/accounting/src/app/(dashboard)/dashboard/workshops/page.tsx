@@ -6,12 +6,20 @@ import { WorkshopStats } from "@/components/location/WorkshopStats";
 import { WorkshopTable, type TagGroup } from "@/components/location/WorkshopTable";
 import { Button } from "@/components/ui/Button";
 import { SearchBar } from "@/components/ui/SearchBar";
-import {
-  useLocations,
-  useUpdateLocationFlags,
-} from "@/features/location/hooks/use-locations";
+import { Select, type SelectOption } from "@/components/ui/Select";
+import { useLocations, useUpdateLocationFlags } from "@/features/location/hooks/use-locations";
 import type { Location } from "@/features/location/schemas/location-schema";
 import { useIsAdmin } from "@/stores/auth-store";
+
+type RegionFilter = "all" | "eu" | "us" | "uk" | "other";
+
+const REGION_FILTER_OPTIONS: readonly SelectOption<RegionFilter>[] = [
+  { value: "all", label: "Tất cả khu vực" },
+  { value: "eu", label: "Thuộc EU" },
+  { value: "us", label: "Thuộc US" },
+  { value: "uk", label: "Thuộc UK" },
+  { value: "other", label: "Khu vực khác" },
+];
 
 /** Gom location theo tag. Tag thuộc EU/US/UK khi mọi xưởng trong tag thuộc khu vực đó. */
 function groupByTag(locations: Location[]): TagGroup[] {
@@ -78,11 +86,7 @@ export default function WorkshopsPage() {
   const isAdmin = useIsAdmin();
 
   /** 3 khu vực loại trừ nhau: bật 1 cờ thì 2 cờ còn lại tự tắt (BE cũng validate lại). */
-  const handleToggleRegion = (
-    tag: string,
-    region: "eu" | "us" | "uk",
-    checked: boolean,
-  ): void => {
+  const handleToggleRegion = (tag: string, region: "eu" | "us" | "uk", checked: boolean): void => {
     const current = draft ?? flagsByTag;
     const flags = current[tag] ?? { eu: false, us: false, uk: false };
     setDraft({
@@ -168,7 +172,9 @@ export default function WorkshopsPage() {
             ))}
           <Button
             variant="ghost"
-            leftIcon={<RefreshCw className={`h-4 w-4 ${isFetching ? "animate-spin text-brand" : ""}`} />}
+            leftIcon={
+              <RefreshCw className={`h-4 w-4 ${isFetching ? "animate-spin text-brand" : ""}`} />
+            }
             onClick={() => void refetch()}
             disabled={isFetching || isEditing}
           >
@@ -194,23 +200,14 @@ export default function WorkshopsPage() {
             ariaLabel="Tìm theo Tag hoặc Tên xưởng"
             className="w-full sm:max-w-xs"
           />
-          <div className="flex items-center gap-2">
-            <Filter className="h-4 w-4 text-zinc-400 shrink-0" />
-            <select
-              value={filterType}
-              onChange={(e) =>
-                setFilterType(e.target.value as "all" | "eu" | "us" | "uk" | "other")
-              }
-              aria-label="Lọc theo khu vực"
-              className="rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-700 shadow-2xs hover:border-zinc-300 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
-            >
-              <option value="all">Tất cả khu vực</option>
-              <option value="eu">Thuộc EU</option>
-              <option value="us">Thuộc US</option>
-              <option value="uk">Thuộc UK</option>
-              <option value="other">Khu vực khác</option>
-            </select>
-          </div>
+          <Select
+            value={filterType}
+            onChange={setFilterType}
+            options={REGION_FILTER_OPTIONS}
+            ariaLabel="Lọc theo khu vực"
+            leftIcon={<Filter className="h-4 w-4" />}
+            className="w-48"
+          />
         </div>
       ) : null}
 
@@ -227,7 +224,11 @@ export default function WorkshopsPage() {
         </div>
       ) : groups.length === 0 ? (
         <div className="flex h-32 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-zinc-200 p-6 text-center text-sm text-zinc-500">
-          <p>{query.trim() ? `Không tìm thấy xưởng khớp "${query.trim()}".` : "Chưa có dữ liệu xưởng nào."}</p>
+          <p>
+            {query.trim()
+              ? `Không tìm thấy xưởng khớp "${query.trim()}".`
+              : "Chưa có dữ liệu xưởng nào."}
+          </p>
         </div>
       ) : (
         <WorkshopTable

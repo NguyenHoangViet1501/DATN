@@ -2,8 +2,6 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import {
   deleteSellerTier,
   fetchSellers,
-  importOracleSellerTiers,
-  previewOracleSellerTiers,
   submitSellerTierImport,
 } from "../api/seller-api";
 
@@ -38,22 +36,6 @@ export function useDeleteSellerTier() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (id: number) => deleteSellerTier(id),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["sellers"] });
-    },
-  });
-}
-
-/** Xem trước tier seller query từ Oracle (đồng bộ, không đổi dữ liệu). */
-export function usePreviewOracleSellerTiers() {
-  return useMutation({ mutationFn: () => previewOracleSellerTiers() });
-}
-
-/** Cập nhật tier seller từ Oracle → refetch danh sách sau khi xong. */
-export function useImportOracleSellerTiers() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: () => importOracleSellerTiers(),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["sellers"] });
     },

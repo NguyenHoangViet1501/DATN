@@ -11,7 +11,6 @@ import {
   RotateCcw,
   TableProperties,
   Upload,
-  X,
 } from "lucide-react";
 import { SupplierCostInvoiceSummaryTab } from "@/components/cost/SupplierCostInvoiceSummaryTab";
 import { SupplierCostSupplementHistoryTab } from "@/components/cost/SupplierCostSupplementHistoryTab";
@@ -20,7 +19,16 @@ import { SupplierCostWindowRecalcDialog } from "@/components/cost/SupplierCostWi
 import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Pagination } from "@/components/ui/Pagination";
-import { SearchableSelect } from "@/components/ui/SearchableSelect";
+import { DropdownButton } from "@/components/ui/DropdownButton";
+import { FilterSelect } from "@/components/ui/FilterSelect";
+import {
+  ClearFilterButton,
+  DateRangeChip,
+  FilterCard,
+  FilterLabel,
+  ToolbarSearch,
+  TotalCount,
+} from "@/components/filter-bar/FilterBarParts";
 import { useToastStore } from "@/stores/toast-store";
 import {
   useSetSupplierCostCompleted,
@@ -55,12 +63,28 @@ const STATUS_META: ReadonlyArray<{ key: SupplierReconStatus; label: string; cls:
   { key: "NO_INFO", label: "chưa có TT", cls: "bg-zinc-100 text-zinc-600 border border-zinc-200" },
 ];
 
-const STATUS_OPTIONS: ReadonlyArray<{ value: SupplierReconStatus; label: string }> = [
-  { value: "MISMATCH", label: "Lệch" },
-  { value: "MATCHED", label: "Khớp" },
-  { value: "MISSING_PRICE", label: "Thiếu giá" },
-  { value: "NO_INFO", label: "Chưa có số xưởng" },
+/** Trạng thái package cho chip lọc + menu xuất (chấm màu cùng bảng màu chip trạng thái). */
+const STATUS_OPTIONS: ReadonlyArray<{
+  value: SupplierReconStatus;
+  label: string;
+  colorDot: string;
+}> = [
+  { value: "MISMATCH", label: "Lệch", colorDot: "bg-red-500" },
+  { value: "MATCHED", label: "Khớp", colorDot: "bg-emerald-500" },
+  { value: "MISSING_PRICE", label: "Thiếu giá", colorDot: "bg-amber-500" },
+  { value: "NO_INFO", label: "Chưa có số xưởng", colorDot: "bg-zinc-400" },
 ];
+
+/** Chip lọc trả chuỗi → thu hẹp về trạng thái hợp lệ (không khớp = bỏ lọc). */
+function toStatus(value: string): SupplierReconStatus | "" {
+  return STATUS_OPTIONS.find((o) => o.value === value)?.value ?? "";
+}
+
+const DETAIL_TABS = [
+  { id: "records", label: "Chi tiết đối soát", icon: TableProperties },
+  { id: "invoices", label: "Tổng hợp invoice", icon: Receipt },
+  { id: "history", label: "Lịch sử", icon: History },
+] as const;
 
 /**
  * Kết quả 1 lần đối soát giá vốn tự tính — bố cục theo đúng trang chi tiết của đối soát giá vốn:
@@ -121,10 +145,8 @@ export function SupplierCostReconDetail({ jobId }: { jobId: string }) {
   const setCompleted = useSetSupplierCostCompleted();
   const exportRecords = useExportSupplierCostRecords(jobId);
 
-  // Xuất báo cáo CSV: chọn trạng thái (tất cả / khớp / lệch / …) trong popup rồi xác nhận.
-  const [exportOpen, setExportOpen] = useState(false);
-  const [exportStatus, setExportStatus] = useState<SupplierReconStatus | "">("MISMATCH");
-  const handleExport = () => {
+  // Xuất báo cáo CSV: chọn trạng thái ngay trong menu "Xuất báo cáo CSV" (rỗng = tất cả).
+  const handleExport = (exportStatus: SupplierReconStatus | "") => {
     exportRecords.mutate(
       {
         ...(exportStatus === "" ? {} : { status: exportStatus }),
@@ -140,7 +162,6 @@ export function SupplierCostReconDetail({ jobId }: { jobId: string }) {
       },
       {
         onSuccess: (r) => {
-          setExportOpen(false);
           if (!r.exported) {
             showToast("Không có dòng nào để xuất theo bộ lọc đã chọn.", "error");
           }
@@ -328,68 +349,6 @@ export function SupplierCostReconDetail({ jobId }: { jobId: string }) {
         onCancel={() => setCompleteConfirmOpen(false)}
       />
 
-      {/* Popup xuất CSV — cùng bố cục với trang đối soát giá vốn cũ. */}
-      {exportOpen ? (
-        <div
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4"
-          role="dialog"
-          aria-modal="true"
-          onClick={() => {
-            if (!exportRecords.isPending) {
-              setExportOpen(false);
-            }
-          }}
-        >
-          <div
-            className="w-full max-w-md rounded-xl border border-zinc-200/80 bg-white p-6 shadow-xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b border-zinc-100 pb-3">
-              <h2 className="text-base font-bold text-brand-navy">Xuất báo cáo CSV</h2>
-              <button
-                type="button"
-                onClick={() => setExportOpen(false)}
-                aria-label="Đóng"
-                className="rounded p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-600"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <p className="mt-3 text-sm text-zinc-500">
-              Chọn trạng thái package cần xuất (vẫn theo bộ lọc order/package/invoice/ngày đang
-              xem).
-            </p>
-            <label className="mt-4 flex flex-col gap-1.5 text-sm font-medium text-slate-800">
-              Trạng thái
-              <select
-                value={exportStatus}
-                onChange={(e) => setExportStatus(e.target.value as SupplierReconStatus | "")}
-                className="rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-slate-800 focus:border-slate-800 focus:outline-none"
-              >
-                <option value="">Tất cả</option>
-                {STATUS_OPTIONS.map((s) => (
-                  <option key={s.value} value={s.value}>
-                    {s.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <div className="mt-6 flex justify-end gap-2">
-              <Button
-                variant="outline"
-                onClick={() => setExportOpen(false)}
-                disabled={exportRecords.isPending}
-              >
-                Huỷ
-              </Button>
-              <Button onClick={handleExport} loading={exportRecords.isPending}>
-                Xác nhận
-              </Button>
-            </div>
-          </div>
-        </div>
-      ) : null}
-
       {appendReport.isSuccess ? (
         appendReport.data === 0 ? (
           <p className="rounded-lg border border-zinc-200 bg-zinc-50 px-4 py-2 text-sm text-zinc-600">
@@ -440,52 +399,25 @@ export function SupplierCostReconDetail({ jobId }: { jobId: string }) {
       ) : null}
 
       {/* Tabs: Chi tiết đối soát | Tổng hợp invoice | Lịch sử. */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-zinc-200 pb-3">
-        <button
-          type="button"
-          onClick={() => setTab("records")}
-          className={
-            "flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-all " +
-            (tab === "records"
-              ? "bg-sky-50 text-sky-900 border border-sky-200 shadow-2xs"
-              : "text-zinc-600 hover:bg-zinc-100")
-          }
-        >
-          <TableProperties
-            className={"h-3.5 w-3.5 " + (tab === "records" ? "text-sky-600" : "text-zinc-400")}
-          />
-          <span>Chi tiết đối soát</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setTab("invoices")}
-          className={
-            "flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-all " +
-            (tab === "invoices"
-              ? "bg-emerald-50 text-emerald-900 border border-emerald-200 shadow-2xs"
-              : "text-zinc-600 hover:bg-zinc-100")
-          }
-        >
-          <Receipt
-            className={"h-3.5 w-3.5 " + (tab === "invoices" ? "text-emerald-600" : "text-zinc-400")}
-          />
-          <span>Tổng hợp invoice</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setTab("history")}
-          className={
-            "flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-all " +
-            (tab === "history"
-              ? "bg-violet-50 text-violet-900 border border-violet-200 shadow-2xs"
-              : "text-zinc-600 hover:bg-zinc-100")
-          }
-        >
-          <History
-            className={"h-3.5 w-3.5 " + (tab === "history" ? "text-violet-600" : "text-zinc-400")}
-          />
-          <span>Lịch sử</span>
-        </button>
+      <div className="inline-flex flex-wrap items-center gap-1 self-start rounded-xl border border-zinc-200/80 bg-zinc-100/80 p-1 shadow-2xs">
+        {DETAIL_TABS.map((t) => {
+          const active = tab === t.id;
+          const Icon = t.icon;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setTab(t.id)}
+              className={
+                "flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-all " +
+                (active ? "bg-white text-brand shadow-xs" : "text-zinc-600 hover:text-zinc-900")
+              }
+            >
+              <Icon className={"h-3.5 w-3.5 " + (active ? "text-brand" : "text-zinc-500")} />
+              <span>{t.label}</span>
+            </button>
+          );
+        })}
       </div>
 
       {tab === "invoices" ? <SupplierCostInvoiceSummaryTab jobId={jobId} /> : null}
@@ -494,258 +426,240 @@ export function SupplierCostReconDetail({ jobId }: { jobId: string }) {
 
       {tab === "records" ? (
         <>
-      {/* Filter Card */}
-      <div className="flex flex-col gap-3 rounded-xl border border-zinc-200/80 bg-white p-4 shadow-2xs">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          {/* Row 1: Filters */}
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-2 text-xs font-medium text-zinc-600">
-              <span>Trạng thái:</span>
-              <select
-                id="supplier-cost-status-filter"
-                value={status}
-                onChange={(e) => {
-                  setStatus(e.target.value as SupplierReconStatus | "");
-                  // Rời khỏi bộ lọc "đơn lệch" là mất cột tích chọn → xoá luôn lựa chọn cũ.
+          <FilterCard
+            toolbar={
+              <>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <ToolbarSearch
+                    id="supplier-cost-order-search"
+                    value={orderId}
+                    onChange={applyFilter(setOrderId)}
+                    placeholder="Tìm kiếm Order ID..."
+                    ariaLabel="Tìm Order ID"
+                    className="w-56 sm:w-64"
+                  />
+                  <ToolbarSearch
+                    id="supplier-cost-package-search"
+                    value={packageId}
+                    onChange={applyFilter(setPackageId)}
+                    placeholder="Tìm kiếm Package ID..."
+                    ariaLabel="Tìm Package ID"
+                    className="w-56 sm:w-64"
+                  />
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    ref={fileInput}
+                    type="file"
+                    accept=".xlsx,.xls,.csv"
+                    className="hidden"
+                    onChange={onWorkshopFile}
+                  />
+                  <input
+                    ref={reportInput}
+                    type="file"
+                    accept=".csv,text/csv"
+                    className="hidden"
+                    onChange={onReportFile}
+                  />
+                  <DropdownButton
+                    label="Bổ sung"
+                    leftIcon={<Upload className="h-3.5 w-3.5 text-emerald-600" />}
+                    loading={applyWorkshop.isPending || appendReport.isPending}
+                    items={[
+                      {
+                        key: "workshop-file",
+                        label: job?.workshopFile ? "Bổ sung / áp lại file xưởng" : "Áp file xưởng",
+                        description: "File invoice xưởng (CSV / Excel), khớp theo PackageID",
+                        icon: <Upload className="h-3.5 w-3.5 text-emerald-600" />,
+                        onClick: () => fileInput.current?.click(),
+                      },
+                      {
+                        key: "append-report",
+                        label: "Nhập bổ sung Sale report",
+                        description: "Thêm order/SKU mới vào lần đối soát này",
+                        icon: <Upload className="h-3.5 w-3.5 text-sky-600" />,
+                        onClick: () => reportInput.current?.click(),
+                      },
+                    ]}
+                  />
+                  <DropdownButton
+                    label="Xuất báo cáo CSV"
+                    leftIcon={<Download className="h-3.5 w-3.5 text-red-600" />}
+                    loading={exportRecords.isPending}
+                    items={[
+                      {
+                        key: "export-all",
+                        label: "Tất cả trạng thái",
+                        description: "Vẫn theo bộ lọc order/package/invoice/ngày đang xem",
+                        icon: <Download className="h-3.5 w-3.5 text-zinc-500" />,
+                        onClick: () => handleExport(""),
+                      },
+                      ...STATUS_OPTIONS.map((s) => ({
+                        key: `export-${s.value}`,
+                        label: `Chỉ package ${s.label.toLowerCase()}`,
+                        // "block": span bọc icon của DropdownButton là inline → h-2/w-2 bị bỏ qua.
+                        icon: <span className={"block h-2 w-2 rounded-full " + s.colorDot} />,
+                        onClick: () => handleExport(s.value),
+                      })),
+                    ]}
+                  />
+                </div>
+              </>
+            }
+            filters={
+              <>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <FilterLabel />
+                  <FilterSelect
+                    value={status}
+                    onChange={(next) => {
+                      setStatus(toStatus(next));
+                      // Rời khỏi bộ lọc "đơn lệch" là mất cột tích chọn → xoá luôn lựa chọn cũ.
+                      setSelectedPackages(new Set());
+                      setPage(0);
+                    }}
+                    labelPrefix="Trạng thái:"
+                    icon={<CheckCircle2 className="h-3.5 w-3.5" />}
+                    allLabel="Tất cả"
+                    options={STATUS_OPTIONS}
+                  />
+                  <FilterSelect
+                    value={invoiceNo}
+                    onChange={applyFilter(setInvoiceNo)}
+                    labelPrefix="Invoice:"
+                    icon={<Receipt className="h-3.5 w-3.5" />}
+                    allLabel="Tất cả hóa đơn"
+                    searchable
+                    searchPlaceholder="Tìm Invoice no..."
+                    options={invoicesQuery.data ?? []}
+                  />
+                  <DateRangeChip
+                    idPrefix="supplier-cost"
+                    from={from}
+                    to={to}
+                    onFromChange={applyFilter(setFrom)}
+                    onToChange={applyFilter(setTo)}
+                  />
+                  {status || invoiceNo || from || to || orderId || packageId ? (
+                    <ClearFilterButton
+                      onClick={() => {
+                        setStatus("");
+                        setInvoiceNo("");
+                        setFrom("");
+                        setTo("");
+                        setOrderId("");
+                        setPackageId("");
+                        setSelectedPackages(new Set());
+                        setPage(0);
+                      }}
+                    />
+                  ) : null}
+                </div>
+                <TotalCount value={records?.totalElements ?? 0} unit="dòng" />
+              </>
+            }
+          />
+
+          {recordsQuery.isLoading ? (
+            <div className="flex h-32 items-center justify-center rounded-xl border border-dashed border-zinc-200 text-sm text-zinc-500">
+              Đang tải dòng đối soát...
+            </div>
+          ) : recordsQuery.isError ? (
+            <div className="flex flex-col items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+              <span>Không tải được dòng đối soát.</span>
+              <Button variant="outline" size="sm" onClick={() => void recordsQuery.refetch()}>
+                Thử lại
+              </Button>
+            </div>
+          ) : !records || records.items.length === 0 ? (
+            <div className="flex h-32 items-center justify-center rounded-xl border border-dashed border-zinc-200 text-sm text-zinc-500">
+              Không có dòng nào khớp bộ lọc.
+            </div>
+          ) : (
+            <div className="flex flex-col gap-3">
+              {selectable ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-200/80 bg-white px-4 py-2.5 text-xs text-zinc-600 shadow-2xs">
+                  <span>
+                    {selectedPackages.size === 0
+                      ? "Tích vào ô ngoài cùng bên trái để chọn package cần đối soát lại theo bảng giá khác."
+                      : `Đã chọn ${selectedPackages.size} package.`}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    {selectedPackages.size > 0 ? (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setSelectedPackages(new Set())}
+                      >
+                        Bỏ chọn
+                      </Button>
+                    ) : null}
+                    <Button
+                      size="sm"
+                      disabled={selectedPackages.size === 0}
+                      onClick={() => setWindowDialogOpen(true)}
+                    >
+                      Đối soát lại theo bảng giá…
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
+              <SupplierCostWindowRecalcDialog
+                open={windowDialogOpen}
+                jobId={jobId}
+                packageIds={Array.from(selectedPackages)}
+                onClose={() => setWindowDialogOpen(false)}
+                onDone={(message) => {
+                  setWindowDialogOpen(false);
+                  setSelectedPackages(new Set());
+                  showToast(message, "success");
+                }}
+              />
+              <SupplierCostRecordsTable
+                jobId={jobId}
+                rows={records.items}
+                totals={records.totals}
+                totalDiffOptions={records.allTotalDiffs}
+                selectedTotalDiffs={totalDiffs}
+                onTotalDiffFilterChange={(values) => {
+                  setTotalDiffs(values);
+                  setPage(0);
+                }}
+                noteOptions={records.allNotes}
+                selectedNotes={notes}
+                onNoteFilterChange={(values) => {
+                  setNotes(values);
+                  setPage(0);
+                }}
+                paymentDateOptions={records.allPaymentDates}
+                selectedPaymentDates={paymentDates}
+                onPaymentDateFilterChange={(values) => {
+                  setPaymentDates(values);
                   setSelectedPackages(new Set());
                   setPage(0);
                 }}
-                className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs text-zinc-800 shadow-2xs hover:border-zinc-300 focus:border-brand focus:outline-none"
-              >
-                <option value="">Tất cả</option>
-                {STATUS_OPTIONS.map((s) => (
-                  <option key={s.value} value={s.value}>
-                    {s.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="flex items-center gap-2 text-xs font-medium text-zinc-600">
-              <span>Invoice no.:</span>
-              <SearchableSelect
-                value={invoiceNo}
-                onChange={applyFilter(setInvoiceNo)}
-                options={invoicesQuery.data ?? []}
-                allLabel="— Tất cả hóa đơn —"
-                searchPlaceholder="Tìm Invoice no..."
-                loading={invoicesQuery.isLoading}
-                widthClass="w-44"
-              />
-            </div>
-
-            <div className="flex items-center gap-2 text-xs font-medium text-zinc-600">
-              <span>Order ID:</span>
-              <input
-                id="supplier-cost-order-search"
-                type="search"
-                value={orderId}
-                onChange={(e) => applyFilter(setOrderId)(e.target.value)}
-                placeholder="Tìm Order ID..."
-                className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs text-zinc-800 shadow-2xs hover:border-zinc-300 focus:border-brand focus:outline-none"
-              />
-            </div>
-
-            <div className="flex items-center gap-2 text-xs font-medium text-zinc-600">
-              <span>Package ID:</span>
-              <input
-                id="supplier-cost-package-search"
-                type="search"
-                value={packageId}
-                onChange={(e) => applyFilter(setPackageId)(e.target.value)}
-                placeholder="Tìm Package ID..."
-                className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs text-zinc-800 shadow-2xs hover:border-zinc-300 focus:border-brand focus:outline-none"
-              />
-            </div>
-
-            <div className="flex items-center gap-2 text-xs font-medium text-zinc-600">
-              <span>Payment date:</span>
-              <input
-                id="supplier-cost-date-from"
-                type="date"
-                aria-label="Từ ngày payment"
-                value={from}
-                max={to || undefined}
-                onChange={(e) => applyFilter(setFrom)(e.target.value)}
-                className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs text-zinc-800 shadow-2xs hover:border-zinc-300 focus:border-brand focus:outline-none"
-              />
-              <span>→</span>
-              <input
-                id="supplier-cost-date-to"
-                type="date"
-                aria-label="Đến ngày payment"
-                value={to}
-                min={from || undefined}
-                onChange={(e) => applyFilter(setTo)(e.target.value)}
-                className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs text-zinc-800 shadow-2xs hover:border-zinc-300 focus:border-brand focus:outline-none"
-              />
-            </div>
-
-            {from || to ? (
-              <Button
-                variant="ghost"
-                size="sm"
-                leftIcon={<X className="h-3.5 w-3.5" />}
-                onClick={() => {
-                  setFrom("");
-                  setTo("");
+                partnerOptions={records.allPartners}
+                selectedPartners={partners}
+                onPartnerFilterChange={(values) => {
+                  setPartners(values);
+                  // Lọc xưởng khác đi thì package đã tích có thể không còn trên bảng.
+                  setSelectedPackages(new Set());
                   setPage(0);
                 }}
-              >
-                Xoá lọc ngày
-              </Button>
-            ) : null}
-          </div>
-
-          {/* Row 2: Action Buttons inside filter card */}
-          <div className="flex flex-wrap items-center gap-2">
-            <input
-              ref={fileInput}
-              type="file"
-              accept=".xlsx,.xls,.csv"
-              className="hidden"
-              onChange={onWorkshopFile}
-            />
-            <Button
-              variant="outline"
-              size="sm"
-              leftIcon={<Upload className="h-3.5 w-3.5 text-emerald-600" />}
-              loading={applyWorkshop.isPending}
-              disabled={applyWorkshop.isPending}
-              onClick={() => fileInput.current?.click()}
-            >
-              {applyWorkshop.isPending
-                ? "Đang import..."
-                : job?.workshopFile
-                  ? "Bổ sung / áp lại file xưởng"
-                  : "Áp file xưởng"}
-            </Button>
-            <input
-              ref={reportInput}
-              type="file"
-              accept=".csv,text/csv"
-              className="hidden"
-              onChange={onReportFile}
-            />
-            <Button
-              variant="outline"
-              size="sm"
-              leftIcon={<Upload className="h-3.5 w-3.5 text-sky-600" />}
-              loading={appendReport.isPending}
-              disabled={appendReport.isPending}
-              onClick={() => reportInput.current?.click()}
-              title="Bổ sung thêm file Sale report vào lần đối soát này"
-            >
-              {appendReport.isPending ? "Đang bổ sung..." : "Import bổ sung (report)"}
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              leftIcon={<Download className="h-3.5 w-3.5 text-red-600" />}
-              onClick={() => setExportOpen(true)}
-              disabled={exportRecords.isPending}
-            >
-              {exportRecords.isPending ? "Đang xuất..." : "Xuất báo cáo CSV"}
-            </Button>
-          </div>
-        </div>
-      </div>
-
-      {recordsQuery.isLoading ? (
-        <div className="flex h-32 items-center justify-center rounded-xl border border-dashed border-zinc-200 text-sm text-zinc-500">
-          Đang tải dòng đối soát...
-        </div>
-      ) : recordsQuery.isError ? (
-        <div className="flex flex-col items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-          <span>Không tải được dòng đối soát.</span>
-          <Button variant="outline" size="sm" onClick={() => void recordsQuery.refetch()}>
-            Thử lại
-          </Button>
-        </div>
-      ) : !records || records.items.length === 0 ? (
-        <div className="flex h-32 items-center justify-center rounded-xl border border-dashed border-zinc-200 text-sm text-zinc-500">
-          Không có dòng nào khớp bộ lọc.
-        </div>
-      ) : (
-        <div className="flex flex-col gap-3">
-          {selectable ? (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-200/80 bg-white px-4 py-2.5 text-xs text-zinc-600 shadow-2xs">
-              <span>
-                {selectedPackages.size === 0
-                  ? "Tích vào ô ngoài cùng bên trái để chọn package cần đối soát lại theo bảng giá khác."
-                  : `Đã chọn ${selectedPackages.size} package.`}
-              </span>
-              <div className="flex items-center gap-2">
-                {selectedPackages.size > 0 ? (
-                  <Button variant="ghost" size="sm" onClick={() => setSelectedPackages(new Set())}>
-                    Bỏ chọn
-                  </Button>
-                ) : null}
-                <Button
-                  size="sm"
-                  disabled={selectedPackages.size === 0}
-                  onClick={() => setWindowDialogOpen(true)}
-                >
-                  Đối soát lại theo bảng giá…
-                </Button>
-              </div>
+                selectable={selectable}
+                selectedPackages={selectedPackages}
+                onSelectedPackagesChange={setSelectedPackages}
+              />
+              <Pagination
+                page={page}
+                totalPages={records.totalPages}
+                totalElements={records.totalElements}
+                onPageChange={handlePageChange}
+                itemLabel="dòng"
+              />
             </div>
-          ) : null}
-          <SupplierCostWindowRecalcDialog
-            open={windowDialogOpen}
-            jobId={jobId}
-            packageIds={Array.from(selectedPackages)}
-            onClose={() => setWindowDialogOpen(false)}
-            onDone={(message) => {
-              setWindowDialogOpen(false);
-              setSelectedPackages(new Set());
-              showToast(message, "success");
-            }}
-          />
-          <SupplierCostRecordsTable
-            jobId={jobId}
-            rows={records.items}
-            totals={records.totals}
-            totalDiffOptions={records.allTotalDiffs}
-            selectedTotalDiffs={totalDiffs}
-            onTotalDiffFilterChange={(values) => {
-              setTotalDiffs(values);
-              setPage(0);
-            }}
-            noteOptions={records.allNotes}
-            selectedNotes={notes}
-            onNoteFilterChange={(values) => {
-              setNotes(values);
-              setPage(0);
-            }}
-            paymentDateOptions={records.allPaymentDates}
-            selectedPaymentDates={paymentDates}
-            onPaymentDateFilterChange={(values) => {
-              setPaymentDates(values);
-              setSelectedPackages(new Set());
-              setPage(0);
-            }}
-            partnerOptions={records.allPartners}
-            selectedPartners={partners}
-            onPartnerFilterChange={(values) => {
-              setPartners(values);
-              // Lọc xưởng khác đi thì package đã tích có thể không còn trên bảng.
-              setSelectedPackages(new Set());
-              setPage(0);
-            }}
-            selectable={selectable}
-            selectedPackages={selectedPackages}
-            onSelectedPackagesChange={setSelectedPackages}
-          />
-          <Pagination
-            page={page}
-            totalPages={records.totalPages}
-            totalElements={records.totalElements}
-            onPageChange={handlePageChange}
-            itemLabel="dòng"
-          />
-        </div>
-      )}
+          )}
         </>
       ) : null}
     </div>

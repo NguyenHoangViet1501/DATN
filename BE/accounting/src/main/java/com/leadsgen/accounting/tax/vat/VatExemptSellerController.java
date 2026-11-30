@@ -2,9 +2,7 @@ package com.leadsgen.accounting.tax.vat;
 
 import com.leadsgen.accounting.shared.web.ApiResponse;
 import com.leadsgen.accounting.tax.vat.dto.CreateVatExemptSellerRequest;
-import com.leadsgen.accounting.tax.vat.dto.VatExemptPreviewResponse;
 import com.leadsgen.accounting.tax.vat.dto.VatExemptSellerResponse;
-import com.leadsgen.accounting.tax.vat.dto.VatExemptSyncResultResponse;
 import jakarta.validation.Valid;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -19,7 +17,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Quản lý tax — seller miễn VAT: xem (approved), đồng bộ Oracle (preview+apply), xoá mềm, thêm tay. */
+/** Quản lý tax — seller miễn VAT: xem (approved), xoá mềm, thêm tay. */
 @RestController
 @RequestMapping("/api/v1/tax/vat-exempt-sellers")
 @RequiredArgsConstructor
@@ -31,28 +29,6 @@ public class VatExemptSellerController {
   @GetMapping
   public ApiResponse<List<VatExemptSellerResponse>> list() {
     return ApiResponse.ok(vatExemptSellerService.listApproved());
-  }
-
-  /**
-   * POST /oracle/preview — xem trước đồng bộ Oracle (không đổi dữ liệu). CHỈ ADMIN.
-   *
-   * <p>Bước xem trước không ghi gì nhưng vẫn chặn: nó là bước ĐẦU của nút "Tự động cập nhật
-   * (Oracle)", mở cho kế toán viên thì họ bấm được nút rồi mới nhận 403 ở bước áp dụng.
-   */
-  @PreAuthorize("hasRole('ADMIN')")
-  @PostMapping("/oracle/preview")
-  public ApiResponse<VatExemptPreviewResponse> previewOracle() {
-    return ApiResponse.ok(vatExemptSellerService.previewOracleSync());
-  }
-
-  /**
-   * POST /oracle — xác nhận đồng bộ từ Oracle (đồng bộ, reconcile approved/deleted). CHỈ ADMIN —
-   * bước áp dụng của nút "Tự động cập nhật (Oracle)".
-   */
-  @PreAuthorize("hasRole('ADMIN')")
-  @PostMapping("/oracle")
-  public ApiResponse<VatExemptSyncResultResponse> syncFromOracle() {
-    return ApiResponse.ok(vatExemptSellerService.syncFromOracle());
   }
 
   /** POST — thêm seller miễn VAT thủ công (chỉ bắt buộc user_id). CHỈ ADMIN — nút "Thêm seller". */

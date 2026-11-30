@@ -42,7 +42,7 @@ export async function submitPriceImport(
     schema: jobEnvelope,
   });
   if (!res.data) {
-    throw new ApiError(500, "Phản hồi import không có dữ liệu job");
+    throw new ApiError(500, "Phản hồi nhập file không có dữ liệu");
   }
   return res.data;
 }
@@ -73,7 +73,7 @@ export async function fetchImportHistory(
     schema: historyEnvelope,
   });
   if (!res.data) {
-    throw new ApiError(500, "Không lấy được lịch sử import");
+    throw new ApiError(500, "Không lấy được lịch sử nhập giá");
   }
   return res.data;
 }
@@ -91,7 +91,7 @@ export async function submitTier6Import(file: File): Promise<Tier6ImportResult> 
     schema: tier6Envelope,
   });
   if (!res.data) {
-    throw new ApiError(500, "Phản hồi import tier 6 không có dữ liệu");
+    throw new ApiError(500, "Phản hồi nhập giá Tier 6 không có dữ liệu");
   }
   return res.data;
 }
@@ -106,7 +106,7 @@ export async function revokeImportJob(jobId: string): Promise<ImportJob> {
     schema: jobEnvelope,
   });
   if (!res.data) {
-    throw new ApiError(500, "Thu hồi import không có dữ liệu job");
+    throw new ApiError(500, "Thu hồi lượt nhập không có dữ liệu");
   }
   return res.data;
 }

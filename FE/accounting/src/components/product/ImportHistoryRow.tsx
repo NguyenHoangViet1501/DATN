@@ -172,21 +172,31 @@ export function ImportHistoryRow({ job }: { job: ImportJob }) {
               </span>
               <span className="text-zinc-300">·</span>
               <span>
-                <strong className="font-semibold text-zinc-800">{job.rowsTotal.toLocaleString()}</strong> dòng
+                <strong className="font-semibold text-zinc-800">
+                  {job.rowsTotal.toLocaleString()}
+                </strong>{" "}
+                dòng
               </span>
               <span className="text-zinc-300">·</span>
               <span>
-                <strong className="font-semibold text-zinc-800">{job.variantsPriced.toLocaleString()}</strong> variant gán giá
+                <strong className="font-semibold text-zinc-800">
+                  {job.variantsPriced.toLocaleString()}
+                </strong>{" "}
+                variant gán giá
               </span>
               <span className="text-zinc-300">·</span>
               <span>
-                <strong className="font-semibold text-zinc-800">{job.variantsCreated}</strong> variant +{" "}
-                <strong className="font-semibold text-zinc-800">{job.productsCreated}</strong> product tạo mới
+                <strong className="font-semibold text-zinc-800">{job.variantsCreated}</strong>{" "}
+                variant +{" "}
+                <strong className="font-semibold text-zinc-800">{job.productsCreated}</strong>{" "}
+                product tạo mới
               </span>
               <span className="text-zinc-300">·</span>
               <span>
                 {job.rowsSkipped > 0 ? (
-                  <span className="font-semibold text-amber-600">{job.rowsSkipped} dòng bỏ qua</span>
+                  <span className="font-semibold text-amber-600">
+                    {job.rowsSkipped} dòng bỏ qua
+                  </span>
                 ) : (
                   <span>0 dòng bỏ qua</span>
                 )}
@@ -218,8 +228,8 @@ export function ImportHistoryRow({ job }: { job: ImportJob }) {
             disabled={revoke.isPending}
             title={
               isPromo
-                ? "Thu hồi lần import KM này; khôi phục bảng KM lần trước (nếu có)."
-                : "Tắt (active=0) toàn bộ giá của lần import này; đối soát tự dùng window khác."
+                ? "Thu hồi lần nhập KM này; khôi phục bảng KM lần trước (nếu có)."
+                : "Tắt (active=0) toàn bộ giá của lần nhập này; đối soát tự dùng window khác."
             }
             className="shrink-0 inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-600 shadow-2xs hover:bg-red-50 hover:border-red-300 hover:text-red-700 transition-all cursor-pointer disabled:opacity-40"
           >
@@ -236,12 +246,12 @@ export function ImportHistoryRow({ job }: { job: ImportJob }) {
         message={
           isPromo ? (
             <>
-              Thu hồi lần import <b>{job.sourceFile ?? "(không tên)"}</b>? Giá KM của lần này sẽ bị
+              Thu hồi lần nhập <b>{job.sourceFile ?? "(không tên)"}</b>? Giá KM của lần này sẽ bị
               tắt và <b>khôi phục bảng KM lần trước</b> (nếu không có lần trước → về giá xưởng).
             </>
           ) : (
             <>
-              Thu hồi giá của lần import <b>{job.sourceFile ?? "(không tên)"}</b>? Toàn bộ giá của lần
+              Thu hồi giá của lần nhập <b>{job.sourceFile ?? "(không tên)"}</b>? Toàn bộ giá của lần
               này sẽ bị tắt; đối soát sẽ tự dùng window khác (hoặc giá nền 1/6).
             </>
           )
@@ -298,7 +308,9 @@ function DetailGroups({
   const skipped = details.filter((d) => d.type === "SKIPPED");
 
   if (job.status === "FAILED") {
-    return <p className="text-sm font-medium text-red-700">Lỗi: {job.errorMessage ?? "Không rõ"}</p>;
+    return (
+      <p className="text-sm font-medium text-red-700">Lỗi: {job.errorMessage ?? "Không rõ"}</p>
+    );
   }
   if (
     products.length === 0 &&
@@ -351,8 +363,10 @@ function DetailGroups({
       <Group title={`Dòng bỏ qua (${skipped.length})`} show={skipped.length > 0}>
         {skipped.map((d, i) => (
           <li key={`${d.shortcode}-${d.rowNumber}-${i}`} className="py-1.5 text-zinc-500">
-            dòng {d.rowNumber ?? "?"} · <code className="font-mono text-zinc-700">{d.shortcode ?? d.sku ?? ""}</code> ·{" "}
-            {d.sizeName ?? ""} {d.colorName ?? ""} — <span className="text-amber-700">{d.reason ?? ""}</span>
+            dòng {d.rowNumber ?? "?"} ·{" "}
+            <code className="font-mono text-zinc-700">{d.shortcode ?? d.sku ?? ""}</code> ·{" "}
+            {d.sizeName ?? ""} {d.colorName ?? ""} —{" "}
+            <span className="text-amber-700">{d.reason ?? ""}</span>
           </li>
         ))}
       </Group>

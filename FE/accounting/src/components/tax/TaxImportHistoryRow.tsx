@@ -164,20 +164,29 @@ export function TaxImportHistoryRow({ job }: { job: ImportTaxJob }) {
               </span>
               <span className="text-zinc-300">·</span>
               <span>
-                <strong className="font-semibold text-zinc-800">{job.rowsTotal.toLocaleString()}</strong> dòng
+                <strong className="font-semibold text-zinc-800">
+                  {job.rowsTotal.toLocaleString()}
+                </strong>{" "}
+                dòng
               </span>
               <span className="text-zinc-300">·</span>
               <span>
-                <strong className="font-semibold text-zinc-800">{job.variantsPriced.toLocaleString()}</strong> variant cập nhật
+                <strong className="font-semibold text-zinc-800">
+                  {job.variantsPriced.toLocaleString()}
+                </strong>{" "}
+                variant cập nhật
               </span>
               <span className="text-zinc-300">·</span>
               <span>
-                <strong className="font-semibold text-emerald-700">+{job.variantsCreated}</strong> variant tạo mới thuế
+                <strong className="font-semibold text-emerald-700">+{job.variantsCreated}</strong>{" "}
+                variant tạo mới thuế
               </span>
               <span className="text-zinc-300">·</span>
               <span>
                 {job.productsNotFound > 0 ? (
-                  <span className="font-semibold text-amber-600">{job.productsNotFound} base chưa có DB</span>
+                  <span className="font-semibold text-amber-600">
+                    {job.productsNotFound} base chưa có DB
+                  </span>
                 ) : (
                   <span>0 base chưa có DB</span>
                 )}
@@ -185,7 +194,9 @@ export function TaxImportHistoryRow({ job }: { job: ImportTaxJob }) {
               <span className="text-zinc-300">·</span>
               <span>
                 {job.rowsSkipped > 0 ? (
-                  <span className="font-semibold text-amber-600">{job.rowsSkipped} dòng bỏ qua</span>
+                  <span className="font-semibold text-amber-600">
+                    {job.rowsSkipped} dòng bỏ qua
+                  </span>
                 ) : (
                   <span>0 dòng bỏ qua</span>
                 )}
@@ -215,7 +226,7 @@ export function TaxImportHistoryRow({ job }: { job: ImportTaxJob }) {
             type="button"
             onClick={() => setConfirmOpen(true)}
             disabled={revoke.isPending}
-            title="Xoá mềm toàn bộ thuế được import trong file này."
+            title="Xoá mềm toàn bộ thuế được nhập trong file này."
             className="shrink-0 inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-600 shadow-2xs hover:bg-red-50 hover:border-red-300 hover:text-red-700 transition-all cursor-pointer disabled:opacity-40"
           >
             <RotateCcw className="h-3.5 w-3.5 shrink-0" />
@@ -227,11 +238,11 @@ export function TaxImportHistoryRow({ job }: { job: ImportTaxJob }) {
       <ConfirmDialog
         open={confirmOpen}
         danger
-        title="Thu hồi import thuế"
+        title="Thu hồi lần nhập thuế"
         message={
           <>
             Xoá toàn bộ thuế được import trong file <b>{job.sourceFile ?? "(không tên)"}</b>? Các
-            cấu hình thuế của lần import này sẽ bị xoá mềm khỏi danh sách.
+            cấu hình thuế của lần nhập này sẽ bị xoá mềm khỏi danh sách.
           </>
         }
         confirmLabel="Thu hồi"
@@ -246,7 +257,7 @@ export function TaxImportHistoryRow({ job }: { job: ImportTaxJob }) {
           {detailQuery.isLoading ? (
             <div className="flex items-center gap-2 py-2 text-xs text-zinc-500">
               <div className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-brand border-t-transparent" />
-              <span>Đang tải chi tiết import thuế...</span>
+              <span>Đang tải chi tiết lần nhập thuế...</span>
             </div>
           ) : detailQuery.isError ? (
             <div className="flex items-center justify-between rounded-lg border border-red-200 bg-red-50/70 p-2.5 text-xs text-red-700">
@@ -284,10 +295,16 @@ function DetailGroups({
   const skipped = details.filter((d) => d.type === "SKIPPED");
 
   if (job.status === "FAILED") {
-    return <p className="text-sm font-medium text-red-700">Lỗi: {job.errorMessage ?? "Không rõ"}</p>;
+    return (
+      <p className="text-sm font-medium text-red-700">Lỗi: {job.errorMessage ?? "Không rõ"}</p>
+    );
   }
   if (notFound.length === 0 && skipped.length === 0) {
-    return <p className="py-1 text-xs text-zinc-500">Không có cảnh báo — tất cả dòng đã áp thuế thành công.</p>;
+    return (
+      <p className="py-1 text-xs text-zinc-500">
+        Không có cảnh báo — tất cả dòng đã áp thuế thành công.
+      </p>
+    );
   }
 
   return (
@@ -319,8 +336,8 @@ function DetailGroups({
             <code className="rounded bg-zinc-100 px-1 py-0.5 font-mono text-[11px] text-zinc-700">
               {d.shortcode ?? ""}
             </code>{" "}
-            · {d.sizeName ?? ""} {d.colorName ?? ""}{" "}
-            · <span className="text-zinc-600">{locName(d.locationId)}</span> —{" "}
+            · {d.sizeName ?? ""} {d.colorName ?? ""} ·{" "}
+            <span className="text-zinc-600">{locName(d.locationId)}</span> —{" "}
             <span className="text-amber-700">{d.reason ?? ""}</span>
           </li>
         ))}

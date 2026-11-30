@@ -17,8 +17,8 @@ import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
 /**
- * Seller được miễn thuế VAT (nguồn Oracle: psp.TB_USER_VAT_NUMBERS, chỉ s_state = 'approved'). Bảng
- * độc lập, không khóa ngoại. {@code id} giữ nguyên S_ID gốc làm khóa chính.
+ * Seller được miễn thuế VAT (trước đây đồng bộ từ Oracle, nay thêm tay; chỉ state = 'approved'
+ * có hiệu lực). Bảng độc lập, không khóa ngoại. {@code id} giữ nguyên S_ID gốc làm khóa chính.
  */
 @Entity
 @Table(name = "vat_exempt_sellers")

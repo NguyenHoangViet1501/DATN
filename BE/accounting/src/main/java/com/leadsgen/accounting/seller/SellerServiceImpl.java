@@ -3,7 +3,6 @@ package com.leadsgen.accounting.seller;
 import com.leadsgen.accounting.seller.domain.SellerTierHistory;
 import com.leadsgen.accounting.seller.dto.SellerImportResultResponse;
 import com.leadsgen.accounting.seller.dto.SellerTierPageResponse;
-import com.leadsgen.accounting.seller.dto.SellerTierPreviewResponse;
 import com.leadsgen.accounting.seller.dto.SellerTierResponse;
 import com.leadsgen.accounting.seller.dto.SellerTierRow;
 import com.leadsgen.accounting.seller.parse.SellerTierParser;
@@ -39,12 +38,8 @@ public class SellerServiceImpl implements SellerService {
 
   private static final int CHUNK_SIZE = 500;
 
-  /** Số dòng tối đa trả về khi xem trước Oracle (payload nhẹ); cập nhật vẫn xử lý đủ toàn bộ. */
-  private static final int PREVIEW_CAP = 500;
-
   private final SellerTierHistoryRepository repository;
   private final SellerTierParser parser;
-  private final OracleSellerTierSource oracleSellerTierSource;
   private final PlatformTransactionManager transactionManager;
 
   @Override
@@ -74,19 +69,7 @@ public class SellerServiceImpl implements SellerService {
 
   @Override
   public SellerImportResultResponse importSellers(byte[] content) {
-    return applyParsedSheet(parser.parse(content), false);
-  }
-
-  @Override
-  @Transactional(readOnly = true)
-  public SellerTierPreviewResponse previewOracleTiers() {
-    return SellerTierPreviewResponse.from(oracleSellerTierSource.query(), PREVIEW_CAP);
-  }
-
-  @Override
-  public SellerImportResultResponse importSellersFromOracle() {
-    // Query lại Oracle (như luồng CSV: parse ra ParsedSellerSheet) rồi dùng CHUNG logic update.
-    return applyParsedSheet(oracleSellerTierSource.query(), true);
+    return applyParsedSheet(parser.parse(content));
   }
 
   @Override
@@ -100,8 +83,8 @@ public class SellerServiceImpl implements SellerService {
     repository.save(entity);
   }
 
-  /** Logic update chung cho cả nguồn CSV lẫn Oracle: upsert theo (sellerId, effectiveFrom). */
-  private SellerImportResultResponse applyParsedSheet(ParsedSellerSheet parsed, boolean isOracle) {
+  /** Logic update từ file đã parse: upsert theo (sellerId, effectiveFrom). */
+  private SellerImportResultResponse applyParsedSheet(ParsedSellerSheet parsed) {
     // Gom nhóm theo (sellerId, effectiveFrom) để tránh trùng khóa tự sinh / trùng trong lô
     Map<String, SellerTierRow> uniqueRows = new LinkedHashMap<>();
     for (SellerTierRow row : parsed.rows()) {
@@ -115,20 +98,17 @@ public class SellerServiceImpl implements SellerService {
     // KHÔNG có dòng hợp lệ nào ⇒ DỪNG, không đụng vào dữ liệu.
     //
     // Trước đây nhánh này rơi xuống closeAllActiveTiers/resetAllNewActiveTiers, tức "không seller
-    // nào còn tier" → đóng sạch mọi kỳ tier đang hiệu lực và vẫn trả HTTP 200. Chọn nhầm file (hoặc
-    // Oracle lỗi trả về rỗng) là mất dữ liệu mà không có một cảnh báo nào.
+    // nào còn tier" → đóng sạch mọi kỳ tier đang hiệu lực và vẫn trả HTTP 200. Chọn nhầm file là
+    // mất dữ liệu mà không có một cảnh báo nào.
     //
     // Xoá toàn bộ tier là việc quá nghiêm trọng để suy ra từ một file rỗng; nếu thật sự cần thì
     // phải là một thao tác riêng, có xác nhận rõ ràng.
     if (rows.isEmpty()) {
       throw new BusinessException(
           ErrorCode.SELLER_IMPORT_EMPTY,
-          isOracle
-              ? "Oracle không trả về dòng tier nào. Không thay đổi dữ liệu — kiểm tra lại kết nối"
-                  + " hoặc điều kiện truy vấn."
-              : "File không có dòng tier hợp lệ nào (đọc được " + total + " dòng, bỏ qua "
-                  + parsed.skipped() + "). Không thay đổi dữ liệu — kiểm tra lại đúng file và"
-                  + " đúng định dạng cột chưa.");
+          "File không có dòng tier hợp lệ nào (đọc được " + total + " dòng, bỏ qua "
+              + parsed.skipped() + "). Không thay đổi dữ liệu — kiểm tra lại đúng file và"
+              + " đúng định dạng cột chưa.");
     }
 
     int updated = 0;
@@ -148,16 +128,12 @@ public class SellerServiceImpl implements SellerService {
 
     List<String> importedSellerIds = rows.stream().map(SellerTierRow::sellerId).distinct().toList();
 
-    LocalDateTime minEffectiveFrom;
-    if (isOracle) {
-      minEffectiveFrom = LocalDate.now().withDayOfMonth(1).atStartOfDay();
-    } else {
-      minEffectiveFrom = rows.stream()
-          .map(SellerTierRow::effectiveFrom)
-          .filter(java.util.Objects::nonNull)
-          .min(LocalDateTime::compareTo)
-          .orElse(LocalDate.now().withDayOfMonth(1).atStartOfDay());
-    }
+    LocalDateTime minEffectiveFrom =
+        rows.stream()
+            .map(SellerTierRow::effectiveFrom)
+            .filter(java.util.Objects::nonNull)
+            .min(LocalDateTime::compareTo)
+            .orElse(LocalDate.now().withDayOfMonth(1).atStartOfDay());
 
     LocalDateTime closeDate = minEffectiveFrom.minusDays(1).toLocalDate().atStartOfDay();
 

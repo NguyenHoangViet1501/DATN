@@ -31,7 +31,7 @@ export async function submitSaleReportImport(
     schema: jobEnvelope,
   });
   if (!res.data) {
-    throw new ApiError(500, "Phản hồi import không có dữ liệu job");
+    throw new ApiError(500, "Phản hồi nhập file không có dữ liệu");
   }
   return res.data;
 }
@@ -79,7 +79,7 @@ export async function fetchSaleReportImports(
     schema: historyEnvelope,
   });
   if (!res.data) {
-    throw new ApiError(500, "Không lấy được lịch sử import");
+    throw new ApiError(500, "Không lấy được lịch sử nhập");
   }
   return res.data;
 }
@@ -159,16 +159,15 @@ export async function fetchSaleReportOrders(
     { schema: orderPageEnvelope },
   );
   if (!res.data) {
-    throw new ApiError(500, "Không lấy được dữ liệu import");
+    throw new ApiError(500, "Không lấy được dữ liệu đã nhập");
   }
   return res.data;
 }
 
 /** GET /api/v1/sale-report-imports/{jobId}/partners — danh sách partner (distinct) để đổ dropdown lọc. */
 export async function fetchSaleReportPartners(jobId: string): Promise<string[]> {
-  const res = await apiFetch(
-    `/api/v1/sale-report-imports/${encodeURIComponent(jobId)}/partners`,
-    { schema: partnersEnvelope },
-  );
+  const res = await apiFetch(`/api/v1/sale-report-imports/${encodeURIComponent(jobId)}/partners`, {
+    schema: partnersEnvelope,
+  });
   return res.data ?? [];
 }

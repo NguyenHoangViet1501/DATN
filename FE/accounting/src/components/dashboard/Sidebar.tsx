@@ -43,7 +43,9 @@ export function Sidebar() {
         <div
           className={
             "flex h-16 items-center border-b border-zinc-200/80 bg-zinc-50/50 transition-all " +
-            (sidebarOpen ? "justify-between px-5" : "justify-center px-2 cursor-pointer hover:bg-zinc-100/80")
+            (sidebarOpen
+              ? "justify-between px-5"
+              : "justify-center px-2 cursor-pointer hover:bg-zinc-100/80")
           }
           onClick={!sidebarOpen ? () => setSidebarOpen(true) : undefined}
           title={!sidebarOpen ? "Bấm để mở rộng sidebar" : undefined}
@@ -147,7 +149,7 @@ function NavLink({
         "group flex items-center gap-2.5 rounded-lg transition-all " +
         (sidebarOpen
           ? nested
-            ? "ml-6 px-3 py-1.5 text-sm text-zinc-600 "
+            ? "ml-1 px-3 py-1.5 text-sm text-zinc-600 "
             : "px-3 py-2 text-sm font-medium "
           : "justify-center p-2.5 ") +
         (active
@@ -163,7 +165,11 @@ function NavLink({
           }
         />
       ) : null}
-      {sidebarOpen ? <span className="truncate">{label}</span> : null}
+      {/* Mục con được xuống dòng (không cắt "…") — nhãn dài như "Lịch sử cập nhật sản phẩm" vẫn
+          đọc đủ; mục cấp 1 ngắn nên giữ 1 dòng. */}
+      {sidebarOpen ? (
+        <span className={nested ? "min-w-0 leading-snug" : "truncate"}>{label}</span>
+      ) : null}
     </Link>
   );
 }
@@ -246,7 +252,9 @@ function NavGroup({
         onClick={() => setOpen((v) => !v)}
         className={
           "group flex items-center justify-between rounded-lg px-3 py-2 text-sm font-medium transition-all " +
-          (containsActive ? "text-brand font-semibold" : "text-zinc-700 hover:bg-zinc-100/80 hover:text-brand-navy")
+          (containsActive
+            ? "text-brand font-semibold"
+            : "text-zinc-700 hover:bg-zinc-100/80 hover:text-brand-navy")
         }
       >
         <div className="flex items-center gap-2.5">

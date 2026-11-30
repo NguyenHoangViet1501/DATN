@@ -100,7 +100,7 @@ export function SaleReportJobNameCell({
           e.stopPropagation();
           onOpenDetail();
         }}
-        title={canView ? "Xem chi tiết đối soát" : "Chỉ xem được job import thành công"}
+        title={canView ? "Xem chi tiết đối soát" : "Chỉ xem được lượt nhập thành công"}
         className="min-w-0 truncate text-left font-semibold text-slate-900 text-sm hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:cursor-default disabled:no-underline"
       >
         {sourceFile ?? "(không tên)"}

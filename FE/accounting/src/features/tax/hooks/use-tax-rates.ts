@@ -4,9 +4,7 @@ import {
   fetchEuTaxRates,
   fetchUsTaxRates,
   fetchVatExemptSellers,
-  previewVatExemptOracle,
   softDeleteVatExemptSeller,
-  syncVatExemptSellersFromOracle,
 } from "../api/tax-api";
 
 const VAT_EXEMPT_KEY = ["tax", "vat-exempt-sellers"] as const;
@@ -35,22 +33,6 @@ export function useVatExemptSellers() {
     queryKey: VAT_EXEMPT_KEY,
     queryFn: fetchVatExemptSellers,
     staleTime: 5 * 60 * 1000,
-  });
-}
-
-/** Xem trước đồng bộ Oracle (không đổi dữ liệu). */
-export function usePreviewVatExemptOracle() {
-  return useMutation({ mutationFn: previewVatExemptOracle });
-}
-
-/** Xác nhận đồng bộ Oracle → invalidate list để bảng nạp lại dữ liệu mới. */
-export function useSyncVatExemptSellersFromOracle() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: syncVatExemptSellersFromOracle,
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: VAT_EXEMPT_KEY });
-    },
   });
 }
 

@@ -2,7 +2,6 @@ package com.leadsgen.accounting.seller;
 
 import com.leadsgen.accounting.seller.dto.SellerImportResultResponse;
 import com.leadsgen.accounting.seller.dto.SellerTierPageResponse;
-import com.leadsgen.accounting.seller.dto.SellerTierPreviewResponse;
 
 /** Trang quản lý seller: liệt kê tier theo kỳ (phân trang, tìm kiếm). */
 public interface SellerService {
@@ -21,12 +20,6 @@ public interface SellerService {
    * @return thống kê kết quả import.
    */
   SellerImportResultResponse importSellers(byte[] content);
-
-  /** Xem trước tier seller query từ Oracle (không thay đổi dữ liệu). */
-  SellerTierPreviewResponse previewOracleTiers();
-
-  /** Cập nhật tier seller lấy trực tiếp từ Oracle (dùng chung logic update với import CSV). */
-  SellerImportResultResponse importSellersFromOracle();
 
   /**
    * Xoá mềm 1 kỳ tier seller (import tay sai) theo id: đặt {@code deleted = true} → ẩn khỏi danh

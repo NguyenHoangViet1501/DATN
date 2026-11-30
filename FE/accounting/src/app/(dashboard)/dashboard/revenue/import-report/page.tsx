@@ -52,16 +52,19 @@ export default function ImportReportPage() {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-bold tracking-tight text-brand-navy">Đối soát doanh thu · Tự tính theo bảng giá</h1>
+            <h1 className="text-2xl font-bold tracking-tight text-brand-navy">
+              Đối soát doanh thu · Tự tính theo bảng giá
+            </h1>
             {data ? (
               <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700 border border-slate-200">
                 <FileText className="h-3.5 w-3.5 text-slate-500" />
-                {data.totalElements} lượt import
+                {data.totalElements} lượt nhập
               </span>
             ) : null}
           </div>
           <p className="mt-1 text-sm text-zinc-500">
-            Import file Sale report (CSV) và xem lịch sử các lần import. Doanh thu tính theo ngày <strong>payment_date</strong>. Bấm <strong>Xem chi tiết</strong> để xem dữ liệu đã lưu.
+            Nhập file Sale report (CSV) và xem lịch sử các lần nhập. Doanh thu tính theo ngày{" "}
+            <strong>payment_date</strong>. Bấm <strong>Xem chi tiết</strong> để xem dữ liệu đã lưu.
           </p>
         </div>
         <Button
@@ -70,7 +73,7 @@ export default function ImportReportPage() {
           onClick={() => setImportOpen(true)}
           className="bg-blue-600! hover:bg-blue-700! text-white border-0 focus-visible:ring-blue-500"
         >
-          Import report(.CSV)
+          Nhập Sale report
         </Button>
       </div>
 
@@ -88,7 +91,9 @@ export default function ImportReportPage() {
               : "text-zinc-600 hover:bg-zinc-100")
           }
         >
-          <Clock className={"h-3.5 w-3.5 " + (tab === "pending" ? "text-amber-600" : "text-zinc-400")} />
+          <Clock
+            className={"h-3.5 w-3.5 " + (tab === "pending" ? "text-amber-600" : "text-zinc-400")}
+          />
           <span>Đối soát chưa hoàn thành</span>
         </button>
 
@@ -102,7 +107,11 @@ export default function ImportReportPage() {
               : "text-zinc-600 hover:bg-zinc-100")
           }
         >
-          <CheckCircle2 className={"h-3.5 w-3.5 " + (tab === "completed" ? "text-emerald-600" : "text-zinc-400")} />
+          <CheckCircle2
+            className={
+              "h-3.5 w-3.5 " + (tab === "completed" ? "text-emerald-600" : "text-zinc-400")
+            }
+          />
           <span>Đối soát đã hoàn thành</span>
         </button>
       </div>
@@ -165,11 +174,11 @@ export default function ImportReportPage() {
 
       {history.isLoading ? (
         <div className="flex h-32 items-center justify-center rounded-xl border border-dashed border-zinc-200 text-sm text-zinc-500">
-          Đang tải lịch sử import...
+          Đang tải lịch sử nhập...
         </div>
       ) : history.isError ? (
         <div className="flex flex-col items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-          <span>Không tải được lịch sử import.</span>
+          <span>Không tải được lịch sử nhập.</span>
           <Button variant="outline" size="sm" onClick={() => void history.refetch()}>
             Thử lại
           </Button>
@@ -181,7 +190,7 @@ export default function ImportReportPage() {
               ? "Không có bản ghi nào khớp bộ lọc (khoảng ngày / tên report)."
               : tab === "completed"
                 ? "Chưa có lượt đối soát nào được đánh dấu hoàn thành."
-                : "Chưa có lượt import Sale report nào."}
+                : "Chưa có lượt nhập Sale report nào."}
           </p>
         </div>
       ) : (
@@ -197,7 +206,7 @@ export default function ImportReportPage() {
             totalPages={totalPages}
             totalElements={data.totalElements}
             onPageChange={setPage}
-            itemLabel="lượt import"
+            itemLabel="lượt nhập"
           />
         </div>
       )}

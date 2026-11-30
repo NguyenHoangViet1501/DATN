@@ -1,5 +1,6 @@
 import { Calendar, Filter, X } from "lucide-react";
 import { SearchBar } from "@/components/ui/SearchBar";
+import { Select } from "@/components/ui/Select";
 import { TIER_CONFIG } from "./SellerTierBadge";
 
 interface SellerFilterBarProps {
@@ -29,26 +30,22 @@ export function SellerFilterBar({
         className="w-full sm:w-80 md:w-[340px]"
       />
       <div className="flex flex-wrap items-center gap-3">
-        <div className="flex items-center gap-2">
-          <Filter className="h-4 w-4 text-zinc-400 shrink-0" />
-          <select
-            value={tier ?? ""}
-            onChange={(e) => {
-              onTierChange(e.target.value === "" ? null : Number(e.target.value));
-            }}
-            aria-label="Lọc theo tier"
-            className="rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-700 shadow-2xs hover:border-zinc-300 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 cursor-pointer"
-          >
-            <option value="">Tất cả Bậc Tier</option>
-            {Object.entries(TIER_CONFIG).map(([key, item]) => (
-              <option key={key} value={key}>
-                {item.label}
-              </option>
-            ))}
-          </select>
-        </div>
+        <Select
+          value={tier === null ? "" : String(tier)}
+          onChange={(v) => onTierChange(v === "" ? null : Number(v))}
+          options={[
+            { value: "", label: "Tất cả Bậc Tier" },
+            ...Object.entries(TIER_CONFIG).map(([key, item]) => ({
+              value: key,
+              label: item.label,
+            })),
+          ]}
+          ariaLabel="Lọc theo tier"
+          leftIcon={<Filter className="h-4 w-4" />}
+          className="w-48"
+        />
 
-        <div className="flex items-center gap-2 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-sm text-zinc-700 shadow-2xs hover:border-zinc-300">
+        <div className="flex h-9 items-center gap-2 rounded-lg border border-zinc-200 bg-white px-3 text-sm text-zinc-700 shadow-2xs hover:border-zinc-300">
           <Calendar className="h-4 w-4 text-zinc-400 shrink-0" />
           <span className="text-xs text-zinc-500 font-medium">Tháng</span>
           <input

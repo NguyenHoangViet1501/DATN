@@ -53,8 +53,7 @@ public class Tier6ImportServiceImpl implements Tier6ImportService {
     return applyPrices(priceBySku, rowsTotal, parsed.skipped());
   }
 
-  @Override
-  public Tier6ImportResultResponse applyPrices(
+  private Tier6ImportResultResponse applyPrices(
       Map<String, BigDecimal> priceBySku, int rowsTotal, int rowsSkipped) {
     List<String> skus = new ArrayList<>(priceBySku.keySet());
     TransactionTemplate tx = new TransactionTemplate(transactionManager);
