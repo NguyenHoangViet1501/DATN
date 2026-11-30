@@ -10,8 +10,8 @@ import {
 const pageEnvelope = apiEnvelope(productCatalogPageSchema);
 const rowsEnvelope = apiEnvelope(productRowListSchema);
 
-/** Nguồn giá: giá xưởng (mặc định), giá khuyến mãi (tab KM), hoặc giá đầy đủ đã gộp (tab Giá merge). */
-export type PriceSource = "FACTORY" | "PROMOTION" | "MERGED";
+/** Nguồn giá: giá xưởng (mặc định) hoặc giá khuyến mãi (tab KM). */
+export type PriceSource = "FACTORY" | "PROMOTION";
 
 /** GET /api/v1/products — 20 product/trang, kèm giá summary. q = tìm tên/shortcode, tag = lọc theo tag, source = nguồn giá. */
 export async function fetchProductCatalog(
