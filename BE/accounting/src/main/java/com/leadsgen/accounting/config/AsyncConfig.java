@@ -30,6 +30,12 @@ public class AsyncConfig {
     return importExecutor("product-update-");
   }
 
+  /** Gửi email nền — tạo tài khoản không phải chờ SMTP (có thể mất vài giây). */
+  @Bean(name = "mailExecutor")
+  public Executor mailExecutor() {
+    return importExecutor("mail-");
+  }
+
   /** Pool nhỏ cho tác vụ import I/O-bound (DB); cấu hình rõ core/max/queue/rejection (§1.13). */
   private Executor importExecutor(String threadPrefix) {
     ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();

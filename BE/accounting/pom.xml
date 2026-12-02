@@ -124,6 +124,12 @@
 			<artifactId>spring-boot-starter-aop</artifactId>
 		</dependency>
 
+		<!-- Gửi email thông tin đăng nhập cho tài khoản mới (SMTP) -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-mail</artifactId>
+		</dependency>
+
 		<!-- Flyway: migration zero-downtime §1.11.7 -->
 		<dependency>
 			<groupId>org.flywaydb</groupId>

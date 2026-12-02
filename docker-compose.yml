@@ -97,6 +97,13 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       ADMIN_DISPLAY_NAME: ${ADMIN_DISPLAY_NAME:-Quan tri vien}
       ADMIN_ENFORCE_SINGLE: ${ADMIN_ENFORCE_SINGLE:-true}
+      # Email thông tin đăng nhập cho tài khoản mới (SMTP). MAIL_ENABLED=false → không gửi.
+      MAIL_ENABLED: ${MAIL_ENABLED:-false}
+      MAIL_HOST: ${MAIL_HOST:-smtp.gmail.com}
+      MAIL_PORT: ${MAIL_PORT:-587}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      MAIL_FROM_NAME: ${MAIL_FROM_NAME:-CostMatch Accounting}
       TZ: UTC
     ports:
       # Bind 127.0.0.1: FE gọi BE qua network nội bộ, port này chỉ để gọi API trực tiếp khi debug.

@@ -1,6 +1,7 @@
 package com.leadsgen.accounting.auth;
 
 import com.leadsgen.accounting.auth.dto.CreateUserRequest;
+import com.leadsgen.accounting.auth.dto.EmailAvailabilityResponse;
 import com.leadsgen.accounting.auth.dto.ResetPasswordRequest;
 import com.leadsgen.accounting.auth.dto.UserPageResponse;
 import com.leadsgen.accounting.auth.dto.UserResponse;
@@ -43,6 +44,15 @@ public class UserAdminController {
       @RequestParam(defaultValue = "0") int page,
       @RequestParam(defaultValue = "20") int size) {
     return ApiResponse.ok(userAdminService.list(search, page, size));
+  }
+
+  /**
+   * Email đã có tài khoản chưa — form tạo tài khoản gọi khi đang gõ để báo trùng ngay, không đợi
+   * bấm "Tạo tài khoản". Nằm dưới /users/** nên chỉ ADMIN gọi được (không lộ email cho người khác).
+   */
+  @GetMapping("/email-availability")
+  public ApiResponse<EmailAvailabilityResponse> checkEmail(@RequestParam String email) {
+    return ApiResponse.ok(new EmailAvailabilityResponse(userAdminService.isEmailAvailable(email)));
   }
 
   @PostMapping

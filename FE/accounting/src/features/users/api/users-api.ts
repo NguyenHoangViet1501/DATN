@@ -49,6 +49,23 @@ export async function createUser(input: {
   return res.data;
 }
 
+const emailAvailabilityEnvelope = apiEnvelope(z.object({ available: z.boolean() }));
+
+/**
+ * GET /api/v1/users/email-availability — email đã có tài khoản chưa. Form tạo tài khoản gọi khi
+ * đang gõ để báo trùng ngay; BE vẫn kiểm tra lại lúc tạo.
+ */
+export async function checkEmailAvailability(email: string): Promise<boolean> {
+  const query = new URLSearchParams({ email: email.trim() });
+  const res = await apiFetch(`/api/v1/users/email-availability?${query.toString()}`, {
+    schema: emailAvailabilityEnvelope,
+  });
+  if (!res.data) {
+    throw new ApiError(500, "Phản hồi không có kết quả kiểm tra email");
+  }
+  return res.data.available;
+}
+
 /** PUT /api/v1/users/{id}/password — quản trị viên đặt lại mật khẩu, không cần mật khẩu cũ. */
 export async function resetUserPassword(userId: string, newPassword: string): Promise<void> {
   await apiFetch(`/api/v1/users/${userId}/password`, {

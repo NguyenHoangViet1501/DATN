@@ -15,9 +15,11 @@ import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -52,6 +54,7 @@ public class UserAdminServiceImpl implements UserAdminService {
   private final RoleRepository roleRepository;
   private final PasswordEncoder passwordEncoder;
   private final RefreshTokenStore refreshTokenStore;
+  private final ApplicationEventPublisher eventPublisher;
 
   @Override
   @Transactional(readOnly = true)
@@ -99,7 +102,21 @@ public class UserAdminServiceImpl implements UserAdminService {
             .build();
     userRepository.save(user);
     log.info("Quản trị viên tạo tài khoản {} với vai trò {}", maskEmail(email), request.roles());
+    // Listener gửi email chạy SAU commit (AFTER_COMMIT) → rollback thì không gửi.
+    eventPublisher.publishEvent(
+        new AccountCreatedEvent(
+            email,
+            user.getDisplayName(),
+            request.password(),
+            user.getRoles().stream().map(Role::getCode).collect(Collectors.toSet())));
     return UserResponse.from(user);
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public boolean isEmailAvailable(String email) {
+    String normalized = normalize(email);
+    return normalized != null && !normalized.isEmpty() && !userRepository.existsByEmail(normalized);
   }
 
   @Override

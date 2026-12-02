@@ -72,6 +72,27 @@ spring:
       port: ${REDIS_PORT:6379}
       timeout: 2000ms
 
+  # SMTP gửi email thông tin đăng nhập cho tài khoản mới. Gmail: bật xác minh 2 bước rồi tạo
+  # "App Password" 16 ký tự cho MAIL_PASSWORD (mật khẩu Gmail thường bị Google từ chối).
+  # Credentials KHÔNG để trong yml (§0.3) — truyền qua .env / env var.
+  mail:
+    host: ${MAIL_HOST:smtp.gmail.com}
+    port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    default-encoding: UTF-8
+    properties:
+      mail:
+        smtp:
+          auth: true
+          starttls:
+            enable: true
+            required: true
+          # §1.12: connect 2s, read 10s.
+          connectiontimeout: 2000
+          timeout: 10000
+          writetimeout: 10000
+
   # Cache in-memory Caffeine (§1.14) — bật khi có @Cacheable
   # cache:
   #   type: caffeine
@@ -114,6 +135,28 @@ security:
     display-name: ${ADMIN_DISPLAY_NAME:Quản trị viên}
     # true: mọi tài khoản ADMIN khác bị hạ xuống ACCOUNTANT ở mỗi lần khởi động.
     enforce-single: ${ADMIN_ENFORCE_SINGLE:true}
+
+# Email gửi cho tài khoản mới (notification/AccountCreatedMailListener).
+# enabled=false (mặc định) → bỏ qua gửi mail, tạo tài khoản vẫn bình thường.
+app:
+  mail:
+    enabled: ${MAIL_ENABLED:false}
+    from: ${MAIL_FROM:${MAIL_USERNAME:}}
+    from-name: ${MAIL_FROM_NAME:CostMatch Accounting}
+
+# §1.12: gửi mail là external call → retry có giới hạn + backoff. Sai tài khoản SMTP thì retry vô ích.
+resilience4j:
+  retry:
+    instances:
+      accountMail:
+        max-attempts: 3
+        wait-duration: 2s
+        enable-exponential-backoff: true
+        exponential-backoff-multiplier: 2
+        retry-exceptions:
+          - org.springframework.mail.MailException
+        ignore-exceptions:
+          - org.springframework.mail.MailAuthenticationException
 
 # Handbook §1.18: log level guide
 logging:

@@ -8,12 +8,14 @@ import { PasswordField } from "@/components/ui/PasswordField";
 import { Select } from "@/components/ui/Select";
 import { TextField } from "@/components/ui/TextField";
 import { authErrorMessage } from "@/features/auth/api/auth-api";
+import { useEmailAvailability } from "@/features/users/hooks/use-email-availability";
 import { useCreateUser } from "@/features/users/hooks/use-users";
 import {
   ASSIGNABLE_ROLES,
   createUserSchema,
   type CreateUserInput,
 } from "@/features/users/schemas/user-schema";
+import { EmailAvailabilityHint } from "./EmailAvailabilityHint";
 import { UserFormDialog } from "./UserFormDialog";
 
 /**
@@ -43,6 +45,11 @@ export function CreateUserDialog({ open, onClose }: { open: boolean; onClose: ()
   });
 
   const password = useWatch({ control, name: "password" });
+  const email = useWatch({ control, name: "email" });
+  // Báo trùng ngay khi gõ, không đợi bấm "Tạo tài khoản". "error" (không hỏi được BE) vẫn cho
+  // tạo — BE kiểm tra trùng lại lúc tạo.
+  const emailStatus = useEmailAvailability(email);
+  const isEmailBlocked = emailStatus === "taken" || emailStatus === "checking";
 
   const close = () => {
     reset();
@@ -66,11 +73,11 @@ export function CreateUserDialog({ open, onClose }: { open: boolean; onClose: ()
     <UserFormDialog
       open={open}
       title="Tạo tài khoản"
-      description="Tài khoản mới đăng nhập được ngay bằng mật khẩu bạn đặt ở đây."
+      description="Tài khoản đăng nhập được ngay; email và mật khẩu sẽ được gửi tới hộp thư của người dùng."
       icon={<UserPlus className="h-4 w-4" />}
       submitLabel="Tạo tài khoản"
       loading={mutation.isPending}
-      canSubmit={isValid}
+      canSubmit={isValid && !isEmailBlocked}
       errorMessage={mutation.isError ? authErrorMessage(mutation.error) : null}
       onSubmit={submit}
       onClose={close}
@@ -94,16 +101,22 @@ export function CreateUserDialog({ open, onClose }: { open: boolean; onClose: ()
         control={control}
         name="email"
         render={({ field, fieldState }) => (
-          <TextField
-            id="create-user-email"
-            label="Email"
-            type="email"
-            autoComplete="off"
-            placeholder="ten@congty.com"
-            icon={<Mail />}
-            error={fieldState.error?.message}
-            {...field}
-          />
+          <div className="flex flex-col gap-1.5">
+            <TextField
+              id="create-user-email"
+              label="Email"
+              type="email"
+              autoComplete="off"
+              placeholder="ten@congty.com"
+              icon={<Mail />}
+              error={
+                fieldState.error?.message ??
+                (emailStatus === "taken" ? "Email này đã có tài khoản" : undefined)
+              }
+              {...field}
+            />
+            <EmailAvailabilityHint status={emailStatus} />
+          </div>
         )}
       />
       <Controller

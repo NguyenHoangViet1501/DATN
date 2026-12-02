@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { KeyRound, Plus, Trash2, Users } from "lucide-react";
+import { KeyRound, Plus, Trash2 } from "lucide-react";
 import { Badge, type BadgeVariant } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -14,7 +14,8 @@ import { useAuthStore } from "@/stores/auth-store";
 import { CreateUserDialog } from "./CreateUserDialog";
 import { ResetPasswordDialog } from "./ResetPasswordDialog";
 
-const PAGE_SIZE = 20;
+/** 10 dòng/trang: bảng có nút thao tác trên mỗi dòng, dài quá phải cuộn mới thấy phân trang. */
+const PAGE_SIZE = 10;
 
 /** Nhãn + màu cho vai trò. ADMIN nổi bật để nhìn ra ngay ai có quyền cao nhất. */
 const ROLE_LABELS: Record<string, { label: string; variant: BadgeVariant }> = {
@@ -56,7 +57,15 @@ export function UserListPanel() {
     if (!deleteTarget) {
       return;
     }
-    deleteUser.mutate(deleteTarget.id, { onSuccess: () => setDeleteTarget(null) });
+    deleteUser.mutate(deleteTarget.id, {
+      onSuccess: () => {
+        setDeleteTarget(null);
+        // Xoá dòng duy nhất của trang → trang này không còn; lùi 1 trang thay vì hiện bảng trống.
+        if (users.length === 1 && page > 0) {
+          setPage(page - 1);
+        }
+      },
+    });
   };
 
   return (
@@ -157,7 +166,8 @@ export function UserListPanel() {
         </table>
       </div>
 
-      {query.data && query.data.totalPages > 1 ? (
+      {/* Luôn hiện (kể cả 1 trang) cho đồng bộ với các bảng khác trong hệ thống. */}
+      {query.data ? (
         <Pagination
           page={page}
           totalPages={query.data.totalPages}
@@ -166,12 +176,7 @@ export function UserListPanel() {
           onPageChange={setPage}
           disabled={query.isFetching}
         />
-      ) : (
-        <p className="flex items-center gap-1.5 text-sm text-zinc-500">
-          <Users className="h-4 w-4" />
-          {query.data?.totalElements ?? 0} tài khoản
-        </p>
-      )}
+      ) : null}
 
       <CreateUserDialog open={createOpen} onClose={() => setCreateOpen(false)} />
       <ResetPasswordDialog user={resetTarget} onClose={() => setResetTarget(null)} />

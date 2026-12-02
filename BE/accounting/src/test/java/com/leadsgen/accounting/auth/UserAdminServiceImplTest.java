@@ -30,6 +30,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -47,6 +48,7 @@ class UserAdminServiceImplTest {
   @Mock private RoleRepository roleRepository;
   @Mock private PasswordEncoder passwordEncoder;
   @Mock private RefreshTokenStore refreshTokenStore;
+  @Mock private ApplicationEventPublisher eventPublisher;
   @InjectMocks private UserAdminServiceImpl service;
 
   private Role userRole;
@@ -159,6 +161,44 @@ class UserAdminServiceImplTest {
         .extracting(e -> ((BusinessException) e).getErrorCode())
         .isEqualTo(ErrorCode.EMAIL_ALREADY_EXISTS);
     verify(userRepository, never()).save(any());
+    verify(eventPublisher, never()).publishEvent(any());
+  }
+
+  /** Email thông tin đăng nhập cần mật khẩu gốc (chưa hash) và email đã chuẩn hoá. */
+  @Test
+  void create_phatSuKienDeGuiEmailThongTinDangNhap() {
+    when(userRepository.existsByEmail("a@x.com")).thenReturn(false);
+    when(passwordEncoder.encode("Matkhau@1")).thenReturn("HASHED");
+
+    service.create(
+        new CreateUserRequest(" A@X.com ", "Matkhau@1", "Anh A", Set.of(RoleCode.ADMIN)));
+
+    ArgumentCaptor<AccountCreatedEvent> captor = ArgumentCaptor.forClass(AccountCreatedEvent.class);
+    verify(eventPublisher).publishEvent(captor.capture());
+    AccountCreatedEvent event = captor.getValue();
+    assertThat(event.email()).isEqualTo("a@x.com");
+    assertThat(event.rawPassword()).isEqualTo("Matkhau@1");
+    assertThat(event.displayName()).isEqualTo("Anh A");
+    assertThat(event.isAdmin()).isTrue();
+    assertThat(event.toString()).doesNotContain("Matkhau@1");
+  }
+
+  // ---------- kiểm tra email khi đang gõ ----------
+
+  @Test
+  void isEmailAvailable_chuanHoaTruocKhiTra() {
+    when(userRepository.existsByEmail("a@x.com")).thenReturn(true);
+    when(userRepository.existsByEmail("b@x.com")).thenReturn(false);
+
+    assertThat(service.isEmailAvailable("  A@X.com ")).isFalse();
+    assertThat(service.isEmailAvailable("b@x.com")).isTrue();
+  }
+
+  @Test
+  void isEmailAvailable_rong_thiKhongHopLe() {
+    assertThat(service.isEmailAvailable("   ")).isFalse();
+    assertThat(service.isEmailAvailable(null)).isFalse();
+    verify(userRepository, never()).existsByEmail(any());
   }
 
   // ---------- đặt lại mật khẩu ----------
