@@ -4,7 +4,6 @@ import {
   getPriceImportJob,
   revokeImportJob,
   submitPriceImport,
-  submitTier6Import,
   type PriceSource,
 } from "../api/price-import-api";
 
@@ -16,18 +15,6 @@ export function useSubmitPriceImport() {
   return useMutation({
     mutationFn: (vars: { file: File; source: PriceSource; applyFrom?: string; applyTo?: string }) =>
       submitPriceImport(vars.file, vars.source, vars.applyFrom, vars.applyTo),
-  });
-}
-
-/** Upload file giá tier 6 (đồng bộ) → trả thống kê; xong refresh catalog/variant để hiện giá mới. */
-export function useSubmitTier6Import() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (file: File) => submitTier6Import(file),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["product-catalog"] });
-      void queryClient.invalidateQueries({ queryKey: ["product-variants"] });
-    },
   });
 }
 

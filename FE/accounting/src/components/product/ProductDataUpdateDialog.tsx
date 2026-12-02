@@ -2,10 +2,9 @@
 
 import { useCallback, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Layers, PackageCheck, RefreshCw, Tags } from "lucide-react";
+import { PackageCheck, RefreshCw, Tags } from "lucide-react";
 import { PriceSheetImportPanel } from "@/components/product/PriceSheetImportPanel";
 import { ProductUpdateImportPanel } from "@/components/product/ProductUpdateImportPanel";
-import { Tier6FileImportPanel } from "@/components/product/Tier6FileImportPanel";
 import { Modal } from "@/components/ui/Modal";
 
 interface Props {
@@ -13,16 +12,15 @@ interface Props {
   onClose: () => void;
 }
 
-type UpdateTab = "PRICE_SHEET" | "PRODUCT" | "TIER6";
+type UpdateTab = "PRICE_SHEET" | "PRODUCT";
 
 const TABS: ReadonlyArray<{ id: UpdateTab; label: string; icon: typeof Tags }> = [
   { id: "PRICE_SHEET", label: "Bảng giá", icon: Tags },
   { id: "PRODUCT", label: "Thông tin sản phẩm", icon: PackageCheck },
-  { id: "TIER6", label: "Giá Tier 6", icon: Layers },
 ];
 
 /**
- * Dialog "Cập nhật sản phẩm & giá" gộp 3 luồng import: bảng giá, file master sản phẩm, giá Tier 6.
+ * Dialog "Cập nhật sản phẩm & giá" gộp 2 luồng import: bảng giá, file master sản phẩm.
  * Mỗi tab là 1 panel TỰ GIỮ STATE và tab không active thì không render (§2.7). Đang chạy → khoá
  * đổi tab + nút đóng.
  */
@@ -50,14 +48,14 @@ export function ProductDataUpdateDialog({ open, onClose }: Props) {
       onClose={close}
       closeDisabled={running}
       title="Cập nhật sản phẩm & giá"
-      description="Nhập file CSV để cập nhật bảng giá, thông tin sản phẩm hoặc giá Tier 6."
+      description="Nhập file CSV để cập nhật bảng giá hoặc thông tin sản phẩm."
       icon={<RefreshCw className="h-4 w-4" />}
       widthClassName="max-w-xl"
     >
       <div
         role="tablist"
         aria-label="Loại cập nhật"
-        className="mb-4 grid grid-cols-3 gap-1 rounded-lg bg-zinc-100 p-1"
+        className="mb-4 grid grid-cols-2 gap-1 rounded-lg bg-zinc-100 p-1"
       >
         {TABS.map((t) => {
           const active = t.id === tab;
@@ -88,10 +86,8 @@ export function ProductDataUpdateDialog({ open, onClose }: Props) {
       <div role="tabpanel">
         {tab === "PRICE_SHEET" ? (
           <PriceSheetImportPanel onClose={close} onRunningChange={handleRunningChange} />
-        ) : tab === "PRODUCT" ? (
-          <ProductUpdateImportPanel onClose={close} onRunningChange={handleRunningChange} />
         ) : (
-          <Tier6FileImportPanel onClose={close} onRunningChange={handleRunningChange} />
+          <ProductUpdateImportPanel onClose={close} onRunningChange={handleRunningChange} />
         )}
       </div>
     </Modal>

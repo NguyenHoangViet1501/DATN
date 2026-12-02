@@ -3708,6 +3708,127 @@ class RevenueReconciliationServiceImplTest {
     assertThat(summary.ordersAffected()).isEqualTo(1);
   }
 
+  /** Dòng chỉ đổi ô Ghi chú (số giữ nguyên như file xuất) vẫn phải lưu ghi chú. */
+  @Test
+  void importLineCorrections_chiSuaGhiChu_vanLuuGhiChuDongVaDon() {
+    byte[] content = "dummy-content".getBytes();
+    LineCorrection c =
+        new LineCorrection(
+            "O1",
+            "P1",
+            "1",
+            "S1",
+            new BigDecimal("34.10"), // y nguyên số đang lưu → không phải sửa số
+            null,
+            null,
+            null,
+            null,
+            null,
+            "remake - đã báo xưởng");
+    when(correctionParser.parse(content)).thenReturn(List.of(c));
+    OrderReconciliationResult order =
+        OrderReconciliationResult.builder()
+            .orderId("O1")
+            .status("MISMATCH")
+            .sellerTier(0)
+            .note("remake")
+            .build();
+    when(resultRepository.findByJobIdAndOrderIdIn(any(), any())).thenReturn(List.of(order));
+    OrderReconciliationLineResult line =
+        OrderReconciliationLineResult.builder()
+            .orderId("O1")
+            .packageId("P1")
+            .shippingSeq("1")
+            .sku("S1")
+            .baseSelf(new BigDecimal("34.10"))
+            .priced(true)
+            .build();
+    when(lineResultRepository.findByJobIdAndOrderIdInOrderByOrderIdAscPackageIdAscShippingSeqAsc(
+            any(), any()))
+        .thenReturn(List.of(line));
+
+    LineCorrectionSummary summary = service.importLineCorrections(JOB, content);
+
+    assertThat(line.getNote()).isEqualTo("remake - đã báo xưởng");
+    // Ghi chú mới đã chứa ghi chú cũ của đơn → thay, không nối thành "remake | remake - ...".
+    assertThat(order.getNote()).isEqualTo("remake - đã báo xưởng");
+    // Chỉ đổi chữ → không đánh dấu sửa tay (đơn vẫn được "đối soát lại theo bảng giá").
+    assertThat(line.isManuallyEdited()).isFalse();
+    assertThat(summary.linesEdited()).isEqualTo(1);
+    assertThat(summary.ordersAffected()).isEqualTo(1);
+  }
+
+  /** Đơn đã khớp vẫn nhận ghi chú mới (chỉ chặn sửa số, ghi chú không làm đổi số). */
+  @Test
+  void importLineCorrections_donDaKhop_vanLuuGhiChu() {
+    byte[] content = "dummy-content".getBytes();
+    LineCorrection c =
+        new LineCorrection(
+            "O1", "P1", "1", "S1", new BigDecimal("99.00"), null, null, null, null, null, "ok");
+    when(correctionParser.parse(content)).thenReturn(List.of(c));
+    OrderReconciliationResult order =
+        OrderReconciliationResult.builder().orderId("O1").status("MATCHED").sellerTier(0).build();
+    when(resultRepository.findByJobIdAndOrderIdIn(any(), any())).thenReturn(List.of(order));
+    OrderReconciliationLineResult line =
+        OrderReconciliationLineResult.builder()
+            .orderId("O1")
+            .packageId("P1")
+            .shippingSeq("1")
+            .sku("S1")
+            .baseSelf(new BigDecimal("10.00"))
+            .priced(true)
+            .build();
+    when(lineResultRepository.findByJobIdAndOrderIdInOrderByOrderIdAscPackageIdAscShippingSeqAsc(
+            any(), any()))
+        .thenReturn(List.of(line));
+
+    service.importLineCorrections(JOB, content);
+
+    assertThat(line.getBaseSelf()).isEqualByComparingTo("10.00"); // số của đơn khớp không đổi
+    assertThat(line.getNote()).isEqualTo("ok");
+    assertThat(order.getNote()).isEqualTo("ok");
+  }
+
+  /** Sửa số mà để nguyên ô Ghi chú đã xuất → không lặp ghi chú cũ, chỉ gắn "đã sửa tay" một lần. */
+  @Test
+  void importLineCorrections_suaSoGiuNguyenGhiChu_khongLapGhiChu() {
+    byte[] content = "dummy-content".getBytes();
+    LineCorrection c =
+        new LineCorrection(
+            "O1", "P1", "1", "S1", new BigDecimal("33.85"), null, null, null, null, null,
+            "remake");
+    when(correctionParser.parse(content)).thenReturn(List.of(c));
+    OrderReconciliationResult order =
+        OrderReconciliationResult.builder()
+            .orderId("O1")
+            .status("MISMATCH")
+            .sellerTier(0)
+            .buyerPaidActual(new BigDecimal("47.31"))
+            .build();
+    when(resultRepository.findByJobIdAndOrderIdIn(any(), any())).thenReturn(List.of(order));
+    OrderReconciliationLineResult line =
+        OrderReconciliationLineResult.builder()
+            .orderId("O1")
+            .packageId("P1")
+            .shippingSeq("1")
+            .sku("S1")
+            .baseSelf(new BigDecimal("34.10"))
+            .shipSelf(new BigDecimal("13.46"))
+            .taxSelf(new BigDecimal("0.00"))
+            .priced(true)
+            .note("remake")
+            .build();
+    when(lineResultRepository.findByJobIdAndOrderIdInOrderByOrderIdAscPackageIdAscShippingSeqAsc(
+            any(), any()))
+        .thenReturn(List.of(line));
+    when(resultRepository.findByJobId(any())).thenReturn(List.of(order));
+
+    service.importLineCorrections(JOB, content);
+
+    assertThat(line.getBaseSelf()).isEqualByComparingTo("33.85");
+    assertThat(line.getNote()).isEqualTo("remake | đã sửa tay");
+  }
+
   /**
    * Dựng lại ca thật A60616-CT-5842995: report ghi base 34.10 nhưng buyer chỉ trả 47.31. Kế toán
    * sửa base xuống 33.85 cho tổng khớp tiền thực thu → phải thành MATCHED. Trước đây

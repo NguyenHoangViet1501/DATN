@@ -15,8 +15,8 @@ public interface VariantTierPriceRepository extends JpaRepository<VariantTierPri
 
   /**
    * Soft-delete: tắt active bản tier đang hiệu lực của 1 variant theo nguồn (bulk, chạy ngay). CHỪA
-   * TIER_6: bậc này nạp từ FILE RIÊNG (Tier6Import), KHÔNG có trong file giá xưởng/CTKM chính → nếu
-   * tắt theo sẽ mất giá tier-6 sau mỗi lần import giá thường (đối soát/catalog đều mất base).
+   * TIER_6: dữ liệu cũ (trước đây nạp từ file riêng, chức năng đó đã bỏ), KHÔNG có trong file giá
+   * xưởng/CTKM chính → nếu tắt theo sẽ mất giá tier-6 đang lưu sau mỗi lần import giá thường.
    */
   @Modifying
   @Transactional

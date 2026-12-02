@@ -24,6 +24,7 @@ import com.leadsgen.accounting.product.ProductRepository;
 import com.leadsgen.accounting.product.ProductVariantRepository;
 import com.leadsgen.accounting.product.domain.ProductVariant;
 import com.leadsgen.accounting.reconciliation.calc.AdditionalServiceFlags;
+import com.leadsgen.accounting.reconciliation.calc.CorrectionNotes;
 import com.leadsgen.accounting.reconciliation.calc.SellerA27123PriceRule;
 import com.leadsgen.accounting.reconciliation.domain.OrderReconciliationLineResult;
 import com.leadsgen.accounting.reconciliation.domain.OrderReconciliationResult;
@@ -1112,15 +1113,11 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     List<LineCorrection> activeCorrections =
         corrections.stream().filter(c -> !matchedOrderIds.contains(c.orderId())).toList();
 
-    if (activeCorrections.isEmpty()) {
-      return new LineCorrectionSummary(corrections.size(), 0, 0, 0);
-    }
-
     // Snapshot HIỆN TẠI (trước mọi thay đổi) để so sánh "đã đổi": tier theo order + dòng theo line
     // key. Cột "Seller tier"/base/ship/tax trong file xuất đều PRE-FILL số đang lưu → chỉ coi là
     // sửa
     // khi giá trị KHÁC snapshot (giống differs của base/ship/tax).
-    Map<String, Integer> storedTierByOrder =
+    final Map<String, Integer> storedTierByOrder =
         storedResults.stream()
             .filter(o -> o.getSellerTier() != null)
             .collect(
@@ -1138,6 +1135,15 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
               lineKey(l.getOrderId(), l.getPackageId(), l.getShippingSeq(), l.getSku()),
               k -> new ArrayList<>())
           .add(l);
+    }
+
+    // Ô "Ghi chú" đổi nội dung → lưu kể cả khi dòng không sửa số, kể cả đơn đã khớp (ghi chú không
+    // làm đổi số nên không cần chặn như sửa số). So với đúng bản file đã xuất ra.
+    Map<String, String> orderNoteById = new HashMap<>();
+    storedResults.forEach(o -> orderNoteById.put(o.getOrderId(), o.getNote()));
+    Map<String, NoteEdit> noteEdits = noteEditsByLineKey(corrections, storedByKey, orderNoteById);
+    if (activeCorrections.isEmpty() && noteEdits.isEmpty()) {
+      return new LineCorrectionSummary(corrections.size(), 0, 0, 0);
     }
 
     // Discount GỐC của report theo dòng: file xuất ra đã điền sẵn số này, nhập lại y nguyên thì
@@ -1203,15 +1209,17 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     // xoá/ghi lại ở bước 1 nên KHÔNG đụng vào để tránh ghi đè bản tính-lại-theo-tier).
     int editedLines = 0;
     Set<String> touchedOrders = new HashSet<>();
+    Set<String> notedKeys = new HashSet<>();
     for (LineCorrection c : activeCorrections) {
       if (tierByOrder.containsKey(c.orderId()) || discountOrders.contains(c.orderId())) {
         continue; // đơn đã được TÍNH LẠI ở bước 1/1b → không ghi đè bản vừa tính
       }
       String key = lineKey(c.orderId(), c.packageId(), c.shippingSeq(), c.sku());
       for (OrderReconciliationLineResult l : storedByKey.getOrDefault(key, List.of())) {
-        if (applyCorrection(l, c)) {
+        if (applyCorrection(l, c, noteEdits.get(key))) {
           editedLines++;
           touchedOrders.add(l.getOrderId());
+          notedKeys.add(key);
         }
       }
     }
@@ -1221,13 +1229,21 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
       recomputeTouchedOrders(jobId, touchedOrders);
     }
 
+    // 3) CHỈ SỬA GHI CHÚ: dòng có ô ghi chú đổi mà bước 2 chưa ghi (không sửa số, đơn sửa
+    // tier/discount, đơn đã khớp). Đọc lại từ DB vì bước 1/1b có thể đã ghi lại dòng của đơn.
+    noteEdits.keySet().removeAll(notedKeys);
+    final Set<String> notedOrders = applyNoteOnlyEdits(jobId, noteEdits);
+    editedLines += noteEdits.size();
+
     if (editedLines == 0 && tierByOrder.isEmpty() && discountOrders.isEmpty()) {
       return new LineCorrectionSummary(corrections.size(), 0, 0, 0);
     }
-    // Order bị ảnh hưởng = order sửa số + sửa tier + sửa discount; đếm lại số order đã KHỚP.
+    // Order bị ảnh hưởng = order sửa số + sửa tier + sửa discount + sửa ghi chú; đếm lại số order
+    // đã KHỚP.
     Set<String> affected = new HashSet<>(touchedOrders);
     affected.addAll(tierByOrder.keySet());
     affected.addAll(discountOrders);
+    affected.addAll(notedOrders);
     int matched =
         (int)
             resultRepository.findByJobIdAndOrderIdIn(jobId, affected).stream()
@@ -1268,8 +1284,12 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
         || (c.scanSelf() != null && differs(l.getScanSelf(), c.scanSelf()));
   }
 
-  /** Ghi đè các ô có giá trị KHÁC số đang lưu; trả true nếu dòng thực sự đổi. */
-  private boolean applyCorrection(OrderReconciliationLineResult l, LineCorrection c) {
+  /**
+   * Ghi đè các ô có giá trị KHÁC số đang lưu; trả true nếu dòng thực sự đổi. {@code noteEdit} khác
+   * null = ô ghi chú cũng đổi → dùng đúng nội dung đó, không thì chỉ gắn nhãn "đã sửa tay".
+   */
+  private boolean applyCorrection(
+      OrderReconciliationLineResult l, LineCorrection c, NoteEdit noteEdit) {
     boolean changed = false;
     if (c.baseSelf() != null && differs(l.getBaseSelf(), c.baseSelf())) {
       l.setBaseSelf(scale2(c.baseSelf()));
@@ -1298,8 +1318,78 @@ public class RevenueReconciliationServiceImpl implements RevenueReconciliationSe
     l.setLineTotal(scale2(nz(l.getBaseSelf()).add(nz(l.getShipSelf())).add(nz(l.getTaxSelf()))));
     l.setPriced(l.getBaseSelf() != null);
     l.setManuallyEdited(true);
-    l.setNote(appendNote(l.getNote(), c.note() != null ? c.note() : "đã sửa tay"));
+    // File xuất đã điền sẵn ghi chú cũ vào ô → nối thêm ô đó sẽ lặp lại ghi chú cũ. Ô đổi thì thay
+    // bằng nội dung mới; ô giữ nguyên thì chỉ gắn nhãn "đã sửa tay" (không lặp nếu đã có).
+    l.setNote(
+        noteEdit != null
+            ? CorrectionNotes.forLine(noteEdit.note())
+            : CorrectionNotes.withManualEditMark(l.getNote()));
     return true;
+  }
+
+  /** 1 ô "Ghi chú" đã đổi trong file sửa đối soát: đơn chứa dòng đó + nội dung mới. */
+  private record NoteEdit(String orderId, String note) {}
+
+  /**
+   * Các dòng có ô ghi chú KHÁC bản đã xuất (ghi chú dòng, không có thì ghi chú đơn). Khoá = line
+   * key; dòng không còn trong kỳ thì bỏ qua.
+   */
+  private static Map<String, NoteEdit> noteEditsByLineKey(
+      List<LineCorrection> corrections,
+      Map<String, List<OrderReconciliationLineResult>> storedByKey,
+      Map<String, String> orderNoteById) {
+    Map<String, NoteEdit> out = new LinkedHashMap<>();
+    for (LineCorrection c : corrections) {
+      String key = lineKey(c.orderId(), c.packageId(), c.shippingSeq(), c.sku());
+      List<OrderReconciliationLineResult> lines = storedByKey.get(key);
+      if (lines == null || lines.isEmpty()) {
+        continue;
+      }
+      String exported =
+          CorrectionNotes.exported(lines.get(0).getNote(), orderNoteById.get(c.orderId()));
+      if (CorrectionNotes.changed(c.note(), exported)) {
+        out.put(key, new NoteEdit(c.orderId(), c.note()));
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Ghi các ô ghi chú đã đổi vào dòng và gộp vào ghi chú đơn (cột "Ghi chú" trên bảng đơn đọc ghi
+   * chú cấp đơn). KHÔNG đánh dấu sửa tay: chỉ đổi chữ, số không đổi nên "đối soát lại" vẫn được
+   * chạy trên đơn đó. Trả các đơn đã ghi.
+   */
+  private Set<String> applyNoteOnlyEdits(UUID jobId, Map<String, NoteEdit> noteEdits) {
+    if (noteEdits.isEmpty()) {
+      return Set.of();
+    }
+    Set<String> orderIds =
+        noteEdits.values().stream().map(NoteEdit::orderId).collect(Collectors.toSet());
+    List<OrderReconciliationLineResult> lines =
+        lineResultRepository.findByJobIdAndOrderIdInOrderByOrderIdAscPackageIdAscShippingSeqAsc(
+            jobId, orderIds);
+    Map<String, OrderReconciliationResult> orders =
+        resultRepository.findByJobIdAndOrderIdIn(jobId, orderIds).stream()
+            .collect(
+                Collectors.toMap(
+                    OrderReconciliationResult::getOrderId, Function.identity(), (a, b) -> a));
+    Set<String> touched = new HashSet<>();
+    for (OrderReconciliationLineResult l : lines) {
+      NoteEdit edit =
+          noteEdits.get(lineKey(l.getOrderId(), l.getPackageId(), l.getShippingSeq(), l.getSku()));
+      if (edit == null) {
+        continue;
+      }
+      l.setNote(CorrectionNotes.forLine(edit.note()));
+      OrderReconciliationResult o = orders.get(l.getOrderId());
+      if (o != null) {
+        o.setNote(CorrectionNotes.mergeIntoOrder(o.getNote(), edit.note()));
+      }
+      touched.add(l.getOrderId());
+    }
+    lineResultRepository.saveAll(lines);
+    resultRepository.saveAll(orders.values());
+    return touched;
   }
 
   /**
