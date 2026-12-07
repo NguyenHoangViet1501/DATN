@@ -10,6 +10,7 @@ import {
   CheckCircle2,
   Download,
   FileText,
+  History,
   RefreshCw,
   RotateCcw,
   Upload,
@@ -41,6 +42,7 @@ import {
 import { FactorySummaryTable } from "@/components/revenue/FactorySummaryTable";
 import { CheckDetailTable } from "@/components/revenue/CheckDetailTable";
 import { SellerDailySummaryTable } from "@/components/revenue/SellerDailySummaryTable";
+import { RevenueHistoryTab } from "@/components/revenue/RevenueHistoryTab";
 import {
   useSaleReportImportJob,
   useSaleReportOrders,
@@ -138,7 +140,7 @@ export default function ImportRecordsPage() {
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [activeTab, setActiveTab] = useState<
-    "orders" | "sellers" | "seller-daily" | "factories" | "check"
+    "orders" | "sellers" | "seller-daily" | "factories" | "check" | "history"
   >("orders");
 
   const [sellerFrom, setSellerFrom] = useState("");
@@ -553,6 +555,22 @@ export default function ImportRecordsPage() {
             }
           />
           <span>Báo cáo doanh thu nhóm xưởng</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab("history")}
+          className={
+            "flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-all " +
+            (activeTab === "history"
+              ? "bg-white text-brand shadow-xs"
+              : "text-zinc-600 hover:text-zinc-900")
+          }
+        >
+          <History
+            className={"h-3.5 w-3.5 " + (activeTab === "history" ? "text-brand" : "text-zinc-500")}
+          />
+          <span>Lịch sử</span>
         </button>
       </div>
 
@@ -1013,6 +1031,8 @@ export default function ImportRecordsPage() {
             to={factoryTo || paymentDateRangeQuery.data?.max || ""}
           />
         )
+      ) : activeTab === "history" ? (
+        <RevenueHistoryTab jobId={jobId} />
       ) : (
         <CheckDetailTable
           items={checkDetailQuery.data?.items ?? []}

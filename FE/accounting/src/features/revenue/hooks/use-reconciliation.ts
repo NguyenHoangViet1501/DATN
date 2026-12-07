@@ -1,3 +1,4 @@
+import { REVENUE_HISTORY_KEY } from "./use-revenue-history";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   exportReconciliationResultsCsv,
@@ -42,6 +43,8 @@ export function useSupplementPaymentHistory(jobId: string | null) {
       void queryClient.invalidateQueries({ queryKey: ["sale-report-import-job"] });
       // Trang danh sách import hiển thị số khớp/lệch theo job → phải refetch khi đối soát tính lại.
       void queryClient.invalidateQueries({ queryKey: ["sale-report-import-history"] });
+      // Thao tác vừa ghi 1 đợt lịch sử mới (tab Lịch sử).
+      void queryClient.invalidateQueries({ queryKey: [REVENUE_HISTORY_KEY] });
     },
   });
 }
@@ -66,6 +69,8 @@ export function useImportLineCorrections(jobId: string | null) {
       void queryClient.invalidateQueries({ queryKey: ["sale-report-import-job"] });
       // Trang danh sách import hiển thị số khớp/lệch theo job → phải refetch khi đối soát tính lại.
       void queryClient.invalidateQueries({ queryKey: ["sale-report-import-history"] });
+      // Thao tác vừa ghi 1 đợt lịch sử mới (tab Lịch sử).
+      void queryClient.invalidateQueries({ queryKey: [REVENUE_HISTORY_KEY] });
     },
   });
 }
@@ -139,7 +144,10 @@ export function useExportReconciliationResults(jobId: string | null) {
         return { exported: false, mismatchOnly };
       }
       // Tên file do BE đặt theo khoảng payment_date (Content-Disposition); fallback nếu không đọc được.
-      triggerBlobDownload(blob, filename ?? `doi-soat-${mismatchOnly ? "chua-khop" : "tat-ca"}.csv`);
+      triggerBlobDownload(
+        blob,
+        filename ?? `doi-soat-${mismatchOnly ? "chua-khop" : "tat-ca"}.csv`,
+      );
       return { exported: true, mismatchOnly };
     },
   });
@@ -310,6 +318,8 @@ export function useImportRemakes(jobId: string | null) {
       void queryClient.invalidateQueries({ queryKey: ["sale-report-import-job"] });
       // Trang danh sách import hiển thị số khớp/lệch theo job → phải refetch khi remake tính lại.
       void queryClient.invalidateQueries({ queryKey: ["sale-report-import-history"] });
+      // Thao tác vừa ghi 1 đợt lịch sử mới (tab Lịch sử).
+      void queryClient.invalidateQueries({ queryKey: [REVENUE_HISTORY_KEY] });
     },
   });
 }
@@ -333,6 +343,8 @@ export function useRepriceReconciliation(jobId: string | null) {
       void queryClient.invalidateQueries({ queryKey: ["sale-report-import-job"] });
       // Trang danh sách import hiển thị số khớp/lệch theo job → phải refetch khi tính lại giá.
       void queryClient.invalidateQueries({ queryKey: ["sale-report-import-history"] });
+      // Thao tác vừa ghi 1 đợt lịch sử mới (tab Lịch sử).
+      void queryClient.invalidateQueries({ queryKey: [REVENUE_HISTORY_KEY] });
     },
   });
 }

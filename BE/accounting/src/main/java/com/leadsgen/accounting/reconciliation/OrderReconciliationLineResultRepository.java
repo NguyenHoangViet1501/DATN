@@ -16,6 +16,9 @@ import org.springframework.transaction.annotation.Transactional;
 public interface OrderReconciliationLineResultRepository
     extends JpaRepository<OrderReconciliationLineResult, Long> {
 
+  /** Toàn bộ dòng đối soát của 1 job — lịch sử thay đổi chụp trạng thái trước / sau mỗi đợt. */
+  List<OrderReconciliationLineResult> findByJobId(UUID jobId);
+
   /** Dòng đối soát của các order trong 1 job (sắp ổn định để FE ghép theo line key). */
   List<OrderReconciliationLineResult>
       findByJobIdAndOrderIdInOrderByOrderIdAscPackageIdAscShippingSeqAsc(

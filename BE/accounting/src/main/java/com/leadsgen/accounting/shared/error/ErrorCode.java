@@ -32,6 +32,8 @@ public enum ErrorCode {
   SALE_REPORT_IMPORT_JOB_COMPLETED(
       HttpStatus.UNPROCESSABLE_ENTITY, "Đối soát đã hoàn thành — không xoá được"),
   RECONCILIATION_CORRECTION_FAILED(HttpStatus.UNPROCESSABLE_ENTITY, "Import sửa đối soát thất bại"),
+  REVENUE_HISTORY_NOT_FOUND(HttpStatus.NOT_FOUND, "Không tìm thấy đợt thay đổi"),
+  REVENUE_HISTORY_NOT_REVOCABLE(HttpStatus.CONFLICT, "Không thu hồi được đợt thay đổi này"),
   REFUND_IMPORT_FAILED(HttpStatus.UNPROCESSABLE_ENTITY, "Import file refund thất bại"),
 
   // Đối soát giá vốn

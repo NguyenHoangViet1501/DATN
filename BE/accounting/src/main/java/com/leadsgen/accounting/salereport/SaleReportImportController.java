@@ -3,6 +3,7 @@ package com.leadsgen.accounting.salereport;
 import com.leadsgen.accounting.reconciliation.CheckDetailService;
 import com.leadsgen.accounting.reconciliation.RefundImportService;
 import com.leadsgen.accounting.reconciliation.RevenueReconciliationService;
+import com.leadsgen.accounting.reconciliation.history.RevenueChangeService;
 import com.leadsgen.accounting.reconciliation.dto.CheckDetailFilter;
 import com.leadsgen.accounting.reconciliation.dto.CheckDetailPageResponse;
 import com.leadsgen.accounting.reconciliation.dto.CheckDetailRow;
@@ -62,6 +63,8 @@ public class SaleReportImportController {
   private final SaleReportImportJobService jobService;
   private final SaleReportRecordService recordService;
   private final RevenueReconciliationService reconciliationService;
+  /** 4 thao tác sửa kết quả kỳ đã đối soát — đi qua đây để ghi lịch sử (tab Lịch sử, thu hồi). */
+  private final RevenueChangeService revenueChangeService;
   private final CheckDetailService checkDetailService;
   private final RefundImportService refundImportService;
 
@@ -257,7 +260,8 @@ public class SaleReportImportController {
   @PostMapping(path = "/{jobId}/payment-history", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
   public ApiResponse<Integer> supplementPaymentHistory(
       @PathVariable UUID jobId, @RequestParam("file") MultipartFile file) throws IOException {
-    return ApiResponse.ok(reconciliationService.supplementPaymentHistory(jobId, file.getBytes()));
+    return ApiResponse.ok(
+        revenueChangeService.supplementPaymentHistory(jobId, file.getOriginalFilename(), file.getBytes()));
   }
 
   /**
@@ -269,7 +273,8 @@ public class SaleReportImportController {
       consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
   public ApiResponse<LineCorrectionSummary> importLineCorrections(
       @PathVariable UUID jobId, @RequestParam("file") MultipartFile file) throws IOException {
-    return ApiResponse.ok(reconciliationService.importLineCorrections(jobId, file.getBytes()));
+    return ApiResponse.ok(
+        revenueChangeService.importLineCorrections(jobId, file.getOriginalFilename(), file.getBytes()));
   }
 
   /**
@@ -279,7 +284,8 @@ public class SaleReportImportController {
   @PostMapping(path = "/{jobId}/remakes", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
   public ApiResponse<Integer> importRemakes(
       @PathVariable UUID jobId, @RequestParam("file") MultipartFile file) throws IOException {
-    return ApiResponse.ok(reconciliationService.importRemakes(jobId, file.getBytes()));
+    return ApiResponse.ok(
+        revenueChangeService.importRemakes(jobId, file.getOriginalFilename(), file.getBytes()));
   }
 
   /**
@@ -288,7 +294,7 @@ public class SaleReportImportController {
    */
   @PostMapping("/{jobId}/reprice")
   public ApiResponse<RepriceSummary> reprice(@PathVariable UUID jobId) {
-    return ApiResponse.ok(reconciliationService.repriceWithCurrentPrices(jobId));
+    return ApiResponse.ok(revenueChangeService.repriceWithCurrentPrices(jobId));
   }
 
   /** Đọc báo cáo Seller của job. Lọc theo payment_date khi {@code from}/{@code to} != null. */

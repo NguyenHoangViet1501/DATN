@@ -399,7 +399,7 @@ export function SupplierCostReconDetail({ jobId }: { jobId: string }) {
       ) : null}
 
       {/* Tabs: Chi tiết đối soát | Tổng hợp invoice | Lịch sử. */}
-      <div className="inline-flex flex-wrap items-center gap-1 self-start rounded-xl border border-zinc-200/80 bg-zinc-100/80 p-1 shadow-2xs">
+      <div className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-zinc-200/80 bg-zinc-100/80 p-1 shadow-2xs">
         {DETAIL_TABS.map((t) => {
           const active = tab === t.id;
           const Icon = t.icon;

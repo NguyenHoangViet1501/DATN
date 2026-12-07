@@ -66,6 +66,17 @@ public interface OrderReconciliationResultRepository
   List<OrderReconciliationResult> findByJobIdAndOrderIdIn(UUID jobId, Collection<String> orderIds);
 
   /**
+   * Xoá kết quả của MỘT SỐ order trong job (bulk DML, chạy ngay) — thu hồi 1 đợt lịch sử xoá trạng
+   * thái hiện tại của các đơn rồi ghi lại bản trước đợt; phải xoá trước khi INSERT để không đụng khoá
+   * trùng uk_order_recon_job_order.
+   */
+  @Modifying
+  @Transactional
+  @Query("delete from OrderReconciliationResult r where r.jobId = :jobId and r.orderId in :orderIds")
+  void deleteByJobIdAndOrderIdIn(
+      @Param("jobId") UUID jobId, @Param("orderIds") Collection<String> orderIds);
+
+  /**
    * Các mốc payment_date (distinct, còn kèm giờ) của job — service quy về NGÀY để refund chỉ tính
    * theo đúng tập ngày report thực có (tránh cộng dư refund ngày report không có đơn).
    */
