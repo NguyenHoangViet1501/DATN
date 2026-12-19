@@ -82,9 +82,7 @@ export function ReconciliationStatusChart({
   return (
     <div className="flex h-full flex-col justify-between gap-4 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm">
       <div>
-        <h2 className="text-base font-bold text-slate-900">
-          Phân bổ Trạng thái Đối soát Đơn hàng
-        </h2>
+        <h2 className="text-base font-bold text-slate-900">Phân bổ Trạng thái Đối soát Đơn hàng</h2>
         <p className="text-xs text-slate-500">
           Tỷ lệ đơn khớp 100%, đơn lệch tiền, thiếu bảng giá và đơn chưa có thanh toán
         </p>
@@ -130,10 +128,17 @@ export function ReconciliationStatusChart({
                           <span>{dataItem.fullName}</span>
                         </div>
                         <div className="mt-1 text-slate-600">
-                          Số lượng: <strong className="font-semibold text-slate-900">{formatNumber(dataItem.value)} đơn</strong> ({dataItem.pct}%)
+                          Số lượng:{" "}
+                          <strong className="font-semibold text-slate-900">
+                            {formatNumber(dataItem.value)} đơn
+                          </strong>{" "}
+                          ({dataItem.pct}%)
                         </div>
                         <div className="text-slate-500 font-mono text-[11px]">
-                          Giá trị: <strong className="font-semibold text-slate-800">{formatCurrency(dataItem.amount)}</strong>
+                          Giá trị:{" "}
+                          <strong className="font-semibold text-slate-800">
+                            {formatCurrency(dataItem.amount)}
+                          </strong>
                         </div>
                       </div>
                     );

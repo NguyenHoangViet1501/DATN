@@ -1,8 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import {
-  fetchDashboardAnalytics,
-  fetchDashboardFilterOptions,
-} from "../api/dashboard-api";
+import { fetchDashboardAnalytics, fetchDashboardFilterOptions } from "../api/dashboard-api";
 import { type DashboardQueryFilter } from "../schemas/dashboard-schema";
 
 /** Cache 5 phút: số liệu đối soát chỉ đổi khi kế toán hoàn thành thêm 1 kỳ import. */

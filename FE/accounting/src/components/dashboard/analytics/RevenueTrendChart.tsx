@@ -63,8 +63,8 @@ export function RevenueTrendChart({ data, isLoading = false }: RevenueTrendChart
             Xu hướng Doanh thu & Chi phí Đối soát
           </h2>
           <p className="text-xs text-slate-500">
-            So sánh Buyer Paid Thực Tế, Tự Tính, Buyer Paid CMS, Doanh Thu (sau Refund) và Chênh lệch
-            Tier T6-T0 (vẽ theo độ lớn)
+            So sánh Buyer Paid Thực Tế, Tự Tính, Buyer Paid CMS, Doanh Thu (sau Refund) và Chênh
+            lệch Tier T6-T0 (vẽ theo độ lớn)
           </p>
         </div>
       </div>

@@ -1,7 +1,10 @@
 "use client";
 
 import { Building2, Trophy } from "lucide-react";
-import { type FactoryAnalytics, type SellerAnalytics } from "@/features/dashboard/schemas/dashboard-schema";
+import {
+  type FactoryAnalytics,
+  type SellerAnalytics,
+} from "@/features/dashboard/schemas/dashboard-schema";
 
 interface TopPerformanceTablesProps {
   topSellers: SellerAnalytics[];
@@ -50,8 +53,12 @@ export function TopPerformanceTables({
               <Trophy className="h-4 w-4" />
             </div>
             <div>
-              <h2 className="text-base font-bold text-slate-900">Top Seller Theo Báo Cáo Đối Soát</h2>
-              <p className="text-xs text-slate-500">Buyer Paid Tự Tính, CMS và Chênh lệch Tier T6-T0</p>
+              <h2 className="text-base font-bold text-slate-900">
+                Top Seller Theo Báo Cáo Đối Soát
+              </h2>
+              <p className="text-xs text-slate-500">
+                Buyer Paid Tự Tính, CMS và Chênh lệch Tier T6-T0
+              </p>
             </div>
           </div>
           <span className="rounded-full bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700">
@@ -123,8 +130,12 @@ export function TopPerformanceTables({
               <Building2 className="h-4 w-4" />
             </div>
             <div>
-              <h2 className="text-base font-bold text-slate-900">Báo Cáo Nhóm Xưởng Sản Xuất (Sup)</h2>
-              <p className="text-xs text-slate-500">Sản lượng, chi phí sản xuất và số liệu refund xưởng</p>
+              <h2 className="text-base font-bold text-slate-900">
+                Báo Cáo Nhóm Xưởng Sản Xuất (Sup)
+              </h2>
+              <p className="text-xs text-slate-500">
+                Sản lượng, chi phí sản xuất và số liệu refund xưởng
+              </p>
             </div>
           </div>
           <span className="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-700">
@@ -153,7 +164,8 @@ export function TopPerformanceTables({
                     </div>
                   </td>
                   <td className="py-2.5 text-right font-semibold text-slate-700">
-                    {formatNumber(factory.netQuantity)} <span className="text-[11px] font-normal text-slate-400">sp</span>
+                    {formatNumber(factory.netQuantity)}{" "}
+                    <span className="text-[11px] font-normal text-slate-400">sp</span>
                   </td>
                   <td className="py-2.5 text-right font-bold text-slate-900">
                     {formatCurrency(factory.netRevenue)}

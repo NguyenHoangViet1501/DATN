@@ -1,12 +1,9 @@
 "use client";
 
 import { Calendar, Filter, RotateCw, Sparkles, X } from "lucide-react";
-import { useMemo } from "react";
+import { type ReactNode, useMemo } from "react";
 import { Button } from "@/components/ui/Button";
-import {
-  SearchableSelect,
-  type SearchableSelectOption,
-} from "@/components/ui/SearchableSelect";
+import { SearchableSelect, type SearchableSelectOption } from "@/components/ui/SearchableSelect";
 import {
   type DashboardFilterOptions,
   type PeriodType,
@@ -29,6 +26,11 @@ interface DashboardPeriodFilterProps {
   onResetFilters: () => void;
   onRefresh: () => void;
   isFetching?: boolean | undefined;
+  /** Tiêu đề khu lọc — tab Giá vốn đặt tiêu đề riêng; bỏ trống = tiêu đề tab Doanh thu. */
+  title?: string | undefined;
+  subtitle?: string | undefined;
+  /** Khối điều khiển thêm đặt cuối hàng lọc (vd ô "Chỉ kỳ đã hoàn thành" của tab Giá vốn). */
+  extraControls?: ReactNode;
 }
 
 export function DashboardPeriodFilter({
@@ -47,6 +49,9 @@ export function DashboardPeriodFilter({
   onResetFilters,
   onRefresh,
   isFetching = false,
+  title = "Tổng quan Đối soát & Doanh thu",
+  subtitle = "Biểu đồ thống kê theo Tuần, Tháng, Năm cho Seller, Xưởng sản xuất & Trạng thái đối soát",
+  extraControls,
 }: DashboardPeriodFilterProps) {
   // 2 ô ngày LUÔN có giá trị (kỳ nhanh cũng hiển thị khoảng của nó), nên "đang lọc" xét theo việc
   // người dùng đã tự chọn ngày (period = custom) hay đã chọn seller/xưởng.
@@ -58,9 +63,7 @@ export function DashboardPeriodFilter({
     () =>
       (options?.sellers ?? []).map((seller) => ({
         value: seller.sellerId,
-        label: seller.sellerEmail
-          ? `${seller.sellerId} (${seller.sellerEmail})`
-          : seller.sellerId,
+        label: seller.sellerEmail ? `${seller.sellerId} (${seller.sellerEmail})` : seller.sellerId,
         keywords: seller.sellerEmail,
       })),
     [options],
@@ -77,12 +80,8 @@ export function DashboardPeriodFilter({
             <Sparkles className="h-5 w-5" />
           </div>
           <div>
-            <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
-              Tổng quan Đối soát & Doanh thu
-            </h1>
-            <p className="text-xs text-slate-500 sm:text-sm">
-              Biểu đồ thống kê theo Tuần, Tháng, Năm cho Seller, Xưởng sản xuất & Trạng thái đối soát
-            </p>
+            <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">{title}</h1>
+            <p className="text-xs text-slate-500 sm:text-sm">{subtitle}</p>
           </div>
         </div>
 
@@ -198,6 +197,7 @@ export function DashboardPeriodFilter({
         ) : null}
 
         <div className="ml-auto flex items-center gap-2">
+          {extraControls}
           <Button
             variant="outline"
             size="sm"
