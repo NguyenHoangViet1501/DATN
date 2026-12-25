@@ -6,7 +6,9 @@
  * - Auth token gắn qua 1 chỗ (setAuthToken) thay vì rải rác.
  */
 
-const BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8080";
+// Mặc định rỗng = gọi same-origin /api/... rồi Next rewrite sang BE (next.config.ts), không cần CORS.
+// Mặc định localhost sẽ làm bản deploy quên khai báo biến gọi nhầm vào máy của người dùng.
+const BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? "";
 const DEFAULT_TIMEOUT_MS = 10_000;
 
 export class ApiError extends Error {
