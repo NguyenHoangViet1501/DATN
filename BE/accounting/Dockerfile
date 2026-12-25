@@ -15,14 +15,15 @@ FROM maven:3.9.16-eclipse-temurin-21 AS build
 WORKDIR /build
 
 # Copy pom trước để layer tải dependency được cache lại khi chỉ có src thay đổi.
-COPY pom.xml ./
+# maven-settings.xml: tải thư viện qua mirror, tránh Maven Central chặn 429 trên hosting dùng chung IP.
+COPY pom.xml maven-settings.xml ./
 # Cache mount /root/.m2: dependency giữ giữa các lần build (BuildKit), không phình vào image.
 RUN --mount=type=cache,target=/root/.m2 \
-    mvn -B -q dependency:go-offline -DskipTests
+    mvn -B -q -s maven-settings.xml dependency:go-offline -DskipTests
 
 COPY src ./src
 RUN --mount=type=cache,target=/root/.m2 \
-    mvn -B -q package \
+    mvn -B -q -s maven-settings.xml package \
         -DskipTests \
         -Dspotless.check.skip=true \
         -Dcheckstyle.skip=true \
